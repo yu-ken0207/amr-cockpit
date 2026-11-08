@@ -181,7 +181,6 @@ export interface TeleopState {
   sent: [number, number];
   scale: number;
   note: Note | null;
-  reverse_budget: number;
   dock: [number, number][];
   retrace: Retrace;
   zone_alert: Note | null;
@@ -196,7 +195,6 @@ export interface Note {
     | "command_running"
     | "robot_error"
     | "carrying_shelf"
-    | "reverse_no_budget"
     | "scan_stale"
     | "obstacle_slow"
     | "obstacle_stop"

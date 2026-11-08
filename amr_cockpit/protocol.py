@@ -30,7 +30,7 @@ class Model(BaseModel):
 # ---------- notes: short machine-readable explanations the UI translates ----------
 
 NoteCode = Literal[
-    "on_dock", "command_running", "robot_error", "carrying_shelf", "reverse_no_budget", "scan_stale",
+    "on_dock", "command_running", "robot_error", "carrying_shelf", "scan_stale",
     "obstacle_slow", "obstacle_stop", "zone_inside", "zone_slow", "zone_stop", "nav_zone_stop", "send_failed",
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
@@ -124,7 +124,6 @@ class TeleopState(Model):
     sent: Vec2  # velocity actually sent after safety limits (m/s, rad/s)
     scale: float  # 1 = not limited, 0 = stopped by safety
     note: Note | None
-    reverse_budget: float  # meters that may be reversed when the rear is blind
     dock: list[Vec2]  # remembered dock outline (base_link), it may be invisible to the lidar
     retrace: Retrace
     zone_alert: Note | None

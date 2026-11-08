@@ -44,8 +44,9 @@ class Cockpit:
         self.auth = Auth(cfg.token, cfg.allow_networks)
         self.zone_store = ZoneStore(cfg.data_dir)
         self.map: MapData | None = None
+        self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
         self.map_lock = threading.Lock()
-        self.teleop = Teleop(robot, zones=self.current_zones)
+        self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls)
         self.route = RouteRunner(robot, self.current_zones)
         self.autohome = AutoHomeWatch(robot, self.teleop, cfg.autohome_battery, cfg.autohome_idle_sec)
         self.lights = P.Lights()
@@ -68,8 +69,13 @@ class Cockpit:
 
     def refresh_map(self) -> None:
         m = self.robot.map()
+        walls = np.empty((0, 2))
+        if m is not None:
+            rows, cols = np.nonzero(m.occupancy == 1)
+            h = m.occupancy.shape[0]
+            walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
         with self.map_lock:
-            self.map = m
+            self.map, self.walls = m, walls
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
 
     def _watch_map(self) -> None:

@@ -98,7 +98,7 @@ function Cockpit() {
   const tp = state?.teleop;
   const keyNote: { text: string; tone: "" | "warn" | "ok" } =
     tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
-      : reversing && tp && caps?.rear_blind_spot ? { text: t("keys.hint.reverse", { cm: Math.round(tp.reverse_budget * 100) }), tone: "warn" }
+      : reversing && caps?.rear_blind_spot ? { text: t("keys.hint.reverse"), tone: "warn" }
         : { text: t(canAct ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
 
   return (

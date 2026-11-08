@@ -68,6 +68,13 @@ describe("pathPoints", () => {
   it("goes backwards when reversing", () => {
     expect(pathPoints(-0.05, 0, 0.3).at(-1)![0]).toBeCloseTo(-0.3, 1);
   });
+  it("follows the physics when reversing: turning left swings the rear to the right", () => {
+    // the drawn reverse path used to be mirrored against what the robot did
+    const [x, y, th] = pathPoints(-0.1, 0.3, 0.5).at(-1)!;
+    expect(x).toBeLessThan(0);
+    expect(y).toBeLessThan(0);
+    expect(th).toBeGreaterThan(0);
+  });
 });
 
 describe("displayPath", () => {

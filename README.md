@@ -46,7 +46,7 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 |---|---|
 | W / ↑ | Forward |
 | A, D / ←, → | Turn; with forward, steer |
-| S / ↓ | Reverse (rear camera becomes the main view) |
+| S / ↓ | Reverse (rear camera becomes the main view); A and D steer like a car while reversing |
 | Shift (hold) | Slow |
 | Space | Stop and cancel what the robot is doing; if you are only watching, emergency stop |
 | Click the floor | Drop a pin there |
@@ -71,7 +71,7 @@ The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Kee
 
 - **Emergency stop for everyone.** The red STOP button works for anyone watching, not only the driver (viewers can also press Space). It stops manual driving, routes and the robot's own command, and stays latched: nothing moves, not even the low-battery return home, until someone presses Release twice.
 - Collision checks use the 2D lidar only. Things below or above the lidar plane (cables, table edges) are not seen.
-- If the lidar cannot see behind the robot (Kachaka), reversing is only allowed back along the straight path just driven, at most 30 cm.
+- If the lidar cannot see behind the robot (Kachaka), reversing is capped at 0.1 m/s and avoids the walls on the map and what the lidar saw in the last 10 seconds. Anything new behind the robot shows only in the rear camera.
 - No manual driving while the robot is docked, runs its own command, reports an error, or carries a shelf (the safety box covers only the robot body).
 - Keep-out zones are enforced by the cockpit, not the robot. To have the robot's own planner avoid an area as well, set the same zone in the robot's software.
 - This is a remote driving tool, not a safety-rated system. Keep someone responsible for the robot's surroundings.

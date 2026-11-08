@@ -119,14 +119,15 @@ export function densify(points: Px[], step = 0.05): Px[] {
   return out;
 }
 
-/** Path of the body center for dist meters at speed v and turn rate w (negative v = reversing). */
+/** Path of the body center for dist meters at speed v and turn rate w (negative v = reversing). The heading
+ *  turns with w either way, as it physically does: reversing while turning left swings the rear to the right. */
 export function pathPoints(v: number, w: number, dist: number, step = 0.02): PathPoint[] {
   const dir = v < 0 ? -1 : 1;
   const k = Math.abs(v) > 1e-3 ? w / Math.abs(v) : 0;
   const pts: PathPoint[] = [[0, 0, 0]];
   let x = 0, y = 0, th = 0;
   for (let s = 0; s < dist - 1e-9; s += step) {
-    th += k * step * dir;
+    th += k * step;
     x += dir * step * Math.cos(th);
     y += dir * step * Math.sin(th);
     pts.push([x, y, th]);

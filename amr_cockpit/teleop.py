@@ -22,7 +22,7 @@ import numpy as np
 from . import retrace, safety
 from . import zones as zone_ops
 from .adapters.base import RobotAdapter
-from .geometry import to_robot, to_world, wrap
+from .geometry import to_robot, to_world
 from .protocol import Note, Retrace, TeleopState, Zone
 
 TICK = 0.05
@@ -30,8 +30,9 @@ KEY_TIMEOUT = 0.3
 SCAN_MAX_AGE = 0.5
 ACCEL_V, ACCEL_W = 0.4, 1.2  # speeding up is limited (m/s², rad/s²); slowing down is immediate
 DEFAULT_V, DEFAULT_W = 0.2, 0.4
-REVERSE_SPEED, REVERSE_MAX = 0.05, 0.30  # with a rear blind spot
-REVERSE_RESET_YAW = math.radians(15)
+# Reversing with a rear blind spot is capped at this (m/s); what the lidar cannot see behind is filled in from
+# the walls on the map and what it saw in the last seconds, and the driver watches the rear camera.
+BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
 ZONE_ALERT_SEC = 8.0
 KEYS = ("up", "down", "left", "right")
@@ -49,9 +50,11 @@ def _ramp(target: float, current: float, step: float) -> float:
 
 
 class Teleop:
-    def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: []):
+    def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: [],
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2))):
         self.robot = robot
         self.zones = zones
+        self.walls = walls  # occupied map cells (map frame), for what the lidar cannot see
         self.body = robot.body
         self.rear_blind = bool(robot.lidar and robot.lidar.rear_blind)
         self.memory = safety.PointMemory(robot.lidar) if robot.lidar else None
@@ -67,8 +70,6 @@ class Teleop:
         self.cmd = (0.0, 0.0)  # after acceleration limits, before safety
         self.sent = (0.0, 0.0)  # actually sent
         self.scale, self.note = 1.0, None
-        self.anchor = None  # start of the reversible path (x, y, yaw)
-        self.reverse_budget = 0.0
         self.manual_active = False
         self.last_scan_t = 0.0
         self.dock_odom = None  # dock outline in the odometry frame, recorded on depart
@@ -192,7 +193,6 @@ class Teleop:
             return TeleopState(
                 owner=self.owner, max_v=self.max_v, max_w=self.max_w,
                 sent=(round(self.sent[0], 3), round(self.sent[1], 3)), scale=self.scale, note=self.note,
-                reverse_budget=round(self.reverse_budget, 2),
                 dock=[(round(float(x), 3), round(float(y), 3)) for x, y in self.dock_pts],
                 retrace=Retrace(active=self.retracing is not None, ready=self.retrace_ready, reason=self.retrace_reason),
                 zone_alert=self.zone_alert,
@@ -224,7 +224,6 @@ class Teleop:
         scan_t, pts = self.robot.get("scan")
         _, pose = self.robot.get("pose")
         if odom is not None:
-            self._update_reverse_budget(odom["pose"])
             if self.memory is not None and pts is not None and scan_t != self.last_scan_t:
                 self.memory.add(scan_t, pts, odom["pose"])
                 self.last_scan_t = scan_t
@@ -250,9 +249,11 @@ class Teleop:
             self._tick_retrace(now, odom, status, keys, scan_t, pts)
             return
 
-        reverse_speed = REVERSE_SPEED if self.rear_blind else max_v / 2
+        reverse_speed = min(max_v / 2, BLIND_REVERSE_MAX) if self.rear_blind else max_v / 2
         target_v = max_v if keys["up"] else (-reverse_speed if keys["down"] else 0.0)
         target_w = (max_w if keys["left"] else 0.0) - (max_w if keys["right"] else 0.0)
+        if target_v < 0:
+            target_w = -target_w  # reverse like a car: left swings the rear to the left
         note = None
         moving = bool(target_v or target_w)
         if status and status["command"] and moving:
@@ -267,9 +268,6 @@ class Teleop:
         elif status and status["power"] in ("charging", "full") and moving:
             target_v = target_w = 0.0
             note = Note(code="on_dock")
-        if target_v < 0 and self.rear_blind and self.reverse_budget < 0.02:
-            target_v = 0.0
-            note = Note(code="reverse_no_budget")
 
         cv = _ramp(target_v, self.cmd[0], ACCEL_V * TICK)
         cw = _ramp(target_w, self.cmd[1], ACCEL_W * TICK)
@@ -278,7 +276,8 @@ class Teleop:
             v, w, scale = 0.0, 0.0, 0.0
             note = Note(code="scan_stale")
         else:
-            parts = [dock, self.memory.blind_points(odom["pose"]) if (self.memory and odom) else np.empty((0, 2))]
+            parts = [dock, self.memory.blind_points(odom["pose"]) if (self.memory and odom) else np.empty((0, 2)),
+                     self._walls_behind(pose)]
             if pts is not None:
                 parts.append(pts)
             actual = (odom["v"], odom["w"]) if odom and now - odom_t < 0.5 else None
@@ -395,18 +394,15 @@ class Teleop:
             self.dock_pts = pts
             return pts
 
-    def _update_reverse_budget(self, pose) -> None:
-        x, y, yaw = pose
-        if self.anchor is None or abs(wrap(yaw - self.anchor[2])) > REVERSE_RESET_YAW:
-            self.anchor = pose
-        ax, ay, ayaw = self.anchor
-        forward = (x - ax) * math.cos(ayaw) + (y - ay) * math.sin(ayaw)
-        if forward < 0:  # backed past the anchor: move the anchor along
-            self.anchor, forward = pose, 0.0
-        elif forward > REVERSE_MAX:  # keep the anchor at most 30 cm behind
-            d = forward - REVERSE_MAX
-            self.anchor, forward = (ax + d * math.cos(ayaw), ay + d * math.sin(ayaw), ayaw), REVERSE_MAX
-        self.reverse_budget = forward
+    def _walls_behind(self, pose) -> np.ndarray:
+        """Map walls near the robot where the lidar cannot see (base_link). Where it can see, it is trusted:
+        the map may be out of date."""
+        walls = self.walls()
+        if not self.rear_blind or pose is None or not len(walls):
+            return np.empty((0, 2))
+        near = walls[np.hypot(walls[:, 0] - pose[0], walls[:, 1] - pose[1]) < safety.NEAR]
+        local = to_robot(near, *pose)
+        return local[safety.is_blind(local, self.robot.lidar)]
 
     def _release_robot(self) -> None:
         with self.lock:

@@ -3,6 +3,7 @@ import { bodyEdges, coverTransform, displayPath, pathPoints, project, stopIndex,
 
 const PERSON_TOO_CLOSE = 1.0;
 const LANE = 1.0; // m of straight-ahead lane drawn in front of the robot
+const REVERSE_LANE = 0.8; // m of lane drawn behind it when reversing
 const PATH = 1.2; // m of predicted path
 const WARN = 0.3; // m: the red line across the lane
 const WALL_H = 0.22; // m: height of the light walls around keep-out zones
@@ -26,7 +27,6 @@ export interface OverlayInput {
   pin: Px | null; // pinned destination in base_link
   scan: Px[]; // lidar points in base_link: the guide ends where the robot would be stopped
   hidden: (p: Px) => boolean; // floor points behind an obstacle (see occluder())
-  reverseLimit: number | null; // meters that may be reversed, when the rear is blind
   detection: Detection[];
   labels: Record<Detection["label"], string>;
   font: string;
@@ -60,6 +60,7 @@ function stroke(g: CanvasRenderingContext2D, pts: Px[], at: (p: Px) => Px | null
   alpha: (p: Px) => number = () => 1) {
   g.strokeStyle = color;
   g.lineWidth = width;
+  g.lineCap = "butt"; // round caps of see-through segments overlap into beads
   let prev: Px | null = null;
   for (const p of pts) {
     const q = at(p);
@@ -70,6 +71,7 @@ function stroke(g: CanvasRenderingContext2D, pts: Px[], at: (p: Px) => Px | null
     prev = q;
   }
   g.globalAlpha = 1;
+  g.lineCap = "round";
 }
 
 /** A bold line with a darker edge underneath, readable on light and dark floors. */
@@ -137,8 +139,8 @@ function drawRoute(o: OverlayInput, at: (p: Px) => Px | null) {
 
 /**
  * The guide: a light blue lane straight ahead (behind, when reversing) that fades with distance, a red line
- * 0.3 m out (when reversing: where reversing ends), and orange lines for where the body's edges will go at the
- * current speed and turn. Both end where the cockpit would stop the robot. Turning in place gets an arrow.
+ * 0.3 m out, and orange lines for where the body's edges will go at the current speed and turn. Both end where
+ * the cockpit would stop the robot. Turning in place gets an arrow.
  */
 function drawGuide(o: OverlayInput, at: (p: Px) => Px | null, camDist: (p: Px) => number) {
   const { g, dpr, footprint: fp, reversing } = o;
@@ -146,7 +148,7 @@ function drawGuide(o: OverlayInput, at: (p: Px) => Px | null, camDist: (p: Px) =
     spinArrow(g, Math.sign(o.w), o.W / 2, o.H * 0.64, o.H * 0.085, dpr, o.tone === "blocked"); // above the key panel
     return;
   }
-  const laneLen = reversing ? Math.max(0.1, Math.min(0.4, (o.reverseLimit ?? 0.4) + 0.05)) : LANE;
+  const laneLen = reversing ? REVERSE_LANE : LANE;
   const straight = pathPoints(reversing ? -0.1 : 0.1, 0, laneLen);
   const lane = straight.slice(0, stopIndex(straight, fp, reversing, o.scan, o.zones));
   const edges = (pts: PathPoint[], side: 0 | 1) => pts.map((p) => bodyEdges(fp, p, reversing)[side]);
@@ -160,7 +162,7 @@ function drawGuide(o: OverlayInput, at: (p: Px) => Px | null, camDist: (p: Px) =
   }
   g.globalAlpha = 1;
   for (const side of [L, R]) stroke(g, side, at, "rgba(255,255,255,.55)", 2 * dpr, (p) => Math.max(0, 1 - camDist(p) / 1.3));
-  const warnAt = reversing ? lane.length - 1 : Math.round(WARN / 0.02);
+  const warnAt = Math.round(WARN / 0.02);
   if (warnAt > 0 && warnAt < lane.length) {
     const [l, r] = bodyEdges(fp, lane[warnAt]!, reversing);
     boldLine(g, between(l, r), at, "rgb(255,69,58)", 5 * dpr);

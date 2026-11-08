@@ -868,7 +868,6 @@
             "command_running",
             "robot_error",
             "carrying_shelf",
-            "reverse_no_budget",
             "scan_stale",
             "obstacle_slow",
             "obstacle_stop",
@@ -1692,10 +1691,6 @@
             }
           ]
         },
-        "reverse_budget": {
-          "title": "Reverse Budget",
-          "type": "number"
-        },
         "dock": {
           "items": {
             "maxItems": 2,
@@ -1734,7 +1729,6 @@
         "sent",
         "scale",
         "note",
-        "reverse_budget",
         "dock",
         "retrace",
         "zone_alert"

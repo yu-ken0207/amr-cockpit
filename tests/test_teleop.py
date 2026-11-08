@@ -4,7 +4,10 @@ import math
 import numpy as np
 
 from amr_cockpit import retrace, teleop
+from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.protocol import Zone
+
+KACHAKA_REAR = KachakaAdapter.body.x0
 
 
 def drive(robot, keys, ticks=10, zones=()):
@@ -103,26 +106,45 @@ def test_key_timeout_stops(fake):
     assert r.sent[-1] == (0.0, 0.0)
 
 
-def test_reverse_needs_recent_forward_path(fake):
+def test_reverses_anywhere_but_slowly_when_the_rear_is_blind(fake):
+    # 2026-11-08: reversing used to be allowed only back along the straight way just driven, at most 30 cm
     r = fake()
-    t = drive(r, {"down": True})
-    assert not r.sent and t.note.code == "reverse_no_budget"
-    r.data["odom"]["pose"] = (1.0, 0.0, 0.0)
-    t._tick()
-    assert math.isclose(t.reverse_budget, teleop.REVERSE_MAX)
-    for _ in range(5):
+    t = drive(r, {"down": True}, ticks=20)
+    assert math.isclose(r.sent[-1][0], -min(t.max_v / 2, teleop.BLIND_REVERSE_MAX))
+
+
+def test_reversing_steers_like_a_car(fake):
+    # left while reversing swings the rear to the left, as with a steering wheel; it felt mirrored before
+    r = fake()
+    drive(r, {"down": True, "left": True}, ticks=20)
+    v, w = r.sent[-1]
+    assert v < 0 and w < 0
+
+
+def _with_walls(fake, wall):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r, walls=lambda: wall)
+    assert t.take("me")
+    return r, t
+
+
+def test_reversing_avoids_walls_on_the_map(fake):
+    wall = np.array([[KACHAKA_REAR - 0.10, y] for y in np.linspace(-0.3, 0.3, 13)])  # 10 cm behind the robot
+    r, t = _with_walls(fake, wall)
+    for _ in range(20):
         t.set_keys("me", {"down": True})
         t._tick()
-    assert math.isclose(r.sent[-1][0], -teleop.REVERSE_SPEED)
+    full = -min(t.max_v / 2, teleop.BLIND_REVERSE_MAX)
+    assert full < r.sent[-1][0] <= 0 and t.note.code in ("obstacle_slow", "obstacle_stop")  # slower than in the open
 
 
-def test_turning_resets_reverse_budget(fake):
-    t = teleop.Teleop(fake())
-    t._update_reverse_budget((0.0, 0.0, 0.0))
-    t._update_reverse_budget((0.5, 0.0, 0.0))
-    assert t.reverse_budget > 0
-    t._update_reverse_budget((0.5, 0.0, math.radians(30)))
-    assert t.reverse_budget == 0.0
+def test_map_walls_only_fill_in_where_the_lidar_cannot_see(fake):
+    wall = np.array([[0.35, y] for y in np.linspace(-0.3, 0.3, 13)])  # ahead: the lidar is trusted there
+    r, t = _with_walls(fake, wall)
+    for _ in range(20):
+        t.set_keys("me", {"up": True})
+        t._tick()
+    assert math.isclose(r.sent[-1][0], t.max_v)
 
 
 def departed(fake, forward):

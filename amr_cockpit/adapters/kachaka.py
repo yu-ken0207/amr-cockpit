@@ -21,7 +21,10 @@ from ..safety import Body, DockSpec, LidarSpec, scan_to_points
 from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
 
-MAX_LINEAR, MAX_ANGULAR = 0.3, 1.57  # what SetRobotVelocity's ±1 means
+# What SetRobotVelocity's ±1 means. Measured in an open corridor (2026-11-08): with the old 0.3 and 1.57,
+# 0.05-0.25 m/s came out 1.40 times faster and 0.3-0.9 rad/s about 1.10 times; with 0.42 and 1.73, 0.1 and
+# 0.2 m/s were still 5 % fast. Next to obstacles the robot slows down on its own.
+MAX_LINEAR, MAX_ANGULAR = 0.44, 1.73
 LABELS = {1: "person", 2: "shelf", 3: "charger", 4: "door"}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 # Map image colours: free, occupied, unknown
@@ -49,7 +52,8 @@ class KachakaAdapter(RobotAdapter):
     cameras = (Camera("front", "front", x=0.2016, y=-0.0005, z=0.0749,
                       yaw=math.radians(-0.48), pitch=math.radians(2.12), roll=math.radians(0.48)),
                Camera("back", "back", x=-0.14, z=0.07, yaw=math.pi, on_demand=True))
-    max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
+    # nav_speed: 9.2 m with two turns took 42 s (2026-11-08); straight stretches run up to 0.42 m/s.
+    max_linear, max_angular, nav_speed = 0.3, 1.2, 0.22
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "depth_camera", "object_detection", "lights_front", "lights_back", "battery"})
 

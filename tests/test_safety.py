@@ -79,5 +79,13 @@ def test_full_circle_lidar_has_no_blind_spot():
     assert len(mem.blind_points((0.0, 0.0, 0.0))) == 0
 
 
+def test_a_robot_moving_faster_than_asked_slows_down_sooner():
+    # Before calibration a Kachaka ran 1.4 times faster than asked; the prediction starts from the actual motion.
+    wall = np.array([[BODY.x1 + 0.18, y] for y in np.linspace(-0.3, 0.3, 31)])
+    assert safety.limit(0.1, 0.0, wall, BODY)[2] == 1.0
+    assert safety.limit(0.1, 0.0, wall, BODY, actual=(0.0, 0.0))[2] == 1.0  # standing still: same as before
+    assert safety.limit(0.1, 0.0, wall, BODY, actual=(0.3, 0.0))[2] < 1.0
+
+
 def test_clearance_to_cabinet_is_about_10cm():
     assert 0.08 < safety.clearance(docked_points(), BODY) < 0.12

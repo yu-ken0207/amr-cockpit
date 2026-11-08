@@ -113,3 +113,18 @@ def test_built_in_mounting_matches_the_robot_and_covers_a_failed_read():
     r.stub = Offline()
     r._read_mounting()
     assert r.cameras == kachaka.KachakaAdapter.cameras and r.lidar == kachaka.KachakaAdapter.lidar
+
+
+def test_velocity_uses_the_measured_scale():
+    # 2026-11-08: SetRobotVelocity's 1.0 is about 0.44 m/s and 1.73 rad/s in the open.
+    sent = []
+
+    class Stub:
+        def SetRobotVelocity(self, req, timeout):  # noqa: N802
+            sent.append((round(req.linear, 3), round(req.angular, 3)))
+            return pb2.SetRobotVelocityResponse(result=pb2.Result(success=True))
+
+    r = bare()
+    r.stub = Stub()
+    r.set_velocity(0.22, 0.865)
+    assert sent == [(0.5, 0.5)]

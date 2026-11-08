@@ -219,7 +219,7 @@ class Teleop:
 
     def _tick(self) -> None:
         now = time.time()
-        _, odom = self.robot.get("odom")
+        odom_t, odom = self.robot.get("odom")
         _, status = self.robot.get("status")
         scan_t, pts = self.robot.get("scan")
         _, pose = self.robot.get("pose")
@@ -281,12 +281,13 @@ class Teleop:
             parts = [dock, self.memory.blind_points(odom["pose"]) if (self.memory and odom) else np.empty((0, 2))]
             if pts is not None:
                 parts.append(pts)
-            v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body)
+            actual = (odom["v"], odom["w"]) if odom and now - odom_t < 0.5 else None
+            v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body, actual)
             zone_scale = 1.0
             if zones and pose is not None:
                 zpts = zone_ops.boundary_points(zones, pose)
                 if len(zpts):
-                    v, w, zone_scale = safety.limit(v, w, zpts, self.body)
+                    v, w, zone_scale = safety.limit(v, w, zpts, self.body, actual)
                     scale *= zone_scale
                 if not note and zone_ops.containing(zones, pose[0], pose[1]):
                     note = Note(code="zone_inside")

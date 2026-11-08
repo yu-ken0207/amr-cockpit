@@ -15,6 +15,9 @@ from .geometry import rect_perimeter, to_robot, to_world
 
 MARGIN = 0.05  # keep at least 5 cm from obstacles
 HORIZON, DT = 1.0, 0.1  # look 1 s ahead in 0.1 s steps
+# How long the robot keeps its current motion before a new command takes over. A Kachaka starts moving
+# 0.33 s after a command and stops 0.45 s after a zero one (2026-11-08).
+LAG = 0.4
 SCALES = (1.0, 0.75, 0.5, 0.3, 0.15)
 NEAR = 1.5  # only points within 1.5 m matter
 
@@ -99,23 +102,31 @@ def penetration(pts: np.ndarray, body: Body, margin: float = MARGIN) -> np.ndarr
     ])
 
 
-def _collides(v: float, w: float, pts: np.ndarray, body: Body, start_pen: np.ndarray) -> bool:
+def _advance(x: float, y: float, th: float, v: float, w: float, dt: float) -> tuple[float, float, float]:
+    """Pose after driving at (v, w) for dt along an exact arc."""
+    if abs(w) > 1e-6:
+        return x + v / w * (math.sin(th + w * dt) - math.sin(th)), y - v / w * (math.cos(th + w * dt) - math.cos(th)), th + w * dt
+    return x + v * dt * math.cos(th), y + v * dt * math.sin(th), th
+
+
+def _collides(v: float, w: float, pts: np.ndarray, body: Body, start_pen: np.ndarray,
+              actual: tuple[float, float] | None) -> bool:
     # Points already too close are fine as long as they do not get deeper, so the robot can back away.
     allowed = np.maximum(start_pen, 0) + 1e-3
-    for k in range(1, int(HORIZON / DT) + 1):
-        t = k * DT
-        th = w * t
-        if abs(w) > 1e-6:
-            x, y = v / w * math.sin(th), v / w * (1 - math.cos(th))
-        else:
-            x, y = v * t, 0.0
-        if np.any(penetration(to_robot(pts, x, y, th), body) > allowed):
-            return True
+    phases = ([(actual, LAG)] if actual else []) + [((v, w), HORIZON)]
+    x = y = th = 0.0
+    for (pv, pw), duration in phases:
+        for _ in range(round(duration / DT)):
+            x, y, th = _advance(x, y, th, pv, pw, DT)
+            if np.any(penetration(to_robot(pts, x, y, th), body) > allowed):
+                return True
     return False
 
 
-def limit(v: float, w: float, pts: np.ndarray, body: Body) -> tuple[float, float, float]:
-    """Safe (v, w, scale); scale 0 means stopped."""
+def limit(v: float, w: float, pts: np.ndarray, body: Body,
+          actual: tuple[float, float] | None = None) -> tuple[float, float, float]:
+    """Safe (v, w, scale); scale 0 means stopped. `actual` is how the robot moves right now (odometry): it
+    keeps that motion for LAG seconds before (v, w) takes over, which matters when it runs faster than asked."""
     if v == 0 and w == 0:
         return 0.0, 0.0, 1.0
     pts = pts[np.hypot(pts[:, 0], pts[:, 1]) < NEAR]
@@ -123,7 +134,7 @@ def limit(v: float, w: float, pts: np.ndarray, body: Body) -> tuple[float, float
         return v, w, 1.0
     start_pen = penetration(pts, body)
     for s in SCALES:
-        if not _collides(s * v, s * w, pts, body, start_pen):
+        if not _collides(s * v, s * w, pts, body, start_pen, actual):
             return s * v, s * w, s
     return 0.0, 0.0, 0.0
 

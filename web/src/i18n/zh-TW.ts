@@ -194,4 +194,6 @@ export const zhTWNotes: Record<NoteCode, string> = {
   not_owner: "先取得控制權",
   estop_active: "緊急停止中,解除前不會動",
   route_failed: "路線第 {leg}/{legs} 段被機器人拒絕,已經停下",
+  route_blocked: "路線第 {leg}/{legs} 段機器人過不去（錯誤 {codes}），已經停下",
+  route_stuck: "路線第 {leg}/{legs} 段機器人 30 秒都沒有更接近，已經停下",
 };

@@ -223,6 +223,8 @@ export interface Note {
     | "not_supported"
     | "not_owner"
     | "route_failed"
+    | "route_blocked"
+    | "route_stuck"
     | "estop_active";
   params: {
     [k: string]: number | string;

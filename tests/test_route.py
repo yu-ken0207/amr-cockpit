@@ -2,17 +2,61 @@
 import math
 import time
 
+from amr_cockpit import route_runner
+from amr_cockpit.adapters.base import CommandResult
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.protocol import Zone
 from amr_cockpit.route_runner import RouteRunner, legs
 
+ZONE = Zone(id="z", x1=0.5, y1=0.5, x2=1.5, y2=1.5)
 
-def test_legs_face_the_next_corner_and_merge_close_ones():
-    steps = legs([(0, 0), (1, 0), (1.1, 0.05), (1, 2)], final_yaw=None)
-    assert [(round(x, 2), round(y, 2)) for x, y, _ in steps] == [(1, 0), (1, 2)]
-    assert math.isclose(steps[0][2], math.pi / 2)  # facing the next corner
-    assert math.isclose(steps[-1][2], math.pi / 2)  # keeps the direction of the last leg
+
+def test_without_zones_in_the_way_the_robot_plans_the_whole_way():
+    # 2026-11-08: forcing a Kachaka through every corner of the cockpit's plan sent it into a blocked gap.
+    far = Zone(id="far", x1=3, y1=3, x2=4, y2=4)
+    steps = legs([(0, 0), (1, 0), (1.1, 0.05), (1, 2)], final_yaw=None, zones=[far], room=0.27)
+    assert [(round(x, 2), round(y, 2)) for x, y, _ in steps] == [(1, 2)]
+    assert math.isclose(steps[0][2], math.atan2(2, 1))  # the direction it came from
     assert math.isclose(legs([(0, 0), (2, 0)], final_yaw=1.0)[-1][2], 1.0)
+
+
+def test_corners_that_steer_around_a_zone_stay_and_close_ones_merge():
+    steps = legs([(0, 0), (0, 2), (0.1, 2.05), (2, 2)], final_yaw=None, zones=[ZONE], room=0.27)
+    assert [(round(x, 2), round(y, 2)) for x, y, _ in steps] == [(0, 2), (2, 2)]
+    assert math.isclose(steps[0][2], 0.0)  # facing the next corner
+
+
+def _stuck_robot(fake, errors=()):
+    r = fake(command="move_to_pose_command", pose=(0.0, 0.0, 0.0))
+    r.data["status"]["errors"] = [{"code": c, "texts": {}} for c in errors]
+    r.move_to_pose = lambda x, y, yaw: CommandResult(ok=True)
+    return r
+
+
+def _wait(runner):
+    deadline = time.time() + 5
+    while runner.progress is not None and time.time() < deadline:
+        time.sleep(0.05)
+
+
+def test_gives_up_when_the_robot_keeps_reporting_an_error(fake, monkeypatch):
+    # The same Kachaka kept trying for 50 s while reporting 22002 ("the road is too narrow").
+    monkeypatch.setattr(route_runner, "ERROR_GRACE_S", 0.3)
+    r = _stuck_robot(fake, errors=[22002])
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], None, None, "pin").ok
+    _wait(runner)
+    assert runner.alert.code == "route_blocked" and runner.alert.params["codes"] == "22002"
+    assert runner.alert.params["leg"] == 1 and r.cancelled == 1
+
+
+def test_gives_up_when_the_robot_gets_no_closer(fake, monkeypatch):
+    monkeypatch.setattr(route_runner, "STUCK_S", 0.4)
+    r = _stuck_robot(fake)
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], None, None, "pin").ok
+    _wait(runner)
+    assert runner.alert.code == "route_stuck" and r.cancelled == 1
 
 
 def test_goal_in_a_zone_is_refused():
@@ -30,7 +74,9 @@ def test_drives_a_route_with_the_simulated_robot():
         while robot.goal is not None and time.time() < deadline:
             time.sleep(0.05)
         x, y, _ = robot.pose
-        runner = RouteRunner(robot, lambda: [])
+        # a zone on the straight line keeps the corner, so the robot drives two legs
+        zone = Zone(id="z", x1=x + 0.4, y1=y + 0.6, x2=x + 0.6, y2=y + 0.9)
+        runner = RouteRunner(robot, lambda: [zone])
         assert runner.start([(x, y), (x + 1.0, y), (x + 1.0, y + 1.5)], None, None, "test").ok
         assert runner.progress.legs == 2
         deadline = time.time() + 40

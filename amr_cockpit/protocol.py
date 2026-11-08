@@ -35,7 +35,8 @@ NoteCode = Literal[
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
-    "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "estop_active",
+    "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
+    "estop_active",
 ]
 
 

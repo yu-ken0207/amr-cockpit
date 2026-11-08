@@ -39,3 +39,18 @@ def test_departs_drives_and_returns_home():
         assert robot.get("status")[1]["power"] == "charging"
     finally:
         robot.cancel()
+
+
+def test_frame_age_is_known_only_when_it_makes_sense():
+    import time
+    from amr_cockpit.adapters.base import StreamStore
+    st = StreamStore()
+    assert st.age("front") is None
+    now = time.time()
+    for k in range(5):
+        st.put("front", b"jpg", taken=now - 0.11)
+    assert abs(st.age("front") - 0.11) < 0.02
+    st.put("back", b"jpg", taken=now + 3)  # the robot's clock is ahead: not a real age
+    assert st.age("back") is None
+    st.put("scan", [1, 2])  # nothing says when it was taken
+    assert st.age("scan") is None

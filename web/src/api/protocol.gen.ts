@@ -132,6 +132,9 @@ export interface StateMsg {
   fps: {
     [k: string]: number;
   };
+  frame_ms: {
+    [k: string]: number;
+  };
   link_errors: {
     [k: string]: string;
   };

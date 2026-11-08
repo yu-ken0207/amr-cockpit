@@ -142,7 +142,7 @@ class MockAdapter(RobotAdapter):
                 c, s = math.cos(yaw), math.sin(yaw)
                 jpg = self.world.render(x + c * cam.x - s * cam.y, y + s * cam.x + c * cam.y, yaw + cam.yaw,
                                         cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV)
-                self.store.put(cam.id, jpg)
+                self.store.put(cam.id, jpg, taken=t0)
             time.sleep(max(0.02, 0.125 - (time.time() - t0)))
 
     # ---------- manual control ----------

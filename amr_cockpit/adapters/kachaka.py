@@ -93,21 +93,22 @@ class KachakaAdapter(RobotAdapter):
         except (grpc.RpcError, ValueError, KeyError):
             pass  # codes only
         s = self.stub
-        streams = [
-            ("front", s.GetFrontCameraRosCompressedImage, lambda r: r.image.data, None),
-            ("back", s.GetBackCameraRosCompressedImage, lambda r: r.image.data, "back"),
-            ("scan", s.GetRosLaserScan, self._on_scan, None),
-            ("odom", s.GetRosOdometry, self._on_odom, None),
-            ("detection", s.GetObjectDetection, self._on_detection, None),
-            ("tof", s.GetTofCameraRosImage, self._on_tof, "tof"),
-            ("pose", s.GetRobotPose, lambda r: (r.pose.x, r.pose.y, r.pose.theta), None),
+        image, taken = (lambda r: r.image.data), (lambda r: r.image.header.stamp_nsec / 1e9)
+        streams = [  # name, call, what to keep, who must be watching, when the source took it
+            ("front", s.GetFrontCameraRosCompressedImage, image, None, taken),
+            ("back", s.GetBackCameraRosCompressedImage, image, "back", taken),
+            ("scan", s.GetRosLaserScan, self._on_scan, None, None),
+            ("odom", s.GetRosOdometry, self._on_odom, None, None),
+            ("detection", s.GetObjectDetection, self._on_detection, None, None),
+            ("tof", s.GetTofCameraRosImage, self._on_tof, "tof", None),
+            ("pose", s.GetRobotPose, lambda r: (r.pose.x, r.pose.y, r.pose.theta), None, None),
         ]
-        for name, rpc, pick, gate in streams:
-            threading.Thread(target=self._stream, args=(name, rpc, pick, gate), daemon=True, name=name).start()
+        for name, rpc, pick, gate, stamp in streams:
+            threading.Thread(target=self._stream, args=(name, rpc, pick, gate, stamp), daemon=True, name=name).start()
         threading.Thread(target=self._poll_status, daemon=True, name="status").start()
         threading.Thread(target=self._keep_laser_on, daemon=True, name="laser").start()
 
-    def _stream(self, name, rpc, pick, gate) -> None:
+    def _stream(self, name, rpc, pick, gate, stamp) -> None:
         cursor = 0
         while True:
             if gate and self.store.viewers[gate] <= 0:
@@ -123,7 +124,7 @@ class KachakaAdapter(RobotAdapter):
             cursor = resp.metadata.cursor
             value = pick(resp)
             if value is not None:
-                self.store.put(name, value)
+                self.store.put(name, value, taken=stamp(resp) if stamp else None)
 
     def _on_scan(self, r):
         s = r.scan

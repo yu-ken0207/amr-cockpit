@@ -1451,6 +1451,13 @@
           "title": "Fps",
           "type": "object"
         },
+        "frame_ms": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Frame Ms",
+          "type": "object"
+        },
         "link_errors": {
           "additionalProperties": {
             "type": "string"
@@ -1544,6 +1551,7 @@
         "odom",
         "detection",
         "fps",
+        "frame_ms",
         "link_errors",
         "pose",
         "map_id",

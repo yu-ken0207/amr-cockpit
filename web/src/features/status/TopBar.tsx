@@ -27,8 +27,13 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const hasLights = hasFrontLight || hasBackLight;
   const hasBattery = useFeature("battery");
   const owner = state?.teleop.owner;
-  const fps = state && hello ? (state.fps[hello.robot.capabilities.cameras[0]?.id ?? ""] ?? 0) : 0;
-  const slowNet = (rtt != null && rtt > 200) || (connected && !!hello?.robot.capabilities.cameras.length && fps < 5);
+  const camId = hello?.robot.capabilities.cameras[0]?.id ?? "";
+  const fps = state && hello ? (state.fps[camId] ?? 0) : 0;
+  // Video delay: how old frames are when they reach the server, plus the way here; the decode is not included.
+  const age = state?.frame_ms[camId];
+  const delay = age == null || rtt == null ? null : Math.round((age + rtt / 2) / 10) * 10;
+  const slowNet = (delay != null && delay > 300) || (rtt != null && rtt > 200) ||
+    (connected && !!hello?.robot.capabilities.cameras.length && fps < 5);
   const battery = state?.status?.battery;
   const lightsOn = !!(state?.lights.front || state?.lights.back);
   const toggle = (p: Exclude<PanelName, null>) => setPanel(panel === p ? null : p);
@@ -63,8 +68,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         </button>
       </div>
       <div className={styles.group}>
-        <div className={`chip glass num ${slowNet ? styles.bad : ""}`} title={t("net.hint")}>
-          {t("net.label", { rtt: rtt == null ? "--" : `${rtt} ms`, fps })}
+        <div className={`chip glass num ${slowNet ? styles.bad : ""}`} title={t("net.hint", { rtt: rtt == null ? "--" : `${rtt} ms` })}>
+          {t("net.label", { delay: delay == null ? "--" : `${delay} ms`, fps })}
         </div>
         {hasLights && (
           <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}

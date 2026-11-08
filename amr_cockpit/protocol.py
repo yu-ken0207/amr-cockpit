@@ -189,6 +189,7 @@ class StateMsg(Model):
     odom: Odom | None
     detection: list[Detection]
     fps: dict[str, float]
+    frame_ms: dict[str, int]  # per camera: how old frames are when they reach the server (ms); missing if unknown
     link_errors: dict[str, str]
     pose: Pose | None
     map_id: str | None

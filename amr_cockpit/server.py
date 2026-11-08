@@ -122,6 +122,7 @@ class Cockpit:
             odom=P.Odom(v=round(odom["v"], 3), w=round(odom["w"], 3)) if odom else None,
             detection=[P.Detection(**d) for d in det or []],
             fps={k: round(r.fps(k), 1) for k in streams},
+            frame_ms={c.id: round(a * 1000) for c in r.cameras if (a := r.frame_age(c.id)) is not None},
             link_errors=dict(r.store.errors),
             pose=tuple(round(float(v), 3) for v in pose) if pose is not None else None,
             map_id=self.map_id,

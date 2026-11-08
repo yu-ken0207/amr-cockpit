@@ -93,18 +93,22 @@ class Intrinsics:
 
 @dataclass
 class StreamStore:
-    """Thread-safe 'latest value' store with frame-rate tracking."""
+    """Thread-safe 'latest value' store with frame-rate tracking, and how old frames are when they arrive."""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _latest: dict = field(default_factory=dict, repr=False)
     _times: dict = field(default_factory=dict, repr=False)
+    _ages: dict = field(default_factory=dict, repr=False)
     errors: dict = field(default_factory=dict)
     viewers: Counter = field(default_factory=Counter)
 
-    def put(self, name: str, value) -> None:
+    def put(self, name: str, value, taken: float | None = None) -> None:
+        """`taken`: when the source captured it (unix seconds), if known."""
         now = time.time()
         with self._lock:
             self._latest[name] = (now, value)
             self._times.setdefault(name, deque(maxlen=20)).append(now)
+            if taken is not None:
+                self._ages.setdefault(name, deque(maxlen=20)).append(now - taken)
             self.errors.pop(name, None)
 
     def get(self, name: str) -> tuple[float, object]:
@@ -117,6 +121,16 @@ class StreamStore:
             if not ts or len(ts) < 2 or time.time() - ts[-1] > 2:
                 return 0.0
             return (len(ts) - 1) / (ts[-1] - ts[0])
+
+    def age(self, name: str) -> float | None:
+        """How old recent frames were when they arrived (s, median), or None when unknown. Clocks that disagree
+        show up as negative or very large ages: those count as unknown rather than as a wrong number."""
+        with self._lock:
+            ts, ages = self._times.get(name), self._ages.get(name)
+            if not ts or not ages or time.time() - ts[-1] > 2:
+                return None
+            mid = sorted(ages)[len(ages) // 2]
+        return mid if 0 <= mid <= 5 else None
 
     def set_error(self, name: str, text: str) -> None:
         with self._lock:
@@ -148,6 +162,9 @@ class RobotAdapter(ABC):
 
     def fps(self, name: str) -> float:
         return self.store.fps(name)
+
+    def frame_age(self, name: str) -> float | None:
+        return self.store.age(name)
 
     @abstractmethod
     def start(self) -> None:

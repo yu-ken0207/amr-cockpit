@@ -291,3 +291,34 @@ def test_navigation_out_of_a_zone_is_allowed(fake):
     r.data["pose"] = (0.9, 0.0, 0.0)
     t._tick()
     assert r.cancelled == 0
+
+
+# ---------- emergency stop ----------
+
+def test_emergency_stop_latches_until_released(fake):
+    r = fake()
+    t = drive(r, {"up": True})
+    assert r.sent[-1][0] > 0
+    t.emergency_stop("viewer")
+    assert r.released == 1 and t.state().sent == (0.0, 0.0)
+    sent_before = len(r.sent)
+    for _ in range(5):
+        t.set_keys("me", {"up": True})
+        t._tick()
+    assert len(r.sent) == sent_before and t.note.code == "estop_active"  # keys do nothing while stopped
+    t.release_estop()
+    assert t.note is None
+    for _ in range(5):
+        t.set_keys("me", {"up": True})
+        t._tick()
+    assert r.sent[-1][0] > 0
+
+
+def test_emergency_stop_cancels_commands_the_robot_starts(fake):
+    r = fake()
+    t = teleop.Teleop(r)
+    t.emergency_stop("viewer")
+    r.data["status"]["command"] = "return_home_command"  # e.g. the robot's own auto homing
+    t._tick()
+    t._tick()
+    assert r.cancelled == 1

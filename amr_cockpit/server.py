@@ -28,6 +28,7 @@ from .teleop import Teleop
 from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
+MOTION = {"depart", "home", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"}
 STATE_HZ = 10
 
 
@@ -122,6 +123,7 @@ class Cockpit:
             lights=self.lights,
             route=self.route.progress,
             route_alert=self.route.alert,
+            estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
         )
 
     # ---------- commands ----------
@@ -143,7 +145,13 @@ class Cockpit:
         """Run one client message. Returns a result to send back, if any. Runs in a worker thread."""
         r, t = self.robot, self.teleop
         kind = msg.t
-        if kind == "take":
+        if kind == "estop":
+            self.emergency_stop(me)
+        elif kind == "estop_release":
+            if t.estop is not None:
+                _log(f"emergency stop released by {me}")
+            t.release_estop()
+        elif kind == "take":
             t.take(me)
         elif kind == "drop":
             t.drop(me)
@@ -162,6 +170,8 @@ class Cockpit:
         elif kind == "cancel_retrace":
             t.cancel_retrace(me)
         elif kind == "retrace":
+            if t.estop is not None:
+                return self._fail("retrace", note="estop_active")
             ok, reason = t.start_retrace(me)
             return P.ResultMsg(what="retrace", ok=ok, error=None if ok else P.CommandError(note=reason))
         else:
@@ -171,8 +181,22 @@ class Cockpit:
                 return self._fail(_what(kind), note="not_supported")
         return None
 
+    def emergency_stop(self, me: str) -> None:
+        """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
+        _log(f"EMERGENCY STOP by {me}")
+        self.route.cancel()
+        self.teleop.emergency_stop(me)
+        try:
+            self.robot.cancel()
+        except NotSupported:
+            pass
+        except Exception as e:  # noqa: BLE001  the latch holds; the control loop keeps cancelling
+            _log(f"cancel during emergency stop failed: {type(e).__name__}")
+
     def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
         r, t, kind = self.robot, self.teleop, msg.t
+        if t.estop is not None and kind in MOTION:
+            return self._fail(kind, note="estop_active")
         if kind == "volume":
             r.set_volume(msg.v)
             return None

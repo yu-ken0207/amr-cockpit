@@ -13,13 +13,15 @@ function notify(title: string, body: string) {
 export function Alerts() {
   const { t, note, pick } = useI18n();
   const { state } = useRobot();
-  const seen = useRef({ errors: "", autohome: "", zone: false, route: false });
+  const seen = useRef({ errors: "", autohome: "", zone: false, route: false, estop: false });
   const s = state?.status;
   const errors = s?.errors ?? [];
   const errKey = errors.map((e) => e.code).join(",");
   const auto = state?.autohome;
   const zoneAlert = state?.teleop.zone_alert ?? null;
   const routeAlert = state?.route_alert ?? null;
+  const estopBy = state?.estop?.by ?? null;
+  const { hello } = useRobot();
 
   useEffect(() => {
     const prev = seen.current;
@@ -27,8 +29,9 @@ export function Alerts() {
     if (auto?.state === "sent" && prev.autohome !== "sent") notify(t("notify.autohome"), "");
     if (zoneAlert && !prev.zone) notify(t("notify.zone"), "");
     if (routeAlert && !prev.route) notify(t("alert.route"), note(routeAlert));
-    seen.current = { errors: errKey, autohome: auto?.state ?? "", zone: !!zoneAlert, route: !!routeAlert };
-  }, [errKey, auto?.state, zoneAlert, routeAlert, errors, pick, note, t]);
+    if (estopBy && !prev.estop && estopBy !== hello?.you) notify(t("notify.estop"), t("estop.hint"));
+    seen.current = { errors: errKey, autohome: auto?.state ?? "", zone: !!zoneAlert, route: !!routeAlert, estop: !!estopBy };
+  }, [errKey, auto?.state, zoneAlert, routeAlert, estopBy, hello?.you, errors, pick, note, t]);
 
   if (!state) return null;
   const items: { tone: "bad" | "warn"; title: string; text: string }[] = [];

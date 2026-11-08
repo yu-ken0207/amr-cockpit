@@ -46,6 +46,8 @@ class AutoHomeWatch:
             self.state = AutoHome(state="waiting", reason="idle_wait", seconds=int(self.idle_sec - quiet),
                                   threshold=self.threshold)
             return
+        if self.teleop.estop is not None:
+            return  # someone stopped the robot on purpose
         try:
             self.teleop.hand_over()
             ok = self.robot.return_home().ok

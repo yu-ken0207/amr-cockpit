@@ -52,6 +52,11 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           <span className={`${styles.dot} ${connected ? styles.ok : ""}`} />
           {hello?.robot.name ?? t("app.title")} <span className="dim">{connected ? mode : t("link.lost")}</span>
         </div>
+        {connected && !state?.estop && (
+          <button className={`chip ${styles.estopButton}`} title={t("estop.buttonHint")} onClick={() => link.send({ t: "estop" })}>
+            {t("estop.button")}
+          </button>
+        )}
         <button className={`chip glass ${isOwner ? "on" : ""}`} disabled={!!owner && !isOwner} title={t("owner.hint")}
           onClick={() => link.send({ t: isOwner ? "drop" : "take" })}>
           {t(isOwner ? "owner.you" : owner ? "owner.other" : "owner.take")}

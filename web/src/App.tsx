@@ -11,6 +11,7 @@ import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
 import { Alerts } from "./features/status/Alerts";
+import { EStopBanner } from "./features/status/EStopBanner";
 import { TopBar, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { TofCard } from "./features/tof/TofCard";
@@ -106,6 +107,7 @@ function Cockpit() {
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} />
+      <EStopBanner />
       <div className={styles.leftStack}>
         <NavBanner />
         <Alerts />

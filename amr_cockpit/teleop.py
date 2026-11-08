@@ -79,6 +79,8 @@ class Teleop:
         self.nav_cmd = None
         self.nav_exempt: set[str] = set()  # zones the robot was inside when its command started
         self.zone_alert, self.zone_alert_at = None, 0.0
+        self.estop: dict | None = None  # {"by": client id, "since": unix time}
+        self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
 
     # ---------- called by the server ----------
     def take(self, client: str) -> bool:
@@ -132,6 +134,26 @@ class Teleop:
             _log(f"dock recorded at odom x={odom['pose'][0]:.3f} y={odom['pose'][1]:.3f}")
         self.manual_active = True
         return self.robot.depart_dock()
+
+    def emergency_stop(self, client: str) -> None:
+        """Stop everything and latch: no motion until release_estop(). Anyone may call it."""
+        with self.lock:
+            if self.estop is None:
+                self.estop = {"by": client, "since": time.time()}
+            self.keys = dict.fromkeys(KEYS, False)
+            self.retracing = None
+            self.cmd = self.sent = (0.0, 0.0)
+        self.manual_active = False
+        try:
+            self.robot.release()
+        except Exception as e:  # noqa: BLE001  the latch already holds; the server also cancels
+            _log(f"release during emergency stop failed: {type(e).__name__}")
+
+    def release_estop(self) -> None:
+        with self.lock:
+            self.estop = None
+            self.estop_cancelled = None
+            self.note = None
 
     def hand_over(self, client: str | None = None) -> bool:
         """Before a robot command (navigation, return home): stop manual control.
@@ -214,7 +236,13 @@ class Teleop:
             if self.robot.dock is not None:
                 self.retrace_ready, self.retrace_reason = retrace.ready(self.dock_pose, odom["pose"] if odom else None)
             retracing = self.retracing
+            estop = self.estop
+        if estop is not None:
+            self._hold_still(status)
+            return
         if owner is None:
+            with self.lock:
+                self.note = None  # notes are for whoever drives
             return
         if retracing is not None:
             self._tick_retrace(now, odom, status, keys, scan_t, pts)
@@ -271,6 +299,19 @@ class Teleop:
             self.manual_active = True
         with self.lock:
             self.cmd, self.sent, self.scale, self.note = (cv, cw), (v, w), scale, note
+
+    def _hold_still(self, status) -> None:
+        """During an emergency stop: send nothing, and cancel any command the robot starts on its own."""
+        cmd = status["command"] if status else None
+        if cmd and self.estop_cancelled != cmd:
+            self.estop_cancelled = cmd
+            try:
+                self.robot.cancel()
+            except Exception as e:  # noqa: BLE001
+                _log(f"cancel during emergency stop failed: {type(e).__name__}")
+        with self.lock:
+            self.cmd = self.sent = (0.0, 0.0)
+            self.scale, self.note = 1.0, Note(code="estop_active")
 
     def _watch_navigation(self, status, pose, zones: list[Zone], now: float) -> None:
         """Cancel the robot's own command when its body touches a keep-out zone."""

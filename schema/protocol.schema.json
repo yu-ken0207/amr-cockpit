@@ -358,6 +358,57 @@
       "title": "DropMsg",
       "type": "object"
     },
+    "EStop": {
+      "additionalProperties": false,
+      "description": "Emergency stop, latched: nothing moves until someone releases it.",
+      "properties": {
+        "by": {
+          "title": "By",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        }
+      },
+      "required": [
+        "by",
+        "since"
+      ],
+      "title": "EStop",
+      "type": "object"
+    },
+    "EStopMsg": {
+      "additionalProperties": false,
+      "description": "Anyone may press it, also without control.",
+      "properties": {
+        "t": {
+          "const": "estop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "EStopMsg",
+      "type": "object"
+    },
+    "EStopReleaseMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "estop_release",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "EStopReleaseMsg",
+      "type": "object"
+    },
     "Footprint": {
       "additionalProperties": false,
       "description": "Body outline in base_link (x forward, y left), meters.",
@@ -822,7 +873,8 @@
             "goal_in_zone",
             "not_supported",
             "not_owner",
-            "route_failed"
+            "route_failed",
+            "estop_active"
           ],
           "title": "Code",
           "type": "string"
@@ -1448,6 +1500,16 @@
               "type": "null"
             }
           ]
+        },
+        "estop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EStop"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1467,7 +1529,8 @@
         "autohome",
         "lights",
         "route",
-        "route_alert"
+        "route_alert",
+        "estop"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -1843,6 +1906,8 @@
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
           "depart": "#/$defs/DepartMsg",
           "drop": "#/$defs/DropMsg",
+          "estop": "#/$defs/EStopMsg",
+          "estop_release": "#/$defs/EStopReleaseMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
           "goto_route": "#/$defs/GotoRouteMsg",
@@ -1863,6 +1928,12 @@
         "propertyName": "t"
       },
       "oneOf": [
+        {
+          "$ref": "#/$defs/EStopMsg"
+        },
+        {
+          "$ref": "#/$defs/EStopReleaseMsg"
+        },
         {
           "$ref": "#/$defs/TakeMsg"
         },

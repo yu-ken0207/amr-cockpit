@@ -7,6 +7,8 @@ export interface Protocol {
   protocol_version: 1;
   server: HelloMsg | StateMsg | ResultMsg | PongMsg;
   client:
+    | EStopMsg
+    | EStopReleaseMsg
     | TakeMsg
     | DropMsg
     | PingMsg
@@ -132,6 +134,7 @@ export interface StateMsg {
   lights: Lights;
   route: RouteProgress | null;
   route_alert: Note | null;
+  estop: EStop | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -211,7 +214,8 @@ export interface Note {
     | "goal_in_zone"
     | "not_supported"
     | "not_owner"
-    | "route_failed";
+    | "route_failed"
+    | "estop_active";
   params: {
     [k: string]: number | string;
   };
@@ -283,6 +287,16 @@ export interface RouteProgress {
   corners: [number, number][];
 }
 /**
+ * Emergency stop, latched: nothing moves until someone releases it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EStop".
+ */
+export interface EStop {
+  by: string;
+  since: number;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
@@ -325,6 +339,22 @@ export interface CommandError {
 export interface PongMsg {
   t: "pong";
   ts: number;
+}
+/**
+ * Anyone may press it, also without control.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EStopMsg".
+ */
+export interface EStopMsg {
+  t: "estop";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EStopReleaseMsg".
+ */
+export interface EStopReleaseMsg {
+  t: "estop_release";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

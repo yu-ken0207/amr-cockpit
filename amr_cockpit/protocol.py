@@ -35,7 +35,7 @@ NoteCode = Literal[
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
-    "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed",
+    "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "estop_active",
 ]
 
 
@@ -159,6 +159,12 @@ class Lights(Model):
     back: int | None = None
 
 
+class EStop(Model):
+    """Emergency stop, latched: nothing moves until someone releases it."""
+    by: str  # client id of whoever pressed it
+    since: float  # unix time
+
+
 class HelloMsg(Model):
     t: Literal["hello"] = "hello"
     protocol: int
@@ -184,6 +190,7 @@ class StateMsg(Model):
     lights: Lights
     route: RouteProgress | None
     route_alert: Note | None
+    estop: EStop | None
 
 
 CommandKind = Literal[
@@ -216,6 +223,15 @@ ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg], Field(discr
 
 
 # ---------- client -> server ----------
+
+class EStopMsg(Model):
+    """Anyone may press it, also without control."""
+    t: Literal["estop"]
+
+
+class EStopReleaseMsg(Model):
+    t: Literal["estop_release"]
+
 
 class TakeMsg(Model):
     t: Literal["take"]
@@ -323,7 +339,7 @@ class LightsMsg(Model):
 
 
 ClientMsg = Annotated[Union[
-    TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
+    EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, GotoRouteMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg,
 ], Field(discriminator="t")]

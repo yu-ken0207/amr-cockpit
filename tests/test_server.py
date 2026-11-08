@@ -73,3 +73,27 @@ def test_cross_site_websocket_is_refused(tmp_path):
     with pytest.raises(WebSocketDisconnect):
         with c.websocket_connect("/ws", headers={"origin": "http://evil.example"}) as ws:
             ws.receive_text()
+
+
+def test_anyone_can_stop_and_motion_waits_for_release(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    with c.websocket_connect("/ws") as owner, c.websocket_connect("/ws") as viewer:
+        owner.receive_text()
+        viewer.receive_text()
+        owner.send_text(json.dumps({"t": "take"}))
+        viewer.send_text(json.dumps({"t": "estop"}))  # no control needed
+
+        def until(ws, pred):
+            while True:
+                m = json.loads(ws.receive_text())
+                if pred(m):
+                    return m
+
+        state = until(owner, lambda m: m["t"] == "state" and m["estop"] is not None)
+        assert state["estop"]["by"] != state["teleop"]["owner"]
+        owner.send_text(json.dumps({"t": "goto", "id": "desk"}))
+        res = until(owner, lambda m: m["t"] == "result")
+        assert not res["ok"] and res["error"]["note"]["code"] == "estop_active"
+        viewer.send_text(json.dumps({"t": "estop_release"}))
+        until(owner, lambda m: m["t"] == "state" and m["estop"] is None)

@@ -95,7 +95,13 @@ export function useDriveKeys(enabled: boolean): DriveControls {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea")) return;
       const key = e.key.toLowerCase();
-      if (e.code === "Space") { e.preventDefault(); setBraking(true); stopAll(); return; }
+      if (e.code === "Space") {
+        e.preventDefault();
+        setBraking(true);
+        if (link.isOwner) stopAll();
+        else if (!link.snapshot.state?.estop) { link.send({ t: "estop" }); toast(t("estop.pressed"), true); }
+        return;
+      }
       if (key === "shift") { setSlow((s) => { if (!s) sendSpeed(prefs, true); return true; }); return; }
       const k = KEYMAP[key];
       if (!k) return;

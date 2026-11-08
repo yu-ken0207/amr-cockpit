@@ -8,6 +8,21 @@
 .ok { background: var(--go); box-shadow: 0 0 8px var(--go); }
 .bad { color: var(--warn); }
 .lang { appearance: none; cursor: pointer; color: var(--ink); }
+.estopButton {
+  background: var(--stop); color: #fff; border: 2px solid rgba(255, 255, 255, .85);
+  font-weight: 800; letter-spacing: .02em; box-shadow: 0 4px 18px rgba(255, 69, 58, .45);
+}
+.estopBanner {
+  position: absolute; z-index: 8; top: 64px; left: 50%; transform: translateX(-50%);
+  width: min(560px, 92vw); display: flex; align-items: center; gap: 14px;
+  padding: 12px 14px 12px 18px; border-radius: 16px;
+  background: rgba(150, 20, 16, .88); border: 1px solid rgba(255, 120, 110, .7);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .45);
+}
+.estopText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.estopText b { font-size: 16px; font-weight: 800; }
+.estopText span { font-size: 13px; color: rgba(255, 255, 255, .85); }
 .lang option { color: #000; }
 .battShell { width: 26px; height: 12px; border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 1px; position: relative; }
 .battShell::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: var(--ink-2); border-radius: 0 1px 1px 0; }

@@ -225,7 +225,7 @@ class Teleop:
         target_w = (max_w if keys["left"] else 0.0) - (max_w if keys["right"] else 0.0)
         note = None
         moving = bool(target_v or target_w)
-        if status and status["command"]:
+        if status and status["command"] and moving:
             target_v = target_w = 0.0
             note = Note(code="command_running", params={"command": status["command"]})
         elif status and status["errors"] and moving:

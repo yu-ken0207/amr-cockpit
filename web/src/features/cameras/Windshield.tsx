@@ -102,6 +102,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
         zones: zonesInRobotFrame(zs, pose),
         route: routeInRobotFrame(route, pose),
         pin: pin && pose ? toRobotFrame(pose, pin) : null,
+        scan: s.scan,
         hidden: occluder(s.scan, main),
         reverseLimit: caps.rear_blind_spot ? s.teleop.reverse_budget : null,
         detection: s.detection, labels, font,

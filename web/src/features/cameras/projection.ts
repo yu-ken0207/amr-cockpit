@@ -18,10 +18,11 @@ function axes(cam: CameraSpec): [Vec3, Vec3, Vec3] {
   ];
 }
 
-/** A floor point in base_link (m) to camera image pixels, with plumb_bob distortion; null if not visible. */
-export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number): Px | null {
+/** A point in base_link (m; z above the floor, 0 by default) to camera image pixels, with plumb_bob distortion;
+ *  null if not visible. */
+export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number, z = 0): Px | null {
   const [fwd, left, up] = axes(cam);
-  const d: Vec3 = [x - cam.x, y - cam.y, -cam.z];
+  const d: Vec3 = [x - cam.x, y - cam.y, z - cam.z];
   const Z = dot(d, fwd);
   if (Z < 0.12) return null;
   const xn = -dot(d, left) / Z, yn = -dot(d, up) / Z, r2 = xn * xn + yn * yn;
@@ -144,17 +145,36 @@ export function bodyEdges(fp: Footprint, [x, y, th]: PathPoint, reversing: boole
 }
 
 /**
- * Curvature shown on screen. Turning in place has no path, so the drawn curve uses at least
- * MIN_SHOWN_SPEED: the lines bend toward the turn instead of curling into a knot.
+ * The path to draw for (v, w). Tight turns are drawn with at least `minRadius`, so the lines show which way the
+ * robot is turning instead of curling up: a low camera cannot see a tight path anyway.
  */
-export const MIN_SHOWN_SPEED = 0.15;
-export function shownSpeed(v: number, reversing: boolean): number {
-  const mag = Math.max(Math.abs(v), MIN_SHOWN_SPEED);
-  return reversing ? -mag : mag;
+export function displayPath(v: number, w: number, length: number, maxTurn = Math.PI / 4, minRadius = 0.8): PathPoint[] {
+  const k = Math.abs(v) > 1e-3 ? w / Math.abs(v) : 0;
+  const shown = Math.sign(k) * Math.min(Math.abs(k), 1 / minRadius);
+  return pathPoints(v, shown * Math.abs(v), length).filter(([, , th]) => Math.abs(th) <= maxTurn + 1e-9);
 }
 
-/** Draw at most `base` meters, and stop once the heading has turned 90° so tight turns stay readable. */
-export function drawnLength(v: number, w: number, base: number): number {
-  const k = Math.abs(w) / Math.max(Math.abs(v), 1e-3);
-  return k > 0 ? Math.min(base, Math.PI / 2 / k) : base;
+/**
+ * How many points of `path` the robot gets through before its leading edge comes within `margin` of a lidar
+ * point or a keep-out zone: the cockpit stops it there, so the drawing ends there too.
+ */
+export function stopIndex(path: PathPoint[], fp: Footprint, reversing: boolean, scan: Px[], zones: Px[][], margin = 0.05): number {
+  const near = (q: Px, pts: Px[]) => pts.some(([x, y]) => Math.hypot(x - q[0], y - q[1]) < margin);
+  for (let i = 1; i < path.length; i++) {
+    const [l, r] = bodyEdges(fp, path[i]!, reversing);
+    for (const q of [l, r, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2] as Px]) {
+      if (near(q, scan) || zones.some((z) => inside(z, q) || near(q, z))) return i;
+    }
+  }
+  return path.length;
+}
+
+/** Point in polygon (even-odd rule). */
+export function inside(poly: Px[], [x, y]: Px): boolean {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!, [xj, yj] = poly[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
 }

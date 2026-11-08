@@ -1,7 +1,13 @@
 import type { CameraInfo, CameraSpec, Detection, Footprint } from "../../api/protocol";
-import { bodyEdges, coverTransform, drawnLength, pathPoints, project, shownSpeed, type Px } from "./projection";
+import { bodyEdges, coverTransform, displayPath, pathPoints, project, stopIndex, type PathPoint, type Px } from "./projection";
 
 const PERSON_TOO_CLOSE = 1.0;
+const LANE = 1.0; // m of straight-ahead lane drawn in front of the robot
+const PATH = 1.2; // m of predicted path
+const WARN = 0.3; // m: the red line across the lane
+const WALL_H = 0.22; // m: height of the light walls around keep-out zones
+const WALL_FADE: [number, number] = [2.2, 4.8]; // m from the camera: walls fade out between these
+const STILL_V = 0.01; // m/s: slower than this, turning counts as turning in place
 
 export interface OverlayInput {
   g: CanvasRenderingContext2D;
@@ -18,6 +24,7 @@ export interface OverlayInput {
   zones: Px[][]; // keep-out outlines in base_link, densely sampled
   route: Px[] | null; // planned route in base_link, densely sampled
   pin: Px | null; // pinned destination in base_link
+  scan: Px[]; // lidar points in base_link: the guide ends where the robot would be stopped
   hidden: (p: Px) => boolean; // floor points behind an obstacle (see occluder())
   reverseLimit: number | null; // meters that may be reversed, when the rear is blind
   detection: Detection[];
@@ -25,56 +32,97 @@ export interface OverlayInput {
   font: string;
 }
 
-/** Windshield overlay: the path the body edges will sweep, distance marks, detected objects. Nothing is
- *  painted on floor the camera cannot see. */
+/**
+ * Windshield overlay, after a car's parking camera: the straight-ahead lane in light blue with a red line
+ * 0.3 m out, orange lines for where the body will actually go, keep-out zones as red light walls, the route
+ * and pin, detected objects. Nothing is painted on floor the camera cannot see.
+ */
 export function drawOverlay(o: OverlayInput) {
-  const { g, W, H, dpr, cam, info, footprint, reversing } = o;
+  const { g, W, H, cam, info, reversing } = o;
   g.clearRect(0, 0, W, H);
   const toScreen = coverTransform(info, W, H, reversing);
-  const toPx = (p: Px) => {
-    const q = o.hidden(p) ? null : project(cam, info, p[0], p[1]);
+  const at = (p: Px, z = 0): Px | null => {
+    if (o.hidden(p)) return null;
+    const q = project(cam, info, p[0], p[1], z);
     return q && toScreen(q);
   };
-  const speed = shownSpeed(o.v, reversing);
-  const base = reversing ? Math.max(0.1, Math.min(0.4, (o.reverseLimit ?? 0.4) + 0.05)) : 1.2;
-  const dist = drawnLength(speed, o.w, base);
-  const pts = pathPoints(speed, o.w, dist);
-
+  const camDist = (p: Px) => Math.hypot(p[0] - cam.x, p[1] - cam.y);
   g.lineCap = "round";
   g.lineJoin = "round";
-  // Keep-out zones painted on the floor, like road markings
-  g.strokeStyle = "rgba(255,69,58,.9)";
-  g.lineWidth = 4 * dpr;
-  for (const outline of o.zones) {
-    g.beginPath();
-    let drawing = false;
-    for (const p of outline) {
-      const q = toPx(p);
-      if (!q) { drawing = false; continue; }
-      if (drawing) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]);
-      drawing = true;
-    }
-    g.stroke();
-  }
+  drawWalls(o, at, camDist);
+  drawRoute(o, at);
+  drawGuide(o, at, camDist);
+  drawDetections(o, toScreen);
+}
 
-  // The planned route on the floor, like augmented-reality car navigation
-  if (o.route && o.route.length > 1) {
-    g.strokeStyle = "rgba(10,132,255,.42)";
-    g.lineWidth = 14 * dpr;
-    g.beginPath();
-    let drawing = false;
-    for (const p of o.route) {
-      const q = toPx(p);
-      if (!q) { drawing = false; continue; }
-      if (drawing) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]);
-      drawing = true;
+/** A floor polyline drawn segment by segment, so it can fade with distance and break where it is hidden. */
+function stroke(g: CanvasRenderingContext2D, pts: Px[], at: (p: Px) => Px | null, color: string, width: number,
+  alpha: (p: Px) => number = () => 1) {
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  let prev: Px | null = null;
+  for (const p of pts) {
+    const q = at(p);
+    if (q && prev) {
+      g.globalAlpha = Math.max(0, Math.min(1, alpha(p)));
+      if (g.globalAlpha > 0.01) { g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(q[0], q[1]); g.stroke(); }
     }
-    g.stroke();
+    prev = q;
   }
+  g.globalAlpha = 1;
+}
+
+/** A bold line with a darker edge underneath, readable on light and dark floors. */
+function boldLine(g: CanvasRenderingContext2D, pts: Px[], at: (p: Px) => Px | null, color: string, width: number,
+  alpha: (p: Px) => number = () => 1) {
+  stroke(g, pts, at, "rgba(0,0,0,.5)", width * 1.5, alpha);
+  stroke(g, pts, at, color, width, alpha);
+}
+
+const fade = ([near, far]: [number, number], d: number) => (d <= near ? 1 : d >= far ? 0 : 1 - (d - near) / (far - near));
+
+/** Keep-out zones as translucent red walls standing on their outline, like the invisible walls in a game. */
+function drawWalls(o: OverlayInput, at: (p: Px, z?: number) => Px | null, camDist: (p: Px) => number) {
+  const { g, dpr } = o;
+  for (const outline of o.zones) {
+    for (let i = 1; i < outline.length; i++) {
+      const a = outline[i - 1]!, b = outline[i]!, f = fade(WALL_FADE, camDist(a));
+      if (f <= 0.01) continue;
+      const q = [at(a), at(b), at(b, WALL_H), at(a, WALL_H)];
+      if (q.some((p) => !p)) continue;
+      const [b0, b1, t1, t0] = q as [Px, Px, Px, Px];
+      const grad = g.createLinearGradient((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2, (t0[0] + t1[0]) / 2, (t0[1] + t1[1]) / 2);
+      grad.addColorStop(0, `rgba(255,59,48,${0.38 * f})`);
+      grad.addColorStop(1, "rgba(255,59,48,0)");
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(...b0); g.lineTo(...b1); g.lineTo(...t1); g.lineTo(...t0); g.closePath(); g.fill();
+    }
+    g.lineWidth = 1.2 * dpr;
+    for (const h of [0.08, 0.16]) { // faint scanlines on the wall
+      for (let i = 1; i < outline.length; i++) {
+        const a = outline[i - 1]!, b = outline[i]!, f = fade(WALL_FADE, camDist(a)) * (1 - h / WALL_H) * 0.55;
+        const pa = f > 0.01 ? at(a, h) : null, pb = pa && at(b, h);
+        if (!pa || !pb) continue;
+        g.strokeStyle = `rgba(255,120,110,${f})`;
+        g.beginPath(); g.moveTo(...pa); g.lineTo(...pb); g.stroke();
+      }
+    }
+    g.save();
+    g.shadowColor = "rgb(255,80,70)";
+    g.shadowBlur = 14 * dpr;
+    stroke(g, outline, at, "rgb(255,80,70)", 3 * dpr, (p) => fade(WALL_FADE, camDist(p)));
+    g.restore();
+  }
+}
+
+/** The planned route on the floor, like augmented-reality car navigation, and the pinned destination. */
+function drawRoute(o: OverlayInput, at: (p: Px) => Px | null) {
+  const { g, dpr } = o;
+  if (o.route && o.route.length > 1) stroke(g, o.route, at, "rgba(10,132,255,.42)", 14 * dpr);
   if (o.pin) {
     const ring: Px[] = [];
     for (let i = 0; i <= 32; i++) ring.push([o.pin[0] + 0.15 * Math.cos((i / 32) * 2 * Math.PI), o.pin[1] + 0.15 * Math.sin((i / 32) * 2 * Math.PI)]);
-    const pts = ring.map(toPx);
+    const pts = ring.map((p) => at(p));
     if (pts.every(Boolean)) {
       g.beginPath();
       (pts as Px[]).forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
@@ -85,38 +133,77 @@ export function drawOverlay(o: OverlayInput) {
       g.stroke();
     }
   }
+}
 
-  const moving = o.tone !== "idle";
-  const lineColor = o.tone === "blocked" ? "rgba(255,69,58,.95)" : !moving ? "rgba(255,255,255,.4)"
-    : reversing ? "rgba(255,214,10,.9)" : "rgba(10,132,255,.95)";
-  for (const side of [0, 1] as const) {
-    const line = pts.map((p) => toPx(bodyEdges(footprint, p, reversing)[side])).filter((p): p is Px => !!p);
-    if (line.length < 2) continue;
-    g.strokeStyle = lineColor;
-    g.lineWidth = 5 * dpr;
-    g.setLineDash(moving ? [] : [14 * dpr, 12 * dpr]);
-    g.beginPath();
-    line.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
-    g.stroke();
+/**
+ * The guide: a light blue lane straight ahead (behind, when reversing) that fades with distance, a red line
+ * 0.3 m out (when reversing: where reversing ends), and orange lines for where the body's edges will go at the
+ * current speed and turn. Both end where the cockpit would stop the robot. Turning in place gets an arrow.
+ */
+function drawGuide(o: OverlayInput, at: (p: Px) => Px | null, camDist: (p: Px) => number) {
+  const { g, dpr, footprint: fp, reversing } = o;
+  if (o.tone !== "idle" && Math.abs(o.v) < STILL_V && Math.abs(o.w) > 0.05) {
+    spinArrow(g, Math.sign(o.w), o.W / 2, o.H * 0.64, o.H * 0.085, dpr, o.tone === "blocked"); // above the key panel
+    return;
   }
-  g.setLineDash([]);
-
-  const marks: [number, string][] = reversing
-    ? [[0.1, "#ff453a"], [0.2, "#ffd60a"], [0.3, "#30d158"]]
-    : [[0.3, "#ff453a"], [0.6, "#ffd60a"], [1.0, "#30d158"]];
-  for (const [d, color] of marks) {
-    if (d > dist) continue;
-    const p = pts[Math.min(pts.length - 1, Math.round(d / 0.02))];
-    if (!p) continue;
-    const [l, r] = bodyEdges(footprint, p, reversing).map(toPx);
-    if (!l || !r) continue;
-    g.strokeStyle = color;
-    g.globalAlpha = moving ? 0.85 : 0.4;
-    g.lineWidth = 4 * dpr;
-    g.beginPath(); g.moveTo(...l); g.lineTo(...r); g.stroke();
-    g.globalAlpha = 1;
+  const laneLen = reversing ? Math.max(0.1, Math.min(0.4, (o.reverseLimit ?? 0.4) + 0.05)) : LANE;
+  const straight = pathPoints(reversing ? -0.1 : 0.1, 0, laneLen);
+  const lane = straight.slice(0, stopIndex(straight, fp, reversing, o.scan, o.zones));
+  const edges = (pts: PathPoint[], side: 0 | 1) => pts.map((p) => bodyEdges(fp, p, reversing)[side]);
+  const L = edges(lane, 0), R = edges(lane, 1);
+  g.fillStyle = "rgb(10,132,255)";
+  for (let i = 1; i < lane.length; i++) {
+    const quad = [L[i - 1]!, L[i]!, R[i]!, R[i - 1]!].map((p) => at(p));
+    if (quad.some((p) => !p)) continue;
+    g.globalAlpha = 0.17 * Math.pow(1 - i / straight.length, 1.2);
+    g.beginPath(); (quad as Px[]).forEach(([a, b], k) => (k ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fill();
   }
+  g.globalAlpha = 1;
+  for (const side of [L, R]) stroke(g, side, at, "rgba(255,255,255,.55)", 2 * dpr, (p) => Math.max(0, 1 - camDist(p) / 1.3));
+  const warnAt = reversing ? lane.length - 1 : Math.round(WARN / 0.02);
+  if (warnAt > 0 && warnAt < lane.length) {
+    const [l, r] = bodyEdges(fp, lane[warnAt]!, reversing);
+    boldLine(g, between(l, r), at, "rgb(255,69,58)", 5 * dpr);
+  }
+  if (o.tone === "idle") return;
+  const all = displayPath(o.v, o.w, reversing ? laneLen : PATH);
+  const path = all.slice(0, stopIndex(all, fp, reversing, o.scan, o.zones));
+  const color = o.tone === "blocked" ? "rgb(255,69,58)" : "rgb(255,159,10)";
+  for (const side of [0, 1] as const) boldLine(g, edges(path, side), at, color, 6 * dpr, (p) => Math.max(0, 1 - camDist(p) / 1.6));
+}
 
+/** Points every 2 cm between two floor points, so lens distortion bends the line correctly. */
+function between(a: Px, b: Px): Px[] {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.02));
+  return Array.from({ length: n + 1 }, (_, k): Px => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+}
+
+/** A curved arrow low in the view: turning in place has no path on the floor to show. dir < 0 turns right. */
+function spinArrow(g: CanvasRenderingContext2D, dir: number, cx: number, cy: number, r: number, dpr: number, blocked: boolean) {
+  const color = blocked ? "rgb(255,69,58)" : "rgb(255,159,10)";
+  const cw = dir < 0, a0 = Math.PI * 1.05, a1 = Math.PI * 1.95, to = cw ? a1 : a0;
+  g.save();
+  g.lineCap = "round";
+  g.strokeStyle = "rgba(0,0,0,.35)";
+  g.lineWidth = 15 * dpr;
+  g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke();
+  g.strokeStyle = color;
+  g.lineWidth = 10 * dpr;
+  g.shadowColor = color;
+  g.shadowBlur = 10 * dpr;
+  g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke();
+  const ex = cx + r * Math.cos(to), ey = cy + r * Math.sin(to), t = to + (cw ? Math.PI / 2 : -Math.PI / 2);
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(ex + 19 * dpr * Math.cos(t), ey + 19 * dpr * Math.sin(t));
+  g.lineTo(ex + 14 * dpr * Math.cos(t + 2.2), ey + 14 * dpr * Math.sin(t + 2.2));
+  g.lineTo(ex + 14 * dpr * Math.cos(t - 2.2), ey + 14 * dpr * Math.sin(t - 2.2));
+  g.closePath(); g.fill();
+  g.restore();
+}
+
+function drawDetections(o: OverlayInput, toScreen: (p: Px) => Px) {
+  const { g, dpr, cam } = o;
   g.font = `600 ${14 * dpr}px ${o.font}`;
   for (const d of o.detection) {
     if (d.camera !== cam.id) continue;

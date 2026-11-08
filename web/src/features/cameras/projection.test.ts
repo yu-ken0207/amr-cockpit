@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
 import {
-  bodyEdges, coverTransform, densify, drawnLength, occluder, pathPoints, project, shownSpeed, toMapFrame, toRobotFrame,
+  bodyEdges, coverTransform, densify, displayPath, inside, occluder, pathPoints, project, stopIndex, toMapFrame, toRobotFrame,
   uncoverTransform, unproject,
 } from "./projection";
 
@@ -35,6 +35,9 @@ describe("project", () => {
   it("skips points behind the camera", () => {
     expect(project(FRONT, PINHOLE, 0.1, 0)).toBeNull();
   });
+  it("puts points above the floor higher in the image", () => {
+    expect(project(FRONT, PINHOLE, 1.5, 0, 0.2)![1]).toBeLessThan(project(FRONT, PINHOLE, 1.5, 0)![1]);
+  });
   it("lets the rear camera see behind the robot", () => {
     expect(project(BACK, PINHOLE, -0.8, 0)![0]).toBeCloseTo(640);
     expect(project(BACK, PINHOLE, 0.5, 0)).toBeNull();
@@ -67,18 +70,43 @@ describe("pathPoints", () => {
   });
 });
 
-describe("turning in place", () => {
-  it("bends the lines toward the turn instead of curling them into a knot", () => {
-    expect(shownSpeed(0, false)).toBe(0.15);
-    expect(shownSpeed(0.25, false)).toBe(0.25);
-    expect(shownSpeed(0, true)).toBe(-0.15);
-    const v = shownSpeed(0, false), len = drawnLength(v, 0.4, 1.2);
-    expect(len).toBeLessThan(1.2);
-    expect(Math.abs(pathPoints(v, 0.4, len).at(-1)![2])).toBeLessThanOrEqual(Math.PI / 2 + 0.06);
+describe("displayPath", () => {
+  it("draws tight turns with a wider radius instead of curling them up", () => {
+    // 0.1 m/s with 0.3 rad/s is a 33 cm radius; on a real robot the lines hooked back on themselves
+    const path = displayPath(0.1, 0.3, 1.2);
+    for (const [, , th] of path) expect(Math.abs(th)).toBeLessThanOrEqual(Math.PI / 4 + 1e-9);
+    const [x, y] = path.at(-1)!;
+    const radius = (x * x + y * y) / (2 * y); // circle through the start, tangent to straight ahead
+    expect(radius).toBeGreaterThan(0.75); // 0.8 m, give or take the 2 cm steps
+    expect(y).toBeGreaterThan(0); // still turning left
   });
-  it("draws the full length when going straight or turning gently", () => {
-    expect(drawnLength(0.2, 0, 1.2)).toBe(1.2);
-    expect(drawnLength(0.2, 0.1, 1.2)).toBe(1.2);
+  it("keeps gentle turns and straight driving as they are", () => {
+    expect(displayPath(0.2, 0, 1).at(-1)![0]).toBeCloseTo(1, 1);
+    expect(displayPath(0.2, 0.1, 1).at(-1)!).toEqual(pathPoints(0.2, 0.1, 1).at(-1)!);
+  });
+});
+
+describe("stopIndex", () => {
+  const straight = pathPoints(0.1, 0, 1.2);
+  it("ends the path where the nose would come within 5 cm of a wall", () => {
+    const wall: [number, number][] = Array.from({ length: 21 }, (_, i) => [FP.x1 + 0.6, -0.3 + i * 0.03]);
+    const end = straight[stopIndex(straight, FP, false, wall, []) - 1]!;
+    expect(end[0]).toBeGreaterThan(0.5);
+    expect(end[0]).toBeLessThanOrEqual(0.56);
+  });
+  it("ends the path at a keep-out zone", () => {
+    const zone: [number, number][] = [[1.0, -1], [2, -1], [2, 1], [1.0, 1], [1.0, -1]];
+    const end = straight[stopIndex(straight, FP, false, [], [densify(zone)]) - 1]!;
+    expect(end[0] + FP.x1).toBeLessThan(1.0);
+    expect(end[0] + FP.x1).toBeGreaterThan(0.9);
+  });
+  it("runs to the end when nothing is in the way", () => {
+    expect(stopIndex(straight, FP, false, [[0, 2]], [])).toBe(straight.length);
+  });
+  it("knows inside from outside", () => {
+    const square: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    expect(inside(square, [0.5, 0.5])).toBe(true);
+    expect(inside(square, [1.5, 0.5])).toBe(false);
   });
 });
 

@@ -184,9 +184,11 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=0.5),
                  P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]
         ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=stops))
-        c = TestClient(create_app(ck))
+        app = create_app(ck)
+        c = TestClient(app)  # a page, signed in from elsewhere
         c.post("/api/login", json={"token": "tok"})
-        with c.websocket_connect("/ws") as ws:  # an agent watching, like a page
+        agent = TestClient(app, client=("127.0.0.1", 50000))  # on an agent host
+        with agent.websocket_connect("/ws") as ws:  # an agent watches like a page
             assert ck.start_patrol("r").ok
             events, raw, deadline = [], None, time.time() + 120
             while time.time() < deadline:
@@ -196,7 +198,9 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
                 e = P.PatrolEventMsg.model_validate(msg)
                 events.append(e.event)
                 if e.event == "photo" and raw is None:
-                    raw = c.get(f"/api/patrol/runs/{e.run}/photos/{e.photo}?raw=1")
+                    raw = agent.get(f"/api/patrol/runs/{e.run}/photos/{e.photo}?raw=1")
+                    assert c.get(f"/api/patrol/runs/{e.run}/photos/{e.photo}?raw=1").status_code == 403
+                    assert c.get(f"/api/patrol/runs/{e.run}/photos/{e.photo}").status_code == 200  # masked
                 if e.event == "ended":
                     break
             assert events[0] == "started" and events[-1] == "ended" and events.count("photo") == 2
@@ -208,16 +212,17 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
 
             rev = ck.records_rev
             verdict = {"target": "a", "verdict": "abnormal", "severity": "high", "note": "a box on the desk", "by": "vlm"}
-            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict).status_code == 200
-            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict | {"target": "zz"}).status_code == 404
-            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict | {"verdict": "maybe"}).status_code == 422
+            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict).status_code == 403
+            post = lambda body: agent.post(f"/api/patrol/runs/{run.id}/annotations", json=body).status_code  # noqa: E731
+            assert post(verdict) == 200
+            assert post(verdict | {"target": "zz"}) == 404 and post(verdict | {"verdict": "maybe"}) == 422
             while (msg := json.loads(ws.receive_text()))["t"] != "patrol_event":
                 pass
             assert msg["event"] == "annotated" and msg["annotation"]["kind"] == "stop"
         got = c.get(f"/api/patrol/runs/{run.id}").json()["annotations"]
         assert [(a["target"], a["verdict"], a["severity"]) for a in got] == [("a", "abnormal", "high")]
         assert ck.records_rev == rev + 1
-        assert c.get(f"/api/patrol/runs/{run.id}/photos/nothing.jpg?raw=1").status_code == 404
+        assert agent.get(f"/api/patrol/runs/{run.id}/photos/nothing.jpg?raw=1").status_code == 404
     finally:
         ck.patrol.abort("estop_active")
         robot.cancel()

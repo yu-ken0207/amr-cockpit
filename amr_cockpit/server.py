@@ -68,6 +68,7 @@ class Cockpit:
     def __init__(self, cfg: Config, robot: RobotAdapter):
         self.cfg, self.robot = cfg, robot
         self.auth = Auth(cfg.token, cfg.allow_networks)
+        self.agents = Auth(None, cfg.agent_networks)  # network only: no token opens the agent calls
         self.zone_store = ZoneStore(cfg.data_dir)
         self.map: MapData | None = None
         self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
@@ -618,13 +619,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         ck.baselines.reset(route_id)
         return {"ok": True}
 
+    def not_an_agent(request: Request) -> JSONResponse | None:
+        if ck.agents.authorized(request.client.host if request.client else None, None):
+            return None
+        return JSONResponse({"detail": "only agent hosts ([agent] allow_networks in the config)"}, status_code=403)
+
     @app.post("/api/patrol/runs/{run_id}/annotations")
-    async def annotate(run_id: str, body: P.AnnotationRequest):
+    async def annotate(run_id: str, body: P.AnnotationRequest, request: Request):
+        if denied := not_an_agent(request):
+            return denied
         return await asyncio.to_thread(ck.annotate, run_id, body)
 
     @app.get("/api/patrol/runs/{run_id}/photos/{name}")
-    async def patrol_photo(run_id: str, name: str, raw: bool = False):
+    async def patrol_photo(run_id: str, name: str, request: Request, raw: bool = False):
         if raw:  # the frame before people were masked: from memory, while the run is live or just ended
+            if denied := not_an_agent(request):
+                return denied
             jpg = ck.patrol.raw_photo(run_id, name)
             if jpg is None:
                 return JSONResponse({"detail": "no unmasked frame (only stop and finding photos, while the run is "

@@ -14,6 +14,11 @@ allow_networks = ["127.0.0.0/8", "::1/128"]
 # The AMR_COCKPIT_TOKEN environment variable overrides it.
 token = ""
 
+[agent]
+# Hosts that may use the agent API's two sensitive calls: fetching patrol frames before people are masked, and
+# writing verdicts. They must also pass [auth]. Add the address of the machine that runs your agent.
+allow_networks = ["127.0.0.0/8", "::1/128"]
+
 [robot]
 adapter = "mock"           # mock | kachaka | ros2
 # name = "Kachaka in the lab"

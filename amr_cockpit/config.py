@@ -20,6 +20,8 @@ class Config:
     web_dir: Path = REPO / "web" / "dist"
     token: str | None = None
     allow_networks: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
+    # hosts that may fetch unmasked patrol frames and write verdicts (the agent API); they must also pass `auth`
+    agent_networks: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
     adapter: str = "mock"
     robot_name: str | None = None
     adapter_options: dict = field(default_factory=dict)
@@ -31,13 +33,15 @@ def load(path: Path | None) -> Config:
     cfg = Config()
     if path is not None:
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        server, auth, robot, autohome = (raw.get(k, {}) for k in ("server", "auth", "robot", "autohome"))
+        sections = ("server", "auth", "agent", "robot", "autohome")
+        server, auth, agent, robot, autohome = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
             cfg.data_dir = (Path(path).parent / server["data_dir"]).resolve()
         cfg.token = auth.get("token") or None
         cfg.allow_networks = list(auth.get("allow_networks", cfg.allow_networks))
+        cfg.agent_networks = list(agent.get("allow_networks", cfg.agent_networks))
         cfg.adapter = robot.get("adapter", cfg.adapter)
         cfg.robot_name = robot.get("name")
         cfg.adapter_options = dict(robot.get(cfg.adapter, {}))

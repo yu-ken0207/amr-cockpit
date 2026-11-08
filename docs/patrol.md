@@ -123,7 +123,7 @@ Stage A:
   Events are live only; `seq` counts from 1 since the server started. To catch up after a disconnect, read `GET /api/patrol/runs`.
 - **Frames**: `GET /api/patrol/runs/{id}/photos/{name}` is the stored (masked) photo; add `?raw=1` for the frame before masking. Unmasked frames exist only in memory, only for stop and finding photos (not the trail), and only for the latest run while it drives and for 10 minutes after; otherwise 404.
 - **Verdicts**: `POST /api/patrol/runs/{id}/annotations` with `{"target": stop or finding id, "verdict": "normal" | "abnormal", "severity": "low" | "medium" | "high" (abnormal only), "note": one line, "by": agent name}`. A new verdict from the same `by` on the same target replaces the earlier one. Verdicts may arrive while the run drives. They are stored beside the run (`annotations.json`), returned in the run's `annotations`, and shown as an **AI** line under the stop or finding in the records. An abnormal verdict lights the dot on the patrol button.
-- Authentication is the same as for the page (trusted network or token). No separate agent credentials in the first version, so anyone who may open the page may also fetch unmasked frames while they exist.
+- Who may call: events need only what the page needs (trusted network or token). Unmasked frames and verdicts additionally need the caller's address in `[agent] allow_networks` (default: this machine only); pages elsewhere get 403. No separate agent credentials in the first version.
 - The API is marked experimental until a second robot adapter has used it.
 
 ## UI

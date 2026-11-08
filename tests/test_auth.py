@@ -1,4 +1,5 @@
 from amr_cockpit.auth import Auth
+from amr_cockpit.config import REPO, load
 
 
 def test_allowed_network_needs_no_login():
@@ -19,3 +20,11 @@ def test_token_login_cookie():
 
 def test_bad_host_is_not_allowed():
     assert not Auth(None, ["0.0.0.0/0"]).authorized("testclient", None)
+
+
+def test_agent_hosts_come_from_their_own_section(tmp_path):
+    assert load(REPO / "cockpit.example.toml").agent_networks == ["127.0.0.0/8", "::1/128"]
+    f = tmp_path / "c.toml"
+    f.write_text('[auth]\nallow_networks = ["198.51.100.0/24"]\n[agent]\nallow_networks = ["198.51.100.7/32"]\n')
+    cfg = load(f)
+    assert cfg.allow_networks == ["198.51.100.0/24"] and cfg.agent_networks == ["198.51.100.7/32"]

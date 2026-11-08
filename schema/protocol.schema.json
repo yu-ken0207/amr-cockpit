@@ -843,7 +843,16 @@
             "route_blocked",
             "route_stuck",
             "no_route",
-            "estop_active"
+            "estop_active",
+            "place_missing",
+            "patrol_skipped",
+            "patrol_ended",
+            "patrol_driver",
+            "patrol_running",
+            "battery_low",
+            "server_restart",
+            "home_failed",
+            "no_frame"
           ],
           "title": "Code",
           "type": "string"
@@ -891,6 +900,619 @@
         "w"
       ],
       "title": "Odom",
+      "type": "object"
+    },
+    "PatrolControlMsg": {
+      "additionalProperties": false,
+      "description": "Pause, go on, skip the stop it is heading for, or end the run and go home.",
+      "properties": {
+        "t": {
+          "enum": [
+            "patrol_pause",
+            "patrol_resume",
+            "patrol_skip",
+            "patrol_end"
+          ],
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "PatrolControlMsg",
+      "type": "object"
+    },
+    "PatrolLive": {
+      "additionalProperties": false,
+      "description": "The patrol being driven right now.",
+      "properties": {
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "trial": {
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "trigger": {
+          "enum": [
+            "manual",
+            "schedule"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "driving",
+            "at_stop",
+            "paused",
+            "going_home"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "stops": {
+          "items": {
+            "$ref": "#/$defs/PatrolStopState"
+          },
+          "title": "Stops",
+          "type": "array"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "paused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "run",
+        "route",
+        "name",
+        "trial",
+        "trigger",
+        "phase",
+        "index",
+        "stops",
+        "started",
+        "paused"
+      ],
+      "title": "PatrolLive",
+      "type": "object"
+    },
+    "PatrolOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "trail": {
+          "default": true,
+          "title": "Trail",
+          "type": "boolean"
+        },
+        "people": {
+          "default": true,
+          "title": "People",
+          "type": "boolean"
+        },
+        "obstacles": {
+          "default": true,
+          "title": "Obstacles",
+          "type": "boolean"
+        },
+        "light": {
+          "default": true,
+          "title": "Light",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trail",
+        "people",
+        "obstacles",
+        "light"
+      ],
+      "title": "PatrolOptions",
+      "type": "object"
+    },
+    "PatrolRoute": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "map_id": {
+          "title": "Map Id",
+          "type": "string"
+        },
+        "stops": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolStop"
+          },
+          "maxItems": 50,
+          "title": "Stops",
+          "type": "array"
+        },
+        "options": {
+          "$ref": "#/$defs/PatrolOptions",
+          "default": {
+            "trail": true,
+            "people": true,
+            "obstacles": true,
+            "light": true
+          }
+        },
+        "schedule": {
+          "$ref": "#/$defs/PatrolSchedule",
+          "default": {
+            "enabled": false,
+            "times": [],
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "skip": []
+          }
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolTrial"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "validated": {
+          "default": false,
+          "title": "Validated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "map_id",
+        "stops",
+        "options",
+        "schedule",
+        "trial",
+        "validated"
+      ],
+      "title": "PatrolRoute",
+      "type": "object"
+    },
+    "PatrolRun": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "trial": {
+          "title": "Trial",
+          "type": "boolean"
+        },
+        "trigger": {
+          "enum": [
+            "manual",
+            "schedule"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "outcome": {
+          "enum": [
+            "running",
+            "completed",
+            "incomplete",
+            "aborted",
+            "skipped",
+            "missed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stops": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolRunStop"
+          },
+          "title": "Stops",
+          "type": "array"
+        },
+        "docked": {
+          "default": false,
+          "title": "Docked",
+          "type": "boolean"
+        },
+        "distance": {
+          "default": 0.0,
+          "title": "Distance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "route",
+        "name",
+        "trial",
+        "trigger",
+        "started",
+        "ended",
+        "outcome",
+        "reason",
+        "stops",
+        "docked",
+        "distance"
+      ],
+      "title": "PatrolRun",
+      "type": "object"
+    },
+    "PatrolRunStop": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "reached",
+            "skipped",
+            "not_started"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "photos": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "note",
+        "state",
+        "at",
+        "reason",
+        "photos"
+      ],
+      "title": "PatrolRunStop",
+      "type": "object"
+    },
+    "PatrolSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "times": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 24,
+          "title": "Times",
+          "type": "array"
+        },
+        "days": {
+          "default": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 7,
+          "title": "Days",
+          "type": "array"
+        },
+        "skip": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 366,
+          "title": "Skip",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "times",
+        "days",
+        "skip"
+      ],
+      "title": "PatrolSchedule",
+      "type": "object"
+    },
+    "PatrolStartMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "patrol_start",
+          "title": "T",
+          "type": "string"
+        },
+        "route": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Route",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "route"
+      ],
+      "title": "PatrolStartMsg",
+      "type": "object"
+    },
+    "PatrolStop": {
+      "additionalProperties": false,
+      "description": "A stop: a saved place on the robot (its position follows the robot's own copy) or a point with a heading.",
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "cameras": {
+          "default": [
+            "front"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Cameras",
+          "type": "array"
+        },
+        "dwell": {
+          "default": 2.0,
+          "maximum": 120,
+          "minimum": 0,
+          "title": "Dwell",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "place",
+        "x",
+        "y",
+        "yaw",
+        "cameras",
+        "dwell",
+        "note"
+      ],
+      "title": "PatrolStop",
+      "type": "object"
+    },
+    "PatrolStopState": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "driving",
+            "here",
+            "reached",
+            "skipped"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state",
+        "note"
+      ],
+      "title": "PatrolStopState",
+      "type": "object"
+    },
+    "PatrolTrial": {
+      "additionalProperties": false,
+      "description": "The full trial run that validated a route, and what the route looked like then.",
+      "properties": {
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "geometry": {
+          "title": "Geometry",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "at",
+        "geometry"
+      ],
+      "title": "PatrolTrial",
       "type": "object"
     },
     "PhotoMsg": {
@@ -971,7 +1593,12 @@
             "move_shelf",
             "return_shelf",
             "lights",
-            "volume"
+            "volume",
+            "patrol_start",
+            "patrol_pause",
+            "patrol_resume",
+            "patrol_skip",
+            "patrol_end"
           ],
           "title": "What",
           "type": "string"
@@ -1553,6 +2180,16 @@
               "type": "null"
             }
           ]
+        },
+        "patrol": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolLive"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1574,7 +2211,8 @@
         "lights",
         "route",
         "route_alert",
-        "estop"
+        "estop",
+        "patrol"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -1953,6 +2591,11 @@
           "keys": "#/$defs/KeysMsg",
           "lights": "#/$defs/LightsMsg",
           "move_shelf": "#/$defs/MoveShelfMsg",
+          "patrol_end": "#/$defs/PatrolControlMsg",
+          "patrol_pause": "#/$defs/PatrolControlMsg",
+          "patrol_resume": "#/$defs/PatrolControlMsg",
+          "patrol_skip": "#/$defs/PatrolControlMsg",
+          "patrol_start": "#/$defs/PatrolStartMsg",
           "photo": "#/$defs/PhotoMsg",
           "ping": "#/$defs/PingMsg",
           "retrace": "#/$defs/RetraceMsg",
@@ -2028,6 +2671,12 @@
         },
         {
           "$ref": "#/$defs/LightsMsg"
+        },
+        {
+          "$ref": "#/$defs/PatrolStartMsg"
+        },
+        {
+          "$ref": "#/$defs/PatrolControlMsg"
         }
       ],
       "title": "Client"
@@ -2067,6 +2716,12 @@
     },
     "route_plan": {
       "$ref": "#/$defs/RoutePlan"
+    },
+    "patrol_route": {
+      "$ref": "#/$defs/PatrolRoute"
+    },
+    "patrol_run": {
+      "$ref": "#/$defs/PatrolRun"
     }
   },
   "required": [
@@ -2084,7 +2739,9 @@
     "zones_update",
     "volume",
     "route_request",
-    "route_plan"
+    "route_plan",
+    "patrol_route",
+    "patrol_run"
   ],
   "title": "Protocol",
   "type": "object"

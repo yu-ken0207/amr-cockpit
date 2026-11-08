@@ -37,6 +37,9 @@ NoteCode = Literal[
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
     "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
     "no_route", "estop_active",
+    # patrols
+    "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
+    "server_restart", "home_failed", "no_frame",
 ]
 
 
@@ -155,6 +158,27 @@ class RouteProgress(Model):
     corners: list[Vec2]
 
 
+class PatrolStopState(Model):
+    id: str
+    name: str
+    state: Literal["pending", "driving", "here", "reached", "skipped"]
+    note: Note | None = None  # why it was skipped
+
+
+class PatrolLive(Model):
+    """The patrol being driven right now."""
+    run: str
+    route: str
+    name: str
+    trial: bool  # the route has not had a full trial run yet: this run is one
+    trigger: Literal["manual", "schedule"]
+    phase: Literal["driving", "at_stop", "paused", "going_home"]
+    index: int  # current stop (0-based); equals the number of stops while going home
+    stops: list[PatrolStopState]
+    started: float
+    paused: Note | None = None  # why it is paused
+
+
 class AutoHome(Model):
     state: Literal["off", "idle", "waiting", "sent"]
     reason: Literal["command_running", "idle_wait", "sent", "failed"] | None = None
@@ -200,11 +224,13 @@ class StateMsg(Model):
     route: RouteProgress | None
     route_alert: Note | None
     estop: EStop | None
+    patrol: PatrolLive | None
 
 
 CommandKind = Literal[
     "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
+    "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
 ]
 
 
@@ -333,6 +359,16 @@ class ReturnShelfMsg(Model):
     shelf: str = Field(min_length=1, max_length=200)
 
 
+class PatrolStartMsg(Model):
+    t: Literal["patrol_start"]
+    route: str = Field(min_length=1, max_length=64)
+
+
+class PatrolControlMsg(Model):
+    """Pause, go on, skip the stop it is heading for, or end the run and go home."""
+    t: Literal["patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"]
+
+
 class LightsMsg(Model):
     t: Literal["lights"]
     which: Literal["front", "back"]
@@ -342,7 +378,7 @@ class LightsMsg(Model):
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
-    LightsMsg,
+    LightsMsg, PatrolStartMsg, PatrolControlMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -417,6 +453,81 @@ class VolumeInfo(Model):
     volume: int
 
 
+# ---------- patrols (REST) ----------
+
+ID = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+class PatrolStop(Model):
+    """A stop: a saved place on the robot (its position follows the robot's own copy) or a point with a heading."""
+    id: str = Field(pattern=ID)
+    name: str = Field(min_length=1, max_length=100)
+    place: str | None = Field(default=None, max_length=200)  # saved place id; x, y are its last known position
+    x: float
+    y: float
+    yaw: float | None = None  # heading at a point; None faces the way it came (a place uses its own)
+    cameras: list[str] = Field(default=["front"], max_length=8)
+    dwell: float = Field(default=2.0, ge=0, le=120)  # seconds to stand still before the photos
+    note: str = Field(default="", max_length=500)  # what to check here
+
+
+class PatrolOptions(Model):
+    trail: bool = True  # the path driven and a photo every metre
+    people: bool = True  # note where people were met
+    obstacles: bool = True  # things in the corridor the trial run did not see
+    light: bool = True  # front light on during the run
+
+
+class PatrolSchedule(Model):
+    enabled: bool = False
+    times: list[str] = Field(default=[], max_length=24)  # "HH:MM", server local time
+    days: list[int] = Field(default=[0, 1, 2, 3, 4], max_length=7)  # 0 = Monday
+    skip: list[str] = Field(default=[], max_length=366)  # "YYYY-MM-DD"
+
+
+class PatrolTrial(Model):
+    """The full trial run that validated a route, and what the route looked like then."""
+    run: str
+    at: float
+    geometry: str  # fingerprint of stops, zones and saved places
+
+
+class PatrolRoute(Model):
+    id: str = Field(pattern=ID)
+    name: str = Field(min_length=1, max_length=100)
+    map_id: str
+    stops: list[PatrolStop] = Field(default=[], max_length=50)
+    options: PatrolOptions = PatrolOptions()
+    schedule: PatrolSchedule = PatrolSchedule()
+    trial: PatrolTrial | None = None  # set by the server; None or out of date means a trial run is due
+    validated: bool = False  # set by the server: the trial still matches stops, zones and places
+
+
+class PatrolRunStop(Model):
+    id: str
+    name: str
+    note: str  # what to check here, as it was during the run
+    state: Literal["reached", "skipped", "not_started"]
+    at: float | None = None  # when it was reached or given up
+    reason: Note | None = None  # why it was skipped
+    photos: list[str] = []
+
+
+class PatrolRun(Model):
+    id: str
+    route: str
+    name: str
+    trial: bool
+    trigger: Literal["manual", "schedule"]
+    started: float
+    ended: float | None = None
+    outcome: Literal["running", "completed", "incomplete", "aborted", "skipped", "missed"]
+    reason: Note | None = None  # why it was aborted, skipped or missed
+    stops: list[PatrolRunStop] = []
+    docked: bool = False  # back on the dock at the end
+    distance: float = 0.0  # m
+
+
 class RouteRequest(Model):
     """Plan from where the robot is now, for a preview."""
     x: float
@@ -446,6 +557,8 @@ class Protocol(Model):
     volume: VolumeInfo
     route_request: RouteRequest
     route_plan: RoutePlan
+    patrol_route: PatrolRoute
+    patrol_run: PatrolRun
 
 
 def json_schema() -> dict:

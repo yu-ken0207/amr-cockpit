@@ -23,6 +23,9 @@ ROOM_M = 0.15  # beyond the body's half width, how far straight lines between co
 START_WAIT_S = 5.0  # the robot must start a leg within this time
 ERROR_GRACE_S = 3.0  # a robot error lasting this long during a leg ends the route
 STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this long ends the route
+# ...except within this distance of a dock or saved place: the robot's own final approach (turning, backing onto
+# the dock) gains little distance for a while. On 2026-11-08 the rule cut a docking short 27 cm from the dock.
+FINAL_APPROACH_M = 1.0
 ALERT_SEC = 8.0
 
 
@@ -99,6 +102,8 @@ class RouteRunner:
         self.leg_target: tuple[float, float] | None = None  # where the current leg ends, while following
         self.run_id = 0
         self._alert: tuple[Note, float] | None = None
+        self.outcomes: dict[int, tuple[str, Note | None]] = {}  # run id -> ("arrived" | "failed" | "cancelled", why)
+        self.done = threading.Condition(self.lock)
 
     @property
     def alert(self) -> Note | None:
@@ -111,13 +116,15 @@ class RouteRunner:
         zones: list[Zone] = self.zones()
         body = self.robot.body
         steps = legs(points, finish.yaw, zones, max(abs(body.y0), abs(body.y1)) + ROOM_M)
-        if not steps:
-            return CommandResult(ok=True)
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
             return CommandResult(ok=False, detail="goal_in_zone")
         with self.lock:
+            self._end(self.run_id, "cancelled")
             self.run_id += 1
             run = self.run_id
+            if not steps:  # already there
+                self._end(run, "arrived")
+                return CommandResult(ok=True)
             gx, gy, _ = steps[-1]
             self.progress = RouteProgress(name=name, kind=finish.kind, leg=1, legs=len(steps), goal=(gx, gy),
                                           corners=[(x, y) for x, y, _ in steps])
@@ -126,15 +133,31 @@ class RouteRunner:
 
     def cancel(self) -> None:
         with self.lock:
+            self._end(self.run_id, "cancelled")
             self.run_id += 1
             self.progress = None
             self.leg_target = None
+
+    def _end(self, run: int, outcome: str, why: Note | None = None) -> None:
+        """Record how a run ended (the first word counts) and wake whoever waits for it. Holds self.lock."""
+        if run and run not in self.outcomes:
+            self.outcomes[run] = (outcome, why)
+            for old in [k for k in self.outcomes if k < run - 50]:
+                del self.outcomes[old]
+            self.done.notify_all()
+
+    def wait(self, run: int, timeout: float | None = None) -> tuple[str, Note | None]:
+        """How run `run` ended: ("arrived" | "failed" | "cancelled", why), or ("running", None) after `timeout`."""
+        with self.done:
+            self.done.wait_for(lambda: run in self.outcomes, timeout)
+            return self.outcomes.get(run, ("running", None))
 
     def _current(self, run: int) -> bool:
         with self.lock:
             return run == self.run_id
 
     def _run(self, run: int, steps, finish: Finish) -> None:
+        failed: Note | None = None
         for i, (x, y, yaw) in enumerate(steps):
             if not self._current(run):
                 return
@@ -151,34 +174,42 @@ class RouteRunner:
                 result = self.robot.move_to_pose(x, y, yaw)
             if not result.ok:
                 _log(f"route leg {i + 1}/{len(steps)} refused: code={result.code} {result.detail}")
-                self._stopped(run, i + 1, len(steps))
+                failed = self._stopped(run, i + 1, len(steps))
                 break
-            done, why = self._wait_leg(run, (x, y))
+            own_finish = last and finish.kind in ("home", "place")
+            done, why = self._wait_leg(run, (x, y), None if last else ARRIVE_M, FINAL_APPROACH_M if own_finish else 0.0)
             if why is not None:
                 _log(f"route given up on leg {i + 1}/{len(steps)}: {why.code} {why.params}")
                 try:
                     self.robot.cancel()
                 except Exception as e:  # noqa: BLE001  the alert still tells the user
                     _log(f"cancel failed: {type(e).__name__}")
-                self._stopped(run, i + 1, len(steps), why)
+                failed = self._stopped(run, i + 1, len(steps), why)
                 break
             if not done or not self._near(x, y, ARRIVE_M if not last else ARRIVE_M * 2):
                 _log(f"route stopped on leg {i + 1}/{len(steps)}")
-                self._stopped(run, i + 1, len(steps))
+                failed = self._stopped(run, i + 1, len(steps))
                 break
         with self.lock:
             if run == self.run_id:
                 self.progress = None
                 self.leg_target = None
+            self._end(run, "failed" if failed else "arrived", failed)
 
-    def _stopped(self, run: int, leg: int, total: int, why: Note | None = None) -> None:
+    def _stopped(self, run: int, leg: int, total: int, why: Note | None = None) -> Note:
+        note = (why or Note(code="route_failed"))
+        note = note.model_copy(update={"params": {**note.params, "leg": leg, "legs": total}})
         if self._current(run):  # not when the user cancelled
-            note = why or Note(code="route_failed")
-            self._alert = (note.model_copy(update={"params": {**note.params, "leg": leg, "legs": total}}), time.time())
+            self._alert = (note, time.time())
+        return note
 
-    def _wait_leg(self, run: int, goal: tuple[float, float]) -> tuple[bool, Note | None]:
+    def _wait_leg(self, run: int, goal: tuple[float, float], near: float | None = None,
+                  patient: float = 0.0) -> tuple[bool, Note | None]:
         """Wait for the robot to start and finish its command: (finished, why it was given up). Gives up when the
-        robot keeps reporting an error, or stops getting closer: a Kachaka that cannot pass a gap keeps trying."""
+        robot keeps reporting an error, or stops getting closer: a Kachaka that cannot pass a gap keeps trying.
+        With `near`, being that close counts as done: a corner is only a waypoint. On 2026-11-08 a corner 15 cm
+        from a wall left a Kachaka fine-tuning 14 cm short of it until the route was given up. Within `patient`
+        of the goal it is never "stuck": that is the robot's own final approach."""
         started, t0 = False, time.time()
         error_since: float | None = None
         best, best_at = math.inf, time.time()
@@ -192,6 +223,10 @@ class RouteRunner:
                 if error_since is not None and now - error_since >= ERROR_GRACE_S:
                     return False, Note(code="route_blocked", params={"codes": ", ".join(str(e["code"]) for e in errors)})
                 dist = self._distance(goal)
+                if near is not None and dist is not None and dist < near:
+                    return True, None
+                if dist is not None and dist < patient:
+                    best_at = now
                 if dist is not None and dist < best - PROGRESS_M:
                     best, best_at = dist, now
                 elif now - best_at >= STUCK_S:

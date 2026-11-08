@@ -24,13 +24,15 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
+from .patrol import PatrolRunner, PatrolStore, geometry
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
 from .teleop import Teleop
 from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
-MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf"}
+MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume"}
+PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
 
@@ -53,10 +55,16 @@ class Cockpit:
         self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls,
                              nav_goal=lambda: self.route.leg_target)
         self.planner = Planner(max(abs(robot.body.y0), abs(robot.body.y1)))
-        self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home, busy=lambda: self.route.progress is not None,
-                                      threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
         self.lights = P.Lights()
         self.places: list = []
+        self.patrol_store = PatrolStore(cfg.data_dir)
+        self.patrol_store.close_unfinished()
+        self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
+                                   set_light=self._light, battery_floor=cfg.autohome_battery,
+                                   lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features))
+        self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
+                                      busy=lambda: self.route.progress is not None or self.patrol.live is not None,
+                                      threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
         self.robot.start()
@@ -139,6 +147,7 @@ class Cockpit:
             route=self.route.progress,
             route_alert=self.route.alert,
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
+            patrol=self.patrol.live,
         )
 
     # ---------- routes ----------
@@ -174,6 +183,52 @@ class Cockpit:
         if route is None:
             return CommandResult(ok=False, detail="no_route")
         return self.route.start(route.points, finish, name)
+
+    def go_stop(self, stop: P.PatrolStop) -> CommandResult:
+        """A patrol stop: a saved place where the robot keeps it now, or a point with its heading."""
+        if stop.place:
+            place = self._place(stop.place)
+            if place is None:
+                return CommandResult(ok=False, detail="place_missing")
+            return self.go(place.x, place.y, Finish(kind="place", place=place.id), stop.name)
+        return self.go(stop.x, stop.y, Finish(kind="point", yaw=stop.yaw), stop.name)
+
+    # ---------- patrol routes ----------
+    def fingerprint(self, route: P.PatrolRoute) -> str:
+        return geometry(route, self.zone_store.get(route.map_id), self.places)
+
+    def route_view(self, route: P.PatrolRoute) -> P.PatrolRoute:
+        """A route as the page sees it: whether its trial run still holds."""
+        ok = route.trial is not None and route.trial.geometry == self.fingerprint(route)
+        return route.model_copy(update={"validated": ok})
+
+    def save_patrol_route(self, route: P.PatrolRoute) -> P.PatrolRoute:
+        """The page edits stops, options and schedule; the trial record is the server's."""
+        old = self.patrol_store.route(route.id)
+        route = route.model_copy(update={"trial": old.trial if old else None, "validated": False})
+        view = self.route_view(route)
+        if route.schedule.enabled and not view.validated:
+            route = route.model_copy(update={"schedule": route.schedule.model_copy(update={"enabled": False})})
+        self.patrol_store.save_route(route)
+        return self.route_view(route)
+
+    def _light(self, which: str, intensity: int) -> int:
+        """Set a light; returns what it was (0 when this server never set it)."""
+        before = getattr(self.lights, which) or 0
+        self.robot.set_light(which, intensity)
+        setattr(self.lights, which, intensity)
+        return before
+
+    def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
+        route = self.patrol_store.route(route_id)
+        if route is None:
+            return CommandResult(ok=False, detail=f"unknown patrol route {route_id}")
+        if self.map is None or route.map_id != self.map_id:
+            return CommandResult(ok=False, detail="the route belongs to another map")
+        _, status = self.robot.get("status")
+        if status and status["shelf"]:
+            return CommandResult(ok=False, detail="carrying_shelf")
+        return self.patrol.start(self.route_view(route), trigger)
 
     def go_home(self) -> CommandResult:
         """Back to the dock around keep-out zones; the robot's own docking does the last bit."""
@@ -213,9 +268,12 @@ class Cockpit:
             t.drop(me)
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
-            if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right) and self.route.progress:
-                self.route.cancel()  # a drive key takes over from route following
-                r.cancel()
+            if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
+                if self.patrol.live is not None:
+                    self.patrol.pause("patrol_driver")  # a drive key takes over: the patrol waits
+                elif self.route.progress:
+                    self.route.cancel()  # a drive key takes over from route following
+                    r.cancel()
         elif kind == "speed":
             t.set_speed(me, msg.v, msg.w)
         elif kind == "photo":
@@ -240,6 +298,7 @@ class Cockpit:
     def emergency_stop(self, me: str) -> None:
         """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
         _log(f"EMERGENCY STOP by {me}")
+        self.patrol.abort("estop_active")
         self.route.cancel()
         self.teleop.emergency_stop(me)
         try:
@@ -260,6 +319,30 @@ class Cockpit:
             r.set_light(msg.which, msg.intensity)
             setattr(self.lights, msg.which, msg.intensity)
             return None
+        if self.patrol.live is not None:
+            if kind == "cancel":  # Stop (or Space) during a patrol pauses it
+                self.patrol.pause("patrol_driver")
+                return None
+            if kind in MOTION and kind not in PATROL_CONTROL:
+                return self._fail(kind, note="patrol_running")
+        if kind in PATROL_CONTROL:
+            if kind == "patrol_pause":
+                self.patrol.pause("patrol_driver")
+            elif kind == "patrol_resume":
+                t.hand_over(me)
+                self.patrol.resume()
+            elif kind == "patrol_skip":
+                self.patrol.skip()
+            else:
+                self.patrol.end()
+            return None
+        if kind == "patrol_start":
+            self.route.cancel()
+            t.hand_over(me)
+            result = self.start_patrol(msg.route)
+            if result.detail in ("patrol_running", "carrying_shelf"):
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if kind in ("depart", "home", "cancel", "goto", "goto_pose", "move_shelf", "return_shelf"):
             self.route.cancel()
         if kind in ("home", "goto", "goto_pose", "move_shelf", "return_shelf"):
@@ -387,6 +470,41 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if plan is None:
             return JSONResponse({"detail": "no route"}, status_code=404)
         return P.RoutePlan(points=[(round(x, 3), round(y, 3)) for x, y in plan.points], length=round(plan.length, 2))
+
+    # ---------- patrols ----------
+    @app.get("/api/patrol/routes")
+    async def patrol_routes() -> list[P.PatrolRoute]:
+        return [ck.route_view(r) for r in await asyncio.to_thread(ck.patrol_store.routes)]
+
+    @app.put("/api/patrol/routes/{route_id}")
+    async def put_patrol_route(route_id: str, body: P.PatrolRoute):
+        if body.id != route_id:
+            return JSONResponse({"detail": "id does not match"}, status_code=422)
+        return await asyncio.to_thread(ck.save_patrol_route, body)
+
+    @app.delete("/api/patrol/routes/{route_id}")
+    async def delete_patrol_route(route_id: str):
+        if ck.patrol.live is not None and ck.patrol.live.route == route_id:
+            return JSONResponse({"detail": "the route is running"}, status_code=409)
+        if not await asyncio.to_thread(ck.patrol_store.delete_route, route_id):
+            return JSONResponse({"detail": "unknown route"}, status_code=404)
+        return {"ok": True}
+
+    @app.get("/api/patrol/runs")
+    async def patrol_runs(limit: int = 100) -> list[P.PatrolRun]:
+        return await asyncio.to_thread(ck.patrol_store.runs, max(1, min(limit, 500)))
+
+    @app.get("/api/patrol/runs/{run_id}")
+    async def patrol_run(run_id: str):
+        run = await asyncio.to_thread(ck.patrol_store.run, run_id)
+        return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
+
+    @app.get("/api/patrol/runs/{run_id}/photos/{name}")
+    async def patrol_photo(run_id: str, name: str):
+        path = ck.patrol_store.photo(run_id, name)
+        if path is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/shelves")
     async def shelves() -> list[P.Shelf]:

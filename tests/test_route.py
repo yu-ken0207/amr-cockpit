@@ -145,3 +145,34 @@ def test_tells_the_watchdog_where_each_leg_ends(fake):
     runner.start([(0, 0), (0, 2), (2, 2)], Finish(kind="point"), "x")
     _wait(runner)
     assert seen == [(0, 2), (2, 2)] and runner.leg_target is None
+
+
+def test_a_corner_counts_once_the_robot_is_close(fake, monkeypatch):
+    # 2026-11-08: a corner 15 cm from a wall; the robot got within 14 cm and kept fine-tuning until given up.
+    monkeypatch.setattr(route_runner, "STUCK_S", 3.0)
+    r = _recording_robot(fake)
+    r.move_to_pose = lambda x, y, yaw: (r.calls.append(("pose", x, y)), r.data["status"].update(command="move"),
+                                        r.data.update(pose=(x - 0.15, y, 0.0)))[-1] or CommandResult(ok=True)
+    runner = RouteRunner(r, lambda: [ZONE])
+    runner.start([(0, 0), (0, 2), (2, 2)], Finish(kind="home"), "x")
+    t0 = time.time()
+    _wait(runner)
+    assert ("home",) in r.calls and time.time() - t0 < 2  # moved on at the corner, docked by itself
+
+
+def test_docking_is_not_taken_for_being_stuck(fake, monkeypatch):
+    # 2026-11-08: 27 cm from the dock the robot turned and backed for more than 30 s; the route gave up on it.
+    monkeypatch.setattr(route_runner, "STUCK_S", 0.4)
+    r = _recording_robot(fake)
+
+    def dock():
+        r.calls.append(("home",))
+        r.data["status"]["command"] = "return_home"
+        r.data["pose"] = (1.8, 2.0, 0.0)  # close, and staying there while it docks
+        threading.Timer(1.2, lambda: (r.data.update(pose=(2.0, 2.0, 0.0)), r.data["status"].update(command=None))).start()
+        return CommandResult(ok=True)
+    r.return_home = dock
+    runner = RouteRunner(r, lambda: [])
+    runner.start([(0, 0), (2, 2)], Finish(kind="home"), "x")
+    run = runner.run_id
+    assert runner.wait(run, 5) == ("arrived", None)

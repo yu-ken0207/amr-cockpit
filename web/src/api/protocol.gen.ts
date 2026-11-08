@@ -27,7 +27,9 @@ export interface Protocol {
     | VolumeMsg
     | MoveShelfMsg
     | ReturnShelfMsg
-    | LightsMsg;
+    | LightsMsg
+    | PatrolStartMsg
+    | PatrolControlMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -40,6 +42,8 @@ export interface Protocol {
   volume: VolumeInfo;
   route_request: RouteRequest;
   route_plan: RoutePlan;
+  patrol_route: PatrolRoute;
+  patrol_run: PatrolRun;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -147,6 +151,7 @@ export interface StateMsg {
   route: RouteProgress | null;
   route_alert: Note | null;
   estop: EStop | null;
+  patrol: PatrolLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -228,7 +233,16 @@ export interface Note {
     | "route_blocked"
     | "route_stuck"
     | "no_route"
-    | "estop_active";
+    | "estop_active"
+    | "place_missing"
+    | "patrol_skipped"
+    | "patrol_ended"
+    | "patrol_driver"
+    | "patrol_running"
+    | "battery_low"
+    | "server_restart"
+    | "home_failed"
+    | "no_frame";
   params: {
     [k: string]: number | string;
   };
@@ -311,6 +325,34 @@ export interface EStop {
   since: number;
 }
 /**
+ * The patrol being driven right now.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolLive".
+ */
+export interface PatrolLive {
+  run: string;
+  route: string;
+  name: string;
+  trial: boolean;
+  trigger: "manual" | "schedule";
+  phase: "driving" | "at_stop" | "paused" | "going_home";
+  index: number;
+  stops: PatrolStopState[];
+  started: number;
+  paused: Note | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolStopState".
+ */
+export interface PatrolStopState {
+  id: string;
+  name: string;
+  state: "pending" | "driving" | "here" | "reached" | "skipped";
+  note: Note | null;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
@@ -328,7 +370,12 @@ export interface ResultMsg {
     | "move_shelf"
     | "return_shelf"
     | "lights"
-    | "volume";
+    | "volume"
+    | "patrol_start"
+    | "patrol_pause"
+    | "patrol_resume"
+    | "patrol_skip"
+    | "patrol_end";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -526,6 +573,23 @@ export interface LightsMsg {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolStartMsg".
+ */
+export interface PatrolStartMsg {
+  t: "patrol_start";
+  route: string;
+}
+/**
+ * Pause, go on, skip the stop it is heading for, or end the run and go home.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolControlMsg".
+ */
+export interface PatrolControlMsg {
+  t: "patrol_pause" | "patrol_resume" | "patrol_skip" | "patrol_end";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "SessionInfo".
  */
 export interface SessionInfo {
@@ -647,4 +711,158 @@ export interface RouteRequest {
 export interface RoutePlan {
   points: [number, number][];
   length: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolRoute".
+ */
+export interface PatrolRoute {
+  id: string;
+  name: string;
+  map_id: string;
+  /**
+   * @maxItems 50
+   */
+  stops: PatrolStop[];
+  options: PatrolOptions;
+  schedule: PatrolSchedule;
+  trial: PatrolTrial | null;
+  validated: boolean;
+}
+/**
+ * A stop: a saved place on the robot (its position follows the robot's own copy) or a point with a heading.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolStop".
+ */
+export interface PatrolStop {
+  id: string;
+  name: string;
+  place: string | null;
+  x: number;
+  y: number;
+  yaw: number | null;
+  /**
+   * @maxItems 8
+   */
+  cameras:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  dwell: number;
+  note: string;
+}
+export interface PatrolOptions {
+  trail: boolean;
+  people: boolean;
+  obstacles: boolean;
+  light: boolean;
+}
+export interface PatrolSchedule {
+  enabled: boolean;
+  /**
+   * @maxItems 24
+   */
+  times: string[];
+  /**
+   * @maxItems 7
+   */
+  days:
+    | []
+    | [number]
+    | [number, number]
+    | [number, number, number]
+    | [number, number, number, number]
+    | [number, number, number, number, number]
+    | [number, number, number, number, number, number]
+    | [number, number, number, number, number, number, number];
+  /**
+   * @maxItems 366
+   */
+  skip: string[];
+}
+/**
+ * The full trial run that validated a route, and what the route looked like then.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolTrial".
+ */
+export interface PatrolTrial {
+  run: string;
+  at: number;
+  geometry: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolRun".
+ */
+export interface PatrolRun {
+  id: string;
+  route: string;
+  name: string;
+  trial: boolean;
+  trigger: "manual" | "schedule";
+  started: number;
+  ended: number | null;
+  outcome: "running" | "completed" | "incomplete" | "aborted" | "skipped" | "missed";
+  reason: Note | null;
+  stops: PatrolRunStop[];
+  docked: boolean;
+  distance: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolRunStop".
+ */
+export interface PatrolRunStop {
+  id: string;
+  name: string;
+  note: string;
+  state: "reached" | "skipped" | "not_started";
+  at: number | null;
+  reason: Note | null;
+  photos: string[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolOptions".
+ */
+export interface PatrolOptions1 {
+  trail: boolean;
+  people: boolean;
+  obstacles: boolean;
+  light: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolSchedule".
+ */
+export interface PatrolSchedule1 {
+  enabled: boolean;
+  /**
+   * @maxItems 24
+   */
+  times: string[];
+  /**
+   * @maxItems 7
+   */
+  days:
+    | []
+    | [number]
+    | [number, number]
+    | [number, number, number]
+    | [number, number, number, number]
+    | [number, number, number, number, number]
+    | [number, number, number, number, number, number]
+    | [number, number, number, number, number, number, number];
+  /**
+   * @maxItems 366
+   */
+  skip: string[];
 }

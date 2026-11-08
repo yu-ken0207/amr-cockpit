@@ -1,6 +1,7 @@
 """HTTP and WebSocket behaviour with the simulated robot (not started: no threads)."""
 import json
 import math
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -142,3 +143,55 @@ def test_anyone_can_stop_and_motion_waits_for_release(tmp_path):
         assert not res["ok"] and res["error"]["note"]["code"] == "estop_active"
         viewer.send_text(json.dumps({"t": "estop_release"}))
         until(owner, lambda m: m["t"] == "state" and m["estop"] is None)
+
+
+def test_patrol_routes_are_stored_and_a_run_needs_control(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    route = {"id": "night", "name": "Night round", "map_id": "mock-office",
+             "stops": [{"id": "a", "name": "Desk", "place": "desk", "x": 3.3, "y": 5.6, "yaw": None,
+                        "cameras": ["front"], "dwell": 2, "note": "Is the window shut?"}],
+             "options": {"trail": True, "people": True, "obstacles": True, "light": True},
+             "schedule": {"enabled": True, "times": ["22:00"], "days": [0, 1, 2, 3, 4], "skip": []},
+             "trial": {"run": "forged", "at": 0, "geometry": "x"}, "validated": True}
+    saved = P.PatrolRoute.model_validate(c.put("/api/patrol/routes/night", json=route).json())
+    # the page cannot claim a trial run, and without one the schedule stays off
+    assert saved.trial is None and not saved.validated and not saved.schedule.enabled
+    assert [r.id for r in map(P.PatrolRoute.model_validate, c.get("/api/patrol/routes").json())] == ["night"]
+    assert c.put("/api/patrol/routes/other", json=route).status_code == 422
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_text()
+        ws.send_text(json.dumps({"t": "patrol_start", "route": "night"}))  # watching only: refused
+        while True:
+            msg = json.loads(ws.receive_text())
+            if msg["t"] == "result":
+                break
+        assert msg["what"] == "patrol_start" and msg["error"]["note"]["code"] == "not_owner"
+    assert c.delete("/api/patrol/routes/night").json() == {"ok": True}
+    assert c.get("/api/patrol/routes").json() == []
+
+
+def test_a_patrol_with_the_simulated_robot(tmp_path):
+    """End to end: two saved places, photos at each, back on the dock."""
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
+    robot = MockAdapter()
+    ck = Cockpit(cfg, robot)
+    ck.start()
+    try:
+        deadline = time.time() + 5
+        while ck.map is None and time.time() < deadline:
+            time.sleep(0.1)
+        stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=0.5),
+                 P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]
+        ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=stops))
+        assert ck.start_patrol("r").ok
+        deadline = time.time() + 120
+        while ck.patrol.live is not None and time.time() < deadline:
+            time.sleep(0.2)
+        run = ck.patrol_store.runs()[0]
+        assert run.outcome == "completed", run
+        assert all(s.photos for s in run.stops) and run.docked and run.distance > 3
+        assert ck.route_view(ck.patrol_store.route("r")).validated  # the full run was the trial
+    finally:
+        ck.patrol.abort("estop_active")
+        robot.cancel()

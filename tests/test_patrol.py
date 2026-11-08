@@ -1,0 +1,220 @@
+"""Patrols: stops in order, photos, skipping what cannot be reached, pausing, ending, and the trial run."""
+import io
+import threading
+import time
+
+import numpy as np
+from PIL import Image
+
+from amr_cockpit import privacy
+from amr_cockpit.adapters.base import Camera, CommandResult
+from amr_cockpit.patrol import PatrolRunner, PatrolStore, geometry
+from amr_cockpit.protocol import Note, PatrolRoute, PatrolStop, Zone
+
+
+def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "JPEG")
+    return out.getvalue()
+
+
+class Routes:
+    """Stands in for the route runner: every drive ends after `delay` with the outcome the test chose."""
+
+    def __init__(self, delay=0.05):
+        self.lock = threading.Lock()
+        self.run_id, self.outcomes, self.delay = 0, {}, delay
+        self.plan = {}  # stop name -> ("arrived" | "failed", note) ; default arrived
+        self.held = set()  # stop names whose drive never ends by itself
+
+    def drive(self, name):
+        with self.lock:
+            self.run_id += 1
+            run = self.run_id
+        if name in self.held:
+            return run
+        outcome = self.plan.get(name, ("arrived", None))
+        threading.Timer(self.delay, lambda: self._end(run, outcome)).start()
+        return run
+
+    def _end(self, run, outcome):
+        with self.lock:
+            self.outcomes.setdefault(run, outcome)
+
+    def cancel(self):
+        with self.lock:
+            self.outcomes.setdefault(self.run_id, ("cancelled", None))
+
+    def wait(self, run, timeout=None):
+        deadline = time.time() + (timeout or 0)
+        while time.time() < deadline:
+            with self.lock:
+                if run in self.outcomes:
+                    return self.outcomes[run]
+            time.sleep(0.01)
+        with self.lock:
+            return self.outcomes.get(run, ("running", None))
+
+
+def setup(fake, tmp_path, stops=("A", "B", "C"), battery=80):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.cameras = (Camera("front", "front", x=0.2, z=0.07),)
+    r.data["front"] = jpeg()
+    r.data["detection"] = []
+    r.data["status"]["battery"] = battery
+    store = PatrolStore(tmp_path)
+    routes = Routes()
+    calls = []
+
+    def go_stop(stop):
+        calls.append(stop.name)
+        if stop.name == "nowhere":
+            return CommandResult(ok=False, detail="no_route")
+        routes.drive(stop.name)
+        return CommandResult(ok=True)
+
+    def go_home():
+        calls.append("home")
+        routes.drive("home")
+        return CommandResult(ok=True)
+
+    lights = []
+    runner = PatrolRunner(r, store, routes, go_stop, go_home, fingerprint=lambda route: "geo",
+                          set_light=lambda which, v: lights.append((which, v)) or 0, lights=("front", "back"),
+                          battery_floor=15)
+    route = PatrolRoute(id="r1", name="Night round", map_id="m",
+                        stops=[PatrolStop(id=f"s{i}", name=n, x=float(i), y=0.0, dwell=0.0) for i, n in enumerate(stops)])
+    store.save_route(route)
+    return r, store, routes, runner, route, calls, lights
+
+
+def finish(runner, timeout=5):
+    deadline = time.time() + timeout
+    while runner.live is not None and time.time() < deadline:
+        time.sleep(0.02)
+    assert runner.live is None, "the run did not end"
+    return runner.store.run(runner.run.id)
+
+
+def test_drives_every_stop_takes_photos_goes_home_and_counts_as_the_trial(fake, tmp_path):
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path)
+    assert runner.start(route).ok
+    run = finish(runner)
+    assert calls == ["A", "B", "C", "home"]
+    assert run.outcome == "completed" and run.docked and run.trial
+    assert [s.state for s in run.stops] == ["reached"] * 3
+    assert run.stops[0].photos == ["01-stop-front.jpg"] and store.photo(run.id, "01-stop-front.jpg") is not None
+    assert lights == [("front", 255), ("front", 0)]  # on for the run, back as it was; no back camera, no back light
+    assert store.route("r1").trial.run == run.id  # a full trial validates the route
+
+
+def test_a_stop_that_cannot_be_reached_is_recorded_and_the_run_goes_on(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "nowhere", "C"))
+    routes.plan["C"] = ("failed", Note(code="route_blocked", params={"codes": "22002"}))
+    runner.start(route)
+    run = finish(runner)
+    assert calls == ["A", "nowhere", "C", "home"]
+    assert [s.state for s in run.stops] == ["reached", "skipped", "skipped"]
+    assert run.stops[1].reason.code == "no_route" and run.stops[2].reason.code == "route_blocked"
+    assert run.stops[2].photos == ["03-ahead-front.jpg"]  # what was in the way
+    assert run.outcome == "incomplete" and run.docked
+    assert store.route("r1").trial is None  # not a full trial
+
+
+def test_a_driver_pauses_it_and_resume_heads_for_the_same_stop(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    routes.held.add("B")
+    runner.start(route)
+    deadline = time.time() + 3
+    while calls[-1:] != ["B"] and time.time() < deadline:
+        time.sleep(0.01)
+    assert runner.pause("patrol_driver")
+    time.sleep(0.2)
+    assert runner.live.phase == "paused" and runner.live.paused.code == "patrol_driver"
+    routes.held.clear()
+    runner.resume()
+    run = finish(runner)
+    assert calls == ["A", "B", "B", "C", "home"] and run.outcome == "completed"
+
+
+def test_skip_moves_on_and_end_goes_home(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    routes.held.update({"A", "B"})
+    runner.start(route)
+    time.sleep(0.2)
+    runner.skip()
+    deadline = time.time() + 3
+    while "B" not in calls and time.time() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.1)
+    runner.end()
+    run = finish(runner)
+    assert calls == ["A", "B", "home"]
+    assert run.stops[0].state == "skipped" and run.stops[0].reason.code == "patrol_skipped"
+    assert run.outcome == "aborted" and run.reason.code == "patrol_ended" and run.docked
+
+
+def test_an_emergency_stop_ends_it_where_it_is(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    routes.held.add("A")
+    runner.start(route)
+    time.sleep(0.2)
+    runner.abort("estop_active")
+    run = finish(runner)
+    assert calls == ["A"]  # no driving home after someone pressed stop
+    assert run.outcome == "aborted" and run.reason.code == "estop_active" and not run.docked
+
+
+def test_low_battery_ends_the_run_and_goes_home(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, battery=12)
+    runner.start(route)
+    run = finish(runner)
+    assert calls == ["home"] and run.outcome == "aborted" and run.reason.code == "battery_low"
+
+
+def test_only_one_run_at_a_time(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    routes.held.add("A")
+    assert runner.start(route).ok
+    assert runner.start(route).detail == "patrol_running"
+    runner.abort("estop_active")
+    finish(runner)
+
+
+def test_a_run_left_running_by_a_restart_is_closed(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    routes.held.add("A")
+    runner.start(route)
+    run_id = runner.run.id
+    PatrolStore(tmp_path).close_unfinished()  # what a restarted server does
+    assert store.run(run_id).outcome == "aborted" and store.run(run_id).reason.code == "server_restart"
+    runner.abort("estop_active")
+    finish(runner)
+
+
+def test_the_trial_is_tied_to_stops_zones_and_places():
+    route = PatrolRoute(id="r", name="n", map_id="m", stops=[PatrolStop(id="a", name="A", x=1.0, y=2.0)])
+    zone = Zone(id="z", x1=0, y1=0, x2=1, y2=1)
+    base = geometry(route, [zone], [])
+    moved = route.model_copy(update={"stops": [PatrolStop(id="a", name="A", x=1.5, y=2.0)]})
+    assert geometry(moved, [zone], []) != base
+    assert geometry(route, [zone.model_copy(update={"x2": 2})], []) != base
+    renamed = route.model_copy(update={"stops": [PatrolStop(id="a", name="Front door", x=1.0, y=2.0, dwell=9)]})
+    assert geometry(renamed, [zone], []) == base  # names, dwell and cameras do not need a new trial
+
+
+def test_people_are_masked_before_a_photo_is_stored():
+    src = Image.new("RGB", (200, 100), (255, 255, 255))
+    for x in range(60, 140):
+        for y in range(20, 80):
+            src.putpixel((x, y), ((x * 37) % 256, (y * 53) % 256, (x * y) % 256))  # a busy pattern
+    buf = io.BytesIO()
+    src.save(buf, "JPEG", quality=95)
+    masked = Image.open(io.BytesIO(privacy.mask(buf.getvalue(), [(60, 20, 80, 60)])))
+
+    def busyness(img):  # how much neighbouring pixels differ inside the box
+        a = np.asarray(img.convert("L"), dtype=float)[25:75, 65:135]
+        return np.abs(np.diff(a, axis=1)).mean()
+    assert busyness(masked) < busyness(src) / 5  # the pattern (a face, say) is gone
+    assert masked.getpixel((10, 10))[0] > 240  # outside the box nothing changed
+    assert privacy.mask(buf.getvalue(), []) == buf.getvalue()

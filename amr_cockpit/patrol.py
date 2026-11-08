@@ -1,0 +1,453 @@
+"""Patrols: a route of stops driven one after another, with photos at each stop and a record of every run.
+
+The server drives, so a run goes on with no page open. Each stop is reached with the cockpit's own routing, so
+keep-out zones hold. A stop that cannot be reached is recorded with the reason and a photo of what was ahead,
+and the run goes on to the next one. Someone taking over with a drive key pauses the run; Resume heads for the
+same stop again. Every run ends at the dock, except after an emergency stop.
+
+A route needs one full trial run (every stop reached, back on the dock) before it may run on a schedule. The
+trial is tied to a fingerprint of the stops, the keep-out zones and the robot's saved places: change any of
+those and a new trial is due.
+
+Records are plain files: data/patrol/routes/<id>.json and data/patrol/runs/<run id>/ (run.json, photos/).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Callable
+
+from . import privacy
+from .adapters.base import CommandResult, Place, RobotAdapter
+from .protocol import (Note, PatrolLive, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop, PatrolStopState,
+                       PatrolTrial, Zone)
+from .route_runner import RouteRunner
+
+POLL_S = 0.2
+FRAME_WAIT_S = 1.5  # how long to wait for a fresh camera frame at a stop
+FRAME_MAX_AGE_S = 1.0
+LIGHT_ON = 255
+SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
+
+
+def _log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+def geometry(route: PatrolRoute, zones: list[Zone], places: list[Place]) -> str:
+    """Fingerprint of what a trial run proves: where the stops are, the keep-out zones, the saved places used."""
+    where = {p.id: (round(p.x, 2), round(p.y, 2), round(p.theta, 2)) for p in places}
+    stops = [("place", s.place, where.get(s.place)) if s.place else
+             ("point", round(s.x, 2), round(s.y, 2), None if s.yaw is None else round(s.yaw, 2)) for s in route.stops]
+    fences = sorted((z.id, round(z.x1, 2), round(z.y1, 2), round(z.x2, 2), round(z.y2, 2)) for z in zones)
+    return hashlib.sha256(json.dumps([route.map_id, stops, fences]).encode()).hexdigest()[:16]
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+class PatrolStore:
+    """Routes and run records on disk."""
+
+    def __init__(self, data_dir: Path):
+        root = Path(data_dir) / "patrol"
+        self.routes_dir, self.runs_dir = root / "routes", root / "runs"
+        self.lock = threading.Lock()
+
+    def routes(self) -> list[PatrolRoute]:
+        out = []
+        for p in sorted(self.routes_dir.glob("*.json")):
+            try:
+                out.append(PatrolRoute.model_validate_json(p.read_text(encoding="utf-8")))
+            except ValueError:
+                _log(f"patrol route file {p.name} is unreadable; skipped")
+        return out
+
+    def route(self, route_id: str) -> PatrolRoute | None:
+        p = self.routes_dir / f"{route_id}.json"
+        if not SAFE.match(route_id) or not p.exists():
+            return None
+        return PatrolRoute.model_validate_json(p.read_text(encoding="utf-8"))
+
+    def save_route(self, route: PatrolRoute) -> None:
+        with self.lock:
+            _write(self.routes_dir / f"{route.id}.json", route.model_dump_json(indent=1))
+
+    def delete_route(self, route_id: str) -> bool:
+        p = self.routes_dir / f"{route_id}.json"
+        if not SAFE.match(route_id) or not p.exists():
+            return False
+        p.unlink()
+        return True
+
+    def new_run_id(self) -> str:
+        base = time.strftime("%Y%m%d-%H%M%S")
+        rid, n = base, 1
+        while (self.runs_dir / rid).exists():
+            n += 1
+            rid = f"{base}-{n}"
+        (self.runs_dir / rid / "photos").mkdir(parents=True)
+        return rid
+
+    def save_run(self, run: PatrolRun) -> None:
+        with self.lock:
+            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1))
+
+    def run(self, run_id: str) -> PatrolRun | None:
+        p = self.runs_dir / run_id / "run.json"
+        if not SAFE.match(run_id) or not p.exists():
+            return None
+        return PatrolRun.model_validate_json(p.read_text(encoding="utf-8"))
+
+    def runs(self, limit: int = 200) -> list[PatrolRun]:
+        out = []
+        for d in sorted(self.runs_dir.glob("*"), reverse=True)[:limit]:
+            try:
+                out.append(PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return out
+
+    def save_photo(self, run_id: str, name: str, jpg: bytes) -> None:
+        (self.runs_dir / run_id / "photos" / name).write_bytes(jpg)
+
+    def photo(self, run_id: str, name: str) -> Path | None:
+        if not SAFE.match(run_id) or not SAFE.match(name):
+            return None
+        p = self.runs_dir / run_id / "photos" / name
+        return p if p.is_file() else None
+
+    def close_unfinished(self) -> None:
+        """Runs still marked running after a restart ended with the server: say so."""
+        for run in self.runs(limit=20):
+            if run.outcome == "running":
+                self.save_run(run.model_copy(update={"outcome": "aborted", "ended": run.ended or time.time(),
+                                                     "reason": Note(code="server_restart")}))
+
+
+class PatrolRunner:
+    """Drives one patrol at a time on a thread. The callables come from the cockpit: going to a stop and going
+    home (both routed around keep-out zones), the route fingerprint, the lights and the battery floor.
+    `set_light(which, intensity)` returns what that light was; `lights` lists the ones the robot has."""
+
+    def __init__(self, robot: RobotAdapter, store: PatrolStore, route: RouteRunner,
+                 go_stop: Callable[[PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
+                 fingerprint: Callable[[PatrolRoute], str], set_light: Callable[[str, int], int] | None = None,
+                 lights: tuple[str, ...] = (), battery_floor: int = 15):
+        self.robot, self.store, self.route = robot, store, route
+        self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
+        self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
+        self.lock = threading.Lock()
+        self.live: PatrolLive | None = None
+        self.run: PatrolRun | None = None
+        self.flags: set[str] = set()  # pause, skip, end, abort
+        self.abort_note: Note | None = None
+        self.wake = threading.Event()
+        self.last_pose = None
+
+    # ---------- control (any thread) ----------
+    def start(self, route: PatrolRoute, trigger: str = "manual") -> CommandResult:
+        if not route.stops:
+            return CommandResult(ok=False, detail="no stops")
+        with self.lock:
+            if self.live is not None:
+                return CommandResult(ok=False, detail="patrol_running")
+            run_id = self.store.new_run_id()
+            now = time.time()
+            trial = not route.validated
+            self.run = PatrolRun(id=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
+                                 started=now, outcome="running",
+                                 stops=[PatrolRunStop(id=s.id, name=s.name, note=s.note, state="not_started")
+                                        for s in route.stops])
+            self.live = PatrolLive(run=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
+                                   phase="driving", index=0, started=now,
+                                   stops=[PatrolStopState(id=s.id, name=s.name, state="pending") for s in route.stops])
+            self.flags, self.abort_note, self.last_pose = set(), None, None
+            self.wake.clear()
+        self.store.save_run(self.run)
+        _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
+        threading.Thread(target=self._drive, args=(route,), daemon=True, name="patrol").start()
+        return CommandResult(ok=True)
+
+    def pause(self, why: str = "patrol_driver") -> bool:
+        with self.lock:
+            if self.live is None or "pause" in self.flags:
+                return False
+            self.flags.add("pause")
+            self.live = self.live.model_copy(update={"paused": Note(code=why)})
+        self._halt()
+        return True
+
+    def resume(self) -> None:
+        with self.lock:
+            self.flags.discard("pause")
+            if self.live is not None:
+                self.live = self.live.model_copy(update={"paused": None})
+        self.wake.set()
+
+    def skip(self) -> None:
+        self._flag("skip")
+
+    def end(self) -> None:
+        self._flag("end")
+
+    def abort(self, why: str) -> None:
+        with self.lock:
+            self.abort_note = Note(code=why)
+        self._flag("abort")
+
+    def _flag(self, name: str) -> None:
+        with self.lock:
+            if self.live is None:
+                return
+            self.flags.add(name)
+            if name in ("end", "abort"):
+                self.flags.discard("pause")
+        self._halt()
+        self.wake.set()
+
+    def _halt(self) -> None:
+        self.route.cancel()
+        try:
+            self.robot.cancel()
+        except Exception as e:  # noqa: BLE001  the run notices through the route outcome anyway
+            _log(f"cancel for the patrol failed: {type(e).__name__}")
+
+    def _has(self, name: str) -> bool:
+        with self.lock:
+            return name in self.flags
+
+    def _take(self, name: str) -> bool:
+        with self.lock:
+            had = name in self.flags
+            self.flags.discard(name)
+            return had
+
+    # ---------- the run (patrol thread) ----------
+    def _drive(self, route: PatrolRoute) -> None:
+        restore: dict[str, int] = {}
+        uses_back = any("back" in s.cameras for s in route.stops)
+        watching = {"page"} | ({"back"} if uses_back else set())
+        for name in watching:  # keep the lidar and the cameras the stops need running with no page open
+            self.robot.store.watch(name, +1)
+        geometry_at_start = self.fingerprint(route)
+        try:
+            if route.options.light and self.set_light is not None:  # the back light only when photos need it
+                for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
+                    restore[which] = self.set_light(which, LIGHT_ON)
+            self._stops(route)
+            if not self._has("abort"):
+                self._home(len(route.stops))
+        except Exception:  # noqa: BLE001  a bug must not leave the run marked running
+            _log("patrol failed:\n" + traceback.format_exc())
+            with self.lock:
+                self.flags.add("abort")
+                self.abort_note = self.abort_note or Note(code="route_failed")
+        finally:
+            for name in watching:
+                self.robot.store.watch(name, -1)
+            for which, before in restore.items():
+                try:
+                    self.set_light(which, before)
+                except Exception as e:  # noqa: BLE001
+                    _log(f"restoring the {which} light failed: {type(e).__name__}")
+            self._finish(route, geometry_at_start)
+
+    def _stops(self, route: PatrolRoute) -> None:
+        i = 0
+        while i < len(route.stops):
+            if self._has("pause"):
+                self._phase("paused", i)
+                self._wait_paused()
+            if self._take("skip"):
+                self._skip(i, Note(code="patrol_skipped"))
+                i += 1
+                continue
+            if self._has("end") or self._has("abort"):
+                return
+            if self._battery_low():
+                with self.lock:
+                    self.flags.add("end")
+                    self.abort_note = Note(code="battery_low")
+                return
+            stop = route.stops[i]
+            self._stop_state(i, "driving")
+            self._phase("driving", i)
+            result = self.go_stop(stop)
+            if not result.ok:
+                self._skip(i, Note(code=result.detail if result.detail in RESULT_NOTES else "route_failed"), ahead=True)
+                i += 1
+                continue
+            outcome, why = self._follow(self.route.run_id)
+            if self._has("pause") or self._has("skip") or self._has("end") or self._has("abort"):
+                continue  # handled at the top
+            if outcome == "cancelled":  # someone else cancelled the robot's command: treat it as taking over
+                self.pause("patrol_driver")
+                continue
+            if outcome != "arrived":
+                self._skip(i, why or Note(code="route_failed"), ahead=True)
+                i += 1
+                continue
+            self._stop_state(i, "here")
+            self._phase("at_stop", i)
+            if not self._sleep(stop.dwell):
+                continue
+            self._reach(i, self._photos(i, stop.cameras, "stop"))
+            i += 1
+
+    def _home(self, index: int) -> None:
+        while True:
+            if self._has("pause"):
+                self._phase("paused", index)
+                self._wait_paused()
+            if self._has("abort"):
+                return
+            self._phase("going_home", index)
+            result = self.go_home()
+            if not result.ok:
+                self._note_home(False)
+                return
+            outcome, _ = self._follow(self.route.run_id)
+            if self._has("pause"):
+                continue
+            if self._has("abort"):
+                return
+            self._note_home(outcome == "arrived")
+            return
+
+    def _follow(self, run: int) -> tuple[str, Note | None]:
+        while True:
+            outcome, why = self.route.wait(run, POLL_S)
+            self._odometer()
+            if outcome != "running":
+                return outcome, why
+
+    def _sleep(self, seconds: float) -> bool:
+        """Stand still; False if paused, skipped or ended meanwhile."""
+        end = time.time() + seconds
+        while time.time() < end:
+            with self.lock:
+                if self.flags & {"pause", "skip", "end", "abort"}:
+                    return False
+            time.sleep(min(POLL_S, max(0.0, end - time.time())))
+        return True
+
+    def _wait_paused(self) -> None:
+        while self._has("pause") and not (self._has("end") or self._has("abort")):
+            self.wake.wait(POLL_S)
+            self.wake.clear()
+
+    def _battery_low(self) -> bool:
+        _, status = self.robot.get("status")
+        return bool(status) and status["battery"] is not None and status["power"] not in ("charging", "full") \
+            and status["battery"] <= self.battery_floor
+
+    def _odometer(self) -> None:
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return
+        if self.last_pose is not None:
+            d = math.hypot(pose[0] - self.last_pose[0], pose[1] - self.last_pose[1])
+            if d < 1.0:  # a relocalisation jump is not driving
+                with self.lock:
+                    self.run.distance += d
+        self.last_pose = pose
+
+    def _photos(self, i: int, cameras: list[str], what: str) -> list[str]:
+        """Save each camera's latest frame, people masked. Names say which stop, why and which camera."""
+        names = []
+        known = {c.id for c in self.robot.cameras}
+        for cam in cameras:
+            if cam not in known:
+                continue
+            deadline = time.time() + FRAME_WAIT_S
+            t, jpg = self.robot.get(cam)
+            while (jpg is None or time.time() - t > FRAME_MAX_AGE_S) and time.time() < deadline:
+                time.sleep(0.1)
+                t, jpg = self.robot.get(cam)
+            if jpg is None or time.time() - t > FRAME_MAX_AGE_S:
+                _log(f"patrol: no fresh {cam} frame at stop {i + 1}")
+                continue
+            _, det = self.robot.get("detection")
+            boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
+            name = f"{i + 1:02d}-{what}-{cam}.jpg"
+            self.store.save_photo(self.run.id, name, privacy.mask(jpg, boxes))
+            names.append(name)
+        return names
+
+    # ---------- bookkeeping ----------
+    def _phase(self, phase: str, index: int) -> None:
+        with self.lock:
+            if self.live is not None:
+                self.live = self.live.model_copy(update={"phase": phase, "index": index})
+
+    def _stop_state(self, i: int, state: str, note: Note | None = None) -> None:
+        with self.lock:
+            if self.live is None:
+                return
+            stops = list(self.live.stops)
+            stops[i] = stops[i].model_copy(update={"state": state, "note": note})
+            self.live = self.live.model_copy(update={"stops": stops})
+
+    def _record(self, i: int, **update) -> None:
+        with self.lock:
+            stops = list(self.run.stops)
+            stops[i] = stops[i].model_copy(update={"at": time.time(), **update})
+            self.run = self.run.model_copy(update={"stops": stops})
+            run = self.run
+        self.store.save_run(run)
+
+    def _skip(self, i: int, why: Note, ahead: bool = False) -> None:
+        photos = self._photos(i, ["front"], "ahead") if ahead else []
+        _log(f"patrol stop {i + 1} skipped: {why.code}")
+        self._stop_state(i, "skipped", why)
+        self._record(i, state="skipped", reason=why, photos=photos)
+
+    def _reach(self, i: int, photos: list[str]) -> None:
+        self._stop_state(i, "reached")
+        self._record(i, state="reached", photos=photos)
+
+    def _note_home(self, docked: bool) -> None:
+        with self.lock:
+            self.run = self.run.model_copy(update={"docked": docked})
+        if not docked:
+            _log("patrol: could not get back to the dock")
+
+    def _finish(self, route: PatrolRoute, geometry_at_start: str) -> None:
+        with self.lock:
+            run, flags, note = self.run, set(self.flags), self.abort_note
+        reached = all(s.state == "reached" for s in run.stops)
+        if "abort" in flags:
+            outcome, reason = "aborted", note
+        elif "end" in flags:
+            outcome, reason = "aborted", note or Note(code="patrol_ended")
+        else:
+            outcome, reason = ("completed" if reached else "incomplete"), (None if run.docked else Note(code="home_failed"))
+        run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time()})
+        self.store.save_run(run)
+        if run.trial and outcome == "completed" and run.docked:
+            self._validate(route.id, run, geometry_at_start)
+        with self.lock:
+            self.run, self.live = run, None
+        _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
+             f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
+
+    def _validate(self, route_id: str, run: PatrolRun, geometry_at_start: str) -> None:
+        """A full trial: record it on the route, unless the route or its surroundings changed during the run."""
+        current = self.store.route(route_id)
+        if current is None or self.fingerprint(current) != geometry_at_start:
+            _log("patrol trial done, but the route, zones or places changed meanwhile: not counted")
+            return
+        self.store.save_route(current.model_copy(update={"trial": PatrolTrial(run=run.id, at=time.time(),
+                                                                               geometry=geometry_at_start)}))

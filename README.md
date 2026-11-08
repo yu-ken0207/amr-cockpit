@@ -1,0 +1,113 @@
+# AMR Cockpit
+
+Drive an autonomous mobile robot from your browser as if you were sitting in it: the front camera is the windshield, the rear camera is the mirror, and a map, keep-out zones and route navigation sit on top. Works with [Kachaka](https://kachaka.life/), a built-in simulated robot, and any robot you write an adapter for.
+
+**English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
+
+## What it does
+
+- **Windshield view.** Full-screen front camera with the predicted path of the robot's body drawn on the floor, distance marks at 0.3 / 0.6 / 1 m, and detected people boxed (red within 1 m). Keep-out zones are painted on the floor like road markings. Reversing swaps in the rear camera.
+- **Keyboard driving with safety limits.** W/A/S/D or arrow keys. The server predicts where the body will sweep in the next second from lidar points and slows down or stops before it gets within 5 cm of anything. Let go, switch windows or lose the connection and the robot stops within 0.3 s. Top speed and steering are adjustable.
+- **Map like car navigation.** The mini map follows the robot heading-up and zooms in while you drive. The full map zooms and pans. Drop a pin to get the shortest route with distance and arrival time; the robot then drives that route corner by corner, with its own obstacle avoidance on each leg.
+- **Keep-out zones that hold.** Zones drawn in the cockpit are stored on the server. Manual driving treats their edges as walls, and if the robot's own navigation touches one it is stopped.
+- **The rest of the dashboard.** Battery, lights, robot errors in the robot's own words, latency and frame rate, low-battery return to the dock, evidence photos (all cameras plus position), talking through the robot's speaker, moving shelves, and a depth camera view, each shown only when the robot has it.
+- **Three languages.** English, 日本語, 繁體中文.
+- **Sign-in.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an access token.
+
+## Try it without a robot
+
+The simulated robot drives around a small office with walls, desks, a dock, lidar and two rendered cameras.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd web && npm ci && npm run build)        # Node.js 20 or newer
+.venv/bin/python -m amr_cockpit --adapter mock
+```
+
+Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D.
+
+## Drive a Kachaka
+
+1. Turn on the API in the Kachaka app's settings.
+2. Install with the Kachaka extra and write a config:
+
+   ```bash
+   .venv/bin/pip install -e ".[kachaka]"
+   cp cockpit.example.toml cockpit.toml     # set adapter = "kachaka" and the robot's address
+   .venv/bin/python -m amr_cockpit --config cockpit.toml
+   ```
+
+The Kachaka API has no password. Anyone on the same network can drive the robot, so turn the API off in the app when you are not using it.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| W / ↑ | Forward |
+| A, D / ←, → | Turn; with forward, steer |
+| S / ↓ | Reverse (rear camera becomes the main view) |
+| Shift (hold) | Slow |
+| Space | Stop, and cancel what the robot is doing |
+| P / T / M / L | Photo / depth camera / full map / lights |
+
+Any drive key takes over from navigation.
+
+## Configuration
+
+See [`cockpit.example.toml`](cockpit.example.toml). The important part is who may connect:
+
+```toml
+[auth]
+allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
+token = ""                                     # everyone else signs in with this; empty turns sign-in off
+```
+
+The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones and photos are stored under `data_dir`.
+
+## Safety: what it does and does not do
+
+- Collision checks use the 2D lidar only. Things below or above the lidar plane (cables, table edges) are not seen.
+- If the lidar cannot see behind the robot (Kachaka), reversing is only allowed back along the straight path just driven, at most 30 cm.
+- No manual driving while the robot is docked, runs its own command, reports an error, or carries a shelf (the safety box covers only the robot body).
+- Keep-out zones are enforced by the cockpit, not the robot. To have the robot's own planner avoid an area as well, set the same zone in the robot's software.
+- This is a remote driving tool, not a safety-rated system. Keep someone responsible for the robot's surroundings.
+
+## How it is built
+
+```
+amr_cockpit/           Python server (FastAPI)
+  adapters/            one module per robot type: base.py (the interface), kachaka.py, mock.py
+  teleop.py, safety.py manual driving loop and collision checks
+  route_runner.py      follows a planned route one leg at a time
+  zones.py             keep-out zones: storage, edges as obstacles, footprint checks
+  protocol.py          every message, versioned; the source of the JSON schema and TypeScript types
+web/                   React + TypeScript + Vite
+  src/api/             WebSocket link, REST, generated protocol types
+  src/features/        cameras, drive, gauges, map, status, talk, tof, shelf, auth
+schema/                generated JSON schema of the protocol
+```
+
+The browser and server talk JSON over one WebSocket (state ten times a second, commands back) plus a few REST endpoints and MJPEG camera streams. `protocol.py` is the single definition; `python -m amr_cockpit.protocol > schema/protocol.schema.json` and `npm run gen:protocol` regenerate the schema and the TypeScript types, and a test fails if they drift.
+
+### Adding a robot
+
+Subclass `RobotAdapter` in `amr_cockpit/adapters/base.py`:
+
+- describe the robot: `body` (footprint), `lidar`, `cameras` (with mounting height, used to draw the path), `max_linear`, `max_angular`, and `features` (what the UI should offer: `map`, `navigation`, `docking`, `speech`, `lights_front`, ...);
+- fill the data store from your own threads: `status`, `scan`, `odom`, `pose`, camera JPEGs;
+- implement `set_velocity` and `release`, plus whichever commands your features promise.
+
+Register it in `adapters/__init__.py`. The UI hides everything the robot does not list in `features`. A ROS 2 / Nav2 adapter is the next one planned.
+
+## Development
+
+```bash
+.venv/bin/python -m pytest              # server tests (the mock robot drives in some of them)
+(cd web && npm test && npm run typecheck)
+(cd web && npm run dev)                 # http://localhost:5173, forwards to a server on 8960
+```
+
+## License
+
+[Apache License 2.0](LICENSE). Kachaka is a trademark of Preferred Robotics, Inc. AMR Cockpit is an independent project.

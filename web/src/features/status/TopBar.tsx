@@ -1,0 +1,94 @@
+import { LANGS, useI18n, type Lang } from "../../i18n";
+import { api } from "../../api/rest";
+import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
+import styles from "./status.module.css";
+
+export type PanelName = "talk" | "shelf" | null;
+
+interface Props {
+  panel: PanelName;
+  setPanel: (p: PanelName) => void;
+  tofOn: boolean;
+  toggleTof: () => void;
+  takePhoto: () => void;
+  toggleLights: () => void;
+  signedIn: boolean;
+}
+
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn }: Props) {
+  const { t, lang, setLang } = useI18n();
+  const link = useLink();
+  const { state, hello, connected, rtt, isOwner } = useRobot();
+  const hasTof = useFeature("depth_camera");
+  const hasShelves = useFeature("shelves");
+  const hasSpeech = useFeature("speech");
+  const hasFrontLight = useFeature("lights_front");
+  const hasBackLight = useFeature("lights_back");
+  const hasLights = hasFrontLight || hasBackLight;
+  const hasBattery = useFeature("battery");
+  const owner = state?.teleop.owner;
+  const fps = state && hello ? (state.fps[hello.robot.capabilities.cameras[0]?.id ?? ""] ?? 0) : 0;
+  const slowNet = (rtt != null && rtt > 200) || (connected && !!hello?.robot.capabilities.cameras.length && fps < 5);
+  const battery = state?.status?.battery;
+  const lightsOn = !!(state?.lights.front || state?.lights.back);
+  const toggle = (p: Exclude<PanelName, null>) => setPanel(panel === p ? null : p);
+
+  const mode = (() => {
+    if (!state) return t("link.connecting");
+    const tp = state.teleop, st = state.status;
+    if (tp.retrace.active) return t("mode.retracing");
+    if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
+    if (st?.shelf && st.command) return t("mode.movingShelf");
+    if (st?.command) return t("mode.navigating");
+    if (st?.shelf) return t("mode.carrying");
+    if (isCharging(st?.power)) return t("mode.charging");
+    return t("mode.idle");
+  })();
+
+  return (
+    <div className={styles.topbar}>
+      <div className={styles.group}>
+        <div className="chip glass">
+          <span className={`${styles.dot} ${connected ? styles.ok : ""}`} />
+          {hello?.robot.name ?? t("app.title")} <span className="dim">{connected ? mode : t("link.lost")}</span>
+        </div>
+        <button className={`chip glass ${isOwner ? "on" : ""}`} disabled={!!owner && !isOwner} title={t("owner.hint")}
+          onClick={() => link.send({ t: isOwner ? "drop" : "take" })}>
+          {t(isOwner ? "owner.you" : owner ? "owner.other" : "owner.take")}
+        </button>
+      </div>
+      <div className={styles.group}>
+        <div className={`chip glass num ${slowNet ? styles.bad : ""}`} title={t("net.hint")}>
+          {t("net.label", { rtt: rtt == null ? "--" : `${rtt} ms`, fps })}
+        </div>
+        {hasLights && (
+          <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}
+            disabled={!isOwner} onClick={toggleLights}>{t("chip.lights")}</button>
+        )}
+        {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} onClick={toggleTof}>{t("chip.tof")}</button>}
+        {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
+        {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
+        <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
+        {hasBattery && (
+          <div className="chip glass">
+            <span className={styles.battShell}>
+              <span className={styles.battFill} style={{
+                width: `${battery ?? 0}%`,
+                background: battery == null || battery > 40 ? "var(--go)" : battery > 20 ? "var(--warn)" : "var(--stop)",
+              }} />
+            </span>
+            <span className="num">{battery == null ? "--" : battery}%</span>
+            {isCharging(state?.status?.power) && <span className="dim">{t("battery.charging")}</span>}
+          </div>
+        )}
+        <select className={`chip glass ${styles.lang}`} value={lang} aria-label={t("lang.label")}
+          onChange={(e) => setLang(e.target.value as Lang)}>
+          {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
+        {signedIn && (
+          <button className="chip glass" onClick={() => { void api.logout().then(() => location.reload()); }}>{t("logout")}</button>
+        )}
+      </div>
+    </div>
+  );
+}

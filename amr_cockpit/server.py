@@ -1,0 +1,420 @@
+"""HTTP and WebSocket server: the page, camera streams, live state and robot commands."""
+from __future__ import annotations
+
+import asyncio
+import typing
+import base64
+import gzip
+import threading
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlparse
+
+import numpy as np
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from pydantic import ValidationError
+
+from . import photos, safety
+from . import protocol as P
+from . import zones as zone_ops
+from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
+from .auth import COOKIE, COOKIE_MAX_AGE, Auth
+from .autohome import AutoHomeWatch
+from .config import Config
+from .route_runner import RouteRunner
+from .teleop import Teleop
+from .zones import ZoneStore
+
+PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
+STATE_HZ = 10
+
+
+def _log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+class Cockpit:
+    """Everything the server needs at runtime, kept apart from the HTTP layer."""
+
+    def __init__(self, cfg: Config, robot: RobotAdapter):
+        self.cfg, self.robot = cfg, robot
+        self.auth = Auth(cfg.token, cfg.allow_networks)
+        self.zone_store = ZoneStore(cfg.data_dir)
+        self.map: MapData | None = None
+        self.map_lock = threading.Lock()
+        self.teleop = Teleop(robot, zones=self.current_zones)
+        self.route = RouteRunner(robot, self.current_zones)
+        self.autohome = AutoHomeWatch(robot, self.teleop, cfg.autohome_battery, cfg.autohome_idle_sec)
+        self.lights = P.Lights()
+        self.places: list = []
+
+    def start(self) -> None:
+        self.robot.start()
+        self.teleop.start()
+        self.autohome.start()
+        if "map" in self.robot.features:
+            threading.Thread(target=self._watch_map, daemon=True, name="map").start()
+
+    # ---------- map and zones ----------
+    @property
+    def map_id(self) -> str | None:
+        return self.map.map_id if self.map else None
+
+    def current_zones(self) -> list[P.Zone]:
+        return self.zone_store.get(self.map_id)
+
+    def refresh_map(self) -> None:
+        m = self.robot.map()
+        with self.map_lock:
+            self.map = m
+        self.places = self.robot.locations() if "navigation" in self.robot.features else []
+
+    def _watch_map(self) -> None:
+        while True:
+            try:
+                if self.map is None or self.robot.map_id() != self.map_id:
+                    self.refresh_map()
+                    _log(f"map loaded: {self.map_id}")
+            except Exception as e:  # noqa: BLE001  robot offline: try again
+                _log(f"map refresh failed: {type(e).__name__}: {e}")
+            time.sleep(5)
+
+    # ---------- descriptions ----------
+    def robot_info(self) -> P.RobotInfo:
+        r = self.robot
+        return P.RobotInfo(
+            name=self.cfg.robot_name or r.name, adapter=r.kind,
+            capabilities=P.Capabilities(
+                footprint=P.Footprint(x0=r.body.x0, x1=r.body.x1, y0=r.body.y0, y1=r.body.y1),
+                max_linear=r.max_linear, max_angular=r.max_angular, nav_speed=r.nav_speed,
+                lidar=r.lidar is not None, rear_blind_spot=bool(r.lidar and r.lidar.rear_blind),
+                cameras=[P.CameraSpec(id=c.id, role=c.role, mount_x=c.mount_x, height=c.height) for c in r.cameras],
+                features=sorted(r.features),
+            ),
+        )
+
+    def state(self) -> P.StateMsg:
+        r, now = self.robot, time.time()
+        scan_t, pts = r.get("scan")
+        _, odom = r.get("odom")
+        _, status = r.get("status")
+        _, det = r.get("detection")
+        _, pose = r.get("pose")
+        near = pts if pts is not None and now - scan_t <= 1.0 else np.empty((0, 2))  # lidar stops on some docks
+        blind = self.teleop.blind_points()
+        streams = [c.id for c in r.cameras] + ["scan", "odom", "tof"]
+        return P.StateMsg(
+            status=P.Status(**status) if status else None,
+            teleop=self.teleop.state(),
+            scan=np.round(near, 3).tolist(),
+            blind=np.round(blind, 3).tolist(),
+            clearance=safety.clearance(np.vstack([near, blind]), r.body),
+            odom=P.Odom(v=round(odom["v"], 3), w=round(odom["w"], 3)) if odom else None,
+            detection=[P.Detection(**d) for d in det or []],
+            fps={k: round(r.fps(k), 1) for k in streams},
+            link_errors=dict(r.store.errors),
+            pose=tuple(round(float(v), 3) for v in pose) if pose is not None else None,
+            map_id=self.map_id,
+            zones_rev=self.zone_store.rev,
+            autohome=self.autohome.state,
+            lights=self.lights,
+            route=self.route.progress,
+            route_alert=self.route.alert,
+        )
+
+    # ---------- commands ----------
+    def _fail(self, what: str, note: str | None = None, detail: str = "", code: int | None = None) -> P.ResultMsg:
+        texts = self.robot.error_texts(code) if code else {}
+        return P.ResultMsg(what=what, ok=False, error=P.CommandError(
+            code=code, texts=texts, note=P.Note(code=note) if note else None, detail=detail))
+
+    def _result(self, what: str, result: CommandResult) -> P.ResultMsg | None:
+        if result.ok:
+            return P.ResultMsg(what=what, ok=True)
+        _log(f"{what} failed: code={result.code} {result.detail}")
+        return self._fail(what, code=result.code or None, detail=result.detail)
+
+    def _goal_in_zone(self, x: float, y: float) -> bool:
+        return bool(zone_ops.containing(self.current_zones(), x, y))
+
+    def handle(self, me: str, msg) -> P.ResultMsg | None:
+        """Run one client message. Returns a result to send back, if any. Runs in a worker thread."""
+        r, t = self.robot, self.teleop
+        kind = msg.t
+        if kind == "take":
+            t.take(me)
+        elif kind == "drop":
+            t.drop(me)
+        elif kind == "keys":
+            t.set_keys(me, msg.model_dump())
+            if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right) and self.route.progress:
+                self.route.cancel()  # a drive key takes over from route following
+                r.cancel()
+        elif kind == "speed":
+            t.set_speed(me, msg.v, msg.w)
+        elif kind == "photo":
+            path, saved = photos.take(r, self.cfg.data_dir)
+            return P.ResultMsg(what="photo", ok=True, path=path) if saved else self._fail("photo", detail="no camera frame")
+        elif not t.is_owner(me):
+            return self._fail(_what(kind), note="not_owner")
+        elif kind == "cancel_retrace":
+            t.cancel_retrace(me)
+        elif kind == "retrace":
+            ok, reason = t.start_retrace(me)
+            return P.ResultMsg(what="retrace", ok=ok, error=None if ok else P.CommandError(note=reason))
+        else:
+            try:
+                return self._robot_command(me, msg)
+            except NotSupported:
+                return self._fail(_what(kind), note="not_supported")
+        return None
+
+    def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
+        r, t, kind = self.robot, self.teleop, msg.t
+        if kind == "volume":
+            r.set_volume(msg.v)
+            return None
+        if kind == "lights":
+            r.set_light(msg.which, msg.intensity)
+            setattr(self.lights, msg.which, msg.intensity)
+            return None
+        if kind == "goto":
+            place = next((p for p in self.places if p.id == msg.id), None)
+            if place and self._goal_in_zone(place.x, place.y):
+                return self._fail("goto", note="goal_in_zone")
+        if kind == "goto_pose" and self._goal_in_zone(msg.x, msg.y):
+            return self._fail("goto_pose", note="goal_in_zone")
+        if kind in ("depart", "home", "cancel", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"):
+            self.route.cancel()
+        if kind in ("home", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"):
+            t.hand_over(me)
+        if kind == "goto_route":
+            result = self.route.start(msg.points, msg.yaw, msg.location, msg.name)
+            if result.detail == "goal_in_zone":
+                return self._fail("goto_route", note="goal_in_zone")
+            return self._result("goto_route", result)
+        if kind == "depart":
+            result = t.depart(me)
+        elif kind == "home":
+            result = r.return_home()
+        elif kind == "cancel":
+            result = r.cancel()
+        elif kind == "goto":
+            result = r.move_to_location(msg.id)
+        elif kind == "goto_pose":
+            result = r.move_to_pose(msg.x, msg.y, msg.yaw)
+        elif kind == "speak":
+            result = r.speak(msg.text)
+        elif kind == "move_shelf":
+            result = r.move_shelf(msg.shelf, msg.location)
+        elif kind == "return_shelf":
+            result = r.return_shelf(msg.shelf)
+        else:
+            return None
+        return self._result(kind, result)
+
+
+def _what(kind: str) -> str:
+    return "retrace" if kind == "cancel_retrace" else kind
+
+
+def create_app(cockpit: Cockpit) -> FastAPI:
+    app = FastAPI(title="AMR Cockpit")
+    ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
+    web: Path = ck.cfg.web_dir
+
+    def client_ok(host: str | None, cookies) -> bool:
+        return auth.authorized(host, cookies.get(COOKIE))
+
+    @app.middleware("http")
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        protected = (path.startswith("/api/") and path not in PUBLIC_API) or path.startswith("/stream/")
+        if protected and not client_ok(request.client.host if request.client else None, request.cookies):
+            return JSONResponse({"detail": "login required"}, status_code=401)
+        return await call_next(request)
+
+    # ---------- page ----------
+    @app.get("/")
+    async def index():
+        if not (web / "index.html").exists():
+            return PlainTextResponse("The web app is not built yet: cd web && npm ci && npm run build", status_code=503)
+        return FileResponse(web / "index.html")
+
+    @app.get("/assets/{name}")
+    async def assets(name: str):
+        base = (web / "assets").resolve()
+        path = (base / name).resolve()
+        if path.parent != base or not path.is_file():
+            return PlainTextResponse("not found", status_code=404)
+        return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    # ---------- session ----------
+    @app.get("/api/session")
+    async def session(request: Request) -> P.SessionInfo:
+        host = request.client.host if request.client else None
+        return P.SessionInfo(authorized=client_ok(host, request.cookies), login_available=auth.login_available)
+
+    @app.post("/api/login")
+    async def login(body: P.LoginRequest, request: Request):
+        if not auth.token_ok(body.token):
+            await asyncio.sleep(1.0)  # slow down guessing
+            return JSONResponse({"detail": "wrong token"}, status_code=401)
+        resp = JSONResponse(P.SessionInfo(authorized=True, login_available=True).model_dump())
+        resp.set_cookie(COOKIE, auth.session_value(), max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+        return resp
+
+    @app.post("/api/logout")
+    async def logout():
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE)
+        return resp
+
+    # ---------- robot data ----------
+    @app.get("/api/robot")
+    async def robot_info() -> P.RobotInfo:
+        return ck.robot_info()
+
+    @app.get("/api/map")
+    async def get_map(request: Request):
+        m = ck.map
+        if m is None:
+            if "map" not in robot.features:
+                return JSONResponse({"detail": "no map"}, status_code=404)
+            await asyncio.to_thread(ck.refresh_map)
+            m = ck.map
+        if m is None:
+            return JSONResponse({"detail": "no map"}, status_code=404)
+        body = P.MapInfo(
+            map_id=m.map_id, width=m.occupancy.shape[1], height=m.occupancy.shape[0], resolution=m.resolution,
+            origin_x=m.origin_x, origin_y=m.origin_y, image=base64.b64encode(m.png).decode(),
+            occupancy=base64.b64encode(np.ascontiguousarray(m.occupancy, dtype=np.uint8).tobytes()).decode(),
+        ).model_dump_json().encode()
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(gzip.compress(body, 5), media_type="application/json", headers={"Content-Encoding": "gzip"})
+        return Response(body, media_type="application/json")
+
+    @app.get("/api/locations")
+    async def locations() -> list[P.Location]:
+        places = await asyncio.to_thread(robot.locations)
+        ck.places = places
+        return [P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta) for p in places]
+
+    @app.get("/api/shelves")
+    async def shelves() -> list[P.Shelf]:
+        items = await asyncio.to_thread(robot.shelves)
+        return [P.Shelf(id=s.id, name=s.name, x=s.x, y=s.y, home=s.home, size=s.size) for s in items]
+
+    @app.get("/api/camera_info/{camera_id}")
+    async def camera_info(camera_id: str):
+        info = await asyncio.to_thread(robot.camera_info, camera_id)
+        if info is None:
+            return JSONResponse({"detail": "unknown camera"}, status_code=404)
+        return P.CameraInfo(width=info.width, height=info.height, K=info.K, D=info.D)
+
+    @app.get("/api/volume")
+    async def volume():
+        try:
+            return P.VolumeInfo(volume=await asyncio.to_thread(robot.volume))
+        except NotSupported:
+            return JSONResponse({"detail": "not supported"}, status_code=404)
+
+    @app.get("/api/zones")
+    async def get_zones() -> P.ZonesDoc:
+        return P.ZonesDoc(map_id=ck.map_id, rev=ck.zone_store.rev, zones=ck.current_zones())
+
+    @app.put("/api/zones")
+    async def put_zones(body: P.ZonesUpdate):
+        if ck.map_id is None:
+            return JSONResponse({"detail": "no map"}, status_code=409)
+        rev = ck.zone_store.save(ck.map_id, body.zones)
+        return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.current_zones())
+
+    @app.get("/stream/{camera_id}")
+    async def stream(camera_id: str):
+        cam = next((c for c in robot.cameras if c.id == camera_id), None)
+        if cam is None:
+            return PlainTextResponse("unknown camera", status_code=404)
+
+        async def frames():
+            robot.store.watch(cam.id, +1)
+            last = 0.0
+            try:
+                while True:
+                    t, jpg = robot.get(cam.id)
+                    if jpg is not None and t != last:
+                        last = t
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+                    await asyncio.sleep(0.02)
+            finally:
+                robot.store.watch(cam.id, -1)
+
+        return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store"})
+
+    # ---------- live connection ----------
+    @app.websocket("/ws")
+    async def ws(sock: WebSocket):
+        # Accept before refusing: a close before accept reaches the browser only as a generic failure (1006),
+        # and the page needs the code to know it should show the sign-in screen.
+        await sock.accept()
+        origin = sock.headers.get("origin")
+        if origin and urlparse(origin).netloc != sock.headers.get("host"):
+            await sock.close(code=4403)
+            return
+        if not client_ok(sock.client.host if sock.client else None, sock.cookies):
+            await sock.close(code=4401)
+            return
+        me = uuid.uuid4().hex[:8]
+        tof = {"on": False}
+        robot.store.watch("page", +1)
+        await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info()).model_dump_json())
+
+        async def push():
+            last_tof = 0.0
+            while True:
+                await sock.send_text(ck.state().model_dump_json())
+                t, frame = robot.get("tof")
+                if tof["on"] and frame is not None and t != last_tof:
+                    last_tof = t
+                    await sock.send_bytes(frame["w"].to_bytes(2, "little") + frame["h"].to_bytes(2, "little") + frame["data"])
+                await asyncio.sleep(1 / STATE_HZ)
+
+        pusher = asyncio.create_task(push())
+        try:
+            while True:
+                text = await sock.receive_text()
+                try:
+                    msg = P.client_msg.validate_json(text)
+                except ValidationError as e:
+                    _log(f"ignored a bad message: {e.errors()[:1]}")
+                    continue
+                if msg.t == "ping":
+                    await sock.send_text(P.PongMsg(ts=msg.ts).model_dump_json())
+                    continue
+                if msg.t == "tof":
+                    if msg.on != tof["on"]:
+                        tof["on"] = msg.on
+                        robot.store.watch("tof", 1 if msg.on else -1)
+                    continue
+                try:
+                    reply = await asyncio.to_thread(ck.handle, me, msg)
+                except Exception as e:  # noqa: BLE001  one failed command must not drop the connection
+                    _log(f"{msg.t} failed: {type(e).__name__}: {e}")
+                    reply = ck._fail(_what(msg.t), detail=f"{type(e).__name__}: {str(e)[:150]}") \
+                        if _what(msg.t) in typing.get_args(P.CommandKind) else None
+                if reply is not None:
+                    await sock.send_text(reply.model_dump_json())
+        except WebSocketDisconnect:
+            pass
+        finally:
+            pusher.cancel()
+            robot.store.watch("page", -1)
+            if tof["on"]:
+                robot.store.watch("tof", -1)
+            await asyncio.to_thread(ck.teleop.drop, me)
+
+    return app

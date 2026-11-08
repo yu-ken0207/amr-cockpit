@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+
+# local settings and runtime data (zones, photos)
+cockpit.toml
+data/
+
+# web app
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo

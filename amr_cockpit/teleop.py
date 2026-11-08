@@ -1,0 +1,372 @@
+"""Manual driving loop (20 Hz): keys -> velocity -> safety limits -> robot.
+
+Rules:
+- One controller at a time. If the controller stops reporting keys for 0.3 s the keys count as
+  released, so a closed tab, a lost connection or a switched window stops the robot.
+- No motion when lidar data is older than 0.5 s.
+- No manual driving on the dock (use depart), while the robot runs its own command, while it reports
+  an error, or while it carries a shelf (the safety box only covers the robot body).
+- With a rear blind spot, reversing only goes back along the straight path just driven (max 30 cm).
+- Keep-out zones count as obstacles. The robot's own navigation is cancelled if the body touches one.
+- Retrace (back onto the dock along the way out) is cancelled by any drive key.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+from typing import Callable
+
+import numpy as np
+
+from . import retrace, safety
+from . import zones as zone_ops
+from .adapters.base import RobotAdapter
+from .geometry import to_robot, to_world, wrap
+from .protocol import Note, Retrace, TeleopState, Zone
+
+TICK = 0.05
+KEY_TIMEOUT = 0.3
+SCAN_MAX_AGE = 0.5
+ACCEL_V, ACCEL_W = 0.4, 1.2  # speeding up is limited (m/s², rad/s²); slowing down is immediate
+DEFAULT_V, DEFAULT_W = 0.2, 0.4
+REVERSE_SPEED, REVERSE_MAX = 0.05, 0.30  # with a rear blind spot
+REVERSE_RESET_YAW = math.radians(15)
+REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
+ZONE_ALERT_SEC = 8.0
+KEYS = ("up", "down", "left", "right")
+
+
+def _log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+def _ramp(target: float, current: float, step: float) -> float:
+    """Limit speeding up; slowing down, stopping and reversing take effect at once."""
+    if target * current < 0 or abs(target) <= abs(current):
+        return target
+    return min(target, current + step) if target > 0 else max(target, current - step)
+
+
+class Teleop:
+    def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: []):
+        self.robot = robot
+        self.zones = zones
+        self.body = robot.body
+        self.rear_blind = bool(robot.lidar and robot.lidar.rear_blind)
+        self.memory = safety.PointMemory(robot.lidar) if robot.lidar else None
+        self.lock = threading.Lock()
+        self.owner: str | None = None
+        self.keys = dict.fromkeys(KEYS, False)
+        self.keys_at = 0.0
+        self.drove_at = 0.0  # last time a drive key was actually held
+        self.max_v = min(DEFAULT_V, robot.max_linear)
+        self.max_w = min(DEFAULT_W, robot.max_angular)
+        self.cmd = (0.0, 0.0)  # after acceleration limits, before safety
+        self.sent = (0.0, 0.0)  # actually sent
+        self.scale, self.note = 1.0, None
+        self.anchor = None  # start of the reversible path (x, y, yaw)
+        self.reverse_budget = 0.0
+        self.manual_active = False
+        self.last_scan_t = 0.0
+        self.dock_odom = None  # dock outline in the odometry frame, recorded on depart
+        self.dock_left = False
+        self.dock_charging_since = None
+        self.dock_pts = np.empty((0, 2))
+        self.dock_pose = None  # odometry pose on the dock, for retrace
+        self.retracing = None  # {"arrived_at": float | None}
+        self.retrace_ready, self.retrace_reason = False, None
+        self.nav_cmd = None
+        self.nav_exempt: set[str] = set()  # zones the robot was inside when its command started
+        self.zone_alert, self.zone_alert_at = None, 0.0
+
+    # ---------- called by the server ----------
+    def take(self, client: str) -> bool:
+        with self.lock:
+            if self.owner is None:
+                self.owner = client
+            return self.owner == client
+
+    def drop(self, client: str) -> None:
+        with self.lock:
+            if self.owner != client:
+                return
+            self.owner = None
+            self.keys = dict.fromkeys(KEYS, False)
+        self._release_robot()
+
+    def set_keys(self, client: str, keys: dict) -> None:
+        with self.lock:
+            if self.owner == client:
+                self.keys = {k: bool(keys.get(k)) for k in KEYS}
+                self.keys_at = time.time()
+                if any(self.keys.values()):
+                    self.drove_at = self.keys_at
+
+    def set_speed(self, client: str, v: float, w: float) -> None:
+        with self.lock:
+            if self.owner == client:
+                self.max_v = min(max(v, 0.05), self.robot.max_linear)
+                self.max_w = min(max(w, 0.1), self.robot.max_angular)
+
+    def is_owner(self, client: str) -> bool:
+        with self.lock:
+            return self.owner == client
+
+    def depart(self, client: str):
+        """Leave the dock. Record the dock outline first: it may sit below the lidar, and the call can
+        time out while the robot still drives off."""
+        if not self.is_owner(client):
+            return None
+        _, odom = self.robot.get("odom")
+        _, status = self.robot.get("status")
+        if not (status and status["power"] == "charging"):
+            _log("depart pressed while not on the dock; nothing recorded")
+        elif odom is None or self.robot.dock is None:
+            _log("depart pressed without odometry or dock size; nothing recorded")
+        else:
+            with self.lock:
+                self.dock_odom = to_world(safety.dock_outline(self.body, self.robot.dock), *odom["pose"])
+                self.dock_pose = odom["pose"]
+                self.dock_left, self.dock_charging_since = False, None
+            _log(f"dock recorded at odom x={odom['pose'][0]:.3f} y={odom['pose'][1]:.3f}")
+        self.manual_active = True
+        return self.robot.depart_dock()
+
+    def hand_over(self, client: str | None = None) -> bool:
+        """Before a robot command (navigation, return home): stop manual control.
+        client=None means the server itself asks (low battery)."""
+        with self.lock:
+            if client is not None and self.owner != client:
+                return False
+            self.keys = dict.fromkeys(KEYS, False)
+            self.retracing = None
+        self._release_robot()
+        return True
+
+    def start_retrace(self, client: str) -> tuple[bool, Note | None]:
+        _, odom = self.robot.get("odom")
+        with self.lock:
+            if self.owner != client:
+                return False, None
+            ok, reason = retrace.ready(self.dock_pose, odom["pose"] if odom else None)
+            if ok:
+                self.retracing = {"arrived_at": None}
+        if ok:
+            _log(f"retrace started ({retrace.offset(self.dock_pose, odom['pose'])[0] * 100:.1f} cm from the dock)")
+        return ok, reason
+
+    def cancel_retrace(self, client: str) -> None:
+        with self.lock:
+            if self.owner == client and self.retracing is not None:
+                self.retracing = None
+                self.note = Note(code="retrace_cancelled")
+                _log("retrace cancelled")
+
+    def state(self) -> TeleopState:
+        with self.lock:
+            return TeleopState(
+                owner=self.owner, max_v=self.max_v, max_w=self.max_w,
+                sent=(round(self.sent[0], 3), round(self.sent[1], 3)), scale=self.scale, note=self.note,
+                reverse_budget=round(self.reverse_budget, 2),
+                dock=[(round(float(x), 3), round(float(y), 3)) for x, y in self.dock_pts],
+                retrace=Retrace(active=self.retracing is not None, ready=self.retrace_ready, reason=self.retrace_reason),
+                zone_alert=self.zone_alert,
+            )
+
+    def blind_points(self) -> np.ndarray:
+        _, odom = self.robot.get("odom")
+        if self.memory is None or odom is None:
+            return np.empty((0, 2))
+        return self.memory.blind_points(odom["pose"])
+
+    # ---------- loop ----------
+    def start(self) -> None:
+        threading.Thread(target=self._loop, daemon=True, name="teleop").start()
+
+    def _loop(self) -> None:
+        while True:
+            t0 = time.time()
+            try:
+                self._tick()
+            except Exception as e:  # noqa: BLE001  a failed send must not kill the loop
+                self.note = Note(code="send_failed", params={"error": type(e).__name__})
+            time.sleep(max(0.0, TICK - (time.time() - t0)))
+
+    def _tick(self) -> None:
+        now = time.time()
+        _, odom = self.robot.get("odom")
+        _, status = self.robot.get("status")
+        scan_t, pts = self.robot.get("scan")
+        _, pose = self.robot.get("pose")
+        if odom is not None:
+            self._update_reverse_budget(odom["pose"])
+            if self.memory is not None and pts is not None and scan_t != self.last_scan_t:
+                self.memory.add(scan_t, pts, odom["pose"])
+                self.last_scan_t = scan_t
+        dock = self._update_dock(odom, status)
+        zones = self.zones() if pose is not None else []
+        self._watch_navigation(status, pose, zones, now)
+        with self.lock:
+            owner = self.owner
+            keys = self.keys if now - self.keys_at < KEY_TIMEOUT else dict.fromkeys(KEYS, False)
+            max_v, max_w = self.max_v, self.max_w
+            if self.robot.dock is not None:
+                self.retrace_ready, self.retrace_reason = retrace.ready(self.dock_pose, odom["pose"] if odom else None)
+            retracing = self.retracing
+        if owner is None:
+            return
+        if retracing is not None:
+            self._tick_retrace(now, odom, status, keys, scan_t, pts)
+            return
+
+        reverse_speed = REVERSE_SPEED if self.rear_blind else max_v / 2
+        target_v = max_v if keys["up"] else (-reverse_speed if keys["down"] else 0.0)
+        target_w = (max_w if keys["left"] else 0.0) - (max_w if keys["right"] else 0.0)
+        note = None
+        moving = bool(target_v or target_w)
+        if status and status["command"]:
+            target_v = target_w = 0.0
+            note = Note(code="command_running", params={"command": status["command"]})
+        elif status and status["errors"] and moving:
+            target_v = target_w = 0.0
+            note = Note(code="robot_error", params={"codes": ", ".join(str(e["code"]) for e in status["errors"])})
+        elif status and status["shelf"] and moving:
+            target_v = target_w = 0.0
+            note = Note(code="carrying_shelf")
+        elif status and status["power"] in ("charging", "full") and moving:
+            target_v = target_w = 0.0
+            note = Note(code="on_dock")
+        if target_v < 0 and self.rear_blind and self.reverse_budget < 0.02:
+            target_v = 0.0
+            note = Note(code="reverse_no_budget")
+
+        cv = _ramp(target_v, self.cmd[0], ACCEL_V * TICK)
+        cw = _ramp(target_w, self.cmd[1], ACCEL_W * TICK)
+
+        if (cv or cw) and self.robot.lidar is not None and (pts is None or now - scan_t > SCAN_MAX_AGE):
+            v, w, scale = 0.0, 0.0, 0.0
+            note = Note(code="scan_stale")
+        else:
+            parts = [dock, self.memory.blind_points(odom["pose"]) if (self.memory and odom) else np.empty((0, 2))]
+            if pts is not None:
+                parts.append(pts)
+            v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body)
+            zone_scale = 1.0
+            if zones and pose is not None:
+                zpts = zone_ops.boundary_points(zones, pose)
+                if len(zpts):
+                    v, w, zone_scale = safety.limit(v, w, zpts, self.body)
+                    scale *= zone_scale
+                if not note and zone_ops.containing(zones, pose[0], pose[1]):
+                    note = Note(code="zone_inside")
+            if scale < 1.0 and not note:
+                if zone_scale < 1.0:
+                    note = Note(code="zone_slow" if scale > 0 else "zone_stop")
+                else:
+                    note = Note(code="obstacle_slow" if scale > 0 else "obstacle_stop")
+
+        if v or w or self.sent != (0.0, 0.0):
+            self.robot.set_velocity(v, w)
+            self.manual_active = True
+        with self.lock:
+            self.cmd, self.sent, self.scale, self.note = (cv, cw), (v, w), scale, note
+
+    def _watch_navigation(self, status, pose, zones: list[Zone], now: float) -> None:
+        """Cancel the robot's own command when its body touches a keep-out zone."""
+        cmd = status["command"] if status else None
+        if cmd != self.nav_cmd:
+            self.nav_cmd = cmd
+            # Only a zone the robot is really inside may be crossed (to get out); merely touching one is not enough.
+            self.nav_exempt = zone_ops.containing(zones, pose[0], pose[1]) if cmd and pose is not None else set()
+        if cmd and pose is not None and zones:
+            hits = zone_ops.footprint_hits(zones, pose, self.body) - self.nav_exempt
+            if hits:
+                self.nav_exempt |= hits
+                try:
+                    self.robot.cancel()
+                except Exception as e:  # noqa: BLE001
+                    _log(f"cancel after entering a keep-out zone failed: {type(e).__name__}")
+                with self.lock:
+                    self.zone_alert, self.zone_alert_at = Note(code="nav_zone_stop"), now
+                _log(f"robot command {cmd} entered keep-out zone {sorted(hits)}; cancelled")
+        if self.zone_alert is not None and now - self.zone_alert_at > ZONE_ALERT_SEC:
+            with self.lock:
+                self.zone_alert = None
+
+    def _tick_retrace(self, now, odom, status, keys, scan_t, pts) -> None:
+        v = w = 0.0
+        done, note = False, Note(code="retrace_running")
+        if any(keys.values()):
+            done, note = True, Note(code="retrace_cancelled")
+        elif status and status["power"] == "charging":
+            done, note = True, Note(code="retrace_done")
+        elif odom is None or pts is None or now - scan_t > SCAN_MAX_AGE:
+            done, note = True, Note(code="retrace_stale")
+        else:
+            v, w, st = retrace.command(self.dock_pose, odom["pose"])
+            if st == "arrived":
+                self.retracing["arrived_at"] = self.retracing["arrived_at"] or now
+                note = Note(code="retrace_arrived")
+                if now - self.retracing["arrived_at"] > retrace.WAIT_CHARGE_SEC:
+                    done, note = True, Note(code="retrace_no_charge")
+            elif isinstance(st, Note):
+                done, note = True, st
+            else:
+                obstacles = np.vstack([pts, self.memory.blind_points(odom["pose"]) if self.memory else np.empty((0, 2))])
+                clear = retrace.without_dock(obstacles, self.dock_pose, odom["pose"], self.body, self.robot.dock)
+                if safety.limit(v, w, clear, self.body)[2] < 1.0:
+                    v = w = 0.0
+                    done, note = True, Note(code="retrace_obstacle")
+        if v or w or self.sent != (0.0, 0.0):
+            self.robot.set_velocity(v, w)
+            self.manual_active = True
+        with self.lock:
+            self.cmd, self.sent, self.scale, self.note = (0.0, 0.0), (v, w), 1.0, note
+            if done:
+                self.retracing = None
+        if done:
+            _log(f"retrace finished: {note.code}")
+            if status and status["power"] == "charging":
+                self._release_robot()  # hand back to the robot so it keeps charging
+
+    def _update_dock(self, odom, status) -> np.ndarray:
+        """Move the recorded dock into the current body frame. Forget it once the robot is back on the
+        dock (charging for REDOCK_SEC after leaving) or more than 1.5 m away."""
+        with self.lock:
+            pts = np.empty((0, 2))
+            if self.dock_odom is not None and odom is not None:
+                on_dock = bool(status) and status["power"] == "charging"
+                self.dock_left = self.dock_left or not on_dock
+                if not (self.dock_left and on_dock):
+                    self.dock_charging_since = None
+                elif self.dock_charging_since is None:
+                    self.dock_charging_since = time.time()
+                pts = to_robot(self.dock_odom, *odom["pose"])
+                redocked = self.dock_charging_since is not None and time.time() - self.dock_charging_since >= REDOCK_SEC
+                far = np.min(np.hypot(pts[:, 0], pts[:, 1])) > safety.NEAR
+                if redocked or far:
+                    self.dock_odom, self.dock_pose, pts = None, None, np.empty((0, 2))
+                    _log("dock forgotten: " + ("back on the dock" if redocked else "more than 1.5 m away"))
+            self.dock_pts = pts
+            return pts
+
+    def _update_reverse_budget(self, pose) -> None:
+        x, y, yaw = pose
+        if self.anchor is None or abs(wrap(yaw - self.anchor[2])) > REVERSE_RESET_YAW:
+            self.anchor = pose
+        ax, ay, ayaw = self.anchor
+        forward = (x - ax) * math.cos(ayaw) + (y - ay) * math.sin(ayaw)
+        if forward < 0:  # backed past the anchor: move the anchor along
+            self.anchor, forward = pose, 0.0
+        elif forward > REVERSE_MAX:  # keep the anchor at most 30 cm behind
+            d = forward - REVERSE_MAX
+            self.anchor, forward = (ax + d * math.cos(ayaw), ay + d * math.sin(ayaw), ayaw), REVERSE_MAX
+        self.reverse_budget = forward
+
+    def _release_robot(self) -> None:
+        with self.lock:
+            self.cmd = self.sent = (0.0, 0.0)
+        if self.manual_active:
+            self.robot.release()
+            self.manual_active = False

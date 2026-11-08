@@ -1,0 +1,54 @@
+"""A fake robot for testing the driving rules without hardware."""
+import time
+
+import numpy as np
+import pytest
+
+from amr_cockpit.adapters.base import CommandResult, RobotAdapter
+from amr_cockpit.adapters.kachaka import KachakaAdapter
+
+
+class FakeRobot(RobotAdapter):
+    kind = "fake"
+    body, lidar, dock = KachakaAdapter.body, KachakaAdapter.lidar, KachakaAdapter.dock
+    max_linear, max_angular = 0.3, 1.2
+    features = frozenset({"docking", "retrace_dock", "battery", "navigation", "map"})
+
+    def __init__(self, power="discharging", command=None, scan_age=0.0, pts=None, pose=None):
+        super().__init__()
+        self.data = {
+            "status": {"battery": 80, "power": power, "command": command, "manual": False, "shelf": None, "errors": []},
+            "odom": {"pose": (0.0, 0.0, 0.0), "v": 0.0, "w": 0.0},
+            "scan": np.empty((0, 2)) if pts is None else pts,
+            "pose": pose,
+        }
+        self.scan_age = scan_age
+        self.sent, self.released, self.cancelled = [], 0, 0
+
+    def get(self, name):
+        t = time.time() - (self.scan_age if name == "scan" else 0.0)
+        return t, self.data.get(name)
+
+    def start(self):
+        pass
+
+    def set_velocity(self, v, w):
+        self.sent.append((v, w))
+
+    def release(self):
+        self.released += 1
+
+    def depart_dock(self):
+        return CommandResult(ok=True)
+
+    def cancel(self):
+        self.cancelled += 1
+        return CommandResult(ok=True)
+
+    def return_home(self):
+        return CommandResult(ok=True)
+
+
+@pytest.fixture
+def fake():
+    return FakeRobot

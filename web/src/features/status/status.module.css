@@ -1,0 +1,21 @@
+.topbar {
+  position: absolute; z-index: 5; top: 16px; left: 16px; right: 16px;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  pointer-events: none;
+}
+.group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stop); transition: background .3s; }
+.ok { background: var(--go); box-shadow: 0 0 8px var(--go); }
+.bad { color: var(--warn); }
+.lang { appearance: none; cursor: pointer; color: var(--ink); }
+.lang option { color: #000; }
+.battShell { width: 26px; height: 12px; border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 1px; position: relative; }
+.battShell::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: var(--ink-2); border-radius: 0 1px 1px 0; }
+.battFill { display: block; height: 100%; border-radius: 1px; transition: width .6s, background .6s; }
+
+.alerts { display: flex; flex-direction: column; gap: 8px; }
+.alert { padding: 10px 14px; border-radius: 12px; font-size: 13px; display: flex; gap: 10px; align-items: baseline; }
+.alert.bad { background: rgba(255, 69, 58, .22); border-color: rgba(255, 69, 58, .55); }
+.alert.bad b { color: #ff6961; white-space: nowrap; }
+.alert.warn { background: rgba(255, 214, 10, .14); border-color: rgba(255, 214, 10, .45); }
+.alert.warn b { color: var(--warn); white-space: nowrap; }

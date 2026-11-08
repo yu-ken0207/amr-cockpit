@@ -1,0 +1,212 @@
+"""What a robot adapter provides. Implement this to drive a new kind of robot.
+
+Data comes in through `put()` from the adapter's own threads and is read with `get(name)`:
+
+    "status"     dict: battery (int|None), power ("charging"|"full"|"discharging"|"unknown"),
+                 command (str|None), manual (bool), shelf (str|None),
+                 errors ([{"code": int, "texts": {lang: text}}])
+    "scan"       np.ndarray Nx2, lidar points in base_link (x forward, y left), meters
+    "odom"       {"pose": (x, y, yaw) in the odometry frame, "v": m/s, "w": rad/s}
+    "pose"       (x, y, yaw) in the map frame
+    <camera id>  JPEG bytes
+    "detection"  [{"label", "score", "dist", "camera", "x", "y", "w", "h"}]
+    "tof"        {"w": int, "h": int, "data": bytes of uint16 little-endian depth in mm}
+
+Commands that the robot cannot do raise NotSupported; list what it can do in `features`.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from abc import ABC, abstractmethod
+from collections import Counter, deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..protocol import Feature
+from ..safety import Body, DockSpec, LidarSpec
+
+
+class NotSupported(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Camera:
+    id: str
+    role: str  # "front" | "back"
+    mount_x: float  # along base_link x (m), used to draw the predicted path
+    height: float  # above the floor (m)
+    on_demand: bool = False  # only stream while someone is watching (viewers[id] > 0)
+
+
+@dataclass
+class CommandResult:
+    ok: bool
+    code: int = 0  # robot-specific error code, 0 when unknown
+    detail: str = ""
+
+
+@dataclass
+class MapData:
+    map_id: str
+    png: bytes  # for display
+    occupancy: np.ndarray  # uint8 [rows, cols], row 0 = top of the image; 0 free, 1 occupied, 2 unknown
+    resolution: float
+    origin_x: float  # map coordinates of the bottom-left corner
+    origin_y: float
+
+
+@dataclass
+class Place:
+    id: str
+    name: str
+    x: float
+    y: float
+    theta: float
+
+
+@dataclass
+class ShelfInfo:
+    id: str
+    name: str
+    x: float
+    y: float
+    home: str
+    size: tuple[float, float, float]
+
+
+@dataclass
+class Intrinsics:
+    width: int
+    height: int
+    K: list[float]
+    D: list[float]
+
+
+@dataclass
+class StreamStore:
+    """Thread-safe 'latest value' store with frame-rate tracking."""
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _latest: dict = field(default_factory=dict, repr=False)
+    _times: dict = field(default_factory=dict, repr=False)
+    errors: dict = field(default_factory=dict)
+    viewers: Counter = field(default_factory=Counter)
+
+    def put(self, name: str, value) -> None:
+        now = time.time()
+        with self._lock:
+            self._latest[name] = (now, value)
+            self._times.setdefault(name, deque(maxlen=20)).append(now)
+            self.errors.pop(name, None)
+
+    def get(self, name: str) -> tuple[float, object]:
+        with self._lock:
+            return self._latest.get(name, (0.0, None))
+
+    def fps(self, name: str) -> float:
+        with self._lock:
+            ts = self._times.get(name)
+            if not ts or len(ts) < 2 or time.time() - ts[-1] > 2:
+                return 0.0
+            return (len(ts) - 1) / (ts[-1] - ts[0])
+
+    def set_error(self, name: str, text: str) -> None:
+        with self._lock:
+            self.errors[name] = text
+
+    def watch(self, name: str, delta: int) -> None:
+        with self._lock:
+            self.viewers[name] += delta
+
+
+class RobotAdapter(ABC):
+    kind: str = "robot"  # adapter id, e.g. "kachaka"
+    name: str = "Robot"  # shown in the UI
+    body: Body
+    lidar: LidarSpec | None = None
+    dock: DockSpec | None = None
+    cameras: tuple[Camera, ...] = ()
+    max_linear: float = 0.3
+    max_angular: float = 1.0
+    nav_speed: float = 0.3
+    features: frozenset[Feature] = frozenset()
+
+    def __init__(self) -> None:
+        self.store = StreamStore()
+
+    # data
+    def get(self, name: str):
+        return self.store.get(name)
+
+    def fps(self, name: str) -> float:
+        return self.store.fps(name)
+
+    @abstractmethod
+    def start(self) -> None:
+        """Start background threads that fill the store."""
+
+    # manual control
+    @abstractmethod
+    def set_velocity(self, v: float, w: float) -> None:
+        """Drive at v (m/s) and w (rad/s). Called about 20 times a second while driving."""
+
+    @abstractmethod
+    def release(self) -> None:
+        """Stop and hand control back to the robot's own software."""
+
+    # robot commands (return when the command was accepted, not when it finished)
+    def depart_dock(self) -> CommandResult:
+        raise NotSupported
+
+    def return_home(self) -> CommandResult:
+        raise NotSupported
+
+    def cancel(self) -> CommandResult:
+        raise NotSupported
+
+    def move_to_location(self, location_id: str) -> CommandResult:
+        raise NotSupported
+
+    def move_to_pose(self, x: float, y: float, yaw: float) -> CommandResult:
+        raise NotSupported
+
+    def speak(self, text: str) -> CommandResult:
+        raise NotSupported
+
+    def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
+        raise NotSupported
+
+    def return_shelf(self, shelf_id: str) -> CommandResult:
+        raise NotSupported
+
+    def volume(self) -> int:
+        raise NotSupported
+
+    def set_volume(self, volume: int) -> None:
+        raise NotSupported
+
+    def set_light(self, which: str, intensity: int) -> None:
+        raise NotSupported
+
+    # static-ish data
+    def map_id(self) -> str | None:
+        """Cheap check whether the map changed; the server polls it every few seconds."""
+        return None
+
+    def map(self) -> MapData | None:
+        return None
+
+    def locations(self) -> list[Place]:
+        return []
+
+    def shelves(self) -> list[ShelfInfo]:
+        return []
+
+    def camera_info(self, camera_id: str) -> Intrinsics | None:
+        return None
+
+    def error_texts(self, code: int) -> dict[str, str]:
+        """Human-readable text for a robot error code, by language."""
+        return {}

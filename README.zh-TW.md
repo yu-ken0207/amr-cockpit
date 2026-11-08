@@ -1,0 +1,113 @@
+# AMR Cockpit
+
+在瀏覽器裡開自主移動機器人（AMR），就像坐在車上一樣：前鏡頭是擋風玻璃，後鏡頭是後照鏡，地圖、禁行區和路線導航都在同一個畫面上。支援 [Kachaka](https://kachaka.life/)、內建的模擬機器人，以及任何你寫好 adapter 的機器人。
+
+[English](README.md) | **繁體中文** | [日本語](README.ja.md)
+
+## 有哪些功能
+
+- **擋風玻璃畫面**：前鏡頭滿版，地面上畫出車身接下來會走的路線，紅、黃、綠橫線是 0.3、0.6、1 公尺；認出來的人會框起來，1 公尺內變紅色。禁行區像路面標線一樣畫在地上。倒車時換成後鏡頭。
+- **用鍵盤開，有防撞**：W/A/S/D 或方向鍵。伺服器用光達預測接下來 1 秒車身會掃過哪裡，離任何東西不到 5 公分前就減速或停下。放開按鍵、切換視窗或斷線，0.3 秒內就停。最高速度和轉向靈敏度都可以調。
+- **像汽車導航的地圖**：小地圖跟著車子、車頭朝上，開車時自動放大。大地圖可以縮放、拖曳。放一根大頭針就算出最短路線、距離和預計時間，機器人會照著這條路線一段一段開過去，每一段都由它自己避障。
+- **擋得住的禁行區**：在網頁上畫的禁行區存在伺服器上。手動駕駛時把邊界當成牆，機器人自己導航時只要碰到就會被停下。
+- **其他儀表**：電量、車燈、機器人錯誤（用原廠的說明文字）、延遲和畫面張數、低電量自動回充電座、拍照存證（所有鏡頭加上當時位置）、對講、搬家具、深度相機；機器人有這個功能才會出現。
+- **三種語言**：English、日本語、繁體中文。
+- **登入**：信任的網段（例如 VPN）不用登入，其他人用存取權杖登入。
+
+## 沒有機器人也能試
+
+模擬機器人會在一間小辦公室裡跑，有牆、桌子、充電座、光達和兩個即時算出來的鏡頭畫面。
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd web && npm ci && npm run build)        # 需要 Node.js 20 以上
+.venv/bin/python -m amr_cockpit --adapter mock
+```
+
+打開 http://localhost:8960，按「離開充電座」，再用 W/A/S/D 開。
+
+## 開 Kachaka
+
+1. 在 Kachaka App 的設定裡打開 API。
+2. 安裝 Kachaka 用的套件，寫好設定檔：
+
+   ```bash
+   .venv/bin/pip install -e ".[kachaka]"
+   cp cockpit.example.toml cockpit.toml     # 把 adapter 改成 "kachaka"，填上機器人的位址
+   .venv/bin/python -m amr_cockpit --config cockpit.toml
+   ```
+
+Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。不用的時候請在 App 把 API 關掉。
+
+## 按鍵
+
+| 按鍵 | 動作 |
+|---|---|
+| W / ↑ | 前進 |
+| A、D / ←、→ | 原地轉；和前進一起按是轉彎 |
+| S / ↓ | 倒車（主畫面換成後鏡頭） |
+| Shift（按著） | 慢速 |
+| 空白鍵 | 停車，也會取消機器人正在做的事 |
+| P / T / M / L | 拍照 / 深度相機 / 大地圖 / 車燈 |
+
+導航途中按任何方向鍵，就換成手動開。
+
+## 設定
+
+參考 [`cockpit.example.toml`](cockpit.example.toml)。最重要的是誰可以連進來：
+
+```toml
+[auth]
+allow_networks = ["127.0.0.0/8", "::1/128"]   # 從這些網段連進來不用登入
+token = ""                                     # 其他人用這個權杖登入；空白就是關掉登入
+```
+
+權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區和照片存在 `data_dir` 底下。
+
+## 安全：做得到和做不到的
+
+- 防撞只靠 2D 光達，比光達低或高的東西（電線、桌子邊緣）看不到。
+- 光達看不到車子後面的機型（例如 Kachaka），只能沿剛剛直線開過來的路倒車，最多 30 公分。
+- 停在充電座上、機器人正在執行自己的指令、回報錯誤，或載著家具時，都不能手動開（防撞只算車身本身）。
+- 禁行區是由這套系統負責擋，不是機器人自己。想讓機器人自己規劃路線時也繞開，請在機器人的軟體裡設一樣的禁行區。
+- 這是遠端駕駛工具，不是通過安全認證的系統。機器人周圍仍然要有人負責。
+
+## 架構
+
+```
+amr_cockpit/           Python 伺服器（FastAPI）
+  adapters/            每種機器人一個模組：base.py（介面）、kachaka.py、mock.py
+  teleop.py, safety.py 手動駕駛迴圈和防撞
+  route_runner.py      照規劃好的路線一段一段開
+  zones.py             禁行區：儲存、把邊界當障礙、判斷車身有沒有碰到
+  protocol.py          所有訊息的定義（有版本號），JSON schema 和 TypeScript 型別都從這裡產生
+web/                   React + TypeScript + Vite
+  src/api/             WebSocket 連線、REST、自動產生的協定型別
+  src/features/        cameras、drive、gauges、map、status、talk、tof、shelf、auth
+schema/                自動產生的協定 JSON schema
+```
+
+瀏覽器和伺服器之間用一條 WebSocket 傳 JSON（狀態每秒 10 次，指令反方向），另外有幾個 REST API 和 MJPEG 鏡頭串流。訊息只在 `protocol.py` 定義一次；`python -m amr_cockpit.protocol > schema/protocol.schema.json` 和 `npm run gen:protocol` 會重新產生 schema 和 TypeScript 型別，兩邊對不上時測試會失敗。
+
+### 接新的機器人
+
+在 `amr_cockpit/adapters/base.py` 繼承 `RobotAdapter`：
+
+- 描述這台機器人：`body`（車身外框）、`lidar`、`cameras`（含安裝高度，畫路線要用）、`max_linear`、`max_angular`，以及 `features`（畫面要提供哪些功能：`map`、`navigation`、`docking`、`speech`、`lights_front` 等）；
+- 用自己的執行緒把資料放進去：`status`、`scan`、`odom`、`pose`、各鏡頭的 JPEG；
+- 實作 `set_velocity` 和 `release`，再加上 `features` 裡承諾的指令。
+
+最後在 `adapters/__init__.py` 登記。機器人沒有列在 `features` 的功能，畫面上都不會出現。下一個要做的是 ROS 2 / Nav2 adapter。
+
+## 開發
+
+```bash
+.venv/bin/python -m pytest              # 伺服器測試（有幾個會讓模擬機器人實際開）
+(cd web && npm test && npm run typecheck)
+(cd web && npm run dev)                 # http://localhost:5173，資料轉給 8960 上的伺服器
+```
+
+## 授權
+
+[Apache License 2.0](LICENSE)。Kachaka 是 Preferred Robotics, Inc. 的商標，AMR Cockpit 是獨立的專案。

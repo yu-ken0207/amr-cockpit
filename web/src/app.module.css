@@ -1,0 +1,14 @@
+.cluster {
+  position: absolute; z-index: 5; left: 16px; right: 16px; bottom: 16px;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 16px;
+}
+.leftStack {
+  position: absolute; z-index: 6; top: 72px; left: 16px;
+  display: flex; flex-direction: column; gap: 8px; max-width: min(460px, 34vw);
+}
+.flash { position: absolute; inset: 0; z-index: 40; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
+.flashOn { opacity: .7; transition: none; }
+.version {
+  position: absolute; z-index: 50; top: 0; left: 0; right: 0; padding: 8px 16px; text-align: center;
+  background: var(--warn); color: #000; font-weight: 600; font-size: 14px;
+}

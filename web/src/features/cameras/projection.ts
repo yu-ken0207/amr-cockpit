@@ -1,0 +1,73 @@
+import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
+
+export type Px = [number, number];
+export type PathPoint = [number, number, number]; // x, y, heading
+
+/** A floor point in base_link (m) to camera image pixels, with plumb_bob distortion; null if not visible. */
+export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number): Px | null {
+  const dir = cam.role === "front" ? 1 : -1;
+  const Z = dir * (x - cam.mount_x);
+  const X = -dir * y;
+  const Y = cam.height;
+  if (Z < 0.12) return null;
+  const xn = X / Z, yn = Y / Z, r2 = xn * xn + yn * yn;
+  const [k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0] = info.D;
+  const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
+  if (radial < 0.3) return null;
+  const xd = xn * radial + 2 * p1 * xn * yn + p2 * (r2 + 2 * xn * xn);
+  const yd = yn * radial + p1 * (r2 + 2 * yn * yn) + 2 * p2 * xn * yn;
+  const [fx = 1, , cx = 0, , fy = 1, cy = 0] = info.K;
+  return [fx * xd + cx, fy * yd + cy];
+}
+
+/** Image pixels to screen pixels for an image shown with object-fit: cover; mirrored like a rear-view mirror. */
+export function coverTransform(info: CameraInfo | undefined, W: number, H: number, mirrored: boolean) {
+  const iw = info?.width ?? 1280, ih = info?.height ?? 720;
+  const s = Math.max(W / iw, H / ih);
+  const ox = (W - iw * s) / 2, oy = (H - ih * s) / 2;
+  return ([u, v]: Px): Px => {
+    const px = ox + u * s;
+    return [mirrored ? W - px : px, oy + v * s];
+  };
+}
+
+/** Path of the body center for dist meters at speed v and turn rate w (negative v = reversing). */
+export function pathPoints(v: number, w: number, dist: number, step = 0.02): PathPoint[] {
+  const dir = v < 0 ? -1 : 1;
+  const k = Math.abs(v) > 1e-3 ? w / Math.abs(v) : 0;
+  const pts: PathPoint[] = [[0, 0, 0]];
+  let x = 0, y = 0, th = 0;
+  for (let s = 0; s < dist - 1e-9; s += step) {
+    th += k * step * dir;
+    x += dir * step * Math.cos(th);
+    y += dir * step * Math.sin(th);
+    pts.push([x, y, th]);
+  }
+  return pts;
+}
+
+/** Left and right corners of the leading edge (front, or rear when reversing) at a path point. */
+export function bodyEdges(fp: Footprint, [x, y, th]: PathPoint, reversing: boolean): [Px, Px] {
+  const nose = reversing ? fp.x0 : fp.x1;
+  const at = (side: number): Px => [
+    x - Math.sin(th) * side + nose * Math.cos(th),
+    y + Math.cos(th) * side + nose * Math.sin(th),
+  ];
+  return [at(fp.y1), at(fp.y0)];
+}
+
+/**
+ * Curvature shown on screen. Turning in place has no path, so the drawn curve uses at least
+ * MIN_SHOWN_SPEED: the lines bend toward the turn instead of curling into a knot.
+ */
+export const MIN_SHOWN_SPEED = 0.15;
+export function shownSpeed(v: number, reversing: boolean): number {
+  const mag = Math.max(Math.abs(v), MIN_SHOWN_SPEED);
+  return reversing ? -mag : mag;
+}
+
+/** Draw at most `base` meters, and stop once the heading has turned 90° so tight turns stay readable. */
+export function drawnLength(v: number, w: number, base: number): number {
+  const k = Math.abs(w) / Math.max(Math.abs(v), 1e-3);
+  return k > 0 ? Math.min(base, Math.PI / 2 / k) : base;
+}

@@ -1,0 +1,230 @@
+"""Simulated robot: try the cockpit without hardware, and test it.
+
+A Kachaka-sized robot in a small office (see mock_world.py) with a dock, lidar, front and back
+cameras, lights, battery and simple navigation along the shortest path.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+
+import numpy as np
+
+from ..geometry import rect_perimeter, to_world, wrap
+from ..safety import Body, DockSpec, LidarSpec
+from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter
+from .mock_world import ORIGIN, RES, World, map_png
+
+HZ = 50
+CAM_W, CAM_H, CAM_FOV = 480, 270, 100.0
+DOCK_POSE = (1.0, 1.2, 0.0)
+PLACES = [("desk", "Desk area", 3.3, 5.6, math.pi / 2), ("meeting", "Meeting room", 12.0, 9.4, 0.0),
+          ("printer", "Printer", 13.5, 2.0, 0.0)]
+
+
+class MockAdapter(RobotAdapter):
+    kind = "mock"
+    name = "Simulated robot"
+    body = Body(x0=-0.150, x1=0.237, y0=-0.120, y1=0.120)
+    lidar = LidarSpec()  # sees all around
+    dock = DockSpec(width=0.215, depth=0.105)
+    cameras = (Camera("front", "front", mount_x=0.20, height=0.09),
+               Camera("back", "back", mount_x=-0.14, height=0.09, on_demand=True))
+    max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
+    features = frozenset({"map", "navigation", "docking", "retrace_dock", "speech", "volume",
+                          "lights_front", "lights_back", "battery"})
+
+    def __init__(self, battery: float = 80.0):
+        super().__init__()
+        self.world = World()
+        self.pose = list(DOCK_POSE)
+        self.v = self.w = 0.0
+        self.cmd = (0.0, 0.0, 0.0)  # v, w, time
+        self.manual = False
+        self.battery = battery
+        self.goal = None  # {"path": [...], "yaw": float|None, "kind": str}
+        self.light = {"front": 0, "back": 0}
+        self._volume = 3
+        self.lock = threading.Lock()
+        self.png = map_png(self.world.grid)
+
+    # ---------- simulation ----------
+    def start(self) -> None:
+        threading.Thread(target=self._physics, daemon=True, name="mock-physics").start()
+        threading.Thread(target=self._sensors, daemon=True, name="mock-sensors").start()
+        threading.Thread(target=self._cameras, daemon=True, name="mock-cameras").start()
+
+    def _docked(self) -> bool:
+        x, y, yaw = self.pose
+        return math.hypot(x - DOCK_POSE[0], y - DOCK_POSE[1]) < 0.05 and abs(wrap(yaw - DOCK_POSE[2])) < 0.1
+
+    def _physics(self) -> None:
+        dt = 1 / HZ
+        while True:
+            t0 = time.time()
+            with self.lock:
+                tv, tw = self._target(t0)
+                self.v += float(np.clip(tv - self.v, -0.5 * dt * 2, 0.5 * dt * 2))
+                self.w += float(np.clip(tw - self.w, -2.0 * dt * 2, 2.0 * dt * 2))
+                x, y, yaw = self.pose
+                nyaw = yaw + self.w * dt
+                nx, ny = x + self.v * math.cos(nyaw) * dt, y + self.v * math.sin(nyaw) * dt
+                outline = to_world(rect_perimeter(self.body.x0, self.body.x1, self.body.y0, self.body.y1, 0.04), nx, ny, nyaw)
+                if self.world.blocked(outline[:, 0], outline[:, 1]).any() and not self._docked():
+                    self.v = self.w = 0.0  # bumped into something
+                else:
+                    self.pose = [nx, ny, wrap(nyaw)]
+                charging = self._docked() and abs(self.v) < 1e-3
+                self.battery = min(100.0, self.battery + dt * 2 / 60) if charging else max(0.0, self.battery - dt * 0.5 / 60)
+            time.sleep(max(0.0, dt - (time.time() - t0)))
+
+    def _target(self, now: float) -> tuple[float, float]:
+        if self.goal is None:
+            v, w, t = self.cmd
+            return (v, w) if now - t < 0.5 else (0.0, 0.0)  # the robot's own watchdog
+        x, y, yaw = self.pose
+        goal = self.goal
+        if goal.get("phase") == "back":  # straight back onto the dock
+            dx, dy, dyaw = DOCK_POSE[0] - x, DOCK_POSE[1] - y, DOCK_POSE[2]
+            behind = dx * math.cos(dyaw) + dy * math.sin(dyaw)  # negative while still in front of the dock
+            if behind > -0.005:
+                self.goal = None
+                return 0.0, 0.0
+            return -min(0.1, -behind + 0.02), float(np.clip(2.0 * wrap(dyaw - yaw), -0.5, 0.5))
+        path = goal["path"]
+        while len(path) > 1 and math.hypot(path[0][0] - x, path[0][1] - y) < 0.35:
+            path.pop(0)
+        gx, gy = path[0]
+        dist = math.hypot(gx - x, gy - y)
+        if len(path) == 1 and dist < 0.04:
+            if goal["yaw"] is None or abs(wrap(goal["yaw"] - yaw)) < 0.03:
+                if goal["kind"] == "dock":
+                    goal["phase"] = "back"
+                else:
+                    self.goal = None
+                return 0.0, 0.0
+            return 0.0, float(np.clip(2.0 * wrap(goal["yaw"] - yaw), -0.8, 0.8))
+        err = 0.0 if goal["kind"] == "depart" else wrap(math.atan2(gy - y, gx - x) - yaw)
+        w = float(np.clip(2.5 * err, -0.9, 0.9))
+        v = 0.0 if abs(err) > 0.8 else min(self.nav_speed, 0.8 * dist + 0.05) * math.cos(err)
+        return v, w
+
+    def _sensors(self) -> None:
+        angles = np.radians(np.arange(0, 360, 1.0))
+        while True:
+            with self.lock:
+                x, y, yaw = self.pose
+                v, w, docked = self.v, self.w, self._docked()
+                command = self.goal["kind"] if self.goal else None
+                manual, battery = self.manual, self.battery
+            d = self.world.raycast(x, y, yaw + angles)
+            ok = np.isfinite(d)
+            pts = np.column_stack((d[ok] * np.cos(angles[ok]), d[ok] * np.sin(angles[ok])))
+            self.store.put("scan", pts)
+            self.store.put("odom", {"pose": (x, y, yaw), "v": v, "w": w})
+            self.store.put("pose", (x, y, yaw))
+            power = ("full" if battery >= 99.5 else "charging") if docked and abs(v) < 1e-3 else "discharging"
+            self.store.put("status", {"battery": int(round(battery)), "power": power, "command": command,
+                                      "manual": manual, "shelf": None, "errors": []})
+            time.sleep(0.1)
+
+    def _cameras(self) -> None:
+        while True:
+            t0 = time.time()
+            with self.lock:
+                x, y, yaw = self.pose
+                light = dict(self.light)
+            for cam in self.cameras:
+                if cam.on_demand and self.store.viewers[cam.id] <= 0 and cam.id != "front":
+                    continue
+                cyaw = yaw if cam.role == "front" else yaw + math.pi
+                jpg = self.world.render(x + cam.mount_x * math.cos(yaw), y + cam.mount_x * math.sin(yaw), cyaw,
+                                        cam.height, light[cam.role], CAM_W, CAM_H, CAM_FOV)
+                self.store.put(cam.id, jpg)
+            time.sleep(max(0.02, 0.125 - (time.time() - t0)))
+
+    # ---------- manual control ----------
+    def set_velocity(self, v: float, w: float) -> None:
+        with self.lock:
+            self.goal = None
+            self.manual = True
+            self.cmd = (v, w, time.time())
+
+    def release(self) -> None:
+        with self.lock:
+            self.cmd = (0.0, 0.0, time.time())
+            self.manual = False
+
+    # ---------- commands ----------
+    def _navigate(self, x: float, y: float, yaw: float | None, kind: str) -> CommandResult:
+        with self.lock:
+            start = (self.pose[0], self.pose[1])
+        path = self.world.plan(start, (x, y))
+        if path is None:
+            return CommandResult(ok=False, detail="no path")
+        with self.lock:
+            self.goal = {"path": path, "yaw": yaw, "kind": kind}
+            self.manual = False
+        return CommandResult(ok=True)
+
+    def depart_dock(self) -> CommandResult:
+        with self.lock:
+            if not self._docked():
+                return CommandResult(ok=True)
+            x, y, yaw = self.pose
+            self.goal = {"path": [(x + 0.4 * math.cos(yaw), y + 0.4 * math.sin(yaw))], "yaw": yaw, "kind": "depart"}
+            self.manual = True
+        return CommandResult(ok=True)
+
+    def return_home(self) -> CommandResult:
+        with self.lock:
+            if self._docked():
+                return CommandResult(ok=True)
+        x, y, yaw = DOCK_POSE
+        return self._navigate(x + 0.45 * math.cos(yaw), y + 0.45 * math.sin(yaw), yaw, "dock")
+
+    def cancel(self) -> CommandResult:
+        with self.lock:
+            self.goal = None
+        return CommandResult(ok=True)
+
+    def move_to_location(self, location_id: str) -> CommandResult:
+        place = next((p for p in self.locations() if p.id == location_id), None)
+        if place is None:
+            return CommandResult(ok=False, detail="unknown location")
+        return self._navigate(place.x, place.y, place.theta, "move_to_location")
+
+    def move_to_pose(self, x: float, y: float, yaw: float) -> CommandResult:
+        return self._navigate(x, y, yaw, "move_to_pose")
+
+    def speak(self, text: str) -> CommandResult:
+        print(f"{time.strftime('%H:%M:%S')} [mock] says: {text}", flush=True)
+        return CommandResult(ok=True)
+
+    def volume(self) -> int:
+        return self._volume
+
+    def set_volume(self, volume: int) -> None:
+        self._volume = volume
+
+    def set_light(self, which: str, intensity: int) -> None:
+        with self.lock:
+            self.light[which] = intensity
+
+    # ---------- static data ----------
+    def map_id(self) -> str | None:
+        return "mock-office"
+
+    def map(self) -> MapData:
+        return MapData(map_id="mock-office", png=self.png, occupancy=self.world.grid, resolution=RES,
+                       origin_x=ORIGIN[0], origin_y=ORIGIN[1])
+
+    def locations(self) -> list[Place]:
+        return [Place("home", "Dock", *DOCK_POSE)] + [Place(*p) for p in PLACES]
+
+    def camera_info(self, camera_id: str) -> Intrinsics | None:
+        if camera_id not in {c.id for c in self.cameras}:
+            return None
+        f, cx, cy = World.intrinsics(CAM_W, CAM_H, CAM_FOV)
+        return Intrinsics(width=CAM_W, height=CAM_H, K=[f, 0, cx, 0, f, cy, 0, 0, 1], D=[0, 0, 0, 0, 0])

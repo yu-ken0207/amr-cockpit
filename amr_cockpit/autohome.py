@@ -1,0 +1,55 @@
+"""Send the robot home when the battery runs low and nobody is driving.
+
+A robot that runs flat away from its dock needs someone on site, so this runs even with no page open.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+from .adapters.base import RobotAdapter
+from .protocol import AutoHome
+from .teleop import Teleop
+
+
+class AutoHomeWatch:
+    def __init__(self, robot: RobotAdapter, teleop: Teleop, threshold: int = 15, idle_sec: float = 60):
+        self.robot, self.teleop = robot, teleop
+        self.threshold, self.idle_sec = threshold, idle_sec
+        self.enabled = {"battery", "docking"} <= set(robot.features) and threshold > 0
+        self.state = AutoHome(state="idle" if self.enabled else "off", threshold=threshold)
+
+    def start(self) -> None:
+        if self.enabled:
+            threading.Thread(target=self._loop, daemon=True, name="autohome").start()
+
+    def _loop(self) -> None:
+        while True:
+            time.sleep(5)
+            self.check()
+
+    def check(self) -> None:
+        _, s = self.robot.get("status")
+        if not s or s["battery"] is None:
+            return
+        idle = AutoHome(state="idle", threshold=self.threshold)
+        if s["power"] in ("charging", "full") or s["battery"] > self.threshold + 5:
+            self.state = idle
+            return
+        if s["battery"] > self.threshold or self.state.state == "sent":
+            return
+        if s["command"]:
+            self.state = AutoHome(state="waiting", reason="command_running", threshold=self.threshold)
+            return
+        quiet = time.time() - self.teleop.drove_at
+        if quiet < self.idle_sec:
+            self.state = AutoHome(state="waiting", reason="idle_wait", seconds=int(self.idle_sec - quiet),
+                                  threshold=self.threshold)
+            return
+        try:
+            self.teleop.hand_over()
+            ok = self.robot.return_home().ok
+        except Exception:  # noqa: BLE001  network trouble: try again next round
+            ok = False
+        self.state = AutoHome(state="sent" if ok else "waiting", reason="sent" if ok else "failed", threshold=self.threshold)
+        print(f"{time.strftime('%H:%M:%S')} battery {s['battery']}%: return home {'sent' if ok else 'failed'}", flush=True)

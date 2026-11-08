@@ -1,0 +1,41 @@
+"""The simulated robot: planning, rendering, and that it actually drives and docks."""
+import math
+import time
+
+from amr_cockpit.adapters.mock import DOCK_POSE, MockAdapter
+from amr_cockpit.adapters.mock_world import World
+
+
+def test_planner_goes_around_the_wall():
+    w = World()
+    path = w.plan((2.0, 2.0), (12.5, 2.0))  # through the door in the wall at x = 8
+    assert path is not None and math.hypot(path[-1][0] - 12.5, path[-1][1] - 2.0) < 1e-9
+    assert any(3.0 <= y <= 4.2 for x, y in path if 7.9 < x < 8.2)
+    assert w.plan((2.0, 2.0), (8.05, 1.0)) is None  # inside the wall
+
+
+def test_render_is_a_jpeg():
+    jpg = World().render(2.0, 2.0, 0.0, 0.09, 0, 160, 90)
+    assert jpg[:2] == b"\xff\xd8"
+
+
+def test_departs_drives_and_returns_home():
+    robot = MockAdapter()
+    robot.start()
+    try:
+        time.sleep(0.3)
+        assert robot.get("status")[1]["power"] == "charging"
+        assert robot.depart_dock().ok
+        deadline = time.time() + 10
+        while robot.goal is not None and time.time() < deadline:
+            time.sleep(0.05)
+        x, y, _ = robot.pose
+        assert math.hypot(x - DOCK_POSE[0], y - DOCK_POSE[1]) > 0.3
+        assert robot.return_home().ok
+        deadline = time.time() + 30
+        while robot.goal is not None and time.time() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        assert robot.get("status")[1]["power"] == "charging"
+    finally:
+        robot.cancel()

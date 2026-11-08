@@ -1,0 +1,31 @@
+.cam { position: absolute; object-fit: cover; background: #0b0b0d; }
+.main { inset: 0; width: 100%; height: 100%; z-index: 0; }
+.mirror {
+  z-index: 3; top: 64px; left: 50%; transform: translateX(-50%);
+  width: min(30vw, 440px); aspect-ratio: 3 / 1;
+  border-radius: 14px 14px 40px 40px;
+  border: 2px solid rgba(255, 255, 255, .18);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
+}
+/* 後相機左右翻轉,看起來才像後照鏡 */
+.main.flipped { transform: scaleX(-1); }
+.mirror.flipped { transform: translateX(-50%) scaleX(-1); }
+
+.overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.mirrorTag {
+  position: absolute; z-index: 4; top: 70px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  color: var(--ink-2); text-shadow: 0 1px 3px #000; pointer-events: none;
+}
+.vignette {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, .45), transparent 18%),
+    linear-gradient(to top, rgba(0, 0, 0, .62), transparent 36%);
+}
+.reverseBadge {
+  position: absolute; z-index: 4; top: 40%; left: 50%; transform: translate(-50%, -50%);
+  padding: 6px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; letter-spacing: .12em;
+  background: rgba(255, 214, 10, .18); border: 1px solid rgba(255, 214, 10, .5); color: var(--warn);
+}

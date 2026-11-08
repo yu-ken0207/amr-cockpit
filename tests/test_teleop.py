@@ -1,0 +1,293 @@
+"""Manual driving rules, with a fake robot."""
+import math
+
+import numpy as np
+
+from amr_cockpit import retrace, teleop
+from amr_cockpit.protocol import Zone
+
+
+def drive(robot, keys, ticks=10, zones=()):
+    t = teleop.Teleop(robot, zones=lambda: list(zones))
+    assert t.take("me")
+    for _ in range(ticks):
+        t.set_keys("me", keys)
+        t._tick()
+    return t
+
+
+def test_only_one_controller(fake):
+    t = teleop.Teleop(fake())
+    assert t.take("a") and not t.take("b")
+    t.drop("a")
+    assert t.take("b")
+
+
+def test_forward_ramps_up_and_moves(fake):
+    r = fake()
+    t = drive(r, {"up": True})
+    assert r.sent and 0 < r.sent[-1][0] <= t.max_v
+
+
+def test_turning_ramps_up_gently(fake):
+    r = fake()
+    t = drive(r, {"left": True}, ticks=2)
+    assert 0 < r.sent[-1][1] < t.max_w  # not full turn rate right away
+    assert math.isclose(r.sent[0][1], teleop.ACCEL_W * teleop.TICK)
+
+
+def test_turn_rate_is_adjustable(fake):
+    r = fake()
+    t = teleop.Teleop(r)
+    t.take("me")
+    t.set_speed("me", 0.2, 0.25)
+    for _ in range(20):
+        t.set_keys("me", {"left": True})
+        t._tick()
+    assert math.isclose(r.sent[-1][1], 0.25)
+
+
+def test_no_driving_on_charger(fake):
+    r = fake(power="charging")
+    t = drive(r, {"up": True})
+    assert not r.sent and t.note.code == "on_dock"
+
+
+def test_robot_error_blocks_and_explains(fake):
+    r = fake()
+    r.data["status"]["errors"] = [{"code": 21004, "texts": {}}]
+    t = drive(r, {"up": True})
+    assert not r.sent and t.note.code == "robot_error" and t.note.params["codes"] == "21004"
+
+
+def test_no_manual_while_command_runs(fake):
+    r = fake(command="return_home_command")
+    t = drive(r, {"left": True})
+    assert not r.sent and t.note.code == "command_running"
+
+
+def test_no_manual_while_carrying_a_shelf(fake):
+    r = fake()
+    r.data["status"]["shelf"] = "S01"
+    t = drive(r, {"up": True})
+    assert not r.sent and t.note.code == "carrying_shelf"
+
+
+def test_stale_scan_blocks(fake):
+    r = fake(scan_age=1.0)
+    t = drive(r, {"up": True})
+    assert all(v == 0 and w == 0 for v, w in r.sent) and t.note.code == "scan_stale"
+
+
+def wall_at(x):
+    return np.array([[x, y] for y in np.linspace(-0.3, 0.3, 13)])
+
+
+def test_wall_inside_margin_stops(fake):
+    r = fake(pts=wall_at(0.28))  # nose 0.237 + margin 0.05 = 0.287
+    t = drive(r, {"up": True})
+    assert all(v == 0 for v, _ in r.sent) and t.scale == 0.0 and t.note.code == "obstacle_stop"
+
+
+def test_wall_ahead_slows_down(fake):
+    r = fake(pts=wall_at(0.45))
+    t = drive(r, {"up": True}, ticks=30)
+    assert 0 < r.sent[-1][0] < t.max_v and t.scale < 1.0
+
+
+def test_key_timeout_stops(fake):
+    r = fake()
+    t = drive(r, {"up": True})
+    t.keys_at -= 1.0
+    t._tick()
+    assert r.sent[-1] == (0.0, 0.0)
+
+
+def test_reverse_needs_recent_forward_path(fake):
+    r = fake()
+    t = drive(r, {"down": True})
+    assert not r.sent and t.note.code == "reverse_no_budget"
+    r.data["odom"]["pose"] = (1.0, 0.0, 0.0)
+    t._tick()
+    assert math.isclose(t.reverse_budget, teleop.REVERSE_MAX)
+    for _ in range(5):
+        t.set_keys("me", {"down": True})
+        t._tick()
+    assert math.isclose(r.sent[-1][0], -teleop.REVERSE_SPEED)
+
+
+def test_turning_resets_reverse_budget(fake):
+    t = teleop.Teleop(fake())
+    t._update_reverse_budget((0.0, 0.0, 0.0))
+    t._update_reverse_budget((0.5, 0.0, 0.0))
+    assert t.reverse_budget > 0
+    t._update_reverse_budget((0.5, 0.0, math.radians(30)))
+    assert t.reverse_budget == 0.0
+
+
+def departed(fake, forward):
+    r = fake(power="charging")
+    t = teleop.Teleop(r)
+    t.take("me")
+    assert t.depart("me").ok
+    r.data["status"]["power"] = "discharging"
+    r.data["odom"]["pose"] = (forward, 0.0, 0.0)
+    return r, t
+
+
+def test_dock_blocks_turning_just_after_leaving(fake):
+    r, t = departed(fake, 0.05)
+    for _ in range(5):
+        t.set_keys("me", {"left": True})
+        t._tick()
+    assert t.scale < 1.0 and len(t.state().dock) > 0
+
+
+def test_dock_allows_turning_once_far_enough(fake):
+    r, t = departed(fake, 0.5)
+    for _ in range(5):
+        t.set_keys("me", {"left": True})
+        t._tick()
+    assert t.scale == 1.0
+
+
+def test_depart_records_dock_even_if_call_times_out(fake):
+    r = fake(power="charging")
+
+    def slow_depart():
+        raise TimeoutError("Deadline Exceeded")
+
+    r.depart_dock = slow_depart
+    t = teleop.Teleop(r)
+    t.take("me")
+    try:
+        t.depart("me")
+    except TimeoutError:
+        pass
+    t._tick()
+    assert t.dock_odom is not None and len(t.state().dock) > 0
+
+
+def test_depart_off_dock_records_nothing(fake):
+    t = teleop.Teleop(fake())
+    t.take("me")
+    assert t.depart("me").ok
+    t._tick()
+    assert t.dock_odom is None and t.state().dock == []
+
+
+def test_dock_kept_when_charging_status_blips(fake):
+    r, t = departed(fake, 0.15)
+    t._tick()
+    r.data["status"]["power"] = "charging"
+    t._tick()
+    r.data["status"]["power"] = "discharging"
+    t._tick()
+    assert t.dock_odom is not None and len(t.state().dock) > 0
+
+
+def test_dock_forgotten_after_redocking(fake, monkeypatch):
+    monkeypatch.setattr(teleop, "REDOCK_SEC", 0.0)
+    r, t = departed(fake, 0.5)
+    t._tick()
+    r.data["status"]["power"] = "charging"
+    t._tick()
+    assert t.dock_odom is None and t.state().dock == []
+
+
+def test_retrace_ready_only_when_straight_out(fake):
+    r, t = departed(fake, 0.10)
+    t._tick()
+    assert t.state().retrace.ready
+    r.data["odom"]["pose"] = (0.10, 0.0, math.radians(10))
+    ok, reason = t.start_retrace("me")
+    assert not ok and reason.code == "retrace_turned"
+
+
+def test_retrace_drives_back_and_hands_over_when_charging(fake):
+    r, t = departed(fake, 0.10)
+    assert t.start_retrace("me")[0]
+    t._tick()
+    assert r.sent[-1][0] < 0
+    r.data["odom"]["pose"] = (-0.001, 0.0, 0.0)
+    t._tick()
+    assert r.sent[-1] == (0.0, 0.0) and t.state().retrace.active
+    r.data["status"]["power"] = "charging"
+    t._tick()
+    assert not t.state().retrace.active and r.released == 1 and t.note.code == "retrace_done"
+
+
+def test_retrace_gives_up_if_no_charging_after_arriving(fake, monkeypatch):
+    monkeypatch.setattr(retrace, "WAIT_CHARGE_SEC", 0.0)
+    r, t = departed(fake, 0.10)
+    t.start_retrace("me")
+    r.data["odom"]["pose"] = (-0.001, 0.0, 0.0)
+    t._tick()
+    t._tick()
+    assert not t.state().retrace.active and t.note.code == "retrace_no_charge"
+
+
+def test_retrace_cancelled_by_drive_key(fake):
+    r, t = departed(fake, 0.10)
+    t.start_retrace("me")
+    t.set_keys("me", {"up": True})
+    t._tick()
+    assert not t.state().retrace.active and t.note.code == "retrace_cancelled"
+
+
+def test_retrace_stops_for_obstacle_behind(fake):
+    r, t = departed(fake, 0.10)
+    r.data["scan"] = np.array([[-0.20, 0.15]])
+    t.start_retrace("me")
+    t._tick()
+    assert not t.state().retrace.active and t.note.code == "retrace_obstacle"
+    assert all(v >= 0 for v, _ in r.sent)
+
+
+def test_drop_releases_robot(fake):
+    r = fake()
+    t = drive(r, {"up": True})
+    t.drop("me")
+    assert r.released == 1 and t.owner is None
+
+
+# ---------- keep-out zones ----------
+
+ZONE = Zone(id="z1", x1=0.40, y1=-1.0, x2=1.0, y2=1.0)  # starts 40 cm ahead of the robot center
+
+
+def test_zone_ahead_stops_manual_driving(fake):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = drive(r, {"up": True}, ticks=10, zones=[ZONE])
+    assert t.scale < 1.0 and t.note.code in ("zone_slow", "zone_stop")
+    r.data["pose"] = (0.10, 0.0, 0.0)  # nose at 0.337, margin reaches 0.387
+    t.set_keys("me", {"up": True})
+    t._tick()
+    assert r.sent[-1][0] == 0.0 and t.note.code == "zone_stop"
+
+
+def test_can_drive_out_of_a_zone_it_is_inside(fake):
+    r = fake(pose=(0.7, 0.0, 0.0))
+    t = drive(r, {"up": True}, zones=[ZONE])
+    assert r.sent[-1][0] > 0 and t.note.code == "zone_inside"
+
+
+def test_navigation_cancelled_when_touching_a_zone(fake):
+    r = fake(command="move_to_pose_command", pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r, zones=lambda: [ZONE])
+    t._tick()
+    assert r.cancelled == 0
+    r.data["pose"] = (0.2, 0.0, 0.0)  # nose at 0.437, inside the zone
+    t._tick()
+    assert r.cancelled == 1 and t.state().zone_alert.code == "nav_zone_stop"
+    t._tick()
+    assert r.cancelled == 1  # only once
+
+
+def test_navigation_out_of_a_zone_is_allowed(fake):
+    r = fake(command="move_to_pose_command", pose=(0.7, 0.0, 0.0))
+    t = teleop.Teleop(r, zones=lambda: [ZONE])
+    t._tick()
+    r.data["pose"] = (0.9, 0.0, 0.0)
+    t._tick()
+    assert r.cancelled == 0

@@ -1,0 +1,26 @@
+# Copy to cockpit.toml (ignored by git) and adjust.
+#   python -m amr_cockpit --config cockpit.toml
+
+[server]
+host = "0.0.0.0"
+port = 8960
+data_dir = "data"          # keep-out zones and photos, relative to this file
+
+[auth]
+# Requests from these networks need no login. Add your VPN range if you use one,
+# for example "100.64.0.0/10" for Tailscale.
+allow_networks = ["127.0.0.0/8", "::1/128"]
+# Everyone else signs in with this token. Leave empty to turn login off.
+# The AMR_COCKPIT_TOKEN environment variable overrides it.
+token = ""
+
+[robot]
+adapter = "mock"           # mock | kachaka | ros2
+# name = "Kachaka in the lab"
+
+[robot.kachaka]
+host = "192.0.2.10"      # the robot's IP address
+
+[autohome]
+battery = 15               # go home below this battery percentage when nobody drives; 0 turns it off
+idle_sec = 60

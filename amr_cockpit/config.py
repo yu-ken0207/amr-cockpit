@@ -1,0 +1,47 @@
+"""Settings from a TOML file (see cockpit.example.toml), overridable on the command line.
+
+The token can also come from the AMR_COCKPIT_TOKEN environment variable, which wins over the file.
+"""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+@dataclass
+class Config:
+    host: str = "0.0.0.0"
+    port: int = 8960
+    data_dir: Path = REPO / "data"
+    web_dir: Path = REPO / "web" / "dist"
+    token: str | None = None
+    allow_networks: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
+    adapter: str = "mock"
+    robot_name: str | None = None
+    adapter_options: dict = field(default_factory=dict)
+    autohome_battery: int = 15  # 0 turns it off
+    autohome_idle_sec: float = 60
+
+
+def load(path: Path | None) -> Config:
+    cfg = Config()
+    if path is not None:
+        raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        server, auth, robot, autohome = (raw.get(k, {}) for k in ("server", "auth", "robot", "autohome"))
+        cfg.host = server.get("host", cfg.host)
+        cfg.port = int(server.get("port", cfg.port))
+        if "data_dir" in server:
+            cfg.data_dir = (Path(path).parent / server["data_dir"]).resolve()
+        cfg.token = auth.get("token") or None
+        cfg.allow_networks = list(auth.get("allow_networks", cfg.allow_networks))
+        cfg.adapter = robot.get("adapter", cfg.adapter)
+        cfg.robot_name = robot.get("name")
+        cfg.adapter_options = dict(robot.get(cfg.adapter, {}))
+        cfg.autohome_battery = int(autohome.get("battery", cfg.autohome_battery))
+        cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
+    cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
+    return cfg

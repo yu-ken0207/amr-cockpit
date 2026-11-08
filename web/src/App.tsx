@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import { api } from "./api/rest";
+import { Login } from "./features/auth/Login";
+import { Windshield } from "./features/cameras/Windshield";
+import { KeyPad } from "./features/drive/KeyPad";
+import { useDriveKeys } from "./features/drive/useDriveKeys";
+import { Gauges } from "./features/gauges/Gauges";
+import { MapModal } from "./features/map/MapModal";
+import { MapStateProvider } from "./features/map/mapState";
+import { MiniMapCard } from "./features/map/MiniMapCard";
+import { NavBanner } from "./features/map/NavBanner";
+import { ShelfPanel } from "./features/shelf/ShelfPanel";
+import { Alerts } from "./features/status/Alerts";
+import { TopBar, type PanelName } from "./features/status/TopBar";
+import { TalkPanel } from "./features/talk/TalkPanel";
+import { TofCard } from "./features/tof/TofCard";
+import { useI18n } from "./i18n";
+import { useCaps, useLink, useRobot } from "./state/robot";
+import { useToast } from "./ui/Toast";
+import styles from "./app.module.css";
+
+export function App() {
+  const { auth, versionMismatch } = useRobot();
+  const { t } = useI18n();
+  if (auth === "required" || auth === "forbidden") return <Login />;
+  return (
+    <MapStateProvider>
+      {versionMismatch && <div className={styles.version}>{t("link.version")}</div>}
+      <Cockpit />
+    </MapStateProvider>
+  );
+}
+
+function Cockpit() {
+  const link = useLink();
+  const toast = useToast();
+  const { t, note, pick } = useI18n();
+  const { state, isOwner } = useRobot();
+  const caps = useCaps();
+  const [mapOpen, setMapOpen] = useState(false);
+  const [panel, setPanel] = useState<PanelName>(null);
+  const [tofOn, setTofOn] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const [reversing, setReversing] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const drive = useDriveKeys(!mapOpen);
+  const features = caps?.features ?? [];
+
+  useEffect(() => { void api.session().then((s) => setSignedIn(!!s?.login_available)); }, []);
+
+  useEffect(() => link.onResult((m) => {
+    if (m.what === "photo" && m.ok) {
+      setFlash(true);
+      setTimeout(() => setFlash(false), 60);
+      toast(t("toast.photo", { path: m.path ?? "" }));
+      return;
+    }
+    if (m.ok) return;
+    const e = m.error;
+    const reason = e?.note ? note(e.note) : (e?.texts && pick(e.texts)) || (e?.code ? t("alert.error", { code: e.code }) : e?.detail ?? "");
+    toast(t("toast.failed", { what: t(`cmd.${m.what}` as const), reason }), true);
+  }), [link, toast, t, note, pick]);
+
+  // Reversing shows the rear camera big; switch back 0.8 s after, so the view does not flicker.
+  const backing = drive.keys.down || (state?.teleop.sent[0] ?? 0) < -0.005;
+  useEffect(() => {
+    if (backing) { setReversing(true); return; }
+    const id = setTimeout(() => setReversing(false), 800);
+    return () => clearTimeout(id);
+  }, [backing]);
+
+  const takePhoto = () => link.send({ t: "photo" });
+  const toggleLights = () => {
+    if (!isOwner) { toast(t("toast.takeControl"), true); return; }
+    const on = !(state?.lights.front || state?.lights.back);
+    if (features.includes("lights_front")) link.send({ t: "lights", which: "front", intensity: on ? 255 : 0 });
+    if (features.includes("lights_back")) link.send({ t: "lights", which: "back", intensity: on ? 255 : 0 });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === "escape") { setPanel(null); return; }
+      if (mapOpen) return;
+      if (k === "p") takePhoto();
+      else if (k === "t" && features.includes("depth_camera")) setTofOn((v) => !v);
+      else if (k === "m" && features.includes("map")) setMapOpen(true);
+      else if (k === "l" && (features.includes("lights_front") || features.includes("lights_back"))) toggleLights();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+
+  const tp = state?.teleop;
+  const keyNote: { text: string; tone: "" | "warn" | "ok" } =
+    tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
+      : reversing && tp && caps?.rear_blind_spot ? { text: t("keys.hint.reverse", { cm: Math.round(tp.reverse_budget * 100) }), tone: "warn" }
+        : { text: t(isOwner ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
+
+  return (
+    <>
+      <Windshield reversing={reversing} />
+      <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
+      <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
+        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} />
+      <div className={styles.leftStack}>
+        <NavBanner />
+        <Alerts />
+      </div>
+      {panel === "talk" && <TalkPanel />}
+      {panel === "shelf" && <ShelfPanel />}
+      {tofOn && <TofCard />}
+      <div className={styles.cluster}>
+        {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} /> : <div />}
+        <KeyPad drive={drive} note={keyNote} />
+        <Gauges drive={drive} />
+      </div>
+      {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
+    </>
+  );
+}

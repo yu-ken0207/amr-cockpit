@@ -1,0 +1,1977 @@
+{
+  "$defs": {
+    "AutoHome": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "off",
+            "idle",
+            "waiting",
+            "sent"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "command_running",
+                "idle_wait",
+                "sent",
+                "failed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "state",
+        "reason",
+        "seconds",
+        "threshold"
+      ],
+      "title": "AutoHome",
+      "type": "object"
+    },
+    "CameraInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "title": "Height",
+          "type": "integer"
+        },
+        "K": {
+          "items": {
+            "type": "number"
+          },
+          "title": "K",
+          "type": "array"
+        },
+        "D": {
+          "items": {
+            "type": "number"
+          },
+          "title": "D",
+          "type": "array"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "K",
+        "D"
+      ],
+      "title": "CameraInfo",
+      "type": "object"
+    },
+    "CameraSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "front",
+            "back"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "mount_x": {
+          "title": "Mount X",
+          "type": "number"
+        },
+        "height": {
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "mount_x",
+        "height"
+      ],
+      "title": "CameraSpec",
+      "type": "object"
+    },
+    "CancelMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "cancel",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "CancelMsg",
+      "type": "object"
+    },
+    "CancelRetraceMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "cancel_retrace",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "CancelRetraceMsg",
+      "type": "object"
+    },
+    "Capabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "footprint": {
+          "$ref": "#/$defs/Footprint"
+        },
+        "max_linear": {
+          "title": "Max Linear",
+          "type": "number"
+        },
+        "max_angular": {
+          "title": "Max Angular",
+          "type": "number"
+        },
+        "nav_speed": {
+          "title": "Nav Speed",
+          "type": "number"
+        },
+        "lidar": {
+          "title": "Lidar",
+          "type": "boolean"
+        },
+        "rear_blind_spot": {
+          "title": "Rear Blind Spot",
+          "type": "boolean"
+        },
+        "cameras": {
+          "items": {
+            "$ref": "#/$defs/CameraSpec"
+          },
+          "title": "Cameras",
+          "type": "array"
+        },
+        "features": {
+          "items": {
+            "enum": [
+              "map",
+              "navigation",
+              "docking",
+              "retrace_dock",
+              "shelves",
+              "speech",
+              "volume",
+              "depth_camera",
+              "object_detection",
+              "lights_front",
+              "lights_back",
+              "battery"
+            ],
+            "type": "string"
+          },
+          "title": "Features",
+          "type": "array"
+        }
+      },
+      "required": [
+        "footprint",
+        "max_linear",
+        "max_angular",
+        "nav_speed",
+        "lidar",
+        "rear_blind_spot",
+        "cameras",
+        "features"
+      ],
+      "title": "Capabilities",
+      "type": "object"
+    },
+    "CommandError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "texts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Texts",
+          "type": "object"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "texts",
+        "note",
+        "detail"
+      ],
+      "title": "CommandError",
+      "type": "object"
+    },
+    "DepartMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "depart",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "DepartMsg",
+      "type": "object"
+    },
+    "Detection": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "enum": [
+            "person",
+            "shelf",
+            "charger",
+            "door",
+            "object"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "dist": {
+          "title": "Dist",
+          "type": "number"
+        },
+        "camera": {
+          "title": "Camera",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "w": {
+          "title": "W",
+          "type": "number"
+        },
+        "h": {
+          "title": "H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "score",
+        "dist",
+        "camera",
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Detection",
+      "type": "object"
+    },
+    "DropMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "drop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "DropMsg",
+      "type": "object"
+    },
+    "Footprint": {
+      "additionalProperties": false,
+      "description": "Body outline in base_link (x forward, y left), meters.",
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "x1",
+        "y0",
+        "y1"
+      ],
+      "title": "Footprint",
+      "type": "object"
+    },
+    "GotoMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "goto",
+          "title": "T",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ],
+      "title": "GotoMsg",
+      "type": "object"
+    },
+    "GotoPoseMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "goto_pose",
+          "title": "T",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "x",
+        "y",
+        "yaw"
+      ],
+      "title": "GotoPoseMsg",
+      "type": "object"
+    },
+    "GotoRouteMsg": {
+      "additionalProperties": false,
+      "description": "Follow a planned route: points[0] is where the robot is now, the rest are corners to visit.\nThe last leg goes to `location` with the robot's own command when given, else to the last point.",
+      "properties": {
+        "t": {
+          "const": "goto_route",
+          "title": "T",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 100,
+          "minItems": 2,
+          "title": "Points",
+          "type": "array"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "points",
+        "yaw",
+        "location",
+        "name"
+      ],
+      "title": "GotoRouteMsg",
+      "type": "object"
+    },
+    "HelloMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "hello",
+          "default": "hello",
+          "title": "T",
+          "type": "string"
+        },
+        "protocol": {
+          "title": "Protocol",
+          "type": "integer"
+        },
+        "you": {
+          "title": "You",
+          "type": "string"
+        },
+        "robot": {
+          "$ref": "#/$defs/RobotInfo"
+        }
+      },
+      "required": [
+        "t",
+        "protocol",
+        "you",
+        "robot"
+      ],
+      "title": "HelloMsg",
+      "type": "object"
+    },
+    "HomeMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "home",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "HomeMsg",
+      "type": "object"
+    },
+    "KeysMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "keys",
+          "title": "T",
+          "type": "string"
+        },
+        "up": {
+          "default": false,
+          "title": "Up",
+          "type": "boolean"
+        },
+        "down": {
+          "default": false,
+          "title": "Down",
+          "type": "boolean"
+        },
+        "left": {
+          "default": false,
+          "title": "Left",
+          "type": "boolean"
+        },
+        "right": {
+          "default": false,
+          "title": "Right",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "up",
+        "down",
+        "left",
+        "right"
+      ],
+      "title": "KeysMsg",
+      "type": "object"
+    },
+    "Lights": {
+      "additionalProperties": false,
+      "properties": {
+        "front": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Front"
+        },
+        "back": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Back"
+        }
+      },
+      "required": [
+        "front",
+        "back"
+      ],
+      "title": "Lights",
+      "type": "object"
+    },
+    "LightsMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "lights",
+          "title": "T",
+          "type": "string"
+        },
+        "which": {
+          "enum": [
+            "front",
+            "back"
+          ],
+          "title": "Which",
+          "type": "string"
+        },
+        "intensity": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Intensity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "which",
+        "intensity"
+      ],
+      "title": "LightsMsg",
+      "type": "object"
+    },
+    "Location": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "theta": {
+          "title": "Theta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "Location",
+      "type": "object"
+    },
+    "LoginRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "maxLength": 500,
+          "title": "Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "title": "LoginRequest",
+      "type": "object"
+    },
+    "MapInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "map_id": {
+          "title": "Map Id",
+          "type": "string"
+        },
+        "width": {
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "title": "Height",
+          "type": "integer"
+        },
+        "resolution": {
+          "title": "Resolution",
+          "type": "number"
+        },
+        "origin_x": {
+          "title": "Origin X",
+          "type": "number"
+        },
+        "origin_y": {
+          "title": "Origin Y",
+          "type": "number"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "occupancy": {
+          "title": "Occupancy",
+          "type": "string"
+        }
+      },
+      "required": [
+        "map_id",
+        "width",
+        "height",
+        "resolution",
+        "origin_x",
+        "origin_y",
+        "image",
+        "occupancy"
+      ],
+      "title": "MapInfo",
+      "type": "object"
+    },
+    "MoveShelfMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "move_shelf",
+          "title": "T",
+          "type": "string"
+        },
+        "shelf": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Shelf",
+          "type": "string"
+        },
+        "location": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Location",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "shelf",
+        "location"
+      ],
+      "title": "MoveShelfMsg",
+      "type": "object"
+    },
+    "Note": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "on_dock",
+            "command_running",
+            "robot_error",
+            "carrying_shelf",
+            "reverse_no_budget",
+            "scan_stale",
+            "obstacle_slow",
+            "obstacle_stop",
+            "zone_inside",
+            "zone_slow",
+            "zone_stop",
+            "nav_zone_stop",
+            "send_failed",
+            "retrace_running",
+            "retrace_cancelled",
+            "retrace_done",
+            "retrace_arrived",
+            "retrace_no_charge",
+            "retrace_stale",
+            "retrace_obstacle",
+            "retrace_off_path",
+            "retrace_not_departed",
+            "retrace_no_odom",
+            "retrace_turned",
+            "retrace_drifted",
+            "retrace_too_far",
+            "retrace_at_dock",
+            "goal_in_zone",
+            "not_supported",
+            "not_owner",
+            "route_failed"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "params"
+      ],
+      "title": "Note",
+      "type": "object"
+    },
+    "Odom": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "title": "V",
+          "type": "number"
+        },
+        "w": {
+          "title": "W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "v",
+        "w"
+      ],
+      "title": "Odom",
+      "type": "object"
+    },
+    "PhotoMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "photo",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "PhotoMsg",
+      "type": "object"
+    },
+    "PingMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "ping",
+          "title": "T",
+          "type": "string"
+        },
+        "ts": {
+          "title": "Ts",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "ts"
+      ],
+      "title": "PingMsg",
+      "type": "object"
+    },
+    "PongMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "pong",
+          "default": "pong",
+          "title": "T",
+          "type": "string"
+        },
+        "ts": {
+          "title": "Ts",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "ts"
+      ],
+      "title": "PongMsg",
+      "type": "object"
+    },
+    "ResultMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "result",
+          "default": "result",
+          "title": "T",
+          "type": "string"
+        },
+        "what": {
+          "enum": [
+            "depart",
+            "home",
+            "cancel",
+            "retrace",
+            "goto",
+            "goto_pose",
+            "goto_route",
+            "speak",
+            "photo",
+            "move_shelf",
+            "return_shelf",
+            "lights",
+            "volume"
+          ],
+          "title": "What",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        }
+      },
+      "required": [
+        "t",
+        "what",
+        "ok",
+        "error",
+        "path"
+      ],
+      "title": "ResultMsg",
+      "type": "object"
+    },
+    "Retrace": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "ready",
+        "reason"
+      ],
+      "title": "Retrace",
+      "type": "object"
+    },
+    "RetraceMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "retrace",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "RetraceMsg",
+      "type": "object"
+    },
+    "ReturnShelfMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "return_shelf",
+          "title": "T",
+          "type": "string"
+        },
+        "shelf": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Shelf",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "shelf"
+      ],
+      "title": "ReturnShelfMsg",
+      "type": "object"
+    },
+    "RobotError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "integer"
+        },
+        "texts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Texts",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "texts"
+      ],
+      "title": "RobotError",
+      "type": "object"
+    },
+    "RobotInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "adapter": {
+          "title": "Adapter",
+          "type": "string"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/Capabilities"
+        }
+      },
+      "required": [
+        "name",
+        "adapter",
+        "capabilities"
+      ],
+      "title": "RobotInfo",
+      "type": "object"
+    },
+    "RouteProgress": {
+      "additionalProperties": false,
+      "description": "A route the cockpit is driving the robot along, one leg at a time.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "leg": {
+          "title": "Leg",
+          "type": "integer"
+        },
+        "legs": {
+          "title": "Legs",
+          "type": "integer"
+        },
+        "goal": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Goal",
+          "type": "array"
+        },
+        "corners": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Corners",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "leg",
+        "legs",
+        "goal",
+        "corners"
+      ],
+      "title": "RouteProgress",
+      "type": "object"
+    },
+    "SessionInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "authorized": {
+          "title": "Authorized",
+          "type": "boolean"
+        },
+        "login_available": {
+          "title": "Login Available",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "authorized",
+        "login_available"
+      ],
+      "title": "SessionInfo",
+      "type": "object"
+    },
+    "Shelf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "home": {
+          "title": "Home",
+          "type": "string"
+        },
+        "size": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "home",
+        "size"
+      ],
+      "title": "Shelf",
+      "type": "object"
+    },
+    "SpeakMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "speak",
+          "title": "T",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "text"
+      ],
+      "title": "SpeakMsg",
+      "type": "object"
+    },
+    "SpeedMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "speed",
+          "title": "T",
+          "type": "string"
+        },
+        "v": {
+          "maximum": 5,
+          "minimum": 0,
+          "title": "V",
+          "type": "number"
+        },
+        "w": {
+          "maximum": 10,
+          "minimum": 0,
+          "title": "W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "v",
+        "w"
+      ],
+      "title": "SpeedMsg",
+      "type": "object"
+    },
+    "StateMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "state",
+          "default": "state",
+          "title": "T",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Status"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teleop": {
+          "$ref": "#/$defs/TeleopState"
+        },
+        "scan": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Scan",
+          "type": "array"
+        },
+        "blind": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Blind",
+          "type": "array"
+        },
+        "clearance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clearance"
+        },
+        "odom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Odom"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detection": {
+          "items": {
+            "$ref": "#/$defs/Detection"
+          },
+          "title": "Detection",
+          "type": "array"
+        },
+        "fps": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Fps",
+          "type": "object"
+        },
+        "link_errors": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Link Errors",
+          "type": "object"
+        },
+        "pose": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pose"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Map Id"
+        },
+        "zones_rev": {
+          "title": "Zones Rev",
+          "type": "integer"
+        },
+        "autohome": {
+          "$ref": "#/$defs/AutoHome"
+        },
+        "lights": {
+          "$ref": "#/$defs/Lights"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RouteProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route_alert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "status",
+        "teleop",
+        "scan",
+        "blind",
+        "clearance",
+        "odom",
+        "detection",
+        "fps",
+        "link_errors",
+        "pose",
+        "map_id",
+        "zones_rev",
+        "autohome",
+        "lights",
+        "route",
+        "route_alert"
+      ],
+      "title": "StateMsg",
+      "type": "object"
+    },
+    "Status": {
+      "additionalProperties": false,
+      "properties": {
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery"
+        },
+        "power": {
+          "enum": [
+            "charging",
+            "full",
+            "discharging",
+            "unknown"
+          ],
+          "title": "Power",
+          "type": "string"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Command"
+        },
+        "manual": {
+          "title": "Manual",
+          "type": "boolean"
+        },
+        "shelf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shelf"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/RobotError"
+          },
+          "title": "Errors",
+          "type": "array"
+        }
+      },
+      "required": [
+        "battery",
+        "power",
+        "command",
+        "manual",
+        "shelf",
+        "errors"
+      ],
+      "title": "Status",
+      "type": "object"
+    },
+    "TakeMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "take",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "TakeMsg",
+      "type": "object"
+    },
+    "TeleopState": {
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Owner"
+        },
+        "max_v": {
+          "title": "Max V",
+          "type": "number"
+        },
+        "max_w": {
+          "title": "Max W",
+          "type": "number"
+        },
+        "sent": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Sent",
+          "type": "array"
+        },
+        "scale": {
+          "title": "Scale",
+          "type": "number"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reverse_budget": {
+          "title": "Reverse Budget",
+          "type": "number"
+        },
+        "dock": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Dock",
+          "type": "array"
+        },
+        "retrace": {
+          "$ref": "#/$defs/Retrace"
+        },
+        "zone_alert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "owner",
+        "max_v",
+        "max_w",
+        "sent",
+        "scale",
+        "note",
+        "reverse_budget",
+        "dock",
+        "retrace",
+        "zone_alert"
+      ],
+      "title": "TeleopState",
+      "type": "object"
+    },
+    "TofMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "tof",
+          "title": "T",
+          "type": "string"
+        },
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "on"
+      ],
+      "title": "TofMsg",
+      "type": "object"
+    },
+    "VolumeInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "volume": {
+          "title": "Volume",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "volume"
+      ],
+      "title": "VolumeInfo",
+      "type": "object"
+    },
+    "VolumeMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "volume",
+          "title": "T",
+          "type": "string"
+        },
+        "v": {
+          "maximum": 10,
+          "minimum": 0,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ],
+      "title": "VolumeMsg",
+      "type": "object"
+    },
+    "Zone": {
+      "additionalProperties": false,
+      "description": "Keep-out rectangle in the map frame (m).",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x1",
+        "y1",
+        "x2",
+        "y2"
+      ],
+      "title": "Zone",
+      "type": "object"
+    },
+    "ZonesDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Map Id"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "map_id",
+        "rev",
+        "zones"
+      ],
+      "title": "ZonesDoc",
+      "type": "object"
+    },
+    "ZonesUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "maxItems": 200,
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "zones"
+      ],
+      "title": "ZonesUpdate",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root used only to generate the schema; lists every message and REST body.",
+  "properties": {
+    "protocol_version": {
+      "const": 1,
+      "title": "Protocol Version",
+      "type": "integer"
+    },
+    "server": {
+      "discriminator": {
+        "mapping": {
+          "hello": "#/$defs/HelloMsg",
+          "pong": "#/$defs/PongMsg",
+          "result": "#/$defs/ResultMsg",
+          "state": "#/$defs/StateMsg"
+        },
+        "propertyName": "t"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HelloMsg"
+        },
+        {
+          "$ref": "#/$defs/StateMsg"
+        },
+        {
+          "$ref": "#/$defs/ResultMsg"
+        },
+        {
+          "$ref": "#/$defs/PongMsg"
+        }
+      ],
+      "title": "Server"
+    },
+    "client": {
+      "discriminator": {
+        "mapping": {
+          "cancel": "#/$defs/CancelMsg",
+          "cancel_retrace": "#/$defs/CancelRetraceMsg",
+          "depart": "#/$defs/DepartMsg",
+          "drop": "#/$defs/DropMsg",
+          "goto": "#/$defs/GotoMsg",
+          "goto_pose": "#/$defs/GotoPoseMsg",
+          "goto_route": "#/$defs/GotoRouteMsg",
+          "home": "#/$defs/HomeMsg",
+          "keys": "#/$defs/KeysMsg",
+          "lights": "#/$defs/LightsMsg",
+          "move_shelf": "#/$defs/MoveShelfMsg",
+          "photo": "#/$defs/PhotoMsg",
+          "ping": "#/$defs/PingMsg",
+          "retrace": "#/$defs/RetraceMsg",
+          "return_shelf": "#/$defs/ReturnShelfMsg",
+          "speak": "#/$defs/SpeakMsg",
+          "speed": "#/$defs/SpeedMsg",
+          "take": "#/$defs/TakeMsg",
+          "tof": "#/$defs/TofMsg",
+          "volume": "#/$defs/VolumeMsg"
+        },
+        "propertyName": "t"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TakeMsg"
+        },
+        {
+          "$ref": "#/$defs/DropMsg"
+        },
+        {
+          "$ref": "#/$defs/PingMsg"
+        },
+        {
+          "$ref": "#/$defs/KeysMsg"
+        },
+        {
+          "$ref": "#/$defs/SpeedMsg"
+        },
+        {
+          "$ref": "#/$defs/TofMsg"
+        },
+        {
+          "$ref": "#/$defs/DepartMsg"
+        },
+        {
+          "$ref": "#/$defs/HomeMsg"
+        },
+        {
+          "$ref": "#/$defs/CancelMsg"
+        },
+        {
+          "$ref": "#/$defs/RetraceMsg"
+        },
+        {
+          "$ref": "#/$defs/CancelRetraceMsg"
+        },
+        {
+          "$ref": "#/$defs/PhotoMsg"
+        },
+        {
+          "$ref": "#/$defs/GotoMsg"
+        },
+        {
+          "$ref": "#/$defs/GotoPoseMsg"
+        },
+        {
+          "$ref": "#/$defs/GotoRouteMsg"
+        },
+        {
+          "$ref": "#/$defs/SpeakMsg"
+        },
+        {
+          "$ref": "#/$defs/VolumeMsg"
+        },
+        {
+          "$ref": "#/$defs/MoveShelfMsg"
+        },
+        {
+          "$ref": "#/$defs/ReturnShelfMsg"
+        },
+        {
+          "$ref": "#/$defs/LightsMsg"
+        }
+      ],
+      "title": "Client"
+    },
+    "session": {
+      "$ref": "#/$defs/SessionInfo"
+    },
+    "login": {
+      "$ref": "#/$defs/LoginRequest"
+    },
+    "robot": {
+      "$ref": "#/$defs/RobotInfo"
+    },
+    "map": {
+      "$ref": "#/$defs/MapInfo"
+    },
+    "location": {
+      "$ref": "#/$defs/Location"
+    },
+    "shelf": {
+      "$ref": "#/$defs/Shelf"
+    },
+    "camera_info": {
+      "$ref": "#/$defs/CameraInfo"
+    },
+    "zones": {
+      "$ref": "#/$defs/ZonesDoc"
+    },
+    "zones_update": {
+      "$ref": "#/$defs/ZonesUpdate"
+    },
+    "volume": {
+      "$ref": "#/$defs/VolumeInfo"
+    }
+  },
+  "required": [
+    "protocol_version",
+    "server",
+    "client",
+    "session",
+    "login",
+    "robot",
+    "map",
+    "location",
+    "shelf",
+    "camera_info",
+    "zones",
+    "zones_update",
+    "volume"
+  ],
+  "title": "Protocol",
+  "type": "object"
+}

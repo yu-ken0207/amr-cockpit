@@ -199,10 +199,11 @@ class Teleop:
             )
 
     def blind_points(self) -> np.ndarray:
+        """What stands where the lidar cannot see (base_link): points it saw lately, and walls on the map."""
         _, odom = self.robot.get("odom")
-        if self.memory is None or odom is None:
-            return np.empty((0, 2))
-        return self.memory.blind_points(odom["pose"])
+        _, pose = self.robot.get("pose")
+        seen = self.memory.blind_points(odom["pose"]) if (self.memory is not None and odom is not None) else np.empty((0, 2))
+        return np.vstack([seen, self._walls_behind(pose)])
 
     # ---------- loop ----------
     def start(self) -> None:

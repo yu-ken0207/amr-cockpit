@@ -167,7 +167,7 @@ export const jaNotes: Record<NoteCode, string> = {
   robot_error: "ロボットがエラー {codes} を出しているため動きません",
   carrying_shelf: "家具を載せている間は手動運転できません",
   scan_stale: "LiDAR のデータが遅れているため動きません",
-  obstacle_slow: "前方に障害物があるため減速しています",
+  obstacle_slow: "障害物に近いため減速しています",
   obstacle_stop: "ぶつかるため止まりました",
   zone_inside: "進入禁止エリアの中にいます。外へ出てください",
   zone_slow: "前方が進入禁止エリアのため減速しています",

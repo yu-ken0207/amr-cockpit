@@ -167,7 +167,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   robot_error: "機器人回報錯誤 {codes},不會動",
   carrying_shelf: "載著家具時不能手動開",
   scan_stale: "光達資料延遲,不會動",
-  obstacle_slow: "前面有障礙,已減速",
+  obstacle_slow: "太靠近障礙物，已減速",
   obstacle_stop: "會撞到東西,已停住",
   zone_inside: "在禁行區裡面,請開出去",
   zone_slow: "前面是禁行區,已減速",

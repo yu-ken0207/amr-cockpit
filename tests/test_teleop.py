@@ -138,6 +138,13 @@ def test_reversing_avoids_walls_on_the_map(fake):
     assert full < r.sent[-1][0] <= 0 and t.note.code in ("obstacle_slow", "obstacle_stop")  # slower than in the open
 
 
+def test_walls_behind_count_in_the_reported_blind_spot(fake):
+    # the distance shown on the page left out the cabinet the robot was backing toward
+    wall = np.array([[KACHAKA_REAR - 0.10, y] for y in np.linspace(-0.3, 0.3, 13)])
+    _, t = _with_walls(fake, wall)
+    assert len(t.blind_points()) == len(wall)
+
+
 def test_map_walls_only_fill_in_where_the_lidar_cannot_see(fake):
     wall = np.array([[0.35, y] for y in np.linspace(-0.3, 0.3, 13)])  # ahead: the lidar is trusted there
     r, t = _with_walls(fake, wall)

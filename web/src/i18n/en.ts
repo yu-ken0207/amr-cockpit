@@ -170,7 +170,7 @@ export const enNotes: Record<NoteCode, string> = {
   robot_error: "The robot reports error {codes} and will not move",
   carrying_shelf: "Carrying a shelf: manual driving is off",
   scan_stale: "Lidar data is late: not moving",
-  obstacle_slow: "Obstacle ahead: slowing down",
+  obstacle_slow: "Close to an obstacle: slowing down",
   obstacle_stop: "Would hit something: stopped",
   zone_inside: "Inside a keep-out zone: drive out",
   zone_slow: "Keep-out zone ahead: slowing down",

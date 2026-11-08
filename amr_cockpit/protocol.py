@@ -184,7 +184,7 @@ class StateMsg(Model):
     status: Status | None
     teleop: TeleopState
     scan: list[Vec2]  # base_link, meters
-    blind: list[Vec2]  # remembered points in the lidar blind spot
+    blind: list[Vec2]  # what stands in the lidar blind spot: points seen lately and walls on the map
     clearance: float | None  # body to nearest obstacle (m)
     odom: Odom | None
     detection: list[Detection]

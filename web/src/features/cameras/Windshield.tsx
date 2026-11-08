@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Detection, Pose, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
+import { robotPose } from "../../state/poseSmoother";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { settled, springStep, type Spring } from "../../ui/spring";
@@ -84,7 +85,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
       last = now;
       const autonomous = !!s.status?.command && !!s.odom;
       const [tv, tw] = autonomous ? [s.odom!.v, s.odom!.w] : s.teleop.sent;
-      const calm = settled(v, tv) && settled(w, tw);
+      const pose = s.pose && robotPose.step(now, s.pose, s.odom);
+      const calm = settled(v, tv) && settled(w, tw) && robotPose.settled;
       v = springStep(v, tv, dt, LINE_RESPONSE);
       w = springStep(w, tw, dt, LINE_RESPONSE);
       const dpr = devicePixelRatio || 1, W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
@@ -97,9 +99,9 @@ export function Windshield({ reversing }: { reversing: boolean }) {
         g, W, H, dpr, cam: main, info, footprint: caps.footprint, reversing: rev,
         v: v.value, w: w.value,
         tone: s.teleop.note && BLOCKED.has(s.teleop.note.code) ? "blocked" : tv !== 0 || tw !== 0 ? "drive" : "idle",
-        zones: zonesInRobotFrame(zs, s.pose),
-        route: routeInRobotFrame(route, s.pose),
-        pin: pin && s.pose ? toRobotFrame(s.pose, pin) : null,
+        zones: zonesInRobotFrame(zs, pose),
+        route: routeInRobotFrame(route, pose),
+        pin: pin && pose ? toRobotFrame(pose, pin) : null,
         reverseLimit: caps.rear_blind_spot ? s.teleop.reverse_budget : null,
         detection: s.detection, labels, font,
       });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
+import { robotPose } from "../../state/poseSmoother";
 import { isCharging, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { springStep, type Spring } from "../../ui/spring";
@@ -58,15 +59,16 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
       last = now;
       const odom = s.odom;
       if (odom && (Math.abs(odom.v) > 0.03 || Math.abs(odom.w) > 0.1)) movedAt = now;
+      const pose = robotPose.step(now, s.pose, odom);
       const zoomTarget = BASE_PPM * p.zoom * (now - movedAt < STILL_MS ? DRIVING_ZOOM : 1);
       ppm = springStep(ppm, zoomTarget, dt, 0.8);
-      const rotTarget = p.headingUp ? Math.PI / 2 - s.pose[2] : 0;
+      const rotTarget = p.headingUp ? Math.PI / 2 - pose[2] : 0;
       rot = springStep(rot, rot.value + angleDiff(rotTarget, rot.value), dt, 0.5); // turn the short way round
       const dpr = fitCanvas(c);
-      const view = makeView(c.width, c.height, ppm.value * dpr, [s.pose[0], s.pose[1]], rot.value);
+      const view = makeView(c.width, c.height, ppm.value * dpr, [pose[0], pose[1]], rot.value);
       paintMap(g, view, {
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
-        pose: s.pose, labels: false, dpr, font, homeLabel: "",
+        pose, labels: false, dpr, font, homeLabel: "",
       });
     };
     frame = requestAnimationFrame(tick);

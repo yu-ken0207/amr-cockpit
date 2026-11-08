@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import type { Vec2, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
+import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState, useRouteSummary } from "./mapState";
@@ -38,7 +39,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     viewRef.current = view;
     paintMap(g, view, {
       map, image: ms.image, zones: ms.zones, draft, trail: ms.trail, route: ms.route, locations, shelves, pin: ms.pin,
-      pose: state?.pose ?? null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
+      pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     });
   });
 

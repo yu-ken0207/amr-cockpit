@@ -6,7 +6,7 @@ import { KeyPad } from "./features/drive/KeyPad";
 import { useDriveKeys } from "./features/drive/useDriveKeys";
 import { Gauges } from "./features/gauges/Gauges";
 import { MapModal } from "./features/map/MapModal";
-import { MapStateProvider } from "./features/map/mapState";
+import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
@@ -44,6 +44,7 @@ function Cockpit() {
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const drive = useDriveKeys(!mapOpen);
+  const ms = useMapState();
   const features = caps?.features ?? [];
 
   useEffect(() => { void api.session().then((s) => setSignedIn(!!s?.login_available)); }, []);
@@ -81,8 +82,9 @@ function Cockpit() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (k === "escape") { setPanel(null); return; }
       if (mapOpen) return;
+      if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
+      if (k === "enter" && ms.pin && ms.route && isOwner && !ms.nav) { ms.goPin(); return; }
       if (k === "p") takePhoto();
       else if (k === "t" && features.includes("depth_camera")) setTofOn((v) => !v);
       else if (k === "m" && features.includes("map")) setMapOpen(true);

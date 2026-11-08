@@ -16,6 +16,8 @@ export interface OverlayInput {
   w: number; // smoothed turn rate (rad/s)
   tone: "idle" | "drive" | "blocked";
   zones: Px[][]; // keep-out outlines in base_link, densely sampled
+  route: Px[] | null; // planned route in base_link, densely sampled
+  pin: Px | null; // pinned destination in base_link
   reverseLimit: number | null; // meters that may be reversed, when the rear is blind
   detection: Detection[];
   labels: Record<Detection["label"], string>;
@@ -51,6 +53,35 @@ export function drawOverlay(o: OverlayInput) {
       drawing = true;
     }
     g.stroke();
+  }
+
+  // The planned route on the floor, like augmented-reality car navigation
+  if (o.route && o.route.length > 1) {
+    g.strokeStyle = "rgba(10,132,255,.42)";
+    g.lineWidth = 14 * dpr;
+    g.beginPath();
+    let drawing = false;
+    for (const p of o.route) {
+      const q = toPx(p);
+      if (!q) { drawing = false; continue; }
+      if (drawing) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]);
+      drawing = true;
+    }
+    g.stroke();
+  }
+  if (o.pin) {
+    const ring: Px[] = [];
+    for (let i = 0; i <= 32; i++) ring.push([o.pin[0] + 0.15 * Math.cos((i / 32) * 2 * Math.PI), o.pin[1] + 0.15 * Math.sin((i / 32) * 2 * Math.PI)]);
+    const pts = ring.map(toPx);
+    if (pts.every(Boolean)) {
+      g.beginPath();
+      (pts as Px[]).forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
+      g.fillStyle = "rgba(255,69,58,.25)";
+      g.fill();
+      g.strokeStyle = "#ff453a";
+      g.lineWidth = 4 * dpr;
+      g.stroke();
+    }
   }
 
   const moving = o.tone !== "idle";

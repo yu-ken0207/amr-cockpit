@@ -20,6 +20,29 @@ export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number)
   return [fx * xd + cx, fy * yd + cy];
 }
 
+/**
+ * Camera image pixels back to the floor point they show, in base_link (m): the inverse of project().
+ * Null above the horizon, behind the camera, or farther than maxRange.
+ */
+export function unproject(cam: CameraSpec, info: CameraInfo, u: number, v: number, maxRange = 10): Px | null {
+  const [fx = 1, , cx = 0, , fy = 1, cy = 0] = info.K;
+  const [k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0] = info.D;
+  const xd = (u - cx) / fx, yd = (v - cy) / fy;
+  let x = xd, y = yd;
+  for (let i = 0; i < 20; i++) { // undo plumb_bob distortion by fixed-point iteration
+    const r2 = x * x + y * y;
+    const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
+    if (!(radial > 0.3)) return null;
+    x = (xd - (2 * p1 * x * y + p2 * (r2 + 2 * x * x))) / radial;
+    y = (yd - (p1 * (r2 + 2 * y * y) + 2 * p2 * x * y)) / radial;
+  }
+  if (!(y > 1e-3)) return null; // at or above the horizon
+  const Z = cam.height / y;
+  if (Z > maxRange) return null;
+  const dir = cam.role === "front" ? 1 : -1;
+  return [cam.mount_x + dir * Z, -dir * x * Z];
+}
+
 /** Image pixels to screen pixels for an image shown with object-fit: cover; mirrored like a rear-view mirror. */
 export function coverTransform(info: CameraInfo | undefined, W: number, H: number, mirrored: boolean) {
   const iw = info?.width ?? 1280, ih = info?.height ?? 720;
@@ -29,6 +52,37 @@ export function coverTransform(info: CameraInfo | undefined, W: number, H: numbe
     const px = ox + u * s;
     return [mirrored ? W - px : px, oy + v * s];
   };
+}
+
+/** Screen pixels back to image pixels: the inverse of coverTransform(). */
+export function uncoverTransform(info: CameraInfo | undefined, W: number, H: number, mirrored: boolean) {
+  const iw = info?.width ?? 1280, ih = info?.height ?? 720;
+  const s = Math.max(W / iw, H / ih);
+  const ox = (W - iw * s) / 2, oy = (H - ih * s) / 2;
+  return ([sx, sy]: Px): Px => [((mirrored ? W - sx : sx) - ox) / s, (sy - oy) / s];
+}
+
+/** Map frame to base_link for a robot at pose (x, y, yaw). */
+export function toRobotFrame([px, py, yaw]: [number, number, number], [x, y]: Px): Px {
+  const c = Math.cos(yaw), s = Math.sin(yaw), dx = x - px, dy = y - py;
+  return [c * dx + s * dy, -s * dx + c * dy];
+}
+
+/** base_link to the map frame for a robot at pose (x, y, yaw). */
+export function toMapFrame([px, py, yaw]: [number, number, number], [x, y]: Px): Px {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return [px + c * x - s * y, py + s * x + c * y];
+}
+
+/** Points along a polyline at most `step` apart, so lens distortion bends drawn lines correctly. */
+export function densify(points: Px[], step = 0.05): Px[] {
+  const out: Px[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1]!, [bx, by] = points[i]!;
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let k = i === 1 ? 0 : 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  return out;
 }
 
 /** Path of the body center for dist meters at speed v and turn rate w (negative v = reversing). */

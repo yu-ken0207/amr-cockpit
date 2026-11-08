@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
-import { bodyEdges, coverTransform, drawnLength, pathPoints, project, shownSpeed } from "./projection";
+import {
+  bodyEdges, coverTransform, densify, drawnLength, pathPoints, project, shownSpeed, toMapFrame, toRobotFrame,
+  uncoverTransform, unproject,
+} from "./projection";
 
 const PINHOLE: CameraInfo = { width: 1280, height: 720, K: [500, 0, 640, 0, 500, 360, 0, 0, 1], D: [0, 0, 0, 0, 0] };
 const FRONT: CameraSpec = { id: "front", role: "front", mount_x: 0.22, height: 0.09 };
@@ -63,6 +66,59 @@ describe("bodyEdges", () => {
   });
   it("returns the rear corners when reversing", () => {
     expect(bodyEdges(FP, [0, 0, 0], true)[0][0]).toBe(-0.15);
+  });
+});
+
+const KACHAKA_FRONT: CameraInfo = {
+  width: 1280, height: 720,
+  K: [509.37, 0, 651.07, 0, 504.42, 383.03, 0, 0, 1],
+  D: [-0.2742, 0.1006, 0.00083, -0.00049, -0.0196], // measured on a real robot
+};
+
+describe("unproject", () => {
+  it("finds the floor point a pixel shows, through lens distortion, front and back", () => {
+    for (const [cam, info] of [[FRONT, PINHOLE], [FRONT, KACHAKA_FRONT], [BACK, PINHOLE]] as const) {
+      const ahead = cam.role === "front" ? 1 : -1;
+      for (const [x, y] of [[0.8, 0], [1.5, 0.4], [3, -1], [0.6, 0.25]] as const) {
+        const px = project(cam, info, ahead * x, y)!;
+        const back = unproject(cam, info, px[0], px[1])!;
+        expect(back[0]).toBeCloseTo(ahead * x, 2);
+        expect(back[1]).toBeCloseTo(y, 2);
+      }
+    }
+  });
+  it("refuses pixels above the horizon and points too far away", () => {
+    expect(unproject(FRONT, PINHOLE, 640, 300)).toBeNull();
+    const far = project(FRONT, PINHOLE, 20, 0)!;
+    expect(unproject(FRONT, PINHOLE, far[0], far[1])).toBeNull();
+  });
+});
+
+describe("frames and polylines", () => {
+  it("converts between the map and the robot", () => {
+    const pose: [number, number, number] = [2, 1, Math.PI / 2];
+    const r = toRobotFrame(pose, [2, 3]);
+    expect(r[0]).toBeCloseTo(2);
+    expect(r[1]).toBeCloseTo(0);
+    const m = toMapFrame(pose, r);
+    expect(m[0]).toBeCloseTo(2);
+    expect(m[1]).toBeCloseTo(3);
+  });
+  it("densifies a polyline without repeating corners", () => {
+    const d = densify([[0, 0], [0.1, 0], [0.1, 0.1]], 0.05);
+    expect(d).toHaveLength(5);
+    expect(d[2]).toEqual([0.1, 0]);
+  });
+});
+
+describe("uncoverTransform", () => {
+  it("undoes coverTransform, also mirrored", () => {
+    for (const mirrored of [false, true]) {
+      const there = coverTransform(PINHOLE, 1440, 900, mirrored)([300, 500]);
+      const back = uncoverTransform(PINHOLE, 1440, 900, mirrored)(there);
+      expect(back[0]).toBeCloseTo(300);
+      expect(back[1]).toBeCloseTo(500);
+    }
   });
 });
 

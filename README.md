@@ -6,7 +6,7 @@ Drive an autonomous mobile robot from your browser as if you were sitting in it:
 
 ## What it does
 
-- **Windshield view.** Full-screen front camera with the predicted path of the robot's body drawn on the floor, distance marks at 0.3 / 0.6 / 1 m, and detected people boxed (red within 1 m). Keep-out zones are painted on the floor like road markings. Reversing swaps in the rear camera.
+- **Windshield view.** Full-screen front camera with the predicted path of the robot's body drawn on the floor, distance marks at 0.3 / 0.6 / 1 m, and detected people boxed (red within 1 m). Keep-out zones are painted on the floor like road markings, and so is the planned route, like augmented-reality navigation. Click a spot on the floor to drop a pin there. Reversing swaps in the rear camera.
 - **Keyboard driving with safety limits.** W/A/S/D or arrow keys. The server predicts where the body will sweep in the next second from lidar points and slows down or stops before it gets within 5 cm of anything. Let go, switch windows or lose the connection and the robot stops within 0.3 s. Top speed and steering are adjustable.
 - **Map like car navigation.** The mini map follows the robot heading-up and zooms in while you drive. The full map zooms and pans. Drop a pin to get the shortest route with distance and arrival time; the robot then drives that route corner by corner, with its own obstacle avoidance on each leg.
 - **Keep-out zones that hold.** Zones drawn in the cockpit are stored on the server. Manual driving treats their edges as walls, and if the robot's own navigation touches one it is stopped.
@@ -49,6 +49,8 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 | S / ↓ | Reverse (rear camera becomes the main view) |
 | Shift (hold) | Slow |
 | Space | Stop, and cancel what the robot is doing |
+| Click the floor | Drop a pin there |
+| Enter / Esc | Drive to the pin / clear the pin |
 | P / T / M / L | Photo / depth camera / full map / lights |
 
 Any drive key takes over from navigation.

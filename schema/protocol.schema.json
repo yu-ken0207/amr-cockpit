@@ -94,6 +94,7 @@
     },
     "CameraSpec": {
       "additionalProperties": false,
+      "description": "Where a camera sits and where it looks, in base_link (x forward, y left, z up; m and rad). The angles turn\nthe robot's forward axis into the optical axis in ROS order, R = Rz(yaw) Ry(pitch) Rx(roll): yaw is\npositive to the left (pi looks backwards), positive pitch tilts the camera down, roll turns the image.",
       "properties": {
         "id": {
           "title": "Id",
@@ -107,20 +108,40 @@
           "title": "Role",
           "type": "string"
         },
-        "mount_x": {
-          "title": "Mount X",
+        "x": {
+          "title": "X",
           "type": "number"
         },
-        "height": {
-          "title": "Height",
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "z": {
+          "title": "Z",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        },
+        "pitch": {
+          "title": "Pitch",
+          "type": "number"
+        },
+        "roll": {
+          "title": "Roll",
           "type": "number"
         }
       },
       "required": [
         "id",
         "role",
-        "mount_x",
-        "height"
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "pitch",
+        "roll"
       ],
       "title": "CameraSpec",
       "type": "object"

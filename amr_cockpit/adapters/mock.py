@@ -29,8 +29,9 @@ class MockAdapter(RobotAdapter):
     body = Body(x0=-0.150, x1=0.237, y0=-0.120, y1=0.120)
     lidar = LidarSpec()  # sees all around
     dock = DockSpec(width=0.215, depth=0.105)
-    cameras = (Camera("front", "front", mount_x=0.20, height=0.09),
-               Camera("back", "back", mount_x=-0.14, height=0.09, on_demand=True))
+    # The renderer draws level cameras, so these have no pitch or roll.
+    cameras = (Camera("front", "front", x=0.20, z=0.09),
+               Camera("back", "back", x=-0.14, z=0.09, yaw=math.pi, on_demand=True))
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "speech", "volume",
                           "lights_front", "lights_back", "battery"})
@@ -138,9 +139,9 @@ class MockAdapter(RobotAdapter):
             for cam in self.cameras:
                 if cam.on_demand and self.store.viewers[cam.id] <= 0 and cam.id != "front":
                     continue
-                cyaw = yaw if cam.role == "front" else yaw + math.pi
-                jpg = self.world.render(x + cam.mount_x * math.cos(yaw), y + cam.mount_x * math.sin(yaw), cyaw,
-                                        cam.height, light[cam.role], CAM_W, CAM_H, CAM_FOV)
+                c, s = math.cos(yaw), math.sin(yaw)
+                jpg = self.world.render(x + c * cam.x - s * cam.y, y + s * cam.x + c * cam.y, yaw + cam.yaw,
+                                        cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV)
                 self.store.put(cam.id, jpg)
             time.sleep(max(0.02, 0.125 - (time.time() - t0)))
 

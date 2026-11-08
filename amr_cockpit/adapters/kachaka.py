@@ -19,24 +19,36 @@ from PIL import Image
 
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
 from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
+from .tf import mount_camera, pose_in_base
 
 MAX_LINEAR, MAX_ANGULAR = 0.3, 1.57  # what SetRobotVelocity's ±1 means
 LABELS = {1: "person", 2: "shelf", 3: "charger", 4: "door"}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
+# The body hides the scan between these angles of the lidar's own frame (behind the robot; measured).
+LASER_BLIND = (math.radians(37), math.radians(156))
+
+
+def _lidar(x: float, yaw: float) -> LidarSpec:
+    return LidarSpec(x=x, yaw=yaw, see_left=LASER_BLIND[0] + yaw, see_right=math.tau - LASER_BLIND[1] - yaw)
 
 
 class KachakaAdapter(RobotAdapter):
     kind = "kachaka"
     name = "Kachaka"
     body = Body(x0=-0.150, x1=0.237, y0=-0.120, y1=0.120)  # collision box from the official URDF
-    # Lidar 15.6 cm ahead of center, rotated +90°; the body hides about 117° straight behind (measured).
-    lidar = LidarSpec(x=0.156, yaw=math.pi / 2, see_left=math.radians(127), see_right=math.radians(114))
     dock = DockSpec(width=0.215, depth=0.105)
-    # Mounting estimated from the images; adjust if the predicted path does not match the floor.
-    cameras = (Camera("front", "front", mount_x=0.22, height=0.09),
-               Camera("back", "back", mount_x=-0.14, height=0.09, on_demand=True))
+    # Sensor mounting from a Kachaka Pro's static TF (firmware 3.18, 2026-11-08). Each robot carries its own
+    # calibration, which __init__ reads and uses instead; these values apply only when that fails.
+    # The scan comes in laser_frame, but laser_frame's 7.4 cm offset from laser_link does not hold: turning in
+    # place, walls only stay still in the odometry frame with the lidar at laser_link (x 0.156, as in the official
+    # URDF, whose wheels sit at x 0). laser_frame's extra 3° turn does match the camera. So the lidar sits at
+    # laser_link and points the way laser_frame does.
+    lidar = _lidar(x=0.156, yaw=math.radians(93.15))
+    cameras = (Camera("front", "front", x=0.2016, y=-0.0005, z=0.0749,
+                      yaw=math.radians(-0.48), pitch=math.radians(2.12), roll=math.radians(0.48)),
+               Camera("back", "back", x=-0.14, z=0.07, yaw=math.pi, on_demand=True))
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "depth_camera", "object_detection", "lights_front", "lights_back", "battery"})
@@ -45,6 +57,25 @@ class KachakaAdapter(RobotAdapter):
         super().__init__()
         self.stub = kachaka_api.KachakaApiClient(f"{host}:{port}").stub
         self.error_catalog: dict[int, dict[str, str]] = {}
+        self._read_mounting()
+
+    def _read_mounting(self) -> None:
+        """Use this robot's own sensor calibration. Read once, before anything uses the cameras or the lidar."""
+        try:
+            tree = {t.child_frame_id: (t.header.frame_id, (t.translation.x, t.translation.y, t.translation.z),
+                                       (t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w))
+                    for t in self.stub.GetStaticTransform(pb2.GetRequest(), timeout=5).transforms}
+            cameras = tuple(mount_camera(c, tree, f"camera_{c.id}") for c in self.cameras)
+            _, t = pose_in_base(tree, "laser_link")  # see the note on `lidar` above
+            R, _ = pose_in_base(tree, "laser_frame")
+        except (grpc.RpcError, KeyError) as e:
+            print(f"Sensor calibration not read from the robot ({e!r}); using the built-in values", flush=True)
+            return
+        self.cameras, self.lidar = cameras, _lidar(float(t[0]), math.atan2(R[1, 0], R[0, 0]))
+        print("Sensor calibration read from the robot: lidar x {:.3f} m, yaw {:.1f}°; ".format(
+            self.lidar.x, math.degrees(self.lidar.yaw)) + "; ".join(
+            f"{c.id} camera x {c.x:.3f} m, height {c.z:.3f} m, tilted down {round(math.degrees(c.pitch), 1) + 0.0}°"
+            for c in cameras), flush=True)
 
     # ---------- reading ----------
     def start(self) -> None:

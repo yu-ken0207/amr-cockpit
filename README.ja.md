@@ -97,7 +97,7 @@ schema/                生成されたプロトコルの JSON スキーマ
 
 `amr_cockpit/adapters/base.py` の `RobotAdapter` を継承します。
 
-- ロボットを記述する:`body`(車体の外形)、`lidar`、`cameras`(経路の描画に使う取り付け高さを含む)、`max_linear`、`max_angular`、`features`(画面に出す機能:`map`、`navigation`、`docking`、`speech`、`lights_front` など)
+- ロボットを記述する:`body`(車体の外形)、`lidar`、`cameras`(各カメラの取り付け位置と向き。経路の描画とクリックした床の位置の計算に使う。ロボットが static TF を出していれば、Kachaka アダプターのようにそこから読む)、`max_linear`、`max_angular`、`features`(画面に出す機能:`map`、`navigation`、`docking`、`speech`、`lights_front` など)
 - 自分のスレッドでデータを入れる:`status`、`scan`、`odom`、`pose`、各カメラの JPEG
 - `set_velocity` と `release`、そして `features` で約束した指令を実装する
 

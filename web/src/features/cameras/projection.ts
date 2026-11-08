@@ -3,14 +3,28 @@ import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
 export type Px = [number, number];
 export type PathPoint = [number, number, number]; // x, y, heading
 
+type Vec3 = [number, number, number];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** The camera's forward, left and up axes in base_link (columns of Rz(yaw) Ry(pitch) Rx(roll)). */
+function axes(cam: CameraSpec): [Vec3, Vec3, Vec3] {
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);
+  return [
+    [cy * cp, sy * cp, -sp],
+    [cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, cp * sr],
+    [cy * sp * cr + sy * sr, sy * sp * cr - cy * sr, cp * cr],
+  ];
+}
+
 /** A floor point in base_link (m) to camera image pixels, with plumb_bob distortion; null if not visible. */
 export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number): Px | null {
-  const dir = cam.role === "front" ? 1 : -1;
-  const Z = dir * (x - cam.mount_x);
-  const X = -dir * y;
-  const Y = cam.height;
+  const [fwd, left, up] = axes(cam);
+  const d: Vec3 = [x - cam.x, y - cam.y, -cam.z];
+  const Z = dot(d, fwd);
   if (Z < 0.12) return null;
-  const xn = X / Z, yn = Y / Z, r2 = xn * xn + yn * yn;
+  const xn = -dot(d, left) / Z, yn = -dot(d, up) / Z, r2 = xn * xn + yn * yn;
   const [k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0] = info.D;
   const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
   if (radial < 0.3) return null;
@@ -36,11 +50,12 @@ export function unproject(cam: CameraSpec, info: CameraInfo, u: number, v: numbe
     x = (xd - (2 * p1 * x * y + p2 * (r2 + 2 * x * x))) / radial;
     y = (yd - (p1 * (r2 + 2 * y * y) + 2 * p2 * x * y)) / radial;
   }
-  if (!(y > 1e-3)) return null; // at or above the horizon
-  const Z = cam.height / y;
-  if (Z > maxRange) return null;
-  const dir = cam.role === "front" ? 1 : -1;
-  return [cam.mount_x + dir * Z, -dir * x * Z];
+  const [fwd, left, up] = axes(cam);
+  const ray = [0, 1, 2].map((i) => fwd[i]! - x * left[i]! - y * up[i]!) as Vec3; // optical (x, y, 1) in base_link
+  if (!(ray[2] < -1e-3)) return null; // at or above the horizon
+  const s = cam.z / -ray[2];
+  if (s * Math.hypot(ray[0], ray[1]) > maxRange) return null;
+  return [cam.x + s * ray[0], cam.y + s * ray[1]];
 }
 
 /** Image pixels to screen pixels for an image shown with object-fit: cover; mirrored like a rear-view mirror. */

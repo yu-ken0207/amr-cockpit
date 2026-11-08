@@ -1,8 +1,17 @@
 """The Kachaka calls build with the installed kachaka-api (no robot needed).
 2026-11-06: following the newest proto on GitHub gave DepartFromChargerCommand, which SDK 3.17.5 lacks."""
+import json
+import math
+import pathlib
+
+import grpc
 from kachaka_api.generated import kachaka_api_pb2 as pb2
+from pytest import approx
 
 from amr_cockpit.adapters import kachaka
+
+# Static transforms read from a Kachaka Pro on 2026-11-08 (child: parent, xyz, quaternion xyzw).
+TF = pathlib.Path(__file__).parent / "fixtures" / "kachaka_static_tf.json"
 
 
 def bare():
@@ -57,3 +66,50 @@ def test_commands_build():
 def test_error_text_placeholders_are_removed():
     assert kachaka._join("{action_name} has been interrupted ", "") == "has been interrupted"
     assert kachaka._join("標題", "說明") == "標題 說明"
+
+
+def tf_stub(tree):
+    class Stub:
+        def GetStaticTransform(self, req, timeout):  # noqa: N802
+            return pb2.GetStaticTransformResponse(transforms=[
+                pb2.RosTransformStamped(header=pb2.RosHeader(frame_id=parent), child_frame_id=child,
+                                        translation=pb2.Vector3(x=x, y=y, z=z),
+                                        rotation=pb2.Quaternion(x=qx, y=qy, z=qz, w=qw))
+                for child, (parent, (x, y, z), (qx, qy, qz, qw)) in tree.items()])
+    return Stub()
+
+
+def test_sensor_mounting_comes_from_the_robot():
+    # On that robot the front camera sits 7.5 cm high and looks 2.1° down. The lidar sits at laser_link (15.6 cm
+    # ahead, as odometry confirms) and points the way laser_frame does (93.15°).
+    r = bare()
+    r.stub = tf_stub(json.loads(TF.read_text()))
+    r._read_mounting()
+    front, back = r.cameras
+    assert (front.x, front.y, front.z) == approx((0.2016, -0.0005, 0.0749), abs=1e-4)
+    assert [math.degrees(a) for a in (front.yaw, front.pitch, front.roll)] == approx([-0.48, 2.12, 0.48], abs=0.01)
+    assert (back.x, back.z, back.yaw, back.pitch) == approx((-0.14, 0.07, math.pi, 0.0), abs=1e-4)
+    assert back.on_demand
+    assert r.lidar.x == approx(0.156, abs=1e-4) and math.degrees(r.lidar.yaw) == approx(93.15, abs=0.01)
+    # The blind sector turns with the lidar and stays behind the robot.
+    assert math.degrees(r.lidar.see_left) == approx(130.15, abs=0.01)
+    assert math.degrees(r.lidar.see_right) == approx(110.85, abs=0.01)
+
+
+def test_built_in_mounting_matches_the_robot_and_covers_a_failed_read():
+    r = bare()
+    r.stub = tf_stub(json.loads(TF.read_text()))
+    r._read_mounting()
+    for read, built_in in zip(r.cameras, kachaka.KachakaAdapter.cameras):
+        assert [read.x, read.y, read.z, read.yaw, read.pitch, read.roll] == approx(
+            [built_in.x, built_in.y, built_in.z, built_in.yaw, built_in.pitch, built_in.roll], abs=2e-4)
+    assert (r.lidar.x, r.lidar.yaw) == approx((kachaka.KachakaAdapter.lidar.x, kachaka.KachakaAdapter.lidar.yaw), abs=2e-4)
+
+    class Offline:
+        def GetStaticTransform(self, req, timeout):  # noqa: N802
+            raise grpc.RpcError()
+
+    r = bare()
+    r.stub = Offline()
+    r._read_mounting()
+    assert r.cameras == kachaka.KachakaAdapter.cameras and r.lidar == kachaka.KachakaAdapter.lidar

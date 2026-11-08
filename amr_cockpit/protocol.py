@@ -61,10 +61,17 @@ class Footprint(Model):
 
 
 class CameraSpec(Model):
+    """Where a camera sits and where it looks, in base_link (x forward, y left, z up; m and rad). The angles turn
+    the robot's forward axis into the optical axis in ROS order, R = Rz(yaw) Ry(pitch) Rx(roll): yaw is
+    positive to the left (pi looks backwards), positive pitch tilts the camera down, roll turns the image."""
     id: str
     role: Literal["front", "back"]
-    mount_x: float  # position along base_link x (m)
-    height: float  # above the floor (m)
+    x: float
+    y: float
+    z: float  # lens height above the floor
+    yaw: float
+    pitch: float
+    roll: float
 
 
 class Capabilities(Model):

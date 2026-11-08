@@ -99,14 +99,22 @@ export interface Footprint {
   y1: number;
 }
 /**
+ * Where a camera sits and where it looks, in base_link (x forward, y left, z up; m and rad). The angles turn
+ * the robot's forward axis into the optical axis in ROS order, R = Rz(yaw) Ry(pitch) Rx(roll): yaw is
+ * positive to the left (pi looks backwards), positive pitch tilts the camera down, roll turns the image.
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "CameraSpec".
  */
 export interface CameraSpec {
   id: string;
   role: "front" | "back";
-  mount_x: number;
-  height: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -97,7 +97,7 @@ schema/                自動產生的協定 JSON schema
 
 在 `amr_cockpit/adapters/base.py` 繼承 `RobotAdapter`：
 
-- 描述這台機器人：`body`（車身外框）、`lidar`、`cameras`（含安裝高度，畫路線要用）、`max_linear`、`max_angular`，以及 `features`（畫面要提供哪些功能：`map`、`navigation`、`docking`、`speech`、`lights_front` 等）；
+- 描述這台機器人：`body`（車身外框）、`lidar`、`cameras`（每顆鏡頭裝在哪、往哪個角度看，畫路線和點地面找位置都要用；機器人有發布 static TF 的話，照 Kachaka 轉接層那樣直接讀）、`max_linear`、`max_angular`，以及 `features`（畫面要提供哪些功能：`map`、`navigation`、`docking`、`speech`、`lights_front` 等）；
 - 用自己的執行緒把資料放進去：`status`、`scan`、`odom`、`pose`、各鏡頭的 JPEG；
 - 實作 `set_velocity` 和 `release`，再加上 `features` 裡承諾的指令。
 

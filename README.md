@@ -97,7 +97,7 @@ The browser and server talk JSON over one WebSocket (state ten times a second, c
 
 Subclass `RobotAdapter` in `amr_cockpit/adapters/base.py`:
 
-- describe the robot: `body` (footprint), `lidar`, `cameras` (with mounting height, used to draw the path), `max_linear`, `max_angular`, and `features` (what the UI should offer: `map`, `navigation`, `docking`, `speech`, `lights_front`, ...);
+- describe the robot: `body` (footprint), `lidar`, `cameras` (where each one sits and how it is tilted, used to draw the path and to find the floor spot you click; if your robot publishes a static TF, read them from it as the Kachaka adapter does), `max_linear`, `max_angular`, and `features` (what the UI should offer: `map`, `navigation`, `docking`, `speech`, `lights_front`, ...);
 - fill the data store from your own threads: `status`, `scan`, `odom`, `pose`, camera JPEGs;
 - implement `set_velocity` and `release`, plus whichever commands your features promise.
 

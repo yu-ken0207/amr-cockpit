@@ -91,7 +91,8 @@ class Cockpit:
                 footprint=P.Footprint(x0=r.body.x0, x1=r.body.x1, y0=r.body.y0, y1=r.body.y1),
                 max_linear=r.max_linear, max_angular=r.max_angular, nav_speed=r.nav_speed,
                 lidar=r.lidar is not None, rear_blind_spot=bool(r.lidar and r.lidar.rear_blind),
-                cameras=[P.CameraSpec(id=c.id, role=c.role, mount_x=c.mount_x, height=c.height) for c in r.cameras],
+                cameras=[P.CameraSpec(id=c.id, role=c.role, x=c.x, y=c.y, z=c.z, yaw=c.yaw, pitch=c.pitch, roll=c.roll)
+                         for c in r.cameras],
                 features=sorted(r.features),
             ),
         )

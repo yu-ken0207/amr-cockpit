@@ -34,10 +34,16 @@ class NotSupported(Exception):
 
 @dataclass(frozen=True)
 class Camera:
+    """A camera and where it sits, in base_link (x forward, y left, z up; m and rad), as in protocol.CameraSpec.
+    The page uses the mounting to draw the predicted path and to find the floor point under a click."""
     id: str
-    role: str  # "front" | "back"
-    mount_x: float  # along base_link x (m), used to draw the predicted path
-    height: float  # above the floor (m)
+    role: str  # "front" | "back": where the page shows it
+    x: float
+    z: float  # lens height above the floor
+    y: float = 0.0
+    yaw: float = 0.0  # math.pi for a camera looking backwards
+    pitch: float = 0.0  # positive tilts it down
+    roll: float = 0.0
     on_demand: bool = False  # only stream while someone is watching (viewers[id] > 0)
 
 

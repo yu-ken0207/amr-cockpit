@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
 import {
-  bodyEdges, coverTransform, densify, drawnLength, pathPoints, project, shownSpeed, toMapFrame, toRobotFrame,
+  bodyEdges, coverTransform, densify, drawnLength, occluder, pathPoints, project, shownSpeed, toMapFrame, toRobotFrame,
   uncoverTransform, unproject,
 } from "./projection";
 
@@ -145,5 +145,21 @@ describe("coverTransform", () => {
   });
   it("mirrors for the rear-view mirror", () => {
     expect(coverTransform(PINHOLE, 1440, 900, true)([0, 360])[0]).toBeGreaterThan(1440);
+  });
+});
+
+describe("occluder", () => {
+  // a cabinet 1 m in front of the camera, 60 cm wide, sampled about as densely as a Kachaka's lidar
+  const cabinet: [number, number][] = [];
+  for (let y = -0.3; y <= 0.3; y += 0.017) cabinet.push([FRONT.x + 1.0, y]);
+  const hidden = occluder(cabinet, FRONT);
+  it("hides floor behind an obstacle and keeps the floor in front of it", () => {
+    expect(hidden([FRONT.x + 1.5, 0])).toBe(true);
+    expect(hidden([FRONT.x + 0.9, 0.1])).toBe(false);
+    expect(hidden([FRONT.x + 1.03, 0])).toBe(false); // the very foot of the cabinet stays painted
+  });
+  it("leaves directions with nothing in the way alone", () => {
+    expect(hidden([FRONT.x + 1.5, 1.5])).toBe(false);
+    expect(occluder([], FRONT)([FRONT.x + 3, 0])).toBe(false);
   });
 });

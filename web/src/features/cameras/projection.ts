@@ -58,6 +58,24 @@ export function unproject(cam: CameraSpec, info: CameraInfo, u: number, v: numbe
   return [cam.x + s * ray[0], cam.y + s * ray[1]];
 }
 
+/**
+ * Floor points (base_link) the camera cannot see because something the lidar sees stands in front of them,
+ * so floor markings stop at the foot of a cabinet instead of being painted over it. Bearings are taken from
+ * the camera in 1° bins, each widened to its neighbours to cover the gaps between lidar beams.
+ */
+export function occluder(scan: Px[], cam: CameraSpec, tolerance = 0.05): (p: Px) => boolean {
+  const bin = (dx: number, dy: number) => Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+  const nearest = new Map<number, number>();
+  for (const [x, y] of scan) {
+    const dx = x - cam.x, dy = y - cam.y, r = Math.hypot(dx, dy), b = bin(dx, dy);
+    for (const k of [b - 1, b, b + 1]) nearest.set(k, Math.min(nearest.get(k) ?? Infinity, r));
+  }
+  return ([x, y]) => {
+    const dx = x - cam.x, dy = y - cam.y, r = nearest.get(bin(dx, dy));
+    return r !== undefined && Math.hypot(dx, dy) > r + tolerance;
+  };
+}
+
 /** Image pixels to screen pixels for an image shown with object-fit: cover; mirrored like a rear-view mirror. */
 export function coverTransform(info: CameraInfo | undefined, W: number, H: number, mirrored: boolean) {
   const iw = info?.width ?? 1280, ih = info?.height ?? 720;

@@ -9,7 +9,7 @@ import { useMapState, useRouteSummary } from "../map/mapState";
 import type { Route } from "../map/planner";
 import { drawOverlay } from "./overlay";
 import {
-  coverTransform, densify, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, type Px,
+  coverTransform, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, type Px,
 } from "./projection";
 import styles from "./windshield.module.css";
 
@@ -102,6 +102,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
         zones: zonesInRobotFrame(zs, pose),
         route: routeInRobotFrame(route, pose),
         pin: pin && pose ? toRobotFrame(pose, pin) : null,
+        hidden: occluder(s.scan, main),
         reverseLimit: caps.rear_blind_spot ? s.teleop.reverse_budget : null,
         detection: s.detection, labels, font,
       });

@@ -18,19 +18,21 @@ export interface OverlayInput {
   zones: Px[][]; // keep-out outlines in base_link, densely sampled
   route: Px[] | null; // planned route in base_link, densely sampled
   pin: Px | null; // pinned destination in base_link
+  hidden: (p: Px) => boolean; // floor points behind an obstacle (see occluder())
   reverseLimit: number | null; // meters that may be reversed, when the rear is blind
   detection: Detection[];
   labels: Record<Detection["label"], string>;
   font: string;
 }
 
-/** Windshield overlay: the path the body edges will sweep, distance marks, detected objects. */
+/** Windshield overlay: the path the body edges will sweep, distance marks, detected objects. Nothing is
+ *  painted on floor the camera cannot see. */
 export function drawOverlay(o: OverlayInput) {
   const { g, W, H, dpr, cam, info, footprint, reversing } = o;
   g.clearRect(0, 0, W, H);
   const toScreen = coverTransform(info, W, H, reversing);
   const toPx = (p: Px) => {
-    const q = project(cam, info, p[0], p[1]);
+    const q = o.hidden(p) ? null : project(cam, info, p[0], p[1]);
     return q && toScreen(q);
   };
   const speed = shownSpeed(o.v, reversing);

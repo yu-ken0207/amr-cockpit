@@ -4,7 +4,7 @@ What comes next, roughly in order. Each item is something people operating robot
 
 | | Feature | Why |
 |---|---|---|
-| 1 | **Missions and schedules.** Several stops in order, with a photo at each; run at set times or on a loop; skip given days. | Patrols without someone at the keyboard. |
+| 1 | **Missions and schedules.** Several stops in order, with a photo at each; run at set times or on a loop; skip given days. Design in [docs/patrol.md](docs/patrol.md). | Patrols without someone at the keyboard. |
 | 2 | **Inspection history.** Photos of the same spot over time, side by side, with changes flagged. | Turns evidence photos into something you can compare. |
 | 3 | **WebRTC video.** | Far less bandwidth than MJPEG, so video stays smooth on slow or remote links, and it works across the internet without a VPN. |
 | 4 | **Several robots on one map.** | One site often has more than one robot. |

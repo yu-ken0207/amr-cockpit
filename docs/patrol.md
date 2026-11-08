@@ -1,0 +1,122 @@
+# Scheduled patrols
+
+Design for the first version. Agreed, not yet built. Wording here is the spec; the README gets the user-facing version once the feature ships.
+
+A patrol is a route of stops the robot visits in order, taking photos at each one and recording what it saw on the way. Patrols run on a schedule or on demand, with nobody at the keyboard. Each run leaves a record you can review afterwards.
+
+## Routes and stops
+
+- A stop is either a location saved on the robot (the cockpit keeps these in sync with the robot, so moving a location on the robot moves the stop) or a point on the cockpit map with a heading.
+- Per stop: which cameras to photograph, how long to dwell (default 2 s), and an optional note, **what to check here**. The note is shown next to the stop's photos in the records, and handed to any external agent that reviews the run (see Agent API).
+- Stops are reordered by dragging. Every route ends by returning to the dock.
+- Per route, four on-the-way options (below), each on or off.
+- Routes are plain JSON files and can be exported. The route file is the single source of truth for stops and notes; anything else that needs them (a simulator, an agent) reads the export rather than keeping its own copy.
+
+## Trial run and validation
+
+A route must complete **one full trial run** before its schedule can be turned on. Full means every stop was reached and the robot returned to the dock. A trial run with a skipped stop does not count.
+
+The validation is lost, and the schedule switches off with a warning badge, when the route's geometry changes:
+
+- a stop is added, removed or moved; stops are reordered; a stop's heading changes
+- a keep-out zone changes on this map
+- a robot-side location used by the route moves or disappears (a missing location also marks that stop as unreachable)
+
+Changing cameras, dwell times, on-the-way options or schedule times does not require a new trial run.
+
+## Schedules
+
+- One or more times of day, weekdays, and dates to skip.
+- **Conflicts**: if another patrol is running, two routes share a time, or the previous run of the same route has not finished, the new run waits up to 5 minutes and is then recorded as skipped. No queue, no priorities.
+- **Missed runs** (server was down at the time) are recorded as missed and never run late.
+- Schedules only work while the server runs, so the server is meant to be installed as a system service that starts at boot (the README will carry a systemd unit). A run missed while the machine was off is still recorded as missed at the next start.
+
+## Leaving the dock
+
+A scheduled run starts only when all of these hold; otherwise it waits (up to the limit) and is then recorded as skipped with the reason:
+
+- battery at least 30 % (waits up to 30 minutes for charging)
+- nothing docked to the robot (no shelf or cart)
+- nobody driving: a person who stopped driving gets one minute of quiet first; if someone is still driving after 5 minutes the run is skipped
+- emergency stop not active
+
+The front light is turned on for the run and restored afterwards.
+
+## During a run
+
+- The server drives as the controlling party. The page shows **patrol is driving**, and any direction key takes control and pauses the patrol. **Resume patrol** continues from the current stop.
+- A banner shows the stops with their state, the current leg (remaining distance and time), and three actions: pause, skip this stop, end and go home.
+- An unreachable stop (the robot's own error for more than 3 s, or no progress for 30 s) is recorded with the reason and a photo of what was ahead; the run skips to the next stop. The run is marked incomplete but finishes the route.
+- Battery falling to the auto-home threshold ends the run (recorded as aborted) and the robot goes home.
+
+## On the way
+
+Each is a per-route option:
+
+- **Trail**: the driven path at 1 Hz plus a front-camera photo every metre, so the record can be replayed along the map.
+- **People**: the robot's own person detection marks where people were met (time, place, photo).
+- **New obstacle in the corridor**: lidar returns compared with the route's trial-run baseline, only within the corridor band around the route; returns below a minimum size are ignored. Something the trial run did not see is recorded as a **candidate** with a photo and a map position; it becomes a **finding** when the next run sees it again, so a chair pushed out for an hour does not raise an alert. A finding can be marked **this is normal**, which adds it to the baseline, and a **reset baseline** action re-records the baseline on the next run. Band width and minimum size are tuned during trial runs.
+- **Stuck or detoured**: places where the robot stopped for long or left the planned route by much.
+
+Findings appear on the banner as they happen and in the record afterwards.
+
+## Records
+
+One folder per run:
+
+```
+data/patrol/routes/<route-id>.json
+data/patrol/runs/<timestamp>/
+    summary.json      outcome, per-stop results, counts, route version
+    track.jsonl       pose at 1 Hz
+    findings.json     on-the-way findings
+    photos/           stop photos, trail photos, finding photos
+    baseline/         lidar baseline (trial runs only)
+```
+
+- Outcomes: completed, incomplete (a stop was skipped), skipped (with reason), missed, aborted.
+- The records page lists runs by day; a run shows the driven path on the map with stop results and finding markers, a timeline for replay along the trail, and each stop's photos next to its note.
+- **Retention**: trail photos 30 days; stop photos and findings 365 days. Records are files, so a backup is a copy and retention is a delete.
+- **Notifications**: in the first version, in-page only. The patrol button in the top bar shows a dot when a run ended incomplete or had findings.
+
+### Privacy
+
+- Before any photo is written to disk, every person in it is masked with a coarse mosaic over the detected box: who it is cannot be read, but posture still can, so a fallen person remains visible as fallen.
+- Masking does not rely on the robot's detector alone (it runs a few times a second and may miss a frame); the cockpit runs its own person detector on the frame being saved.
+- Agents reviewing a run get the frame before masking, in memory only. No unmasked photo is stored.
+
+## Permissions
+
+- Editing routes and schedules: anyone signed in, like keep-out zones.
+- Starting a trial run: requires taking control, like driving.
+- Scheduled runs: the server drives; anyone can take over with a direction key.
+
+Accounts and roles are a later roadmap item.
+
+## Prerequisites: robot-side commands and keep-out zones
+
+Robots whose built-in navigation ignores cockpit keep-out zones (the cockpit cannot push zones to them) must not be sent straight across one. Two changes come before patrols:
+
+1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach.
+2. The navigation watchdog cancels **predictively**: it projects the robot about one second ahead at its current speed and cancels before the body reaches a zone, instead of on contact.
+
+## Agent API
+
+The cockpit exposes patrols to external agents so a reviewer or decision-maker can be plugged in without touching the cockpit itself. Three stages; the first version implements only stage A.
+
+| Stage | Agent can | Endpoints |
+|---|---|---|
+| **A** observe and annotate (first version) | receive run events, fetch frames, write verdicts | WebSocket as a viewer: `patrol.started`, `patrol.arrived`, `patrol.photo`, `patrol.finding`, `patrol.ended`; `GET /api/patrol/runs/{id}/photos/{name}?raw=1` for the unmasked frame while the run is live; `POST /api/patrol/runs/{id}/annotations` with stop or finding id, verdict (normal / abnormal), severity, one-line note. Annotations show as an **AI** column in the record. |
+| **B** request a closer look (later) | ask for extra photos, a heading, a longer dwell at the current stop | not in the first version |
+| **C** drive (later) | navigate through the cockpit's route planner, cancel, speak | not in the first version |
+
+- Authentication is the same as for the page (trusted network or token). No separate agent credentials in the first version.
+- The API is marked experimental until a second robot adapter has used it.
+
+## UI
+
+A **Patrol** tab beside the driving view, with two pages: **Routes** (list, map editor with stops and planned route, stop list, on-the-way options, schedule, trial run button) and **Records** (runs by day, map with path and markers, replay timeline, per-stop photos and findings). The driving view is unchanged apart from the patrol banner while a run is active.
+
+## Storage note
+
+Everything is files under `data/`, which is not under version control. If trend views over many runs later need an index, it is built from these files; the files stay the record.

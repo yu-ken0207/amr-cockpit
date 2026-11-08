@@ -134,11 +134,14 @@ export function Windshield({ reversing }: { reversing: boolean }) {
       {back && <img className={cls(back, main === back)} src={`/stream/${back.id}?${streamKey}`} alt="" />}
       <canvas ref={canvas} className={`${styles.overlay} ${canPin ? styles.clickable : ""}`} onClick={dropPin} />
       {chip && (
-        <button className={styles.goChip} style={{ left: chip[0], top: chip[1] }} disabled={!isOwner || !ms.route}
-          onClick={ms.goPin}>
-          <b>{t("click.go")}</b>
-          <span>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>
-        </button>
+        <div className={styles.pinActions} style={{ left: chip[0], top: chip[1] }}>
+          <button className={styles.goChip} disabled={!isOwner || !ms.route} onClick={ms.goPin}>
+            <b>{t("click.go")}</b>
+            <span>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>
+          </button>
+          <button className={styles.removePin} title={t("click.cancel")} aria-label={t("click.cancel")}
+            onClick={() => ms.setPin(null)}>✕</button>
+        </div>
       )}
       {mirror && <div className={styles.mirrorTag}>{t(mirror.role === "back" ? "cam.rear" : "cam.front")}</div>}
       <div className={styles.vignette} />

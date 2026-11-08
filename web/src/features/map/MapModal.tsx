@@ -112,6 +112,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
               <span className={styles.summary}>{ms.pin && (ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…")}</span>
               <button className="btn primary" disabled={!isOwner || !ms.pin || !ms.route}
                 onClick={() => { ms.goPin(); onClose(); }}>{t("map.goPin")}</button>
+              {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>
           )}
           <button className={`btn ${drawing ? "on" : ""}`} onClick={() => setDrawing(!drawing)}>{t(drawing ? "map.drawing" : "map.drawZone")}</button>

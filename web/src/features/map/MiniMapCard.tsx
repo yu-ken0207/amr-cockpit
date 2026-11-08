@@ -102,7 +102,13 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
             {canDock && <button className="btn" disabled={!isOwner} title={t("map.home.hint")} onClick={ms.goHome}>{t("map.home")}</button>}
           </div>
           {!ms.nav && ms.preview && (
-            <div className={styles.summary}>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</div>
+            <div className={styles.summaryRow}>
+              <span className={styles.summary}>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>
+              {ms.pin && (
+                <button className={styles.clear} title={t("click.cancel")} aria-label={t("click.cancel")}
+                  onClick={() => ms.setPin(null)}>✕</button>
+              )}
+            </div>
           )}
         </>
       )}

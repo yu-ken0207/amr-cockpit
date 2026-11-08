@@ -246,6 +246,32 @@ def test_people_are_masked_before_a_photo_is_stored():
     assert privacy.mask(buf.getvalue(), []) == buf.getvalue()
 
 
+def busy_jpeg() -> bytes:
+    a = np.fromfunction(lambda y, x, c: (x * 37 + y * 53 + c * 91) % 256, (120, 160, 3)).astype(np.uint8)
+    out = io.BytesIO()
+    Image.fromarray(a).save(out, "JPEG", quality=95)
+    return out.getvalue()
+
+
+def test_the_cockpits_own_detector_masks_people_the_robot_missed(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A",))
+    r.data["front"] = busy_jpeg()  # the robot's detection is empty: it missed the person
+    seen = []
+    runner.people = lambda jpg: seen.append(jpg) or [(0, 0, 160, 120)]
+    runner.start(route)
+    run = finish(runner)
+    stored = store.photo(run.id, "01-stop-front.jpg").read_bytes()
+    assert seen and seen[0] == r.data["front"]  # it looked at the very frame being saved
+    plain = np.asarray(Image.open(io.BytesIO(stored)).convert("L"), dtype=float)
+    assert np.abs(np.diff(plain, axis=1)).mean() < 10  # mosaic all over
+
+    def broken(jpg):
+        raise RuntimeError("model gone")
+    runner.people = broken  # a broken detector does not stop the run; the robot's boxes still apply
+    runner.start(route)
+    assert finish(runner).outcome == "completed"
+
+
 def test_agents_hear_each_step_and_get_the_unmasked_frame_only_from_memory(fake, tmp_path, monkeypatch):
     events = []
     r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "B"), events=events)

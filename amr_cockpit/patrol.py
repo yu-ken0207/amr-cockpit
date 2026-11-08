@@ -213,17 +213,19 @@ class PatrolStore:
 class PatrolRunner:
     """Drives one patrol at a time on a thread. The callables come from the cockpit: going to a stop and going
     home (both routed around keep-out zones), the route fingerprint, the lights and the battery floor.
-    `set_light(which, intensity)` returns what that light was; `lights` lists the ones the robot has."""
+    `set_light(which, intensity)` returns what that light was; `lights` lists the ones the robot has.
+    `people(jpg)` is the cockpit's own person detector (see people.py), or None when it is not installed."""
 
     def __init__(self, robot: RobotAdapter, store: PatrolStore, route: RouteRunner,
                  go_stop: Callable[[PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
                  fingerprint: Callable[[PatrolRoute], str], set_light: Callable[[str, int], int] | None = None,
                  lights: tuple[str, ...] = (), battery_floor: int = 15, baselines: BaselineStore | None = None,
-                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None):
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None,
+                 people: Callable[[bytes], list] | None = None):
         self.robot, self.store, self.route = robot, store, route
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
         self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
-        self.baselines, self.walls, self.emit = baselines, walls, emit
+        self.baselines, self.walls, self.emit, self.people = baselines, walls, emit, people
         self.way: OnTheWay | None = None
         self.raw: dict[str, bytes] = {}  # unmasked stop and finding photos of the latest run, by name
         self.raw_until = 0.0  # ...kept until then once that run has ended
@@ -480,11 +482,21 @@ class PatrolRunner:
         return names
 
     def _save_photo(self, name: str, jpg: bytes, boxes: list, keep_raw: bool) -> None:
-        """The one place a run's photo is written: people masked first; the unmasked frame only kept in memory."""
-        self.store.save_photo(self.run.id, name, privacy.mask(jpg, boxes))
+        """The one place a run's photo is written: people masked first, both those the robot saw and those the
+        cockpit's own detector finds in this very frame; the unmasked frame only kept in memory."""
+        self.store.save_photo(self.run.id, name, privacy.mask(jpg, list(boxes) + self._people(jpg)))
         if keep_raw:
             with self.lock:
                 self.raw[name] = jpg
+
+    def _people(self, jpg: bytes) -> list:
+        if self.people is None:
+            return []
+        try:
+            return self.people(jpg)
+        except Exception:  # noqa: BLE001  the robot's own boxes still apply; a broken detector must not stop the run
+            _log("people detector failed:\n" + traceback.format_exc())
+            return []
 
     def raw_photo(self, run_id: str, name: str) -> bytes | None:
         """The unmasked frame of a stop or finding photo, while its run is live or just ended; else None."""

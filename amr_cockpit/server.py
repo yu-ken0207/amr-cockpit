@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
-from . import photos, safety
+from . import people, photos, safety
 from . import protocol as P
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
@@ -84,10 +84,12 @@ class Cockpit:
         self.baselines = BaselineStore(cfg.data_dir)
         self.events = Events()
         self.records_rev = 0
+        self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
-                                   baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add)
+                                   baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add,
+                                   people=self.people)
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None

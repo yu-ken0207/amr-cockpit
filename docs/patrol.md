@@ -83,7 +83,7 @@ data/patrol/runs/<timestamp>/
 ### Privacy
 
 - Before any photo is written to disk, every person in it is masked with a coarse mosaic over the detected box: who it is cannot be read, but posture still can, so a fallen person remains visible as fallen.
-- Masking should not rely on the robot's detector alone (it runs a few times a second and may miss a frame); a second person detector run by the cockpit on the frame being saved is planned. The first version masks the robot's own detections.
+- Masking does not rely on the robot's detector alone (it runs a few times a second and may miss a frame). The cockpit runs its own person detector, YOLOX-nano with OpenCV, on the very frame being saved, and masks every box either one found. It is an optional install (`pip install 'amr-cockpit[people]'`, then `amr-cockpit --get-people-model`, which checks the download against a fixed checksum); without it the server says at start that photos are masked from the robot's detections only. Its threshold is low on purpose: masking a coat stand costs little, missing a person costs a lot.
 - Agents reviewing a run get the frame before masking, in memory only. No unmasked photo is stored.
 
 ## Permissions

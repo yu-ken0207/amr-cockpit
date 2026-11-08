@@ -6,7 +6,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters
+from . import __version__, adapters, people
 from .config import load
 from .server import Cockpit, create_app
 
@@ -17,10 +17,15 @@ def main() -> None:
     ap.add_argument("--adapter", choices=adapters.ADAPTERS, help="robot type; overrides the config file")
     ap.add_argument("--host", help="robot address for the kachaka adapter")
     ap.add_argument("--port", type=int, help="web server port")
+    ap.add_argument("--get-people-model", action="store_true",
+                    help="download the second person detector's model into the data folder, then exit")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
 
     cfg = load(args.config)
+    if args.get_people_model:
+        print(f"people detector model: {people.fetch_model(cfg.data_dir)}")
+        return
     if args.adapter and args.adapter != cfg.adapter:
         cfg.adapter, cfg.adapter_options = args.adapter, {}
     if args.host:
@@ -33,7 +38,8 @@ def main() -> None:
     cockpit.start()
     who = ", ".join(cfg.allow_networks) or "nobody"
     print(f"AMR Cockpit {__version__}: {cfg.adapter} robot on http://{cfg.host}:{cfg.port} "
-          f"(no login from {who}; token login {'on' if cfg.token else 'off'})", flush=True)
+          f"(no login from {who}; token login {'on' if cfg.token else 'off'}); "
+          f"people in patrol photos masked from {cockpit.masking}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
     uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2)
 

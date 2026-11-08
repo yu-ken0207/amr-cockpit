@@ -6,7 +6,7 @@ build/
 
 # local settings and runtime data (zones, photos)
 cockpit.toml
-data/
+/data/
 
 # web app
 web/node_modules/

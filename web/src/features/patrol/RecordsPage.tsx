@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -31,6 +31,21 @@ export function outcomeChip(run: PatrolRun): { key: UiKey; n?: number; tone: str
     case "skipped": return { key: "patrol.outcome.skipped", tone: "" };
     default: return { key: "patrol.outcome.missed", tone: "" };
   }
+}
+
+/** What agents said about one stop or finding: verdict, severity and their one-line note. */
+function Verdicts({ items }: { items: PatrolAnnotation[] }) {
+  const { t } = useI18n();
+  return items.map((a) => (
+    <div key={a.by} className={`${styles.ai} ${a.verdict === "abnormal" ? styles.aiBad : ""}`}
+      title={`${a.by}・${hhmmss(a.at)}`}>
+      <b>AI</b>
+      <span>
+        {t(`patrol.ai.${a.verdict}`)}{a.severity ? `・${t(`patrol.ai.sev.${a.severity}`)}` : ""}
+        {a.note ? `：${a.note}` : ""}
+      </span>
+    </div>
+  ));
 }
 
 /** Where the robot was at time t, from the track (linear between points). */
@@ -122,12 +137,14 @@ export function RecordsPage() {
               const c = outcomeChip(r);
               const gotTo = r.stops.filter((s) => s.state === "reached").length;
               const found = r.findings.filter((f) => f.stage === "finding" && !f.normal).length;
+              const bad = r.annotations.filter((a) => a.verdict === "abnormal").length;
               return (
                 <button key={r.id} className={`${styles.item} ${r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
                       {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `・${t("patrol.findings")} ${found}` : ""}
+                      {bad ? <span className={styles.aiBadText}>・{t("patrol.ai.listAbnormal", { n: bad })}</span> : null}
                     </div>
                   )}
                   <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}</span>
@@ -208,6 +225,7 @@ export function RecordsPage() {
                         <div className={`${styles.sub} ${s.state === "skipped" ? styles.bad : ""}`}>
                           {s.state === "skipped" ? note(s.reason) : s.at ? t("patrol.records.at", { time: hhmmss(s.at) }) : ""}
                         </div>
+                        <Verdicts items={run.annotations.filter((a) => a.target === s.id)} />
                       </div>
                       <div className={styles.thumbs}>
                         {s.photos.map((p) => (
@@ -235,6 +253,7 @@ export function RecordsPage() {
                         <div className={styles.sub}>{hhmmss(f.at)}・{t("patrol.leg", { a: place(f.after), b: place(f.before) })}</div>
                         {f.stage === "candidate" && !f.normal && <div className={styles.sub}>{t("patrol.candidate")}</div>}
                         {f.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
+                        <Verdicts items={run.annotations.filter((a) => a.target === f.id)} />
                         {f.kind === "obstacle" && !f.normal && (
                           <button className={styles.mini} style={{ marginTop: 6 }} onClick={(e) => { e.stopPropagation(); markNormal(f); }}>{t("patrol.normal")}</button>
                         )}

@@ -86,7 +86,7 @@ def test_track_and_a_photo_every_metre(monkeypatch):
     monkeypatch.setattr(onway, "TRACK_S", 0.0)
     saved = {}
     robot = Robot()
-    way = OnTheWay(robot, saved.__setitem__, PatrolOptions(), corridor=None)
+    way = OnTheWay(robot, lambda name, jpg, boxes, raw: saved.__setitem__(name, jpg), PatrolOptions(), corridor=None)
     way.leg("", "A", [(0, 0), (10, 0)])
     drive(way, robot, np.arange(0, 3.05, 0.25))
     photos = [p for p in way.points if p.photo]

@@ -10,7 +10,11 @@ trial is tied to a fingerprint of the stops, the keep-out zones and the robot's 
 those and a new trial is due.
 
 Records are plain files: data/patrol/routes/<id>.json and data/patrol/runs/<run id>/ (run.json, track.json,
-photos/). Trail photos are kept TRAIL_KEEP_DAYS, everything else about a run RUN_KEEP_DAYS.
+photos/, annotations.json). Trail photos are kept TRAIL_KEEP_DAYS, everything else about a run RUN_KEEP_DAYS.
+
+Agents can watch a run through `emit` (started, arrived, photo, finding, ended) and fetch the unmasked frame of a
+stop or finding photo from memory while the run is live and for RAW_KEEP_S after it; unmasked frames are never
+written. Their verdicts are kept in annotations.json beside the run, so the run record itself is never rewritten.
 """
 from __future__ import annotations
 
@@ -31,16 +35,20 @@ from . import privacy
 from .adapters.base import CommandResult, Place, RobotAdapter
 from .corridor import BaselineStore, Corridor
 from .onway import OnTheWay
-from .protocol import (Note, PatrolFinding, PatrolLive, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop,
-                       PatrolStopState, PatrolTrack, PatrolTrial, Zone)
+from pydantic import TypeAdapter
+
+from .protocol import (Note, PatrolAnnotation, PatrolEventStop, PatrolFinding, PatrolLive, PatrolRoute, PatrolRun,
+                       PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial, Zone)
 from .route_runner import RouteRunner
 
 POLL_S = 0.2
 FRAME_WAIT_S = 1.5  # how long to wait for a fresh camera frame at a stop
 FRAME_MAX_AGE_S = 1.0
 LIGHT_ON = 255
+RAW_KEEP_S = 600  # unmasked frames stay in memory this long after a run ends, for agents still reviewing it
 TRAIL_KEEP_DAYS = 30
 RUN_KEEP_DAYS = 365
+ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
 
@@ -63,6 +71,10 @@ def _write(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
+
+
+def _event_stop(s: PatrolStop) -> PatrolEventStop:
+    return PatrolEventStop(id=s.id, name=s.name, note=s.note, x=s.x, y=s.y, cameras=list(s.cameras))
 
 
 class PatrolStore:
@@ -111,22 +123,36 @@ class PatrolStore:
 
     def save_run(self, run: PatrolRun) -> None:
         with self.lock:
-            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1))
+            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1, exclude={"annotations"}))
 
     def run(self, run_id: str) -> PatrolRun | None:
         p = self.runs_dir / run_id / "run.json"
         if not SAFE.match(run_id) or not p.exists():
             return None
-        return PatrolRun.model_validate_json(p.read_text(encoding="utf-8"))
+        run = PatrolRun.model_validate_json(p.read_text(encoding="utf-8"))
+        return run.model_copy(update={"annotations": self.annotations(run_id)})
 
     def runs(self, limit: int = 200) -> list[PatrolRun]:
         out = []
         for d in sorted(self.runs_dir.glob("*"), reverse=True)[:limit]:
             try:
-                out.append(PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8")))
+                run = PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            out.append(run.model_copy(update={"annotations": self.annotations(d.name)}))
         return out
+
+    def annotations(self, run_id: str) -> list[PatrolAnnotation]:
+        try:
+            return ANNOTATIONS.validate_json((self.runs_dir / run_id / "annotations.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def annotate(self, run_id: str, a: PatrolAnnotation) -> None:
+        """Keep a verdict; one from the same source about the same target replaces the earlier one."""
+        with self.lock:
+            kept = [x for x in self.annotations(run_id) if (x.target, x.by) != (a.target, a.by)]
+            _write(self.runs_dir / run_id / "annotations.json", ANNOTATIONS.dump_json(kept + [a], indent=1).decode())
 
     def save_photo(self, run_id: str, name: str, jpg: bytes) -> None:
         (self.runs_dir / run_id / "photos" / name).write_bytes(jpg)
@@ -193,12 +219,14 @@ class PatrolRunner:
                  go_stop: Callable[[PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
                  fingerprint: Callable[[PatrolRoute], str], set_light: Callable[[str, int], int] | None = None,
                  lights: tuple[str, ...] = (), battery_floor: int = 15, baselines: BaselineStore | None = None,
-                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2))):
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None):
         self.robot, self.store, self.route = robot, store, route
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
         self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
-        self.baselines, self.walls = baselines, walls
+        self.baselines, self.walls, self.emit = baselines, walls, emit
         self.way: OnTheWay | None = None
+        self.raw: dict[str, bytes] = {}  # unmasked stop and finding photos of the latest run, by name
+        self.raw_until = 0.0  # ...kept until then once that run has ended
         self.lock = threading.Lock()
         self.live: PatrolLive | None = None
         self.run: PatrolRun | None = None
@@ -226,9 +254,11 @@ class PatrolRunner:
                                    stops=[PatrolStopState(id=s.id, name=s.name, x=s.x, y=s.y, state="pending")
                                           for s in route.stops])
             self.flags, self.abort_note, self.last_pose = set(), None, None
+            self.raw, self.raw_until = {}, 0.0
             self.wake.clear()
         self.store.save_run(self.run)
         _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
+        self._event("started", stops=[_event_stop(s) for s in route.stops])
         threading.Thread(target=self._drive, args=(route,), daemon=True, name="patrol").start()
         return CommandResult(ok=True)
 
@@ -297,8 +327,7 @@ class PatrolRunner:
         corridor = None
         if route.options.obstacles and self.baselines is not None:
             corridor = Corridor(self.walls(), self.baselines.load(route.id, route.map_id))
-        run_id = self.run.id
-        self.way = OnTheWay(self.robot, lambda name, jpg: self.store.save_photo(run_id, name, jpg), route.options, corridor)
+        self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found)
         try:
             if route.options.light and self.set_light is not None:  # the back light only when photos need it
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
@@ -345,7 +374,7 @@ class PatrolRunner:
             if result.ok:
                 self.way.leg(route.stops[i - 1].name if i else "", stop.name, self.route.planned)
             if not result.ok:
-                self._skip(i, Note(code=result.detail if result.detail in RESULT_NOTES else "route_failed"), ahead=True)
+                self._skip(i, Note(code=result.detail if result.detail in RESULT_NOTES else "route_failed"), stop)
                 i += 1
                 continue
             outcome, why = self._follow(self.route.run_id)
@@ -355,14 +384,15 @@ class PatrolRunner:
                 self.pause("patrol_driver")
                 continue
             if outcome != "arrived":
-                self._skip(i, why or Note(code="route_failed"), ahead=True)
+                self._skip(i, why or Note(code="route_failed"), stop)
                 i += 1
                 continue
             self._stop_state(i, "here")
             self._phase("at_stop", i)
+            self._event("arrived", stop=_event_stop(stop))
             if not self._sleep(stop.dwell):
                 continue
-            self._reach(i, self._photos(i, stop.cameras, "stop"))
+            self._reach(i, self._photos(i, stop.cameras, "stop", stop))
             i += 1
 
     def _home(self, index: int) -> None:
@@ -426,7 +456,7 @@ class PatrolRunner:
                     self.run.distance += d
         self.last_pose = pose
 
-    def _photos(self, i: int, cameras: list[str], what: str) -> list[str]:
+    def _photos(self, i: int, cameras: list[str], what: str, stop: PatrolStop) -> list[str]:
         """Save each camera's latest frame, people masked. Names say which stop, why and which camera."""
         names = []
         known = {c.id for c in self.robot.cameras}
@@ -444,9 +474,41 @@ class PatrolRunner:
             _, det = self.robot.get("detection")
             boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
             name = f"{i + 1:02d}-{what}-{cam}.jpg"
-            self.store.save_photo(self.run.id, name, privacy.mask(jpg, boxes))
+            self._save_photo(name, jpg, boxes, True)
             names.append(name)
+            self._event("photo", stop=_event_stop(stop), camera=cam, photo=name, purpose=what)
         return names
+
+    def _save_photo(self, name: str, jpg: bytes, boxes: list, keep_raw: bool) -> None:
+        """The one place a run's photo is written: people masked first; the unmasked frame only kept in memory."""
+        self.store.save_photo(self.run.id, name, privacy.mask(jpg, boxes))
+        if keep_raw:
+            with self.lock:
+                self.raw[name] = jpg
+
+    def raw_photo(self, run_id: str, name: str) -> bytes | None:
+        """The unmasked frame of a stop or finding photo, while its run is live or just ended; else None."""
+        with self.lock:
+            if self.run is None or self.run.id != run_id or (self.live is None and time.time() > self.raw_until):
+                return None
+            return self.raw.get(name)
+
+    def live_findings(self, run_id: str) -> list[PatrolFinding]:
+        with self.lock:
+            live = self.live is not None and self.run is not None and self.run.id == run_id
+        return list(self.way.findings) if live and self.way is not None else []
+
+    def _found(self, f: PatrolFinding) -> None:
+        with self.lock:
+            if self.live is not None:
+                self.live = self.live.model_copy(update={"findings": self.live.findings + 1})
+        self._event("finding", finding=f)
+
+    def _event(self, event: str, **fields) -> None:
+        try:
+            self.emit(event=event, at=time.time(), run=self.run.id, route=self.run.route, **fields)
+        except Exception as e:  # noqa: BLE001  nobody watching must never stop a run
+            _log(f"patrol event {event} failed: {type(e).__name__}: {e}")
 
     # ---------- bookkeeping ----------
     def _phase(self, phase: str, index: int) -> None:
@@ -470,8 +532,9 @@ class PatrolRunner:
             run = self.run
         self.store.save_run(run)
 
-    def _skip(self, i: int, why: Note, ahead: bool = False) -> None:
-        photos = self._photos(i, ["front"], "ahead") if ahead else []
+    def _skip(self, i: int, why: Note, stop: PatrolStop | None = None) -> None:
+        """`stop` given: it was unreachable, so photograph what was ahead."""
+        photos = self._photos(i, ["front"], "ahead", stop) if stop is not None else []
         _log(f"patrol stop {i + 1} skipped: {why.code}")
         self._stop_state(i, "skipped", why)
         self._record(i, state="skipped", reason=why, photos=photos)
@@ -512,6 +575,11 @@ class PatrolRunner:
             self._validate(route.id, run, geometry_at_start)
         with self.lock:
             self.run, self.live = run, None
+            self.raw_until = time.time() + RAW_KEEP_S
+        for f in findings:
+            if f.kind == "obstacle":  # the others were sent as they happened
+                self._event("finding", finding=f)
+        self._event("ended", outcome=outcome)
         _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
              f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
 

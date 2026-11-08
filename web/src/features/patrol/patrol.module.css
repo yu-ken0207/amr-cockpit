@@ -164,3 +164,11 @@
 .bar input { position: absolute; left: 0; right: 0; top: 12px; width: 100%; margin: 0; accent-color: var(--accent); }
 .mark { position: absolute; top: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 6px; border: 2px solid #1c1c20; padding: 0; cursor: pointer; }
 .times { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); }
+
+/* an agent's verdict under a stop or a finding */
+.ai { display: flex; gap: 6px; align-items: baseline; margin-top: 5px; font-size: 12px; color: var(--ink-2); }
+.ai b { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; background: rgba(48, 209, 88, .15); color: var(--go); }
+.ai.aiBad { color: #ff6961; }
+.ai.aiBad b { background: rgba(255, 69, 58, .18); color: #ff6961; }
+.aiBadText { color: #ff6961; }
+.found { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 159, 10, .16); color: #ff9f0a; font-size: 12px; }

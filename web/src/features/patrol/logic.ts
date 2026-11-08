@@ -1,4 +1,4 @@
-import type { PatrolRoute } from "../../api/protocol";
+import type { PatrolRoute, PatrolRun } from "../../api/protocol";
 import type { UiKey } from "../../i18n/en";
 
 /** "north" etc. for a heading in the map frame (0 is east, counter-clockwise). */
@@ -29,4 +29,13 @@ export function nextRun(r: PatrolRoute, now = new Date()): Date | null {
     }
   }
   return null;
+}
+
+/** When a run last needed someone to look (server time, s), or 0: it ended with a stop not reached, stopped, skipped,
+ *  missed or away from the dock, or with a finding; or an agent judged something on it abnormal. */
+export function lookAt(r: PatrolRun): number {
+  const problem = r.outcome !== "running" &&
+    (r.outcome !== "completed" || !r.docked || r.findings.some((f) => f.stage === "finding" && !f.normal));
+  const ai = r.annotations.filter((a) => a.verdict === "abnormal").map((a) => a.at);
+  return Math.max(problem ? r.ended ?? r.started : 0, ...ai);
 }

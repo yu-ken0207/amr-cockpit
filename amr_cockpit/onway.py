@@ -6,7 +6,9 @@
 - Detour: it went more than DETOUR_M from the route the cockpit planned.
 - New things in the corridor (with the obstacles option): see corridor.py. Each gets the best recent photo that
   shows it.
-Every photo is masked for people before it is written.
+Photos go to `save_photo(name, jpg, people boxes, keep_raw)`, which masks people before anything is written;
+`keep_raw` asks for the unmasked frame to be held in memory for agents (finding photos, not the trail).
+Findings other than corridor obstacles are passed to `on_find` as they happen; obstacles are judged at the end.
 """
 from __future__ import annotations
 
@@ -17,7 +19,6 @@ from typing import Callable
 
 import numpy as np
 
-from . import privacy
 from .adapters.base import RobotAdapter
 from .corridor import CELL, MATCH, Corridor, distance_to_path
 from .geometry import to_world
@@ -38,9 +39,10 @@ VIEW_M = 4.0  # ...and this close
 
 
 class OnTheWay:
-    def __init__(self, robot: RobotAdapter, save_photo: Callable[[str, bytes], None], options: PatrolOptions,
-                 corridor: Corridor | None):
+    def __init__(self, robot: RobotAdapter, save_photo: Callable[[str, bytes, list, bool], None], options: PatrolOptions,
+                 corridor: Corridor | None, on_find: Callable[[PatrolFinding], None] = lambda f: None):
         self.robot, self.save_photo, self.options, self.corridor = robot, save_photo, options, corridor
+        self.on_find = on_find
         self.points: list[TrailPoint] = []
         self.findings: list[PatrolFinding] = []
         self.frames: deque = deque(maxlen=FRAMES)
@@ -88,7 +90,7 @@ class OnTheWay:
                                             or math.hypot(x - self.last_photo_at[0], y - self.last_photo_at[1]) >= PHOTO_M):
             self.n_photo += 1
             name = f"trail-{self.n_photo:04d}.jpg"
-            self.save_photo(name, privacy.mask(jpg, boxes))
+            self.save_photo(name, jpg, boxes, False)
             self.points.append(TrailPoint(t=now, x=round(x, 3), y=round(y, 3), yaw=round(yaw, 3), photo=name))
             self.last_photo_at = (x, y)
         if fresh and now - self.last_frame >= FRAME_S:
@@ -147,7 +149,7 @@ class OnTheWay:
             if math.hypot(dx, dy) <= VIEW_M and abs(math.atan2(math.sin(ang), math.cos(ang))) <= VIEW_HALF:
                 self.n_find += 1
                 name = f"finding-{self.n_find:02d}.jpg"
-                self.save_photo(name, privacy.mask(jpg, boxes))
+                self.save_photo(name, jpg, boxes, True)
                 return name
         return None
 
@@ -156,10 +158,12 @@ class OnTheWay:
         if jpg is not None:
             self.n_find += 1
             photo = f"finding-{self.n_find:02d}.jpg"
-            self.save_photo(photo, privacy.mask(jpg, boxes))
+            self.save_photo(photo, jpg, boxes, True)
         after, before = self._where(at)
-        self.findings.append(PatrolFinding(id=f"f{len(self.findings) + 1}", kind=kind, at=at, x=round(x, 2), y=round(y, 2),
-                                           after=after, before=before, photo=photo, **extra))
+        f = PatrolFinding(id=f"f{len(self.findings) + 1}", kind=kind, at=at, x=round(x, 2), y=round(y, 2),
+                          after=after, before=before, photo=photo, **extra)
+        self.findings.append(f)
+        self.on_find(f)
 
     # ---------- the end of the run ----------
     def finish(self, before: list[PatrolFinding]) -> list[PatrolFinding]:

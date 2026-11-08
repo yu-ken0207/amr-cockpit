@@ -1,5 +1,62 @@
 {
   "$defs": {
+    "AnnotationRequest": {
+      "additionalProperties": false,
+      "description": "An agent's verdict on one stop or finding of a run (experimental).",
+      "properties": {
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "normal",
+            "abnormal"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        },
+        "by": {
+          "default": "agent",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "verdict",
+        "severity",
+        "note",
+        "by"
+      ],
+      "title": "AnnotationRequest",
+      "type": "object"
+    },
     "AutoHome": {
       "additionalProperties": false,
       "properties": {
@@ -906,6 +963,76 @@
       "title": "Odom",
       "type": "object"
     },
+    "PatrolAnnotation": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "normal",
+            "abnormal"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        },
+        "by": {
+          "default": "agent",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "By",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "stop",
+            "finding"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "target",
+        "verdict",
+        "severity",
+        "note",
+        "by",
+        "kind",
+        "at"
+      ],
+      "title": "PatrolAnnotation",
+      "type": "object"
+    },
     "PatrolControlMsg": {
       "additionalProperties": false,
       "description": "Pause, go on, skip the stop it is heading for, or end the run and go home.",
@@ -925,6 +1052,206 @@
         "t"
       ],
       "title": "PatrolControlMsg",
+      "type": "object"
+    },
+    "PatrolEventMsg": {
+      "additionalProperties": false,
+      "description": "What a patrol run does, as it happens, for agents watching (experimental). Pages ignore these.",
+      "properties": {
+        "t": {
+          "const": "patrol_event",
+          "default": "patrol_event",
+          "title": "T",
+          "type": "string"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "event": {
+          "enum": [
+            "started",
+            "arrived",
+            "photo",
+            "finding",
+            "ended",
+            "annotated"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "stops": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolEventStop"
+          },
+          "title": "Stops",
+          "type": "array"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolEventStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Camera"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "enum": [
+                "stop",
+                "ahead"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        },
+        "finding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolFinding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "completed",
+                "incomplete",
+                "aborted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "annotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolAnnotation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "t",
+        "seq",
+        "event",
+        "at",
+        "run",
+        "route",
+        "stops",
+        "stop",
+        "camera",
+        "photo",
+        "purpose",
+        "finding",
+        "outcome",
+        "annotation"
+      ],
+      "title": "PatrolEventMsg",
+      "type": "object"
+    },
+    "PatrolEventStop": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "cameras": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cameras",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "note",
+        "x",
+        "y",
+        "cameras"
+      ],
+      "title": "PatrolEventStop",
       "type": "object"
     },
     "PatrolFinding": {
@@ -1083,6 +1410,11 @@
             }
           ],
           "default": null
+        },
+        "findings": {
+          "default": 0,
+          "title": "Findings",
+          "type": "integer"
         }
       },
       "required": [
@@ -1095,7 +1427,8 @@
         "index",
         "stops",
         "started",
-        "paused"
+        "paused",
+        "findings"
       ],
       "title": "PatrolLive",
       "type": "object"
@@ -1315,6 +1648,14 @@
           "default": false,
           "title": "Trail Cleared",
           "type": "boolean"
+        },
+        "annotations": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolAnnotation"
+          },
+          "title": "Annotations",
+          "type": "array"
         }
       },
       "required": [
@@ -1332,7 +1673,8 @@
         "distance",
         "findings",
         "baseline",
-        "trail_cleared"
+        "trail_cleared",
+        "annotations"
       ],
       "title": "PatrolRun",
       "type": "object"
@@ -2329,6 +2671,10 @@
           "title": "Places Rev",
           "type": "integer"
         },
+        "records_rev": {
+          "title": "Records Rev",
+          "type": "integer"
+        },
         "autohome": {
           "$ref": "#/$defs/AutoHome"
         },
@@ -2392,6 +2738,7 @@
         "map_id",
         "zones_rev",
         "places_rev",
+        "records_rev",
         "autohome",
         "lights",
         "route",
@@ -2781,6 +3128,7 @@
       "discriminator": {
         "mapping": {
           "hello": "#/$defs/HelloMsg",
+          "patrol_event": "#/$defs/PatrolEventMsg",
           "pong": "#/$defs/PongMsg",
           "result": "#/$defs/ResultMsg",
           "state": "#/$defs/StateMsg"
@@ -2799,6 +3147,9 @@
         },
         {
           "$ref": "#/$defs/PongMsg"
+        },
+        {
+          "$ref": "#/$defs/PatrolEventMsg"
         }
       ],
       "title": "Server"
@@ -2952,6 +3303,9 @@
     },
     "patrol_track": {
       "$ref": "#/$defs/PatrolTrack"
+    },
+    "annotation_request": {
+      "$ref": "#/$defs/AnnotationRequest"
     }
   },
   "required": [
@@ -2972,7 +3326,8 @@
     "route_plan",
     "patrol_route",
     "patrol_run",
-    "patrol_track"
+    "patrol_track",
+    "annotation_request"
   ],
   "title": "Protocol",
   "type": "object"

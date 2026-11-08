@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PatrolRoute } from "../../api/protocol";
-import { dirKey, nextRun, routeStatus } from "./logic";
+import type { PatrolRoute, PatrolRun } from "../../api/protocol";
+import { dirKey, lookAt, nextRun, routeStatus } from "./logic";
 
 const route = (over: Partial<PatrolRoute>): PatrolRoute => ({
   id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false,
@@ -39,5 +39,24 @@ describe("next scheduled run", () => {
     expect(nextRun(sched({ skip: ["2026-11-16"] }), fri)).toEqual(new Date(2026, 10, 17, 9, 30));
     expect(nextRun(sched({ enabled: false }), fri)).toBeNull();
     expect(nextRun(route({ validated: false, schedule: { enabled: true, times: ["09:30"], days: [0], skip: [] } }), fri)).toBeNull();
+  });
+});
+
+describe("what needs a look", () => {
+  const run = (over: Partial<PatrolRun>): PatrolRun => ({
+    id: "20261109-010000", route: "r", name: "R", trial: false, trigger: "schedule", started: 100, ended: 200,
+    outcome: "completed", reason: null, stops: [], docked: true, distance: 10, findings: [], baseline: false,
+    trail_cleared: false, annotations: [], ...over,
+  });
+  it("a clean run needs nothing; a stopped one or one away from the dock does", () => {
+    expect(lookAt(run({}))).toBe(0);
+    expect(lookAt(run({ outcome: "incomplete" }))).toBe(200);
+    expect(lookAt(run({ docked: false }))).toBe(200);
+    expect(lookAt(run({ outcome: "running", ended: null }))).toBe(0);
+  });
+  it("an agent's abnormal verdict counts from when it was given", () => {
+    const a = { target: "s0", kind: "stop" as const, by: "vlm", note: "", severity: null, at: 500 };
+    expect(lookAt(run({ annotations: [{ ...a, verdict: "normal" }] }))).toBe(0);
+    expect(lookAt(run({ annotations: [{ ...a, verdict: "abnormal", severity: "high" }] }))).toBe(500);
   });
 });

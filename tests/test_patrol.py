@@ -6,10 +6,11 @@ import time
 import numpy as np
 from PIL import Image
 
-from amr_cockpit import privacy
+from amr_cockpit import patrol, privacy
 from amr_cockpit.adapters.base import Camera, CommandResult
 from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
-from amr_cockpit.protocol import Note, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone
+from amr_cockpit.protocol import (Note, PatrolAnnotation, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint,
+                                  Zone)
 
 
 def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
@@ -57,7 +58,7 @@ class Routes:
             return self.outcomes.get(run, ("running", None))
 
 
-def setup(fake, tmp_path, stops=("A", "B", "C"), battery=80):
+def setup(fake, tmp_path, stops=("A", "B", "C"), battery=80, events=None):
     r = fake(pose=(0.0, 0.0, 0.0))
     r.cameras = (Camera("front", "front", x=0.2, z=0.07),)
     r.data["front"] = jpeg()
@@ -82,7 +83,7 @@ def setup(fake, tmp_path, stops=("A", "B", "C"), battery=80):
     lights = []
     runner = PatrolRunner(r, store, routes, go_stop, go_home, fingerprint=lambda route: "geo",
                           set_light=lambda which, v: lights.append((which, v)) or 0, lights=("front", "back"),
-                          battery_floor=15)
+                          battery_floor=15, emit=(lambda **e: events.append(e)) if events is not None else (lambda **e: None))
     route = PatrolRoute(id="r1", name="Night round", map_id="m",
                         stops=[PatrolStop(id=f"s{i}", name=n, x=float(i), y=0.0, dwell=0.0) for i, n in enumerate(stops)])
     store.save_route(route)
@@ -243,3 +244,46 @@ def test_people_are_masked_before_a_photo_is_stored():
     assert busyness(masked) < busyness(src) / 5  # the pattern (a face, say) is gone
     assert masked.getpixel((10, 10))[0] > 240  # outside the box nothing changed
     assert privacy.mask(buf.getvalue(), []) == buf.getvalue()
+
+
+def test_agents_hear_each_step_and_get_the_unmasked_frame_only_from_memory(fake, tmp_path, monkeypatch):
+    events = []
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "B"), events=events)
+    r.data["front"] = jpeg((10, 200, 10))
+    r.data["detection"] = [{"label": "person", "score": 0.9, "dist": 2.0, "camera": "front",
+                            "x": 0, "y": 0, "w": 160, "h": 120}]  # someone fills the frame
+    runner.start(route)
+    run = finish(runner)
+    kinds = [e["event"] for e in events if e["event"] != "finding"]
+    assert kinds == ["started", "arrived", "photo", "arrived", "photo", "ended"]
+    met = [e["finding"] for e in events if e["event"] == "finding"]
+    assert met and met[0].kind == "person" and runner.raw_photo(run.id, met[0].photo) == r.data["front"]
+    assert [s.id for s in events[0]["stops"]] == ["s0", "s1"] and events[-1]["outcome"] == "completed"
+    photo = next(e for e in events if e["event"] == "photo")
+    assert photo["stop"].id == "s0" and photo["photo"] == "01-stop-front.jpg" and photo["purpose"] == "stop"
+    assert all(e["run"] == run.id for e in events)
+    raw = runner.raw_photo(run.id, "01-stop-front.jpg")
+    assert raw == r.data["front"]  # what the camera saw...
+    assert store.photo(run.id, "01-stop-front.jpg").read_bytes() != raw  # ...is not what was written
+    assert runner.raw_photo("another run", "01-stop-front.jpg") is None
+    monkeypatch.setattr(patrol.time, "time", lambda: run.ended + patrol.RAW_KEEP_S + 1)
+    assert runner.raw_photo(run.id, "01-stop-front.jpg") is None  # gone a while after the run
+
+
+def test_an_agents_verdicts_sit_beside_the_run_and_the_latest_one_counts(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path)
+    runner.start(route)
+    run = finish(runner)
+
+    def verdict(target, v, by="vlm", note=""):
+        store.annotate(run.id, PatrolAnnotation(target=target, verdict=v, by=by, note=note, kind="stop", at=time.time()))
+    verdict("s0", "abnormal", note="a box on the floor")
+    verdict("s0", "normal")  # the same agent changed its mind
+    verdict("s0", "abnormal", by="person")
+    verdict("s1", "normal")
+    got = store.run(run.id).annotations
+    assert [(a.target, a.verdict, a.by) for a in got] == [("s0", "normal", "vlm"), ("s0", "abnormal", "person"),
+                                                          ("s1", "normal", "vlm")]
+    store.save_run(store.run(run.id))  # rewriting the run keeps its verdicts apart
+    assert "annotations" not in (tmp_path / "patrol" / "runs" / run.id / "run.json").read_text()
+    assert len(store.runs()[0].annotations) == 3

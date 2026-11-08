@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import collections
 import math
 import typing
 import gzip
@@ -43,6 +44,24 @@ def _log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
+class Events:
+    """The latest patrol events, numbered, for every open connection to pick up (agents watch runs this way)."""
+
+    def __init__(self, keep: int = 200):
+        self.lock = threading.Lock()
+        self.items: collections.deque[P.PatrolEventMsg] = collections.deque(maxlen=keep)
+        self.seq = 0
+
+    def add(self, **fields) -> None:
+        with self.lock:
+            self.seq += 1
+            self.items.append(P.PatrolEventMsg(seq=self.seq, **fields))
+
+    def since(self, seq: int) -> list[P.PatrolEventMsg]:
+        with self.lock:
+            return [e for e in self.items if e.seq > seq]
+
+
 class Cockpit:
     """Everything the server needs at runtime, kept apart from the HTTP layer."""
 
@@ -62,10 +81,12 @@ class Cockpit:
         self.patrol_store = PatrolStore(cfg.data_dir)
         self.patrol_store.close_unfinished()
         self.baselines = BaselineStore(cfg.data_dir)
+        self.events = Events()
+        self.records_rev = 0
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
-                                   baselines=self.baselines, walls=lambda: self.walls)
+                                   baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add)
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None
@@ -166,6 +187,7 @@ class Cockpit:
             map_id=self.map_id,
             zones_rev=self.zone_store.rev,
             places_rev=self.places_rev,
+            records_rev=self.records_rev,
             autohome=self.autohome.state,
             lights=self.lights,
             route=self.route.progress,
@@ -250,7 +272,24 @@ class Cockpit:
         route = self.patrol_store.route(run.route)
         if f.kind == "obstacle" and route is not None:
             self.baselines.add_around(route.id, route.map_id, f.x, f.y, (f.size or 0.2) / 2 + 0.15)
+        self.records_rev += 1
         return run
+
+    def annotate(self, run_id: str, req: P.AnnotationRequest):
+        """An agent's verdict on a stop or a finding of a run; the run may still be driving."""
+        run = self.patrol_store.run(run_id)
+        if run is None:
+            return JSONResponse({"detail": "unknown run"}, status_code=404)
+        kinds = {s.id: "stop" for s in run.stops}
+        kinds |= {f.id: "finding" for f in run.findings + self.patrol.live_findings(run_id)}
+        if req.target not in kinds:
+            return JSONResponse({"detail": "unknown target"}, status_code=404)
+        a = P.PatrolAnnotation(**(req.model_dump() | {"severity": req.severity if req.verdict == "abnormal" else None}),
+                               kind=kinds[req.target], at=time.time())
+        self.patrol_store.annotate(run_id, a)
+        self.records_rev += 1
+        self.events.add(event="annotated", at=a.at, run=run_id, route=run.route, annotation=a)
+        return a
 
     def _light(self, which: str, intensity: int) -> int:
         """Set a light; returns what it was (0 when this server never set it)."""
@@ -579,8 +618,18 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         ck.baselines.reset(route_id)
         return {"ok": True}
 
+    @app.post("/api/patrol/runs/{run_id}/annotations")
+    async def annotate(run_id: str, body: P.AnnotationRequest):
+        return await asyncio.to_thread(ck.annotate, run_id, body)
+
     @app.get("/api/patrol/runs/{run_id}/photos/{name}")
-    async def patrol_photo(run_id: str, name: str):
+    async def patrol_photo(run_id: str, name: str, raw: bool = False):
+        if raw:  # the frame before people were masked: from memory, while the run is live or just ended
+            jpg = ck.patrol.raw_photo(run_id, name)
+            if jpg is None:
+                return JSONResponse({"detail": "no unmasked frame (only stop and finding photos, while the run is "
+                                               "live and shortly after)"}, status_code=404)
+            return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
         path = ck.patrol_store.photo(run_id, name)
         if path is None:
             return JSONResponse({"detail": "unknown photo"}, status_code=404)
@@ -657,9 +706,12 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info()).model_dump_json())
 
         async def push():
-            last_tof = 0.0
+            last_tof, last_event = 0.0, ck.events.seq
             while True:
                 await sock.send_text(ck.state().model_dump_json())
+                for e in ck.events.since(last_event):
+                    await sock.send_text(e.model_dump_json())
+                    last_event = e.seq
                 t, frame = robot.get("tof")
                 if tof["on"] and frame is not None and t != last_tof:
                     last_tof = t

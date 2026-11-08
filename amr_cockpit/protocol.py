@@ -179,6 +179,7 @@ class PatrolLive(Model):
     stops: list[PatrolStopState]
     started: float
     paused: Note | None = None  # why it is paused
+    findings: int = 0  # people, stuck and detours noticed so far (corridor obstacles are judged at the end)
 
 
 class AutoHome(Model):
@@ -222,6 +223,7 @@ class StateMsg(Model):
     map_id: str | None
     zones_rev: int
     places_rev: int  # changes when the robot's saved places change (the page reloads them)
+    records_rev: int  # changes when a patrol record changes after the run (annotations, "this is normal")
     autohome: AutoHome
     lights: Lights
     route: RouteProgress | None
@@ -255,9 +257,6 @@ class ResultMsg(Model):
 class PongMsg(Model):
     t: Literal["pong"] = "pong"
     ts: float
-
-
-ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg], Field(discriminator="t")]
 
 
 # ---------- client -> server ----------
@@ -534,6 +533,20 @@ class PatrolFinding(Model):
     normal: bool = False  # someone said this is normal; it joins the baseline
 
 
+class AnnotationRequest(Model):
+    """An agent's verdict on one stop or finding of a run (experimental)."""
+    target: str  # a stop id or a finding id of the run
+    verdict: Literal["normal", "abnormal"]
+    severity: Literal["low", "medium", "high"] | None = None  # for abnormal
+    note: str = Field("", max_length=200)  # one line
+    by: str = Field("agent", min_length=1, max_length=40)  # who said it; a new verdict from the same one replaces the old
+
+
+class PatrolAnnotation(AnnotationRequest):
+    kind: Literal["stop", "finding"]
+    at: float
+
+
 class TrailPoint(Model):
     t: float
     x: float
@@ -563,6 +576,37 @@ class PatrolRun(Model):
     findings: list[PatrolFinding] = []
     baseline: bool = False  # this run recorded the corridor baseline instead of comparing with it
     trail_cleared: bool = False  # the trail photos were past their keeping time and are gone
+    annotations: list[PatrolAnnotation] = []  # what agents said about stops and findings (kept in their own file)
+
+
+class PatrolEventStop(Model):
+    id: str
+    name: str
+    note: str = ""  # what to check here
+    x: float
+    y: float
+    cameras: list[str] = []
+
+
+class PatrolEventMsg(Model):
+    """What a patrol run does, as it happens, for agents watching (experimental). Pages ignore these."""
+    t: Literal["patrol_event"] = "patrol_event"
+    seq: int  # counts up from 1 since the server started
+    event: Literal["started", "arrived", "photo", "finding", "ended", "annotated"]
+    at: float
+    run: str
+    route: str
+    stops: list[PatrolEventStop] = []  # started: the stops in order
+    stop: PatrolEventStop | None = None  # arrived, photo
+    camera: str | None = None  # photo
+    photo: str | None = None  # photo: GET /api/patrol/runs/{run}/photos/{photo}, add ?raw=1 for the unmasked frame
+    purpose: Literal["stop", "ahead"] | None = None  # photo: at the stop, or what was ahead when it was unreachable
+    finding: PatrolFinding | None = None  # finding
+    outcome: Literal["completed", "incomplete", "aborted"] | None = None  # ended
+    annotation: PatrolAnnotation | None = None  # annotated
+
+
+ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg, PatrolEventMsg], Field(discriminator="t")]
 
 
 class RouteRequest(Model):
@@ -598,6 +642,7 @@ class Protocol(Model):
     patrol_route: PatrolRoute
     patrol_run: PatrolRun
     patrol_track: PatrolTrack
+    annotation_request: AnnotationRequest
 
 
 def json_schema() -> dict:

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from "../../api/rest";
 import type { PatrolRoute, PatrolRun } from "../../api/protocol";
 import { useRobot } from "../../state/robot";
+import { lookAt } from "./logic";
 
 interface PatrolData {
   routes: PatrolRoute[];
@@ -9,25 +10,21 @@ interface PatrolData {
   reload: () => void;
   save: (r: PatrolRoute) => Promise<PatrolRoute | null>;
   remove: (id: string) => Promise<boolean>;
-  /** A run ended with a stop not reached (or was stopped) since the records were last looked at. */
+  /** Something needs a look (see lookAt) since the records were last opened. */
   unseen: boolean;
   markSeen: () => void;
 }
 
 const Ctx = createContext<PatrolData | null>(null);
-const SEEN_KEY = "amr_cockpit_patrol_seen";
-
-// stops not reached, a run that was stopped, skipped or missed, a robot left away from its dock, or a finding
-const needsLook = (r: PatrolRun) => r.outcome !== "running" &&
-  (r.outcome !== "completed" || !r.docked || r.findings.some((f) => f.stage === "finding" && !f.normal));
+const SEEN_KEY = "amr_cockpit_patrol_seen_at";
 
 /** Patrol routes and run records from the server, reloaded when a run ends. */
 export function PatrolProvider({ children }: { children: ReactNode }) {
   const { state } = useRobot();
   const [routes, setRoutes] = useState<PatrolRoute[]>([]);
   const [runs, setRuns] = useState<PatrolRun[]>([]);
-  const [seen, setSeen] = useState<string>(() => {
-    try { return localStorage.getItem(SEEN_KEY) ?? ""; } catch { return ""; }
+  const [seen, setSeen] = useState<number>(() => {
+    try { return Number(localStorage.getItem(SEEN_KEY)) || 0; } catch { return 0; }
   });
 
   const reload = useCallback(() => {
@@ -36,8 +33,9 @@ export function PatrolProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(reload, [reload]);
 
-  // a run started or ended, or zones or saved places changed: records and whether routes still hold changed
-  const key = `${state?.patrol?.run ?? ""}|${state?.zones_rev ?? 0}|${state?.places_rev ?? 0}`;
+  // a run started or ended, a record changed (an agent's verdict, "this is normal"), or zones or saved places
+  // changed: records and whether routes still hold changed
+  const key = `${state?.patrol?.run ?? ""}|${state?.records_rev ?? 0}|${state?.zones_rev ?? 0}|${state?.places_rev ?? 0}`;
   const was = useRef(key);
   useEffect(() => {
     if (was.current !== key) reload();
@@ -55,13 +53,12 @@ export function PatrolProvider({ children }: { children: ReactNode }) {
     return ok;
   }, []);
 
-  const latestProblem = runs.find(needsLook)?.id ?? "";
-  const unseen = latestProblem > seen;
+  const latest = Math.max(0, ...runs.map(lookAt));
+  const unseen = latest > seen;
   const markSeen = useCallback(() => {
-    const newest = runs[0]?.id ?? "";
-    setSeen(newest);
-    try { localStorage.setItem(SEEN_KEY, newest); } catch { /* storage blocked */ }
-  }, [runs]);
+    setSeen(latest);
+    try { localStorage.setItem(SEEN_KEY, String(latest)); } catch { /* storage blocked */ }
+  }, [latest]);
 
   const value = useMemo(() => ({ routes, runs, reload, save, remove, unseen, markSeen }),
     [routes, runs, reload, save, remove, unseen, markSeen]);

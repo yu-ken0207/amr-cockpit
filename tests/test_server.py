@@ -184,14 +184,40 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=0.5),
                  P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]
         ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=stops))
-        assert ck.start_patrol("r").ok
-        deadline = time.time() + 120
-        while ck.patrol.live is not None and time.time() < deadline:
-            time.sleep(0.2)
-        run = ck.patrol_store.runs()[0]
-        assert run.outcome == "completed", run
-        assert all(s.photos for s in run.stops) and run.docked and run.distance > 3
-        assert ck.route_view(ck.patrol_store.route("r")).validated  # the full run was the trial
+        c = TestClient(create_app(ck))
+        c.post("/api/login", json={"token": "tok"})
+        with c.websocket_connect("/ws") as ws:  # an agent watching, like a page
+            assert ck.start_patrol("r").ok
+            events, raw, deadline = [], None, time.time() + 120
+            while time.time() < deadline:
+                msg = json.loads(ws.receive_text())
+                if msg["t"] != "patrol_event":
+                    continue
+                e = P.PatrolEventMsg.model_validate(msg)
+                events.append(e.event)
+                if e.event == "photo" and raw is None:
+                    raw = c.get(f"/api/patrol/runs/{e.run}/photos/{e.photo}?raw=1")
+                if e.event == "ended":
+                    break
+            assert events[0] == "started" and events[-1] == "ended" and events.count("photo") == 2
+            assert raw.status_code == 200 and raw.headers["content-type"] == "image/jpeg"
+            run = ck.patrol_store.runs()[0]
+            assert run.outcome == "completed", run
+            assert all(s.photos for s in run.stops) and run.docked and run.distance > 3
+            assert ck.route_view(ck.patrol_store.route("r")).validated  # the full run was the trial
+
+            rev = ck.records_rev
+            verdict = {"target": "a", "verdict": "abnormal", "severity": "high", "note": "a box on the desk", "by": "vlm"}
+            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict).status_code == 200
+            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict | {"target": "zz"}).status_code == 404
+            assert c.post(f"/api/patrol/runs/{run.id}/annotations", json=verdict | {"verdict": "maybe"}).status_code == 422
+            while (msg := json.loads(ws.receive_text()))["t"] != "patrol_event":
+                pass
+            assert msg["event"] == "annotated" and msg["annotation"]["kind"] == "stop"
+        got = c.get(f"/api/patrol/runs/{run.id}").json()["annotations"]
+        assert [(a["target"], a["verdict"], a["severity"]) for a in got] == [("a", "abnormal", "high")]
+        assert ck.records_rev == rev + 1
+        assert c.get(f"/api/patrol/runs/{run.id}/photos/nothing.jpg?raw=1").status_code == 404
     finally:
         ck.patrol.abort("estop_active")
         robot.cancel()

@@ -5,7 +5,7 @@
  */
 export interface Protocol {
   protocol_version: 1;
-  server: HelloMsg | StateMsg | ResultMsg | PongMsg;
+  server: HelloMsg | StateMsg | ResultMsg | PongMsg | PatrolEventMsg;
   client:
     | EStopMsg
     | EStopReleaseMsg
@@ -45,6 +45,7 @@ export interface Protocol {
   patrol_route: PatrolRoute;
   patrol_run: PatrolRun;
   patrol_track: PatrolTrack;
+  annotation_request: AnnotationRequest;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -148,6 +149,7 @@ export interface StateMsg {
   map_id: string | null;
   zones_rev: number;
   places_rev: number;
+  records_rev: number;
   autohome: AutoHome;
   lights: Lights;
   route: RouteProgress | null;
@@ -347,6 +349,7 @@ export interface PatrolLive {
   stops: PatrolStopState[];
   started: number;
   paused: Note | null;
+  findings: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -407,6 +410,73 @@ export interface CommandError {
 export interface PongMsg {
   t: "pong";
   ts: number;
+}
+/**
+ * What a patrol run does, as it happens, for agents watching (experimental). Pages ignore these.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolEventMsg".
+ */
+export interface PatrolEventMsg {
+  t: "patrol_event";
+  seq: number;
+  event: "started" | "arrived" | "photo" | "finding" | "ended" | "annotated";
+  at: number;
+  run: string;
+  route: string;
+  stops: PatrolEventStop[];
+  stop: PatrolEventStop | null;
+  camera: string | null;
+  photo: string | null;
+  purpose: ("stop" | "ahead") | null;
+  finding: PatrolFinding | null;
+  outcome: ("completed" | "incomplete" | "aborted") | null;
+  annotation: PatrolAnnotation | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolEventStop".
+ */
+export interface PatrolEventStop {
+  id: string;
+  name: string;
+  note: string;
+  x: number;
+  y: number;
+  cameras: string[];
+}
+/**
+ * Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where
+ * the robot was stuck, or where it left the planned route by much.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolFinding".
+ */
+export interface PatrolFinding {
+  id: string;
+  kind: "obstacle" | "person" | "stuck" | "detour";
+  at: number;
+  x: number;
+  y: number;
+  after: string;
+  before: string;
+  photo: string | null;
+  size: number | null;
+  stage: "candidate" | "finding";
+  normal: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolAnnotation".
+ */
+export interface PatrolAnnotation {
+  target: string;
+  verdict: "normal" | "abnormal";
+  severity: ("low" | "medium" | "high") | null;
+  note: string;
+  by: string;
+  kind: "stop" | "finding";
+  at: number;
 }
 /**
  * Anyone may press it, also without control.
@@ -792,6 +862,7 @@ export interface PatrolRun {
   findings: PatrolFinding[];
   baseline: boolean;
   trail_cleared: boolean;
+  annotations: PatrolAnnotation[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -807,26 +878,6 @@ export interface PatrolRunStop {
   at: number | null;
   reason: Note | null;
   photos: string[];
-}
-/**
- * Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where
- * the robot was stuck, or where it left the planned route by much.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "PatrolFinding".
- */
-export interface PatrolFinding {
-  id: string;
-  kind: "obstacle" | "person" | "stuck" | "detour";
-  at: number;
-  x: number;
-  y: number;
-  after: string;
-  before: string;
-  photo: string | null;
-  size: number | null;
-  stage: "candidate" | "finding";
-  normal: boolean;
 }
 /**
  * The path a run drove, about once a second, with the photos taken on the way.
@@ -847,6 +898,19 @@ export interface TrailPoint {
   y: number;
   yaw: number;
   photo: string | null;
+}
+/**
+ * An agent's verdict on one stop or finding of a run (experimental).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AnnotationRequest".
+ */
+export interface AnnotationRequest {
+  target: string;
+  verdict: "normal" | "abnormal";
+  severity: ("low" | "medium" | "high") | null;
+  note: string;
+  by: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

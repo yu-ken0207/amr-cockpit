@@ -24,6 +24,7 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
+from .corridor import BaselineStore
 from .patrol import PatrolRunner, PatrolStore, geometry
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
@@ -60,9 +61,11 @@ class Cockpit:
         self.places: list = []
         self.patrol_store = PatrolStore(cfg.data_dir)
         self.patrol_store.close_unfinished()
+        self.baselines = BaselineStore(cfg.data_dir)
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
-                                   lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features))
+                                   lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
+                                   baselines=self.baselines, walls=lambda: self.walls)
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None
@@ -234,6 +237,20 @@ class Cockpit:
             route = route.model_copy(update={"schedule": route.schedule.model_copy(update={"enabled": False})})
         self.patrol_store.save_route(route)
         return self.route_view(route)
+
+    def mark_normal(self, run_id: str, finding_id: str):
+        """Someone looked at a finding and says it belongs there: mark it, and teach the route's baseline."""
+        run = self.patrol_store.run(run_id)
+        f = next((f for f in run.findings if f.id == finding_id), None) if run else None
+        if f is None:
+            return JSONResponse({"detail": "unknown finding"}, status_code=404)
+        findings = [x.model_copy(update={"normal": True}) if x.id == finding_id else x for x in run.findings]
+        run = run.model_copy(update={"findings": findings})
+        self.patrol_store.save_run(run)
+        route = self.patrol_store.route(run.route)
+        if f.kind == "obstacle" and route is not None:
+            self.baselines.add_around(route.id, route.map_id, f.x, f.y, (f.size or 0.2) / 2 + 0.15)
+        return run
 
     def _light(self, which: str, intensity: int) -> int:
         """Set a light; returns what it was (0 when this server never set it)."""
@@ -547,6 +564,20 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def patrol_run(run_id: str):
         run = await asyncio.to_thread(ck.patrol_store.run, run_id)
         return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
+
+    @app.get("/api/patrol/runs/{run_id}/track")
+    async def patrol_track(run_id: str):
+        track = await asyncio.to_thread(ck.patrol_store.track, run_id)
+        return track if track is not None else P.PatrolTrack()
+
+    @app.post("/api/patrol/runs/{run_id}/findings/{finding_id}/normal")
+    async def finding_is_normal(run_id: str, finding_id: str):
+        return await asyncio.to_thread(ck.mark_normal, run_id, finding_id)
+
+    @app.delete("/api/patrol/routes/{route_id}/baseline")
+    async def reset_baseline(route_id: str):
+        ck.baselines.reset(route_id)
+        return {"ok": True}
 
     @app.get("/api/patrol/runs/{run_id}/photos/{name}")
     async def patrol_photo(run_id: str, name: str):

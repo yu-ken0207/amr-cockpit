@@ -44,6 +44,7 @@ export interface Protocol {
   route_plan: RoutePlan;
   patrol_route: PatrolRoute;
   patrol_run: PatrolRun;
+  patrol_track: PatrolTrack;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -788,6 +789,9 @@ export interface PatrolRun {
   stops: PatrolRunStop[];
   docked: boolean;
   distance: number;
+  findings: PatrolFinding[];
+  baseline: boolean;
+  trail_cleared: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -803,6 +807,46 @@ export interface PatrolRunStop {
   at: number | null;
   reason: Note | null;
   photos: string[];
+}
+/**
+ * Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where
+ * the robot was stuck, or where it left the planned route by much.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolFinding".
+ */
+export interface PatrolFinding {
+  id: string;
+  kind: "obstacle" | "person" | "stuck" | "detour";
+  at: number;
+  x: number;
+  y: number;
+  after: string;
+  before: string;
+  photo: string | null;
+  size: number | null;
+  stage: "candidate" | "finding";
+  normal: boolean;
+}
+/**
+ * The path a run drove, about once a second, with the photos taken on the way.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolTrack".
+ */
+export interface PatrolTrack {
+  points: TrailPoint[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TrailPoint".
+ */
+export interface TrailPoint {
+  t: number;
+  x: number;
+  y: number;
+  yaw: number;
+  photo: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

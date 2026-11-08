@@ -259,6 +259,11 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                 <div className={styles.main}>
                   <div className={styles.name}>{t(`patrol.opt.${k}`)}</div>
                   <div className={styles.sub}>{t(`patrol.opt.${k}.hint`)}</div>
+                  {k === "obstacles" && draft.options.obstacles && (
+                    <button className={styles.mini} style={{ marginTop: 6 }} onClick={() => {
+                      void api.resetBaseline(draft.id).then((ok) => toast(t(ok ? "patrol.resetBaseline.done" : "toast.zoneSaveFailed"), !ok));
+                    }}>{t("patrol.resetBaseline")}</button>
+                  )}
                 </div>
                 <button className={`${styles.switch} ${draft.options[k] ? styles.on : ""}`} role="switch" aria-checked={draft.options[k]}
                   aria-label={t(`patrol.opt.${k}`)} onClick={() => edit((r) => ({ ...r, options: { ...r.options, [k]: !r.options[k] } }))} />

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolRun } from "../../api/protocol";
+import type { PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
+import { useToast } from "../../ui/Toast";
 import { useMapState } from "../map/mapState";
-import type { PaintStop } from "../map/paint";
+import type { PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import { usePatrol } from "./patrolState";
@@ -13,6 +14,12 @@ import styles from "./patrol.module.css";
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 const hhmmss = (t: number) => new Date(t * 1000).toTimeString().slice(0, 8);
 const mss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+const FINDING_COLOR: Record<PatrolFinding["kind"], string> = {
+  obstacle: "#ff453a", person: "#0a84ff", stuck: "#ff9f0a", detour: "#ff9f0a",
+};
+/** Candidates stay gray until the next run sees them too. */
+const findingColor = (f: PatrolFinding) => (f.stage === "candidate" ? "#8e8e93" : FINDING_COLOR[f.kind]);
 
 export function outcomeChip(run: PatrolRun): { key: UiKey; n?: number; tone: string } {
   const missing = run.stops.filter((s) => s.state !== "reached").length;
@@ -26,39 +33,83 @@ export function outcomeChip(run: PatrolRun): { key: UiKey; n?: number; tone: str
   }
 }
 
-/** Patrol records: each run by day, where its stops were and how each went, with the photos. */
+/** Where the robot was at time t, from the track (linear between points). */
+function poseAt(track: PatrolTrack | null, t: number): Pose | null {
+  const pts = track?.points ?? [];
+  if (!pts.length) return null;
+  let i = pts.findIndex((p) => p.t >= t);
+  if (i <= 0) i = i < 0 ? pts.length - 1 : 0;
+  const b = pts[i]!, a = pts[Math.max(0, i - 1)]!;
+  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+  return [a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, k < 0.5 ? a.yaw : b.yaw];
+}
+
+/** Patrol records: each run by day, the path it drove, how each stop went, what it found, and a replay. */
 export function RecordsPage() {
   const { t, note } = useI18n();
+  const toast = useToast();
   const { map, locations } = useStatic();
   const ms = useMapState();
   const pd = usePatrol();
   const [selId, setSelId] = useState<string | null>(null);
   const [big, setBig] = useState<{ src: string; caption: string } | null>(null);
+  const [track, setTrack] = useState<PatrolTrack | null>(null);
+  const [at, setAt] = useState<number | null>(null);
   const { markSeen } = pd;
 
   useEffect(markSeen, [markSeen]); // looking at the records clears the dot on the patrol button
 
   const run = pd.runs.find((r) => r.id === selId) ?? pd.runs[0] ?? null;
+  const drove = !!run && run.outcome !== "skipped" && run.outcome !== "missed";
+  useEffect(() => {
+    setTrack(null);
+    setAt(null);
+    if (run && drove) void api.patrolTrack(run.id).then(setTrack);
+  }, [run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const days = new Map<string, PatrolRun[]>();
   for (const r of pd.runs) days.set(r.id.slice(0, 8), [...(days.get(r.id.slice(0, 8)) ?? []), r]);
   const dayLabel = (key: string) => {
     const d = new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6, 8)));
     return `${d.getMonth() + 1}/${d.getDate()} (${t(`day.${(d.getDay() + 6) % 7}` as UiKey)})`;
   };
+  const place = (name: string) => name || t("patrol.dock");
+  const kindMark = (k: PatrolFinding["kind"]) =>
+    k === "obstacle" ? "!" : k === "person" ? t("patrol.mark.person") : k === "stuck" ? t("patrol.mark.stuck") : t("patrol.mark.detour");
 
-  const stops: PaintStop[] = (run?.stops ?? []).map((s, i) => ({
-    x: s.x, y: s.y, label: `${i + 1} ${s.name}`,
-    text: s.state === "reached" ? "✓" : s.state === "skipped" ? "✕" : String(i + 1),
-    color: s.state === "reached" ? "#30d158" : s.state === "skipped" ? "#ff453a" : "#8e8e93",
-  }));
+  const photos = useMemo(() => (track?.points ?? []).filter((p) => p.photo), [track]);
+  const start = run?.started ?? 0;
+  const end = run?.ended ?? (track?.points.at(-1)?.t ?? start);
+  const now = at ?? start;
+  const frame = photos.length ? photos.reduce((b, p) => (Math.abs(p.t - now) < Math.abs(b.t - now) ? p : b)) : null;
+  const marker = at != null ? poseAt(track, at) : null;
+  const pct = (t0: number) => `${((t0 - start) / Math.max(1, end - start)) * 100}%`;
+
+  const stops: PaintStop[] = [
+    ...(run?.stops ?? []).map((s, i) => ({
+      x: s.x, y: s.y, label: `${i + 1} ${s.name}`,
+      text: s.state === "reached" ? "✓" : s.state === "skipped" ? "✕" : String(i + 1),
+      color: s.state === "reached" ? "#30d158" : s.state === "skipped" ? "#ff453a" : "#8e8e93",
+    })),
+    ...(run?.findings ?? []).filter((f) => !f.normal).map((f) => ({
+      x: f.x, y: f.y, text: kindMark(f.kind), color: findingColor(f),
+    })),
+  ];
+  const legs: PaintLeg[] = track && track.points.length > 1 ? [{ points: track.points.map((p) => [p.x, p.y]), kind: "driven" }] : [];
   const mc = useMapCanvas({
     map,
     layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, shelves: [], pin: null,
+      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, shelves: [], pin: null,
       locations: locations.filter((l) => l.id === "home"),
-      pose: null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
+      pose: marker, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
   });
+
+  const markNormal = (f: PatrolFinding) => {
+    if (!run) return;
+    void api.markNormal(run.id, f.id).then((r) => { if (r) pd.reload(); else toast(t("toast.zoneSaveFailed"), true); });
+  };
+  const show = (name: string, caption: string) => { if (run) setBig({ src: api.patrolPhoto(run.id, name), caption }); };
 
   const reached = run ? run.stops.filter((s) => s.state === "reached").length : 0;
   return (
@@ -70,15 +121,16 @@ export function RecordsPage() {
             {rs.map((r) => {
               const c = outcomeChip(r);
               const gotTo = r.stops.filter((s) => s.state === "reached").length;
+              const found = r.findings.filter((f) => f.stage === "finding" && !f.normal).length;
               return (
                 <button key={r.id} className={`${styles.item} ${r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
-                    <div className={styles.itemSub}>{t("patrol.records.reached", { a: gotTo, b: r.stops.length })}</div>
+                    <div className={styles.itemSub}>
+                      {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `・${t("patrol.findings")} ${found}` : ""}
+                    </div>
                   )}
-                  <span className={`${styles.chip} ${c.tone}`}>
-                    {t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}
-                  </span>
+                  <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}</span>
                 </button>
               );
             })}
@@ -96,7 +148,33 @@ export function RecordsPage() {
             <button className={mapStyles.tool} aria-label={t("map.fit")} onClick={mc.fit}>⤢</button>
           </div>
         </div>
-        <div style={{ height: 12 }} />
+        {run && drove ? (
+          <div className={styles.replay}>
+            <div className={styles.frame}>
+              {frame?.photo
+                ? <img src={api.patrolPhoto(run.id, frame.photo)} alt={t("patrol.replay")} onClick={() => show(frame.photo!, hhmmss(frame.t))} />
+                : <span className={styles.hint}>{t(run.trail_cleared ? "patrol.replay.cleared" : "patrol.replay.none")}</span>}
+            </div>
+            <div className={styles.tl}>
+              <div className="row">
+                <b style={{ fontSize: 15 }}>{t("patrol.replay")}</b>
+                <span className={styles.hint}>{hhmmss(now)}</span>
+              </div>
+              <div className={styles.bar}>
+                <input type="range" min={start} max={Math.max(end, start + 1)} step={0.5} value={now} aria-label={t("patrol.replay")}
+                  onChange={(e) => setAt(Number(e.target.value))} />
+                {run.stops.filter((s) => s.at).map((s) => (
+                  <span key={s.id} className={styles.mark} style={{ left: pct(s.at!), background: s.state === "reached" ? "#30d158" : "#ff453a" }} />
+                ))}
+                {run.findings.filter((f) => !f.normal).map((f) => (
+                  <button key={f.id} className={styles.mark} title={t(`patrol.kind.${f.kind}`)} aria-label={t(`patrol.kind.${f.kind}`)}
+                    onClick={() => setAt(f.at)} style={{ left: pct(f.at), background: findingColor(f) }} />
+                ))}
+              </div>
+              <div className={styles.times}><span>{hhmm(start)}</span><span>{hhmm(end)}</span></div>
+            </div>
+          </div>
+        ) : <div style={{ height: 12 }} />}
       </div>
 
       <div className={styles.right}>
@@ -112,11 +190,10 @@ export function RecordsPage() {
               </div>
               {run.trial && run.outcome === "completed" && run.docked && <div className={styles.hint} style={{ color: "var(--go)", marginTop: 6 }}>{t("patrol.records.trialPassed")}</div>}
               {run.trial && run.outcome !== "completed" && run.outcome !== "running" && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.trialFailed")}</div>}
-              {!run.docked && run.ended && run.outcome !== "skipped" && run.outcome !== "missed" && (
-                <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.notDocked")}</div>
-              )}
+              {run.baseline && <div className={styles.hint} style={{ marginTop: 6 }}>{t("patrol.baselineRecorded")}</div>}
+              {drove && !run.docked && run.ended && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.notDocked")}</div>}
             </div>
-            {run.stops.length > 0 && run.outcome !== "skipped" && run.outcome !== "missed" && (
+            {drove && run.stops.length > 0 && (
               <>
                 <div className={styles.secHead}><span>{t("patrol.stops")}</span><span>{t("patrol.records.reached", { a: reached, b: run.stops.length })}</span></div>
                 <div className={styles.card}>
@@ -134,7 +211,7 @@ export function RecordsPage() {
                       </div>
                       <div className={styles.thumbs}>
                         {s.photos.map((p) => (
-                          <button key={p} className={styles.thumb} onClick={() => setBig({ src: api.patrolPhoto(run.id, p), caption: `${i + 1} ${s.name}` })}>
+                          <button key={p} className={styles.thumb} onClick={() => show(p, `${i + 1} ${s.name}`)}>
                             <img src={api.patrolPhoto(run.id, p)} alt={`${s.name} ${p}`} loading="lazy" />
                           </button>
                         ))}
@@ -144,7 +221,35 @@ export function RecordsPage() {
                 </div>
               </>
             )}
-            <div className={styles.foot} style={{ borderTop: "none", paddingTop: 0 }}>
+            {run.findings.length > 0 && (
+              <>
+                <div className={styles.secHead}><span>{t("patrol.findings")}</span><span>{run.findings.length}</span></div>
+                <div className={styles.card}>
+                  {run.findings.map((f) => (
+                    <div key={f.id} className={`${styles.row} ${at != null && Math.abs(f.at - at) < 1 ? styles.sel : ""}`} onClick={() => setAt(f.at)}>
+                      <span className={styles.num} style={{ background: f.normal ? "#636366" : findingColor(f), borderRadius: 6 }}>
+                        {kindMark(f.kind)}
+                      </span>
+                      <div className={styles.main}>
+                        <div className={styles.name}>{t(`patrol.kind.${f.kind}`)}{f.size ? `・${t("patrol.size", { m: f.size.toFixed(1) })}` : ""}</div>
+                        <div className={styles.sub}>{hhmmss(f.at)}・{t("patrol.leg", { a: place(f.after), b: place(f.before) })}</div>
+                        {f.stage === "candidate" && !f.normal && <div className={styles.sub}>{t("patrol.candidate")}</div>}
+                        {f.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
+                        {f.kind === "obstacle" && !f.normal && (
+                          <button className={styles.mini} style={{ marginTop: 6 }} onClick={(e) => { e.stopPropagation(); markNormal(f); }}>{t("patrol.normal")}</button>
+                        )}
+                      </div>
+                      {f.photo && (
+                        <button className={styles.thumb} onClick={(e) => { e.stopPropagation(); show(f.photo!, t(`patrol.kind.${f.kind}`)); }}>
+                          <img src={api.patrolPhoto(run.id, f.photo)} alt={t(`patrol.kind.${f.kind}`)} loading="lazy" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className={styles.foot} style={{ borderTop: "none" }}>
               <span className={styles.hint}>{t("patrol.records.photosLocal")}</span>
             </div>
           </>

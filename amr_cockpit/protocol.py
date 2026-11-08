@@ -518,6 +518,35 @@ class PatrolRunStop(Model):
     photos: list[str] = []
 
 
+class PatrolFinding(Model):
+    """Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where
+    the robot was stuck, or where it left the planned route by much."""
+    id: str
+    kind: Literal["obstacle", "person", "stuck", "detour"]
+    at: float
+    x: float
+    y: float
+    after: str  # the stop it had left ("" = the dock)...
+    before: str  # ...and the one it was heading for ("" = the dock)
+    photo: str | None = None
+    size: float | None = None  # m across (obstacles)
+    stage: Literal["candidate", "finding"] = "finding"  # an obstacle is a candidate until the next run sees it again
+    normal: bool = False  # someone said this is normal; it joins the baseline
+
+
+class TrailPoint(Model):
+    t: float
+    x: float
+    y: float
+    yaw: float
+    photo: str | None = None  # a photo was taken here
+
+
+class PatrolTrack(Model):
+    """The path a run drove, about once a second, with the photos taken on the way."""
+    points: list[TrailPoint] = []
+
+
 class PatrolRun(Model):
     id: str
     route: str
@@ -531,6 +560,9 @@ class PatrolRun(Model):
     stops: list[PatrolRunStop] = []
     docked: bool = False  # back on the dock at the end
     distance: float = 0.0  # m
+    findings: list[PatrolFinding] = []
+    baseline: bool = False  # this run recorded the corridor baseline instead of comparing with it
+    trail_cleared: bool = False  # the trail photos were past their keeping time and are gone
 
 
 class RouteRequest(Model):
@@ -565,6 +597,7 @@ class Protocol(Model):
     route_plan: RoutePlan
     patrol_route: PatrolRoute
     patrol_run: PatrolRun
+    patrol_track: PatrolTrack
 
 
 def json_schema() -> dict:

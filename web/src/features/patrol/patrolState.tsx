@@ -17,8 +17,9 @@ interface PatrolData {
 const Ctx = createContext<PatrolData | null>(null);
 const SEEN_KEY = "amr_cockpit_patrol_seen";
 
-// stops not reached, a run that was stopped, skipped or missed, or a robot left away from its dock
-const needsLook = (r: PatrolRun) => r.outcome !== "running" && (r.outcome !== "completed" || !r.docked);
+// stops not reached, a run that was stopped, skipped or missed, a robot left away from its dock, or a finding
+const needsLook = (r: PatrolRun) => r.outcome !== "running" &&
+  (r.outcome !== "completed" || !r.docked || r.findings.some((f) => f.stage === "finding" && !f.normal));
 
 /** Patrol routes and run records from the server, reloaded when a run ends. */
 export function PatrolProvider({ children }: { children: ReactNode }) {

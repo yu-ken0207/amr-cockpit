@@ -9,7 +9,8 @@ A route needs one full trial run (every stop reached, back on the dock) before i
 trial is tied to a fingerprint of the stops, the keep-out zones and the robot's saved places: change any of
 those and a new trial is due.
 
-Records are plain files: data/patrol/routes/<id>.json and data/patrol/runs/<run id>/ (run.json, photos/).
+Records are plain files: data/patrol/routes/<id>.json and data/patrol/runs/<run id>/ (run.json, track.json,
+photos/). Trail photos are kept TRAIL_KEEP_DAYS, everything else about a run RUN_KEEP_DAYS.
 """
 from __future__ import annotations
 
@@ -17,22 +18,29 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import threading
 import time
 import traceback
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from . import privacy
 from .adapters.base import CommandResult, Place, RobotAdapter
-from .protocol import (Note, PatrolLive, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop, PatrolStopState,
-                       PatrolTrial, Zone)
+from .corridor import BaselineStore, Corridor
+from .onway import OnTheWay
+from .protocol import (Note, PatrolFinding, PatrolLive, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop,
+                       PatrolStopState, PatrolTrack, PatrolTrial, Zone)
 from .route_runner import RouteRunner
 
 POLL_S = 0.2
 FRAME_WAIT_S = 1.5  # how long to wait for a fresh camera frame at a stop
 FRAME_MAX_AGE_S = 1.0
 LIGHT_ON = 255
+TRAIL_KEEP_DAYS = 30
+RUN_KEEP_DAYS = 365
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
 
@@ -123,11 +131,50 @@ class PatrolStore:
     def save_photo(self, run_id: str, name: str, jpg: bytes) -> None:
         (self.runs_dir / run_id / "photos" / name).write_bytes(jpg)
 
+    def save_track(self, run_id: str, track: PatrolTrack) -> None:
+        _write(self.runs_dir / run_id / "track.json", track.model_dump_json())
+
+    def track(self, run_id: str) -> PatrolTrack | None:
+        p = self.runs_dir / run_id / "track.json"
+        if not SAFE.match(run_id) or not p.exists():
+            return None
+        return PatrolTrack.model_validate_json(p.read_text(encoding="utf-8"))
+
+    def previous(self, route_id: str, before_id: str) -> PatrolRun | None:
+        """The last run of a route before this one that drove and compared the corridor."""
+        for run in self.runs():
+            if run.route == route_id and run.id < before_id and not run.baseline and run.outcome in ("completed", "incomplete"):
+                return run
+        return None
+
     def photo(self, run_id: str, name: str) -> Path | None:
         if not SAFE.match(run_id) or not SAFE.match(name):
             return None
         p = self.runs_dir / run_id / "photos" / name
         return p if p.is_file() else None
+
+    def prune(self, now: float | None = None) -> None:
+        """Delete trail photos older than TRAIL_KEEP_DAYS and whole runs older than RUN_KEEP_DAYS."""
+        now = time.time() if now is None else now
+        for d in sorted(self.runs_dir.glob("*")):
+            run = self.run(d.name)
+            if run is None or run.outcome == "running":
+                continue
+            age_days = (now - (run.ended or run.started)) / 86400
+            if age_days > RUN_KEEP_DAYS:
+                shutil.rmtree(d, ignore_errors=True)
+                _log(f"patrol run {run.id} is over {RUN_KEEP_DAYS} days old; deleted")
+            elif age_days > TRAIL_KEEP_DAYS and not run.trail_cleared:
+                photos = list((d / "photos").glob("trail-*.jpg"))
+                for p in photos:
+                    p.unlink(missing_ok=True)
+                track = self.track(run.id)
+                if track is not None:
+                    self.save_track(run.id, track.model_copy(update={
+                        "points": [p.model_copy(update={"photo": None}) for p in track.points]}))
+                self.save_run(run.model_copy(update={"trail_cleared": True}))
+                if photos:
+                    _log(f"patrol run {run.id}: {len(photos)} trail photos over {TRAIL_KEEP_DAYS} days old; deleted")
 
     def close_unfinished(self) -> None:
         """Runs still marked running after a restart ended with the server: say so."""
@@ -145,10 +192,13 @@ class PatrolRunner:
     def __init__(self, robot: RobotAdapter, store: PatrolStore, route: RouteRunner,
                  go_stop: Callable[[PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
                  fingerprint: Callable[[PatrolRoute], str], set_light: Callable[[str, int], int] | None = None,
-                 lights: tuple[str, ...] = (), battery_floor: int = 15):
+                 lights: tuple[str, ...] = (), battery_floor: int = 15, baselines: BaselineStore | None = None,
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2))):
         self.robot, self.store, self.route = robot, store, route
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
         self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
+        self.baselines, self.walls = baselines, walls
+        self.way: OnTheWay | None = None
         self.lock = threading.Lock()
         self.live: PatrolLive | None = None
         self.run: PatrolRun | None = None
@@ -244,6 +294,11 @@ class PatrolRunner:
         for name in watching:  # keep the lidar and the cameras the stops need running with no page open
             self.robot.store.watch(name, +1)
         geometry_at_start = self.fingerprint(route)
+        corridor = None
+        if route.options.obstacles and self.baselines is not None:
+            corridor = Corridor(self.walls(), self.baselines.load(route.id, route.map_id))
+        run_id = self.run.id
+        self.way = OnTheWay(self.robot, lambda name, jpg: self.store.save_photo(run_id, name, jpg), route.options, corridor)
         try:
             if route.options.light and self.set_light is not None:  # the back light only when photos need it
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
@@ -287,6 +342,8 @@ class PatrolRunner:
             self._stop_state(i, "driving")
             self._phase("driving", i)
             result = self.go_stop(stop)
+            if result.ok:
+                self.way.leg(route.stops[i - 1].name if i else "", stop.name, self.route.planned)
             if not result.ok:
                 self._skip(i, Note(code=result.detail if result.detail in RESULT_NOTES else "route_failed"), ahead=True)
                 i += 1
@@ -320,6 +377,7 @@ class PatrolRunner:
             if not result.ok:
                 self._note_home(False)
                 return
+            self.way.leg(self.run.stops[-1].name if self.run.stops else "", "", self.route.planned)
             outcome, _ = self._follow(self.route.run_id)
             if self._has("pause"):
                 continue
@@ -332,6 +390,8 @@ class PatrolRunner:
         while True:
             outcome, why = self.route.wait(run, POLL_S)
             self._odometer()
+            if self.way is not None:
+                self.way.observe()
             if outcome != "running":
                 return outcome, why
 
@@ -436,7 +496,17 @@ class PatrolRunner:
             outcome, reason = "aborted", note or Note(code="patrol_ended")
         else:
             outcome, reason = ("completed" if reached else "incomplete"), (None if run.docked else Note(code="home_failed"))
-        run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time()})
+        way, recording = self.way, bool(self.way and self.way.corridor and self.way.corridor.recording)
+        findings: list[PatrolFinding] = []
+        if way is not None:
+            before = self.store.previous(route.id, run.id)
+            findings = way.finish(before.findings if before else [])
+            self.store.save_track(run.id, PatrolTrack(points=way.points))
+            if recording and outcome == "completed" and self.baselines is not None:
+                self.baselines.save(route.id, route.map_id, way.corridor.seen, run.id)
+                _log(f"patrol {run.name}: corridor baseline recorded ({len(way.corridor.seen)} cells)")
+        run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time(), "findings": findings,
+                                     "baseline": recording})
         self.store.save_run(run)
         if run.trial and outcome == "completed" and run.docked:
             self._validate(route.id, run, geometry_at_start)

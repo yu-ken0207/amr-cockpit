@@ -8,8 +8,8 @@ from PIL import Image
 
 from amr_cockpit import privacy
 from amr_cockpit.adapters.base import Camera, CommandResult
-from amr_cockpit.patrol import PatrolRunner, PatrolStore, geometry
-from amr_cockpit.protocol import Note, PatrolRoute, PatrolStop, Zone
+from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
+from amr_cockpit.protocol import Note, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone
 
 
 def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
@@ -26,6 +26,7 @@ class Routes:
         self.run_id, self.outcomes, self.delay = 0, {}, delay
         self.plan = {}  # stop name -> ("arrived" | "failed", note) ; default arrived
         self.held = set()  # stop names whose drive never ends by itself
+        self.planned = []
 
     def drive(self, name):
         with self.lock:
@@ -190,6 +191,30 @@ def test_a_run_left_running_by_a_restart_is_closed(fake, tmp_path):
     assert store.run(run_id).outcome == "aborted" and store.run(run_id).reason.code == "server_restart"
     runner.abort("estop_active")
     finish(runner)
+
+
+def test_trail_photos_go_after_a_month_and_runs_after_a_year(tmp_path):
+    store = PatrolStore(tmp_path)
+    now, day = time.time(), 86400
+
+    def make(days_ago, outcome="completed"):
+        at = now - days_ago * day
+        run = PatrolRun(id=store.new_run_id(at=at), route="r", name="R", trial=False, trigger="schedule",
+                        started=at, ended=at + 60, outcome=outcome)
+        store.save_run(run)
+        for name in ("01-stop-front.jpg", "trail-0001.jpg"):
+            store.save_photo(run.id, name, jpeg())
+        store.save_track(run.id, PatrolTrack(points=[TrailPoint(t=at, x=0, y=0, yaw=0, photo="trail-0001.jpg")]))
+        return run.id
+
+    fresh, month, year = make(2), make(TRAIL_KEEP_DAYS + 1), make(RUN_KEEP_DAYS + 1)
+    store.prune(now)
+    assert store.photo(fresh, "trail-0001.jpg") and not store.run(fresh).trail_cleared
+    assert store.photo(month, "trail-0001.jpg") is None and store.photo(month, "01-stop-front.jpg")
+    assert store.run(month).trail_cleared and store.track(month).points[0].photo is None
+    assert store.run(year) is None
+    store.prune(now)  # nothing more to do
+    assert store.run(month).trail_cleared
 
 
 def test_the_trial_is_tied_to_stops_zones_and_places():

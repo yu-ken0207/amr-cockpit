@@ -927,6 +927,99 @@
       "title": "PatrolControlMsg",
       "type": "object"
     },
+    "PatrolFinding": {
+      "additionalProperties": false,
+      "description": "Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where\nthe robot was stuck, or where it left the planned route by much.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "obstacle",
+            "person",
+            "stuck",
+            "detour"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "after": {
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "title": "Before",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "stage": {
+          "default": "finding",
+          "enum": [
+            "candidate",
+            "finding"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "normal": {
+          "default": false,
+          "title": "Normal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "at",
+        "x",
+        "y",
+        "after",
+        "before",
+        "photo",
+        "size",
+        "stage",
+        "normal"
+      ],
+      "title": "PatrolFinding",
+      "type": "object"
+    },
     "PatrolLive": {
       "additionalProperties": false,
       "description": "The patrol being driven right now.",
@@ -1204,6 +1297,24 @@
           "default": 0.0,
           "title": "Distance",
           "type": "number"
+        },
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "baseline": {
+          "default": false,
+          "title": "Baseline",
+          "type": "boolean"
+        },
+        "trail_cleared": {
+          "default": false,
+          "title": "Trail Cleared",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1218,7 +1329,10 @@
         "reason",
         "stops",
         "docked",
-        "distance"
+        "distance",
+        "findings",
+        "baseline",
+        "trail_cleared"
       ],
       "title": "PatrolRun",
       "type": "object"
@@ -1512,6 +1626,25 @@
         "note"
       ],
       "title": "PatrolStopState",
+      "type": "object"
+    },
+    "PatrolTrack": {
+      "additionalProperties": false,
+      "description": "The path a run drove, about once a second, with the photos taken on the way.",
+      "properties": {
+        "points": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TrailPoint"
+          },
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "title": "PatrolTrack",
       "type": "object"
     },
     "PatrolTrial": {
@@ -2468,6 +2601,48 @@
       "title": "TofMsg",
       "type": "object"
     },
+    "TrailPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        }
+      },
+      "required": [
+        "t",
+        "x",
+        "y",
+        "yaw",
+        "photo"
+      ],
+      "title": "TrailPoint",
+      "type": "object"
+    },
     "VolumeInfo": {
       "additionalProperties": false,
       "properties": {
@@ -2774,6 +2949,9 @@
     },
     "patrol_run": {
       "$ref": "#/$defs/PatrolRun"
+    },
+    "patrol_track": {
+      "$ref": "#/$defs/PatrolTrack"
     }
   },
   "required": [
@@ -2793,7 +2971,8 @@
     "route_request",
     "route_plan",
     "patrol_route",
-    "patrol_run"
+    "patrol_run",
+    "patrol_track"
   ],
   "title": "Protocol",
   "type": "object"

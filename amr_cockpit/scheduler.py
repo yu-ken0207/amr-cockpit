@@ -32,6 +32,7 @@ QUIET_S = 60  # nobody has driven for this long
 GRACE_S = 120  # a slot this late (server just started) still runs
 LOOKBACK = timedelta(days=7)  # how far back missed slots are recorded
 TICK_S = 10
+PRUNE_S = 3600
 KEEP_DONE = 100
 
 
@@ -104,9 +105,13 @@ class Scheduler:
         threading.Thread(target=self._loop, daemon=True, name="scheduler").start()
 
     def _loop(self) -> None:
+        pruned = 0.0
         while True:
             try:
                 self.tick()
+                if time.time() - pruned >= PRUNE_S:  # old photos and records go, once an hour
+                    pruned = time.time()
+                    self.store.prune()
             except Exception:  # noqa: BLE001  a bad tick must not stop the schedule
                 _log("scheduler tick failed:\n" + traceback.format_exc())
             time.sleep(TICK_S)

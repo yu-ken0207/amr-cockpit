@@ -100,6 +100,7 @@ class RouteRunner:
         self.lock = threading.Lock()
         self.progress: RouteProgress | None = None
         self.leg_target: tuple[float, float] | None = None  # where the current leg ends, while following
+        self.planned: list[tuple[float, float]] = []  # the whole planned route of the latest run
         self.run_id = 0
         self._alert: tuple[Note, float] | None = None
         self.outcomes: dict[int, tuple[str, Note | None]] = {}  # run id -> ("arrived" | "failed" | "cancelled", why)
@@ -113,6 +114,7 @@ class RouteRunner:
 
     def start(self, points: list[tuple[float, float]], finish: Finish, name: str) -> CommandResult:
         self._alert = None
+        self.planned = [tuple(p) for p in points]
         zones: list[Zone] = self.zones()
         body = self.robot.body
         steps = legs(points, finish.yaw, zones, max(abs(body.y0), abs(body.y1)) + ROOM_M)

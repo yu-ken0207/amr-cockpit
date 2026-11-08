@@ -1,6 +1,6 @@
 # Scheduled patrols
 
-Design for the first version. Agreed, not yet built. Wording here is the spec; the README gets the user-facing version once the feature ships.
+The first version's spec, now built apart from shelf moves around keep-out zones (see the last section). The README has the user-facing summary.
 
 A patrol is a route of stops the robot visits in order, taking photos at each one and recording what it saw on the way. Patrols run on a schedule or on demand, with nobody at the keyboard. Each run leaves a record you can review afterwards.
 
@@ -29,7 +29,7 @@ Changing cameras, dwell times, on-the-way options or schedule times does not req
 - One or more times of day, weekdays, and dates to skip.
 - **Conflicts**: if another patrol is running, two routes share a time, or the previous run of the same route has not finished, the new run waits up to 5 minutes and is then recorded as skipped. No queue, no priorities.
 - **Missed runs** (server was down at the time) are recorded as missed and never run late.
-- Schedules only work while the server runs, so the server is meant to be installed as a system service that starts at boot (the README will carry a systemd unit). A run missed while the machine was off is still recorded as missed at the next start.
+- Schedules only work while the server runs, so the server is meant to be installed as a system service that starts at boot ([deploy/amr-cockpit.service](../deploy/amr-cockpit.service)). A run missed while the machine was off is still recorded as missed at the next start.
 
 ## Leaving the dock
 
@@ -78,13 +78,13 @@ data/patrol/runs/<timestamp>/
 - Outcomes: completed, incomplete (a stop was skipped), skipped (with reason), missed, aborted.
 - The records page lists runs by day; a run shows the driven path on the map with stop results and finding markers, a timeline for replay along the trail, and each stop's photos next to its note.
 - **Retention**: trail photos 30 days; stop photos and findings 365 days. Records are files, so a backup is a copy and retention is a delete.
-- **Notifications**: in the first version, in-page only. The patrol button in the top bar shows a dot when a run ended incomplete or had findings.
+- **Notifications**: in the first version, in-page only. The patrol button in the top bar shows a dot when a run ended incomplete or had findings, or an agent judged something abnormal.
 
 ### Privacy
 
 - Before any photo is written to disk, every person in it is masked with a coarse mosaic over the detected box: who it is cannot be read, but posture still can, so a fallen person remains visible as fallen.
 - Masking does not rely on the robot's detector alone (it runs a few times a second and may miss a frame). The cockpit runs its own person detector, YOLOX-nano with OpenCV, on the very frame being saved, and masks every box either one found. It is an optional install (`pip install 'amr-cockpit[people]'`, then `amr-cockpit --get-people-model`, which checks the download against a fixed checksum); without it the server says at start that photos are masked from the robot's detections only. Its threshold is low on purpose: masking a coat stand costs little, missing a person costs a lot.
-- Agents reviewing a run get the frame before masking, in memory only. No unmasked photo is stored.
+- Agents reviewing a run, on hosts listed in `[agent] allow_networks`, get the frame before masking, in memory only. No unmasked photo is stored.
 
 ## Permissions
 
@@ -98,7 +98,7 @@ Accounts and roles are a later roadmap item.
 
 Robots whose built-in navigation ignores cockpit keep-out zones (the cockpit cannot push zones to them) must not be sent straight across one. Two changes come before patrols:
 
-1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach.
+1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach. Done for going home; shelf moves still follow the robot's own route and are stopped before they reach a zone.
 2. The navigation watchdog cancels **predictively**: it projects the robot about one second ahead at its current speed and cancels before the body reaches a zone, instead of on contact.
 
 ## Agent API

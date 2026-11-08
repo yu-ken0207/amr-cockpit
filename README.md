@@ -10,6 +10,8 @@ Drive an autonomous mobile robot from your browser as if you were sitting in it:
 - **Keyboard driving with safety limits.** W/A/S/D or arrow keys. The server predicts where the body will sweep in the next second, starting from how the robot is actually moving, and slows down or stops before it gets within 5 cm of anything. Let go, switch windows or lose the connection and the cockpit commands a stop within 0.3 s (a Kachaka stood still 0.5 to 0.9 s later in tests). Top speed and steering are adjustable.
 - **Map like car navigation.** The mini map follows the robot heading-up and zooms in while you drive. The full map zooms and pans. Drop a pin or pick a place to get a route with distance and arrival time. The server plans it around walls and keep-out zones, and takes a wide way round rather than a gap beside a zone. The robot drives each leg with its own navigation, which sees live obstacles; the cockpit adds corners only where it has to be steered around a zone, and stops the trip with a message if the robot cannot get through. Going home, with the Home button or on low battery, takes the same kind of route, and the robot docks by itself at the end.
 - **Keep-out zones that hold.** Zones drawn in the cockpit are stored on the server. Manual driving treats their edges as walls. The robot's own navigation is cancelled when it is about to reach one: the cockpit looks one second ahead at the speed the robot is actually doing, because a robot cancelled on contact rolls on well inside. A robot stopped beside a zone may graze it while turning to leave.
+- **Scheduled patrols.** Put stops on the map (saved places or any point, with a heading) and note for each what to check there. After one complete trial run, a route may run on a schedule with nobody at the controls: it waits for enough battery and for nobody driving, turns the lights on, photographs each stop, skips a stop it cannot reach (with a photo of what blocked it) and docks at the end. Any drive key takes over and pauses the patrol.
+- **Patrol records.** Every run keeps its path, the stop photos and what it met on the way: people, places where it got stuck or detoured, and things in the corridor that the trial run did not see. Replay a run along the map. People in stored photos are masked. An external agent, such as a vision model looking for anything wrong, gets each stop's photos while the run drives and can write its verdicts into the record. Details in [docs/patrol.md](docs/patrol.md).
 - **The rest of the dashboard.** Battery, lights, robot errors in the robot's own words, video delay and frame rate, low-battery return to the dock, evidence photos (all cameras plus position), talking through the robot's speaker, moving shelves, and a depth camera view, each shown only when the robot has it.
 - **Three languages.** English, 日本語, 繁體中文.
 - **Sign-in.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an access token.
@@ -42,7 +44,7 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 
 ### Start at boot
 
-Low-battery return home (and, later, scheduled patrols) only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.
+Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.
 
 ## Keys
 
@@ -69,7 +71,25 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
 token = ""                                     # everyone else signs in with this; empty turns sign-in off
 ```
 
-The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones and photos are stored under `data_dir`.
+The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir`.
+
+An agent that reviews patrols needs one more setting: the addresses that may fetch patrol photos before people are masked and write verdicts.
+
+```toml
+[agent]
+allow_networks = ["127.0.0.0/8", "::1/128"]   # this machine only; add the machine that runs your agent
+```
+
+### Masking people in patrol photos
+
+Patrol photos are stored with every person masked by a coarse mosaic: who it is cannot be read, but posture can, so a person lying on the floor still shows as lying. The robot's own person detection is always used. For a second check on the very frame being saved, install the optional detector (YOLOX-nano, Apache-2.0, about 4 MB):
+
+```bash
+.venv/bin/pip install -e ".[people]"
+.venv/bin/python -m amr_cockpit --config cockpit.toml --get-people-model
+```
+
+The server says at start which detectors it uses. Masking can still miss someone, for example a person mostly hidden or in a very dark frame, so tell the people who work there before patrols run.
 
 ## Safety: what it does and does not do
 
@@ -78,6 +98,7 @@ The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Kee
 - If the lidar cannot see behind the robot (Kachaka), reversing is capped at 0.1 m/s and avoids the walls on the map and what the lidar saw in the last 10 seconds. Anything new behind the robot shows only in the rear camera.
 - No manual driving while the robot is docked, runs its own command, reports an error, or carries a shelf (the safety box covers only the robot body).
 - Keep-out zones are enforced by the cockpit, not the robot. To have the robot's own planner avoid an area as well, set the same zone in the robot's software. Shelf moves still follow the robot's own route; the cockpit stops them before they reach a zone.
+- A patrol drives the same planned routes, with the same keep-out zone checks. The emergency stop ends it where it is, and a drive key takes control and pauses it.
 - This is a remote driving tool, not a safety-rated system. Keep someone responsible for the robot's surroundings.
 
 ## How it is built
@@ -89,10 +110,16 @@ amr_cockpit/           Python server (FastAPI)
   planner.py           routes on the map, around walls and keep-out zones
   route_runner.py      follows a planned route one leg at a time
   zones.py             keep-out zones: storage, edges as obstacles, how close the body is
+  patrol.py            patrol routes, runs and records
+  scheduler.py         starts patrols on time, deletes old records
+  onway.py             what a patrol records between stops
+  corridor.py          new things in the corridor, compared with the trial run
+  privacy.py           masking people in stored photos
+  people.py            the optional second person detector
   protocol.py          every message, versioned; the source of the JSON schema and TypeScript types
 web/                   React + TypeScript + Vite
   src/api/             WebSocket link, REST, generated protocol types
-  src/features/        cameras, drive, gauges, map, status, talk, tof, shelf, auth
+  src/features/        cameras, drive, gauges, map, status, talk, tof, shelf, patrol, auth
 schema/                generated JSON schema of the protocol
 ```
 
@@ -111,7 +138,7 @@ Register it in `adapters/__init__.py`. The UI hides everything the robot does no
 ## Development
 
 ```bash
-.venv/bin/python -m pytest              # server tests (the mock robot drives in some of them)
+.venv/bin/python -m pytest              # server tests (the mock robot drives in some; the detector's run when it is installed)
 (cd web && npm test && npm run typecheck)
 (cd web && npm run dev)                 # http://localhost:5173, forwards to a server on 8960
 ```

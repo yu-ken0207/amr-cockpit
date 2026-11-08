@@ -26,6 +26,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
   });
   const caps = snap.hello?.robot.capabilities;
   const mapId = snap.state?.map_id ?? null;
+  const placesRev = snap.state?.places_rev ?? 0;
 
   const reloadShelves = useCallback(() => {
     void api.shelves().then((s) => setData((d) => ({ ...d, shelves: s ?? [] })));
@@ -51,8 +52,13 @@ export function RobotProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!caps?.features.includes("map") || !mapId) return;
     void api.map().then((map) => setData((d) => ({ ...d, map })));
-    if (caps.features.includes("navigation")) void api.locations().then((l) => setData((d) => ({ ...d, locations: l ?? [] })));
   }, [caps, mapId]);
+
+  // saved places: again with a new map, and whenever they change on the robot (the server follows it)
+  useEffect(() => {
+    if (!caps?.features.includes("navigation") || !mapId) return;
+    void api.locations().then((l) => setData((d) => ({ ...d, locations: l ?? [] })));
+  }, [caps, mapId, placesRev]);
 
   return (
     <LinkContext.Provider value={link}>

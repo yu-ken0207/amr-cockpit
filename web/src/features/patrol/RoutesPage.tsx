@@ -9,7 +9,7 @@ import { useMapState } from "../map/mapState";
 import { HEADING_PX, type PaintLeg, type PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
-import { dirKey, routeStatus } from "./logic";
+import { dirKey, nextRun, routeStatus } from "./logic";
 import { newId, usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
 
@@ -220,13 +220,16 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       <div className={styles.left}>
         {routes.map((r) => {
           const st = routeStatus(r);
+          const next = nextRun(r);
           return (
             <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => { setSelId(r.id); setSelStop(null); }}>
               <div className={styles.itemTitle}>{r.name}</div>
               <div className={styles.itemSub}>
                 {t("patrol.stopsCount", { n: r.stops.length })}{r.schedule.enabled && r.schedule.times.length ? ` · ${r.schedule.times.join("、")}` : ""}
               </div>
-              <span className={`${styles.chip} ${styles[st.tone]}`}>{t(st.key)}</span>
+              <span className={`${styles.chip} ${styles[st.tone]}`}>
+                {t(st.key)}{next ? `・${t("patrol.next", { when: `${next.getMonth() + 1}/${next.getDate()} ${next.toTimeString().slice(0, 5)}` })}` : ""}
+              </span>
             </button>
           );
         })}

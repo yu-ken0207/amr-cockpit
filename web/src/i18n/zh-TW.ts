@@ -213,6 +213,7 @@ export const zhTW: Messages = {
   "patrol.status.stale": "試跑後改過，要重新試跑",
   "patrol.status.ready": "試跑通過",
   "patrol.status.scheduled": "排程開著",
+  "patrol.next": "下次 {when}",
   "patrol.tip": "點地圖加站點・拖站點移位置・拖箭頭改朝向・滾輪縮放",
   "patrol.legend.route": "規劃的路線（繞開禁行區）",
   "patrol.legend.home": "跑完回充電座",
@@ -311,4 +312,8 @@ export const zhTWNotes: Record<NoteCode, string> = {
   server_restart: "巡檢途中伺服器重新啟動",
   home_failed: "沒能回到充電座",
   no_frame: "鏡頭沒有畫面",
+  trial_needed: "試跑後路線、禁行區或地點改過，要重新試跑才能再開排程",
+  someone_driving: "有人在開車",
+  server_down: "伺服器沒開",
+  wrong_map: "機器人換了地圖",
 };

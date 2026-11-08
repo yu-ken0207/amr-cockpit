@@ -35,13 +35,13 @@ export function PatrolProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(reload, [reload]);
 
-  // a run started or ended: records and the trial state of its route changed
-  const live = state?.patrol?.run ?? "";
-  const was = useRef(live);
+  // a run started or ended, or zones or saved places changed: records and whether routes still hold changed
+  const key = `${state?.patrol?.run ?? ""}|${state?.zones_rev ?? 0}|${state?.places_rev ?? 0}`;
+  const was = useRef(key);
   useEffect(() => {
-    if (was.current !== live) reload();
-    was.current = live;
-  }, [live, reload]);
+    if (was.current !== key) reload();
+    was.current = key;
+  }, [key, reload]);
 
   const save = useCallback(async (r: PatrolRoute) => {
     const saved = await api.savePatrolRoute(r);

@@ -39,7 +39,7 @@ NoteCode = Literal[
     "no_route", "estop_active",
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
-    "server_restart", "home_failed", "no_frame",
+    "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
 ]
 
 
@@ -221,6 +221,7 @@ class StateMsg(Model):
     pose: Pose | None
     map_id: str | None
     zones_rev: int
+    places_rev: int  # changes when the robot's saved places change (the page reloads them)
     autohome: AutoHome
     lights: Lights
     route: RouteProgress | None

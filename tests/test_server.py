@@ -195,3 +195,18 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
     finally:
         ck.patrol.abort("estop_active")
         robot.cancel()
+
+
+def test_what_keeps_a_scheduled_patrol_waiting(tmp_path):
+    ck, _ = make(tmp_path)
+    status = {"battery": 80, "power": "charging", "command": None, "manual": False, "shelf": None, "errors": []}
+    ck.robot.store.put("status", status)
+    ck.teleop.drove_at = time.time() - 120
+    assert ck.departure_blocker() is None
+    ck.teleop.drove_at = time.time() - 10
+    assert ck.departure_blocker() == ("someone_driving", False)
+    ck.teleop.drove_at = time.time() - 120
+    ck.robot.store.put("status", {**status, "battery": 25})
+    assert ck.departure_blocker() == ("battery_low", True)  # waits for charging
+    ck.robot.store.put("status", {**status, "shelf": "S01"})
+    assert ck.departure_blocker() == ("carrying_shelf", False)

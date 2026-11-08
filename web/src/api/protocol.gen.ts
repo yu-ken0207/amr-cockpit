@@ -146,6 +146,7 @@ export interface StateMsg {
   pose: [number, number, number] | null;
   map_id: string | null;
   zones_rev: number;
+  places_rev: number;
   autohome: AutoHome;
   lights: Lights;
   route: RouteProgress | null;
@@ -242,7 +243,11 @@ export interface Note {
     | "battery_low"
     | "server_restart"
     | "home_failed"
-    | "no_frame";
+    | "no_frame"
+    | "trial_needed"
+    | "someone_driving"
+    | "server_down"
+    | "wrong_map";
   params: {
     [k: string]: number | string;
   };

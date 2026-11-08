@@ -213,6 +213,7 @@ export const ja: Messages = {
   "patrol.status.stale": "試走後に変更あり、再試走が必要",
   "patrol.status.ready": "試走済み",
   "patrol.status.scheduled": "スケジュール有効",
+  "patrol.next": "次回 {when}",
   "patrol.tip": "地図をクリックで地点を追加・地点をドラッグで移動・矢印をドラッグで向きを変更・ホイールで拡大縮小",
   "patrol.legend.route": "計画した経路(進入禁止エリアを避ける)",
   "patrol.legend.home": "最後に充電ドックへ",
@@ -311,4 +312,8 @@ export const jaNotes: Record<NoteCode, string> = {
   server_restart: "巡回中にサーバーが再起動しました",
   home_failed: "充電ドックに戻れませんでした",
   no_frame: "カメラの映像がありません",
+  trial_needed: "試走後にルート・進入禁止エリア・場所が変わりました。再試走するとスケジュールを戻せます",
+  someone_driving: "誰かが運転していました",
+  server_down: "サーバーが動いていませんでした",
+  wrong_map: "ロボットが別の地図を使っています",
 };

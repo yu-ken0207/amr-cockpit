@@ -213,6 +213,7 @@ export const en = {
   "patrol.status.stale": "Changed since the trial run",
   "patrol.status.ready": "Trial run passed",
   "patrol.status.scheduled": "On schedule",
+  "patrol.next": "next {when}",
   "patrol.tip": "Click the map to add a stop · drag a stop to move it · drag its arrow to turn it · scroll to zoom",
   "patrol.legend.route": "Planned route (around keep-out zones)",
   "patrol.legend.home": "Back to the dock",
@@ -314,4 +315,8 @@ export const enNotes: Record<NoteCode, string> = {
   server_restart: "The server restarted during the run",
   home_failed: "Could not get back to the dock",
   no_frame: "No picture from the camera",
+  trial_needed: "Changed since its trial run: run a new trial before the schedule goes back on",
+  someone_driving: "Someone was driving",
+  server_down: "The server was not running",
+  wrong_map: "The robot is on another map",
 };

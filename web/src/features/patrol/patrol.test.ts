@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolRoute } from "../../api/protocol";
-import { dirKey, routeStatus } from "./logic";
+import { dirKey, nextRun, routeStatus } from "./logic";
 
 const route = (over: Partial<PatrolRoute>): PatrolRoute => ({
   id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false,
@@ -22,5 +22,22 @@ describe("patrol routes", () => {
     expect(routeStatus(route({ validated: true })).key).toBe("patrol.status.ready");
     expect(routeStatus(route({ validated: true, schedule: { enabled: true, times: ["22:00"], days: [0], skip: [] } })).key)
       .toBe("patrol.status.scheduled");
+  });
+});
+
+describe("next scheduled run", () => {
+  const sched = (over: Partial<PatrolRoute["schedule"]>) =>
+    route({ validated: true, schedule: { enabled: true, times: ["09:30", "22:00"], days: [0, 1, 2, 3, 4], skip: [], ...over } });
+  it("is the next time on a day it runs", () => {
+    const fri = new Date(2026, 10, 13, 10, 0); // Friday 10:00
+    expect(nextRun(sched({}), fri)).toEqual(new Date(2026, 10, 13, 22, 0));
+    const friNight = new Date(2026, 10, 13, 23, 0);
+    expect(nextRun(sched({}), friNight)).toEqual(new Date(2026, 10, 16, 9, 30)); // over the weekend to Monday
+  });
+  it("skips listed dates and needs the schedule on and a valid trial", () => {
+    const fri = new Date(2026, 10, 13, 23, 0);
+    expect(nextRun(sched({ skip: ["2026-11-16"] }), fri)).toEqual(new Date(2026, 10, 17, 9, 30));
+    expect(nextRun(sched({ enabled: false }), fri)).toBeNull();
+    expect(nextRun(route({ validated: false, schedule: { enabled: true, times: ["09:30"], days: [0], skip: [] } }), fri)).toBeNull();
   });
 });

@@ -91,8 +91,9 @@ class PatrolStore:
         p.unlink()
         return True
 
-    def new_run_id(self) -> str:
-        base = time.strftime("%Y%m%d-%H%M%S")
+    def new_run_id(self, at: float | None = None) -> str:
+        """Named after when it ran (or was due), so names sort by time."""
+        base = time.strftime("%Y%m%d-%H%M%S", time.localtime(at))
         rid, n = base, 1
         while (self.runs_dir / rid).exists():
             n += 1

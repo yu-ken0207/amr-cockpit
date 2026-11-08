@@ -852,7 +852,11 @@
             "battery_low",
             "server_restart",
             "home_failed",
-            "no_frame"
+            "no_frame",
+            "trial_needed",
+            "someone_driving",
+            "server_down",
+            "wrong_map"
           ],
           "title": "Code",
           "type": "string"
@@ -2188,6 +2192,10 @@
           "title": "Zones Rev",
           "type": "integer"
         },
+        "places_rev": {
+          "title": "Places Rev",
+          "type": "integer"
+        },
         "autohome": {
           "$ref": "#/$defs/AutoHome"
         },
@@ -2250,6 +2258,7 @@
         "pose",
         "map_id",
         "zones_rev",
+        "places_rev",
         "autohome",
         "lights",
         "route",

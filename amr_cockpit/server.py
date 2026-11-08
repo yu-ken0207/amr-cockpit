@@ -27,6 +27,7 @@ from .config import Config
 from .patrol import PatrolRunner, PatrolStore, geometry
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
+from .scheduler import BATTERY_MIN, QUIET_S, Scheduler
 from .teleop import Teleop
 from .zones import ZoneStore
 
@@ -62,6 +63,10 @@ class Cockpit:
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features))
+        self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
+                                   self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
+        self.places_version: str | None = None
+        self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.patrol.live is not None,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
@@ -72,6 +77,8 @@ class Cockpit:
         self.autohome.start()
         if "map" in self.robot.features:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
+        if {"map", "navigation"} <= set(self.robot.features):
+            self.scheduler.start()
 
     # ---------- map and zones ----------
     @property
@@ -99,9 +106,22 @@ class Cockpit:
                 if self.map is None or self.robot.map_id() != self.map_id:
                     self.refresh_map()
                     _log(f"map loaded: {self.map_id}")
+                self._sync_places()
             except Exception as e:  # noqa: BLE001  robot offline: try again
                 _log(f"map refresh failed: {type(e).__name__}: {e}")
             time.sleep(5)
+
+    def _sync_places(self) -> None:
+        """Places saved on the robot (added, moved or removed there): reload them and tell the pages."""
+        if "navigation" not in self.robot.features:
+            return
+        version = self.robot.places_version()
+        if version is not None and version != self.places_version:
+            if self.places_version is not None:
+                self.places = self.robot.locations()
+                self.places_rev += 1
+                _log("the robot's saved places changed; reloaded")
+            self.places_version = version
 
     # ---------- descriptions ----------
     def robot_info(self) -> P.RobotInfo:
@@ -142,6 +162,7 @@ class Cockpit:
             pose=tuple(round(float(v), 3) for v in pose) if pose is not None else None,
             map_id=self.map_id,
             zones_rev=self.zone_store.rev,
+            places_rev=self.places_rev,
             autohome=self.autohome.state,
             lights=self.lights,
             route=self.route.progress,
@@ -236,6 +257,27 @@ class Cockpit:
         stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
                  for s in route.stops]
         return self.patrol.start(self.route_view(route.model_copy(update={"stops": stops})), trigger)
+
+    def _schedulable(self) -> list[P.PatrolRoute]:
+        return [self.route_view(r) for r in self.patrol_store.routes() if r.map_id == self.map_id]
+
+    def departure_blocker(self) -> tuple[str, bool] | None:
+        """Why a scheduled patrol may not leave now: (note code, waits for charging) or None."""
+        t = self.teleop
+        _, status = self.robot.get("status")
+        if self.patrol.live is not None:
+            return "patrol_running", False
+        if t.estop is not None:
+            return "estop_active", False
+        if self.route.progress is not None or time.time() - t.drove_at < QUIET_S or t.sent != (0.0, 0.0):
+            return "someone_driving", False
+        if status and status["shelf"]:
+            return "carrying_shelf", False
+        if status and status["errors"]:
+            return "robot_error", False
+        if status and status["battery"] is not None and status["battery"] < BATTERY_MIN:
+            return "battery_low", True
+        return None
 
     def go_home(self) -> CommandResult:
         """Back to the dock around keep-out zones; the robot's own docking does the last bit."""

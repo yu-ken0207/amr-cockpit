@@ -221,6 +221,10 @@ class RobotAdapter(ABC):
     def map(self) -> MapData | None:
         return None
 
+    def places_version(self) -> str | None:
+        """Something that changes whenever the saved places change, for keeping in step; None if unknown."""
+        return None
+
     def locations(self) -> list[Place]:
         return []
 

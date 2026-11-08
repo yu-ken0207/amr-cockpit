@@ -270,6 +270,10 @@ class KachakaAdapter(RobotAdapter):
         return MapData(map_id=self.map_id() or m.name, png=m.data, occupancy=nearest.astype(np.uint8),
                        resolution=m.resolution, origin_x=m.origin.x, origin_y=m.origin.y)
 
+    def places_version(self) -> str | None:
+        # The digest call is the light one (no poses); its cursor moves whenever places are added, moved or removed.
+        return str(self.stub.GetLocationsDigest(pb2.GetRequest(), timeout=3).metadata.cursor)
+
     def locations(self) -> list[Place]:
         return [Place(id=l.id, name=l.name, x=l.pose.x, y=l.pose.y, theta=l.pose.theta)
                 for l in self.stub.GetLocations(pb2.GetRequest(), timeout=3).locations]

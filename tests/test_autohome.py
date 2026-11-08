@@ -30,6 +30,14 @@ def test_waits_while_someone_drives(fake):
     assert calls == [] and w.state.reason == "idle_wait"
 
 
+def test_waits_the_idle_time_after_a_restart(fake):
+    # 2026-11-08 on a real robot: the cockpit sent it home 6 s after a restart, without the idle wait.
+    r, _, calls = low_battery(fake)
+    w = AutoHomeWatch(r, teleop.Teleop(r), threshold=15, idle_sec=60)
+    w.check()
+    assert calls == [] and w.state.reason == "idle_wait"
+
+
 def test_not_during_an_emergency_stop(fake):
     r, t, calls = low_battery(fake)
     t.emergency_stop("viewer")

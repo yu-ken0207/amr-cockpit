@@ -59,7 +59,9 @@ class Teleop:
         self.owner: str | None = None
         self.keys = dict.fromkeys(KEYS, False)
         self.keys_at = 0.0
-        self.drove_at = 0.0  # last time a drive key was actually held
+        # Last time a drive key was actually held. Counted from startup: after a restart nobody knows when the
+        # robot was last driven, so whoever was driving still gets the full idle time before it goes home.
+        self.drove_at = time.time()
         self.max_v = min(DEFAULT_V, robot.max_linear)
         self.max_w = min(DEFAULT_W, robot.max_angular)
         self.cmd = (0.0, 0.0)  # after acceleration limits, before safety

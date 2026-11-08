@@ -8,8 +8,8 @@ Drive an autonomous mobile robot from your browser as if you were sitting in it:
 
 - **Windshield view.** Full-screen front camera with the predicted path of the robot's body drawn on the floor, distance marks at 0.3 / 0.6 / 1 m, and detected people boxed (red within 1 m). Keep-out zones are painted on the floor like road markings, and so is the planned route, like augmented-reality navigation. Click a spot on the floor to drop a pin there. Reversing swaps in the rear camera.
 - **Keyboard driving with safety limits.** W/A/S/D or arrow keys. The server predicts where the body will sweep in the next second, starting from how the robot is actually moving, and slows down or stops before it gets within 5 cm of anything. Let go, switch windows or lose the connection and the cockpit commands a stop within 0.3 s (a Kachaka stood still 0.5 to 0.9 s later in tests). Top speed and steering are adjustable.
-- **Map like car navigation.** The mini map follows the robot heading-up and zooms in while you drive. The full map zooms and pans. Drop a pin to get the shortest route with distance and arrival time. The robot drives there with its own navigation, which sees live obstacles; the cockpit adds corners only to steer it around keep-out zones, and stops the trip with a message if the robot cannot get through.
-- **Keep-out zones that hold.** Zones drawn in the cockpit are stored on the server. Manual driving treats their edges as walls, and if the robot's own navigation touches one it is stopped.
+- **Map like car navigation.** The mini map follows the robot heading-up and zooms in while you drive. The full map zooms and pans. Drop a pin or pick a place to get a route with distance and arrival time. The server plans it around walls and keep-out zones, and takes a wide way round rather than a gap beside a zone. The robot drives each leg with its own navigation, which sees live obstacles; the cockpit adds corners only where it has to be steered around a zone, and stops the trip with a message if the robot cannot get through. Going home, with the Home button or on low battery, takes the same kind of route, and the robot docks by itself at the end.
+- **Keep-out zones that hold.** Zones drawn in the cockpit are stored on the server. Manual driving treats their edges as walls. The robot's own navigation is cancelled when it is about to reach one: the cockpit looks one second ahead at the speed the robot is actually doing, because a robot cancelled on contact rolls on well inside. A robot stopped beside a zone may graze it while turning to leave.
 - **The rest of the dashboard.** Battery, lights, robot errors in the robot's own words, video delay and frame rate, low-battery return to the dock, evidence photos (all cameras plus position), talking through the robot's speaker, moving shelves, and a depth camera view, each shown only when the robot has it.
 - **Three languages.** English, 日本語, 繁體中文.
 - **Sign-in.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an access token.
@@ -39,6 +39,10 @@ Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D.
    ```
 
 The Kachaka API has no password. Anyone on the same network can drive the robot, so turn the API off in the app when you are not using it.
+
+### Start at boot
+
+Low-battery return home (and, later, scheduled patrols) only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.
 
 ## Keys
 
@@ -73,7 +77,7 @@ The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Kee
 - Collision checks use the 2D lidar only. Things below or above the lidar plane (cables, table edges) are not seen.
 - If the lidar cannot see behind the robot (Kachaka), reversing is capped at 0.1 m/s and avoids the walls on the map and what the lidar saw in the last 10 seconds. Anything new behind the robot shows only in the rear camera.
 - No manual driving while the robot is docked, runs its own command, reports an error, or carries a shelf (the safety box covers only the robot body).
-- Keep-out zones are enforced by the cockpit, not the robot. To have the robot's own planner avoid an area as well, set the same zone in the robot's software.
+- Keep-out zones are enforced by the cockpit, not the robot. To have the robot's own planner avoid an area as well, set the same zone in the robot's software. Shelf moves still follow the robot's own route; the cockpit stops them before they reach a zone.
 - This is a remote driving tool, not a safety-rated system. Keep someone responsible for the robot's surroundings.
 
 ## How it is built
@@ -82,8 +86,9 @@ The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Kee
 amr_cockpit/           Python server (FastAPI)
   adapters/            one module per robot type: base.py (the interface), kachaka.py, mock.py
   teleop.py, safety.py manual driving loop and collision checks
+  planner.py           routes on the map, around walls and keep-out zones
   route_runner.py      follows a planned route one leg at a time
-  zones.py             keep-out zones: storage, edges as obstacles, footprint checks
+  zones.py             keep-out zones: storage, edges as obstacles, how close the body is
   protocol.py          every message, versioned; the source of the JSON schema and TypeScript types
 web/                   React + TypeScript + Vite
   src/api/             WebSocket link, REST, generated protocol types

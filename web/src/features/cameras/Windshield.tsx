@@ -5,8 +5,7 @@ import { robotPose } from "../../state/poseSmoother";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { settled, springStep, type Spring } from "../../ui/spring";
-import { useMapState, useRouteSummary } from "../map/mapState";
-import type { Route } from "../map/planner";
+import { useMapState, useRouteSummary, type Route } from "../map/mapState";
 import { drawOverlay } from "./overlay";
 import {
   coverTransform, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, type Px,

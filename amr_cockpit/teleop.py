@@ -7,7 +7,8 @@ Rules:
 - No manual driving on the dock (use depart), while the robot runs its own command, while it reports
   an error, or while it carries a shelf (the safety box only covers the robot body).
 - With a rear blind spot, reversing only goes back along the straight path just driven (max 30 cm).
-- Keep-out zones count as obstacles. The robot's own navigation is cancelled if the body touches one.
+- Keep-out zones count as obstacles. The robot's own navigation is cancelled when the body is about to touch
+  one: the robot keeps rolling for a while after a cancel, so waiting for contact stops it well inside.
 - Retrace (back onto the dock along the way out) is cancelled by any drive key.
 """
 from __future__ import annotations
@@ -35,6 +36,12 @@ DEFAULT_V, DEFAULT_W = 0.2, 0.4
 BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
 ZONE_ALERT_SEC = 8.0
+# How far ahead the navigation watchdog looks, at the speed the robot is actually doing. On 2026-11-08 a Kachaka
+# going home at 0.40 m/s was cancelled the moment its body touched a zone and stopped 38 cm inside it.
+NAV_LOOKAHEAD_S, NAV_STEP_S = 1.0, 0.1
+# A command that starts with the body this close to a zone (typically: the watchdog stopped it there) may swing a
+# corner up to NAV_SWING_M deeper than it started while turning to leave; without this it could never drive away.
+NAV_NEXT_TO_M, NAV_SWING_M = 0.05, 0.10
 KEYS = ("up", "down", "left", "right")
 
 
@@ -51,9 +58,11 @@ def _ramp(target: float, current: float, step: float) -> float:
 
 class Teleop:
     def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: [],
-                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2))):
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)),
+                 nav_goal: Callable[[], tuple[float, float] | None] = lambda: None):
         self.robot = robot
         self.zones = zones
+        self.nav_goal = nav_goal  # where the robot's current command ends, when the cockpit knows
         self.walls = walls  # occupied map cells (map frame), for what the lidar cannot see
         self.body = robot.body
         self.rear_blind = bool(robot.lidar and robot.lidar.rear_blind)
@@ -81,6 +90,7 @@ class Teleop:
         self.retrace_ready, self.retrace_reason = False, None
         self.nav_cmd = None
         self.nav_exempt: set[str] = set()  # zones the robot was inside when its command started
+        self.nav_next_to: dict[str, float] = {}  # zones the body was touching when it started, and how deep
         self.zone_alert, self.zone_alert_at = None, 0.0
         self.estop: dict | None = None  # {"by": client id, "since": unix time}
         self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
@@ -230,7 +240,8 @@ class Teleop:
                 self.last_scan_t = scan_t
         dock = self._update_dock(odom, status)
         zones = self.zones() if pose is not None else []
-        self._watch_navigation(status, pose, zones, now)
+        motion = (odom["v"], odom["w"]) if odom and now - odom_t < 0.5 else None
+        self._watch_navigation(status, pose, zones, now, motion)
         with self.lock:
             owner = self.owner
             keys = self.keys if now - self.keys_at < KEY_TIMEOUT else dict.fromkeys(KEYS, False)
@@ -316,15 +327,52 @@ class Teleop:
             self.cmd = self.sent = (0.0, 0.0)
             self.scale, self.note = 1.0, Note(code="estop_active")
 
-    def _watch_navigation(self, status, pose, zones: list[Zone], now: float) -> None:
-        """Cancel the robot's own command when its body touches a keep-out zone."""
+    def _ahead(self, pose, motion: tuple[float, float] | None) -> list:
+        """The pose now and where the robot will be within NAV_LOOKAHEAD_S at its current speed and turn rate.
+        The look-ahead stops where the current command ends, so a route corner next to a zone (the robot slows
+        down and turns there) is not taken for driving into it."""
+        poses = [tuple(pose)]
+        if motion is None:
+            return poses
+        v, w = motion
+        goal = self.nav_goal()
+        limit = math.inf if goal is None else math.hypot(goal[0] - pose[0], goal[1] - pose[1])
+        x, y, th = pose
+        travelled = 0.0
+        for _ in range(round(NAV_LOOKAHEAD_S / NAV_STEP_S)):
+            travelled += abs(v) * NAV_STEP_S
+            if travelled > limit:
+                break
+            x, y, th = safety.advance(x, y, th, v, w, NAV_STEP_S)
+            poses.append((x, y, th))
+        return poses
+
+    def _breaches(self, pose, zones: list[Zone], motion: tuple[float, float] | None) -> set[str]:
+        """Zones the body is about to enter (or swing deeper than NAV_SWING_M into, when it started next to one)."""
+        poses = self._ahead(pose, motion)
+        out = set()
+        for z in zones:
+            if z.id in self.nav_exempt:
+                continue
+            if z.id in self.nav_next_to and zone_ops.clearance(z, pose, self.body) > NAV_NEXT_TO_M:
+                del self.nav_next_to[z.id]  # clear of it now: strict again
+            allowed = min(self.nav_next_to[z.id], 0.0) - NAV_SWING_M if z.id in self.nav_next_to else 0.0
+            if any(zone_ops.clearance(z, p, self.body) <= allowed for p in poses):
+                out.add(z.id)
+        return out
+
+    def _watch_navigation(self, status, pose, zones: list[Zone], now: float,
+                          motion: tuple[float, float] | None = None) -> None:
+        """Cancel the robot's own command before its body reaches a keep-out zone."""
         cmd = status["command"] if status else None
         if cmd != self.nav_cmd:
             self.nav_cmd = cmd
-            # Only a zone the robot is really inside may be crossed (to get out); merely touching one is not enough.
+            # A zone the robot is really inside may be crossed (to get out); one it is touching may be grazed.
             self.nav_exempt = zone_ops.containing(zones, pose[0], pose[1]) if cmd and pose is not None else set()
+            start = {z.id: zone_ops.clearance(z, pose, self.body) for z in zones} if cmd and pose is not None else {}
+            self.nav_next_to = {k: c for k, c in start.items() if k not in self.nav_exempt and c <= NAV_NEXT_TO_M}
         if cmd and pose is not None and zones:
-            hits = zone_ops.footprint_hits(zones, pose, self.body) - self.nav_exempt
+            hits = self._breaches(pose, zones, motion)
             if hits:
                 self.nav_exempt |= hits
                 try:
@@ -333,7 +381,7 @@ class Teleop:
                     _log(f"cancel after entering a keep-out zone failed: {type(e).__name__}")
                 with self.lock:
                     self.zone_alert, self.zone_alert_at = Note(code="nav_zone_stop"), now
-                _log(f"robot command {cmd} entered keep-out zone {sorted(hits)}; cancelled")
+                _log(f"robot command {cmd} about to enter keep-out zone {sorted(hits)}; cancelled")
         if self.zone_alert is not None and now - self.zone_alert_at > ZONE_ALERT_SEC:
             with self.lock:
                 self.zone_alert = None

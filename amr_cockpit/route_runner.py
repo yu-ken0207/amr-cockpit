@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 import threading
 import time
+from dataclasses import dataclass
+from typing import Literal
 
 from . import zones as zone_ops
 from .adapters.base import CommandResult, RobotAdapter
@@ -22,6 +24,14 @@ START_WAIT_S = 5.0  # the robot must start a leg within this time
 ERROR_GRACE_S = 3.0  # a robot error lasting this long during a leg ends the route
 STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this long ends the route
 ALERT_SEC = 8.0
+
+
+@dataclass(frozen=True)
+class Finish:
+    """How the last leg ends: stopping at a point, the robot's own drive to a saved place, or docking."""
+    kind: Literal["point", "place", "home"]
+    yaw: float | None = None  # point only; None faces the way it came
+    place: str | None = None  # place only
 
 
 def _log(msg: str) -> None:
@@ -86,6 +96,7 @@ class RouteRunner:
         self.zones = zones  # callable returning the current zones
         self.lock = threading.Lock()
         self.progress: RouteProgress | None = None
+        self.leg_target: tuple[float, float] | None = None  # where the current leg ends, while following
         self.run_id = 0
         self._alert: tuple[Note, float] | None = None
 
@@ -95,12 +106,11 @@ class RouteRunner:
         a = self._alert
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
-    def start(self, points: list[tuple[float, float]], final_yaw: float | None, final_location: str | None,
-              name: str) -> CommandResult:
+    def start(self, points: list[tuple[float, float]], finish: Finish, name: str) -> CommandResult:
         self._alert = None
         zones: list[Zone] = self.zones()
         body = self.robot.body
-        steps = legs(points, final_yaw, zones, max(abs(body.y0), abs(body.y1)) + ROOM_M)
+        steps = legs(points, finish.yaw, zones, max(abs(body.y0), abs(body.y1)) + ROOM_M)
         if not steps:
             return CommandResult(ok=True)
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
@@ -109,28 +119,36 @@ class RouteRunner:
             self.run_id += 1
             run = self.run_id
             gx, gy, _ = steps[-1]
-            self.progress = RouteProgress(name=name, leg=1, legs=len(steps), goal=(gx, gy), corners=[(x, y) for x, y, _ in steps])
-        threading.Thread(target=self._run, args=(run, steps, final_location), daemon=True, name="route").start()
+            self.progress = RouteProgress(name=name, kind=finish.kind, leg=1, legs=len(steps), goal=(gx, gy),
+                                          corners=[(x, y) for x, y, _ in steps])
+        threading.Thread(target=self._run, args=(run, steps, finish), daemon=True, name="route").start()
         return CommandResult(ok=True)
 
     def cancel(self) -> None:
         with self.lock:
             self.run_id += 1
             self.progress = None
+            self.leg_target = None
 
     def _current(self, run: int) -> bool:
         with self.lock:
             return run == self.run_id
 
-    def _run(self, run: int, steps, final_location: str | None) -> None:
+    def _run(self, run: int, steps, finish: Finish) -> None:
         for i, (x, y, yaw) in enumerate(steps):
             if not self._current(run):
                 return
             with self.lock:
                 if self.progress:
                     self.progress = self.progress.model_copy(update={"leg": i + 1})
+                self.leg_target = (x, y)
             last = i == len(steps) - 1
-            result = self.robot.move_to_location(final_location) if last and final_location else self.robot.move_to_pose(x, y, yaw)
+            if last and finish.kind == "home":
+                result = self.robot.return_home()
+            elif last and finish.kind == "place":
+                result = self.robot.move_to_location(finish.place)
+            else:
+                result = self.robot.move_to_pose(x, y, yaw)
             if not result.ok:
                 _log(f"route leg {i + 1}/{len(steps)} refused: code={result.code} {result.detail}")
                 self._stopped(run, i + 1, len(steps))
@@ -151,6 +169,7 @@ class RouteRunner:
         with self.lock:
             if run == self.run_id:
                 self.progress = None
+                self.leg_target = None
 
     def _stopped(self, run: int, leg: int, total: int, why: Note | None = None) -> None:
         if self._current(run):  # not when the user cancelled

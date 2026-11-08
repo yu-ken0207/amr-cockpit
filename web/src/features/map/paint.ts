@@ -1,6 +1,6 @@
 import type { Location, MapInfo, Pose, Shelf, Vec2, Zone } from "../../api/protocol";
 import type { MapView } from "./mapView";
-import type { Route } from "./planner";
+import type { Route } from "./mapState";
 
 export interface MapLayers {
   map: MapInfo;

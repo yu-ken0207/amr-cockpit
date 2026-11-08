@@ -120,7 +120,6 @@ export const en = {
   "cmd.retrace": "Backing onto the dock",
   "cmd.goto": "Navigation",
   "cmd.goto_pose": "Going to the pin",
-  "cmd.goto_route": "Following the route",
   "cmd.speak": "Talk",
   "cmd.photo": "Photo",
   "cmd.move_shelf": "Moving the shelf",
@@ -198,4 +197,5 @@ export const enNotes: Record<NoteCode, string> = {
   route_failed: "The robot refused leg {leg} of {legs}, so it stopped there",
   route_blocked: "The robot could not get through on leg {leg} of {legs} (error {codes}), so the route stopped",
   route_stuck: "The robot got no closer for 30 s on leg {leg} of {legs}, so the route stopped",
+  no_route: "No way there that keeps clear of walls and keep-out zones",
 };

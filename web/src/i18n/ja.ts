@@ -120,7 +120,6 @@ export const ja: Messages = {
   "cmd.retrace": "来た道を戻る",
   "cmd.goto": "自動走行",
   "cmd.goto_pose": "ピンへの移動",
-  "cmd.goto_route": "経路の走行",
   "cmd.speak": "発話",
   "cmd.photo": "記録写真",
   "cmd.move_shelf": "家具の運搬",
@@ -195,4 +194,5 @@ export const jaNotes: Record<NoteCode, string> = {
   route_failed: "経路の {legs} 区間中 {leg} 区間目をロボットが受け付けなかったため止まりました",
   route_blocked: "経路の {legs} 区間中 {leg} 区間目でロボットが通れなかったため止まりました(エラー {codes})",
   route_stuck: "経路の {legs} 区間中 {leg} 区間目でロボットが 30 秒間近づけなかったため止まりました",
+  no_route: "壁にも進入禁止エリアにも入らずに行ける経路がありません",
 };

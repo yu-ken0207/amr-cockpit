@@ -313,6 +313,53 @@ def test_navigation_cancelled_when_touching_a_zone(fake):
     assert r.cancelled == 1  # only once
 
 
+def test_navigation_cancelled_before_the_body_reaches_a_zone(fake):
+    # 2026-11-08: cancelled on contact at 0.40 m/s, a Kachaka going home stopped 38 cm inside the zone.
+    r = fake(command="return_home_command", pose=(-0.2, 0.0, 0.0))  # nose 36 cm from the zone
+    r.data["odom"]["v"] = 0.1
+    t = teleop.Teleop(r, zones=lambda: [ZONE])
+    t._tick()
+    assert r.cancelled == 0  # slow: a second of driving does not reach it
+    r.data["odom"]["v"] = 0.4
+    t._tick()
+    assert r.cancelled == 1 and t.state().zone_alert.code == "nav_zone_stop"
+
+
+def test_look_ahead_stops_where_the_command_ends(fake):
+    # A route corner 25 cm ahead with the zone beyond it: the robot stops and turns there, no reason to cancel.
+    r = fake(command="move_to_pose_command", pose=(-0.2, 0.0, 0.0))
+    r.data["odom"]["v"] = 0.4
+    t = teleop.Teleop(r, zones=lambda: [ZONE], nav_goal=lambda: (0.05, 0.0))
+    t._tick()
+    assert r.cancelled == 0
+
+
+def test_can_drive_away_after_being_stopped_next_to_a_zone(fake):
+    # 2026-11-08: stopped 1 cm from a zone, every later command was cancelled at once: turning to leave swings a
+    # corner over the edge. Grazing is allowed now; driving in is not.
+    r = fake(command=None, pose=(0.153, 0.0, 0.0))  # nose 1 cm from the zone
+    t = teleop.Teleop(r, zones=lambda: [ZONE])
+    t._tick()
+    r.data["status"]["command"] = "move_to_pose_command"
+    r.data["odom"].update(v=0.0, w=1.0)  # turning on the spot: a front corner swings about 2 cm in
+    t._tick()
+    assert r.cancelled == 0
+    r.data["odom"].update(v=0.4, w=0.0)  # straight in
+    t._tick()
+    assert r.cancelled == 1
+
+
+def test_a_corner_already_over_the_edge_may_swing_while_turning_away(fake):
+    # The second command after such a stop started with the nose 10 cm over the edge and was cancelled at once.
+    r = fake(command=None, pose=(0.25, 0.0, 0.0))  # nose 8.7 cm into the zone
+    t = teleop.Teleop(r, zones=lambda: [ZONE])
+    t._tick()
+    r.data["status"]["command"] = "move_to_pose_command"
+    r.data["odom"].update(v=0.0, w=1.0)
+    t._tick()
+    assert r.cancelled == 0
+
+
 def test_navigation_out_of_a_zone_is_allowed(fake):
     r = fake(command="move_to_pose_command", pose=(0.7, 0.0, 0.0))
     t = teleop.Teleop(r, zones=lambda: [ZONE])

@@ -1,12 +1,13 @@
 """Route following: corners become legs, and the simulated robot drives them."""
 import math
+import threading
 import time
 
 from amr_cockpit import route_runner
 from amr_cockpit.adapters.base import CommandResult
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.protocol import Zone
-from amr_cockpit.route_runner import RouteRunner, legs
+from amr_cockpit.route_runner import Finish, RouteRunner, legs
 
 ZONE = Zone(id="z", x1=0.5, y1=0.5, x2=1.5, y2=1.5)
 
@@ -44,7 +45,7 @@ def test_gives_up_when_the_robot_keeps_reporting_an_error(fake, monkeypatch):
     monkeypatch.setattr(route_runner, "ERROR_GRACE_S", 0.3)
     r = _stuck_robot(fake, errors=[22002])
     runner = RouteRunner(r, lambda: [])
-    assert runner.start([(0, 0), (2, 0)], None, None, "pin").ok
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
     _wait(runner)
     assert runner.alert.code == "route_blocked" and runner.alert.params["codes"] == "22002"
     assert runner.alert.params["leg"] == 1 and r.cancelled == 1
@@ -54,14 +55,14 @@ def test_gives_up_when_the_robot_gets_no_closer(fake, monkeypatch):
     monkeypatch.setattr(route_runner, "STUCK_S", 0.4)
     r = _stuck_robot(fake)
     runner = RouteRunner(r, lambda: [])
-    assert runner.start([(0, 0), (2, 0)], None, None, "pin").ok
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
     _wait(runner)
     assert runner.alert.code == "route_stuck" and r.cancelled == 1
 
 
 def test_goal_in_a_zone_is_refused():
     runner = RouteRunner(MockAdapter(), lambda: [Zone(id="z", x1=4, y1=4, x2=5, y2=5)])
-    assert runner.start([(1, 1), (4.5, 4.5)], None, None, "pin").detail == "goal_in_zone"
+    assert runner.start([(1, 1), (4.5, 4.5)], Finish(kind="point"), "pin").detail == "goal_in_zone"
     assert runner.progress is None
 
 
@@ -77,7 +78,7 @@ def test_drives_a_route_with_the_simulated_robot():
         # a zone on the straight line keeps the corner, so the robot drives two legs
         zone = Zone(id="z", x1=x + 0.4, y1=y + 0.6, x2=x + 0.6, y2=y + 0.9)
         runner = RouteRunner(robot, lambda: [zone])
-        assert runner.start([(x, y), (x + 1.0, y), (x + 1.0, y + 1.5)], None, None, "test").ok
+        assert runner.start([(x, y), (x + 1.0, y), (x + 1.0, y + 1.5)], Finish(kind="point"), "test").ok
         assert runner.progress.legs == 2
         deadline = time.time() + 40
         while runner.progress is not None and time.time() < deadline:
@@ -96,7 +97,7 @@ def test_cancel_stops_following():
         time.sleep(5)
         x, y, _ = robot.pose
         runner = RouteRunner(robot, lambda: [])
-        runner.start([(x, y), (x + 2.0, y), (x + 2.0, y + 2.0)], None, None, "test")
+        runner.start([(x, y), (x + 2.0, y), (x + 2.0, y + 2.0)], Finish(kind="point"), "test")
         time.sleep(1.0)
         runner.cancel()
         robot.cancel()
@@ -105,3 +106,42 @@ def test_cancel_stops_following():
         assert robot.goal is None
     finally:
         robot.cancel()
+
+
+def _recording_robot(fake, goal=(2, 2)):
+    """Every command runs for 0.3 s and ends where it was sent (docking and places at `goal`)."""
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.calls = []
+
+    def arrive(call, x, y):
+        r.calls.append(call)
+        r.data["status"]["command"] = call[0]
+        r.data["pose"] = (x, y, 0.0)
+        threading.Timer(0.3, lambda: r.data["status"].update(command=None)).start()
+        return CommandResult(ok=True)
+    r.move_to_pose = lambda x, y, yaw: arrive(("pose", round(x, 2), round(y, 2)), x, y)
+    r.move_to_location = lambda place: arrive(("place", place), *goal)
+    r.return_home = lambda: arrive(("home",), *goal)
+    return r
+
+
+def test_the_last_leg_is_the_robots_own_docking_or_drive_to_a_place(fake):
+    # Going home: legs around the zone with "go to pose", then the robot's own docking for the last bit.
+    for finish, last in ((Finish(kind="home"), ("home",)), (Finish(kind="place", place="printer"), ("place", "printer"))):
+        r = _recording_robot(fake)
+        runner = RouteRunner(r, lambda: [ZONE])
+        assert runner.start([(0, 0), (0, 2), (2, 2)], finish, "x").ok
+        assert runner.progress.kind == finish.kind
+        _wait(runner)
+        assert r.calls == [("pose", 0, 2), last]
+
+
+def test_tells_the_watchdog_where_each_leg_ends(fake):
+    r = _recording_robot(fake)
+    seen = []
+    move = r.move_to_pose
+    r.move_to_pose = lambda x, y, yaw: seen.append(runner.leg_target) or move(x, y, yaw)
+    runner = RouteRunner(r, lambda: [ZONE])
+    runner.start([(0, 0), (0, 2), (2, 2)], Finish(kind="point"), "x")
+    _wait(runner)
+    assert seen == [(0, 2), (2, 2)] and runner.leg_target is None

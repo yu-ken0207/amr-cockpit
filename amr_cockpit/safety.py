@@ -102,7 +102,7 @@ def penetration(pts: np.ndarray, body: Body, margin: float = MARGIN) -> np.ndarr
     ])
 
 
-def _advance(x: float, y: float, th: float, v: float, w: float, dt: float) -> tuple[float, float, float]:
+def advance(x: float, y: float, th: float, v: float, w: float, dt: float) -> tuple[float, float, float]:
     """Pose after driving at (v, w) for dt along an exact arc."""
     if abs(w) > 1e-6:
         return x + v / w * (math.sin(th + w * dt) - math.sin(th)), y - v / w * (math.cos(th + w * dt) - math.cos(th)), th + w * dt
@@ -117,7 +117,7 @@ def _collides(v: float, w: float, pts: np.ndarray, body: Body, start_pen: np.nda
     x = y = th = 0.0
     for (pv, pw), duration in phases:
         for _ in range(round(duration / DT)):
-            x, y, th = _advance(x, y, th, pv, pw, DT)
+            x, y, th = advance(x, y, th, pv, pw, DT)
             if np.any(penetration(to_robot(pts, x, y, th), body) > allowed):
                 return True
     return False

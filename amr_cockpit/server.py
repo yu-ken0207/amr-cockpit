@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import asyncio
-import typing
 import base64
+import math
+import typing
 import gzip
 import threading
 import time
@@ -23,12 +24,14 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
-from .route_runner import RouteRunner
+from .planner import Planner
+from .route_runner import Finish, RouteRunner
 from .teleop import Teleop
 from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
-MOTION = {"depart", "home", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"}
+MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf"}
+DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
 
 
@@ -46,9 +49,12 @@ class Cockpit:
         self.map: MapData | None = None
         self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
         self.map_lock = threading.Lock()
-        self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls)
         self.route = RouteRunner(robot, self.current_zones)
-        self.autohome = AutoHomeWatch(robot, self.teleop, cfg.autohome_battery, cfg.autohome_idle_sec)
+        self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls,
+                             nav_goal=lambda: self.route.leg_target)
+        self.planner = Planner(max(abs(robot.body.y0), abs(robot.body.y1)))
+        self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home, busy=lambda: self.route.progress is not None,
+                                      threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
         self.lights = P.Lights()
         self.places: list = []
 
@@ -76,6 +82,7 @@ class Cockpit:
             walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
         with self.map_lock:
             self.map, self.walls = m, walls
+        self.planner.set_map(m)
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
 
     def _watch_map(self) -> None:
@@ -133,6 +140,47 @@ class Cockpit:
             route_alert=self.route.alert,
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
         )
+
+    # ---------- routes ----------
+    def plan(self, x: float, y: float, reach: bool):
+        """Route from where the robot is now, around walls and keep-out zones; None if there is none."""
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return None
+        return self.planner.plan((pose[0], pose[1]), (x, y), self.current_zones(), reach)
+
+    def _place(self, place_id: str):
+        place = next((p for p in self.places if p.id == place_id), None)
+        if place is None and "navigation" in self.robot.features:
+            self.places = self.robot.locations()  # added on the robot since the map was loaded
+            place = next((p for p in self.places if p.id == place_id), None)
+        return place
+
+    def go(self, x: float, y: float, finish: Finish, name: str) -> CommandResult:
+        """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
+        avoided. Without a map there is nothing to plan on and the robot's own command goes straight there."""
+        if self.map is None:
+            if finish.kind == "home":
+                return self.robot.return_home()
+            if finish.kind == "place":
+                return self.robot.move_to_location(finish.place)
+            _, pose = self.robot.get("pose")
+            yaw = finish.yaw if finish.yaw is not None else (
+                math.atan2(y - pose[1], x - pose[0]) if pose is not None else 0.0)
+            return self.robot.move_to_pose(x, y, yaw)
+        if self._goal_in_zone(x, y):
+            return CommandResult(ok=False, detail="goal_in_zone")
+        route = self.plan(x, y, reach=finish.kind != "point")
+        if route is None:
+            return CommandResult(ok=False, detail="no_route")
+        return self.route.start(route.points, finish, name)
+
+    def go_home(self) -> CommandResult:
+        """Back to the dock around keep-out zones; the robot's own docking does the last bit."""
+        dock = self._place(DOCK) if self.map is not None else None
+        if dock is None:
+            return self.robot.return_home()
+        return self.go(dock.x, dock.y, Finish(kind="home"), "")
 
     # ---------- commands ----------
     def _fail(self, what: str, note: str | None = None, detail: str = "", code: int | None = None) -> P.ResultMsg:
@@ -212,31 +260,27 @@ class Cockpit:
             r.set_light(msg.which, msg.intensity)
             setattr(self.lights, msg.which, msg.intensity)
             return None
-        if kind == "goto":
-            place = next((p for p in self.places if p.id == msg.id), None)
-            if place and self._goal_in_zone(place.x, place.y):
-                return self._fail("goto", note="goal_in_zone")
-        if kind == "goto_pose" and self._goal_in_zone(msg.x, msg.y):
-            return self._fail("goto_pose", note="goal_in_zone")
-        if kind in ("depart", "home", "cancel", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"):
+        if kind in ("depart", "home", "cancel", "goto", "goto_pose", "move_shelf", "return_shelf"):
             self.route.cancel()
-        if kind in ("home", "goto", "goto_pose", "goto_route", "move_shelf", "return_shelf"):
+        if kind in ("home", "goto", "goto_pose", "move_shelf", "return_shelf"):
             t.hand_over(me)
-        if kind == "goto_route":
-            result = self.route.start(msg.points, msg.yaw, msg.location, msg.name)
-            if result.detail == "goal_in_zone":
-                return self._fail("goto_route", note="goal_in_zone")
-            return self._result("goto_route", result)
+        if kind in ("home", "goto", "goto_pose"):
+            if kind == "home":
+                result = self.go_home()
+            elif kind == "goto_pose":
+                result = self.go(msg.x, msg.y, Finish(kind="point", yaw=msg.yaw), msg.name)
+            else:
+                place = self._place(msg.id)
+                if place is None:
+                    return self._fail("goto", detail=f"unknown place {msg.id}")
+                result = self.go(place.x, place.y, Finish(kind="place", place=place.id), place.name)
+            if result.detail in ("goal_in_zone", "no_route"):
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if kind == "depart":
             result = t.depart(me)
-        elif kind == "home":
-            result = r.return_home()
         elif kind == "cancel":
             result = r.cancel()
-        elif kind == "goto":
-            result = r.move_to_location(msg.id)
-        elif kind == "goto_pose":
-            result = r.move_to_pose(msg.x, msg.y, msg.yaw)
         elif kind == "speak":
             result = r.speak(msg.text)
         elif kind == "move_shelf":
@@ -334,6 +378,15 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         places = await asyncio.to_thread(robot.locations)
         ck.places = places
         return [P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta) for p in places]
+
+    @app.post("/api/route")
+    async def route(body: P.RouteRequest):
+        if ck.map is None:
+            return JSONResponse({"detail": "no map"}, status_code=404)
+        plan = await asyncio.to_thread(ck.plan, body.x, body.y, body.reach)
+        if plan is None:
+            return JSONResponse({"detail": "no route"}, status_code=404)
+        return P.RoutePlan(points=[(round(x, 3), round(y, 3)) for x, y in plan.points], length=round(plan.length, 2))
 
     @app.get("/api/shelves")
     async def shelves() -> list[P.Shelf]:

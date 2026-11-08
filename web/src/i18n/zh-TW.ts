@@ -120,7 +120,6 @@ export const zhTW: Messages = {
   "cmd.retrace": "原路退回",
   "cmd.goto": "導航",
   "cmd.goto_pose": "前往大頭針",
-  "cmd.goto_route": "沿路線前往",
   "cmd.speak": "對講",
   "cmd.photo": "拍照",
   "cmd.move_shelf": "搬家具",
@@ -195,4 +194,5 @@ export const zhTWNotes: Record<NoteCode, string> = {
   route_failed: "路線第 {leg}/{legs} 段被機器人拒絕,已經停下",
   route_blocked: "路線第 {leg}/{legs} 段機器人過不去（錯誤 {codes}），已經停下",
   route_stuck: "路線第 {leg}/{legs} 段機器人 30 秒都沒有更接近，已經停下",
+  no_route: "找不到不碰牆、不穿過禁行區的路",
 };

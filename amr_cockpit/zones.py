@@ -2,7 +2,8 @@
 
 They are enforced by the cockpit itself, not by the robot:
 - manual driving treats zone edges as obstacles, so the body cannot cross into a zone;
-- the robot's own navigation is cancelled as soon as the body touches a zone.
+- the robot's own navigation is cancelled just before the body would reach a zone, and routes the cockpit
+  plans (going to a place, a point or home) go around zones in the first place.
 A zone the robot is already inside is ignored, so it can always drive out.
 """
 from __future__ import annotations
@@ -39,19 +40,23 @@ def boundary_points(zones: list[Zone], pose) -> np.ndarray:
     return pts[np.hypot(pts[:, 0], pts[:, 1]) < NEAR]
 
 
-def footprint_hits(zones: list[Zone], pose, body: Body) -> set[str]:
-    """Zones the robot body overlaps."""
+def clearance(z: Zone, pose, body: Body) -> float:
+    """Gap between the body and a zone (m); negative: how deep the body reaches into it."""
     outline = to_world(rect_perimeter(body.x0, body.x1, body.y0, body.y1, STEP), *pose)
-    hits = set()
-    for z in zones:
-        if np.any((outline[:, 0] >= z.x1) & (outline[:, 0] <= z.x2) & (outline[:, 1] >= z.y1) & (outline[:, 1] <= z.y2)):
-            hits.add(z.id)
-            continue
-        corners = to_robot(np.array([[z.x1, z.y1], [z.x1, z.y2], [z.x2, z.y1], [z.x2, z.y2]]), *pose)
-        if np.any((corners[:, 0] >= body.x0) & (corners[:, 0] <= body.x1)
-                  & (corners[:, 1] >= body.y0) & (corners[:, 1] <= body.y1)):
-            hits.add(z.id)
-    return hits
+    x, y = outline[:, 0], outline[:, 1]
+    dx = np.maximum(np.maximum(z.x1 - x, x - z.x2), 0.0)
+    dy = np.maximum(np.maximum(z.y1 - y, y - z.y2), 0.0)
+    gap = np.hypot(dx, dy)
+    depth = np.minimum.reduce([x - z.x1, z.x2 - x, y - z.y1, z.y2 - y])
+    c = float(np.where(gap > 0, gap, -depth).min())
+    # a zone corner poking into the body between outline samples
+    corners = to_robot(np.array([[z.x1, z.y1], [z.x1, z.y2], [z.x2, z.y1], [z.x2, z.y2]]), *pose)
+    cx, cy = corners[:, 0], corners[:, 1]
+    inside = (cx >= body.x0) & (cx <= body.x1) & (cy >= body.y0) & (cy <= body.y1)
+    if inside.any():
+        reach = np.minimum.reduce([cx - body.x0, body.x1 - cx, cy - body.y0, body.y1 - cy])[inside].max()
+        c = min(c, -float(reach))
+    return c
 
 
 class ZoneStore:

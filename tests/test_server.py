@@ -1,11 +1,13 @@
 """HTTP and WebSocket behaviour with the simulated robot (not started: no threads)."""
 import json
+import math
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from amr_cockpit import protocol as P
+from amr_cockpit import route_runner
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.server import Cockpit, create_app
@@ -65,6 +67,49 @@ def test_websocket_hello_state_and_goal_in_zone(tmp_path):
             if msg["t"] == "result":
                 break
         assert msg["what"] == "goto" and not msg["ok"] and msg["error"]["note"]["code"] == "goal_in_zone"
+
+
+def test_route_preview_goes_around_a_zone(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    ck.robot.store.put("pose", (1.0, 1.2, 0.0))
+    straight = P.RoutePlan.model_validate(c.post("/api/route", json={"x": 3.3, "y": 5.6, "reach": True}).json())
+    assert len(straight.points) == 2
+    ck.zone_store.save("mock-office", [P.Zone(id="z", x1=1.6, y1=2.6, x2=3.6, y2=3.2)])
+    around = P.RoutePlan.model_validate(c.post("/api/route", json={"x": 3.3, "y": 5.6, "reach": True}).json())
+    assert len(around.points) > 2 and around.length > straight.length
+    assert c.post("/api/route", json={"x": 2.0, "y": 2.9}).status_code == 404  # inside the zone
+
+
+def test_going_home_follows_a_route_around_zones(tmp_path):
+    # 2026-11-08: the robot's own "return home" drove straight into a zone drawn in the cockpit.
+    ck, _ = make(tmp_path)
+    ck.robot.store.put("pose", (3.0, 2.0, math.pi))
+    ck.zone_store.save("mock-office", [P.Zone(id="z", x1=1.7, y1=0.9, x2=2.3, y2=2.4)])
+    try:
+        assert ck.go_home().ok
+        progress = ck.route.progress
+        assert progress.kind == "home" and progress.legs >= 2
+        legs = [(3.0, 2.0), *progress.corners]
+        assert not any(route_runner._hits(a, b, ck.current_zones(), 0.12) for a, b in zip(legs, legs[1:]))
+    finally:
+        ck.route.cancel()
+
+
+def test_a_point_the_robot_cannot_reach_is_explained(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    ck.robot.store.put("pose", (1.0, 1.2, 0.0))
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_text()
+        ws.send_text(json.dumps({"t": "take"}))
+        ws.send_text(json.dumps({"t": "goto_pose", "x": 100.0, "y": 100.0}))
+        while True:
+            msg = json.loads(ws.receive_text())
+            if msg["t"] == "result":
+                break
+        assert msg["what"] == "goto_pose" and msg["error"]["note"]["code"] == "no_route"
+    assert ck.route.progress is None
 
 
 def test_cross_site_websocket_is_refused(tmp_path):

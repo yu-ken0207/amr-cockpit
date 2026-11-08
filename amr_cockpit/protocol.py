@@ -36,7 +36,7 @@ NoteCode = Literal[
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
     "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
-    "estop_active",
+    "no_route", "estop_active",
 ]
 
 
@@ -148,6 +148,7 @@ class Odom(Model):
 class RouteProgress(Model):
     """A route the cockpit is driving the robot along, one leg at a time."""
     name: str
+    kind: Literal["point", "place", "home"]  # how it ends: at a point, at a saved place, docked
     leg: int  # 1-based
     legs: int
     goal: Vec2
@@ -202,7 +203,7 @@ class StateMsg(Model):
 
 
 CommandKind = Literal[
-    "depart", "home", "cancel", "retrace", "goto", "goto_pose", "goto_route", "speak", "photo",
+    "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
 ]
 
@@ -303,20 +304,12 @@ class GotoMsg(Model):
 
 
 class GotoPoseMsg(Model):
+    """Drive to a point on the map. The server plans the route around walls and keep-out zones."""
     t: Literal["goto_pose"]
     x: float
     y: float
-    yaw: float
-
-
-class GotoRouteMsg(Model):
-    """Follow a planned route: points[0] is where the robot is now, the rest are corners to visit.
-    The last leg goes to `location` with the robot's own command when given, else to the last point."""
-    t: Literal["goto_route"]
-    points: list[Vec2] = Field(min_length=2, max_length=100)
-    yaw: float | None = None
-    location: str | None = Field(default=None, max_length=200)
-    name: str = Field(default="", max_length=200)
+    yaw: float | None = None  # heading at the end; None faces the way it came
+    name: str = Field(default="", max_length=200)  # shown while driving; empty lets the page pick a word
 
 
 class SpeakMsg(Model):
@@ -348,7 +341,7 @@ class LightsMsg(Model):
 
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
-    CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, GotoRouteMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
+    CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg,
 ], Field(discriminator="t")]
 
@@ -424,6 +417,18 @@ class VolumeInfo(Model):
     volume: int
 
 
+class RouteRequest(Model):
+    """Plan from where the robot is now, for a preview."""
+    x: float
+    y: float
+    reach: bool = False  # the robot's own command does the last bit (a saved place, the dock)
+
+
+class RoutePlan(Model):
+    points: list[Vec2]  # from the robot to the goal
+    length: float  # m
+
+
 class Protocol(Model):
     """Root used only to generate the schema; lists every message and REST body."""
     protocol_version: Literal[1]
@@ -439,6 +444,8 @@ class Protocol(Model):
     zones: ZonesDoc
     zones_update: ZonesUpdate
     volume: VolumeInfo
+    route_request: RouteRequest
+    route_plan: RoutePlan
 
 
 def json_schema() -> dict:

@@ -1,4 +1,4 @@
-import type { CameraInfo, Location, MapInfo, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc } from "./protocol";
+import type { CameraInfo, Location, MapInfo, RoutePlan, RouteRequest, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc } from "./protocol";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
   try {
@@ -24,4 +24,5 @@ export const api = {
   volume: () => request<VolumeInfo>("/api/volume"),
   zones: () => request<ZonesDoc>("/api/zones"),
   saveZones: (zones: Zone[]) => request<ZonesDoc>("/api/zones", json("PUT", { zones })),
+  route: (body: RouteRequest) => request<RoutePlan>("/api/route", json("POST", body)),
 };

@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import Callable
 
-from .adapters.base import RobotAdapter
+from .adapters.base import CommandResult, RobotAdapter
 from .protocol import AutoHome
 from .teleop import Teleop
 
 
 class AutoHomeWatch:
-    def __init__(self, robot: RobotAdapter, teleop: Teleop, threshold: int = 15, idle_sec: float = 60):
-        self.robot, self.teleop = robot, teleop
+    """`go_home` is the cockpit's way home (routed around keep-out zones); `busy` says a route is being driven."""
+
+    def __init__(self, robot: RobotAdapter, teleop: Teleop, go_home: Callable[[], CommandResult],
+                 busy: Callable[[], bool] = lambda: False, threshold: int = 15, idle_sec: float = 60):
+        self.robot, self.teleop, self.go_home, self.busy = robot, teleop, go_home, busy
         self.threshold, self.idle_sec = threshold, idle_sec
         self.enabled = {"battery", "docking"} <= set(robot.features) and threshold > 0
         self.state = AutoHome(state="idle" if self.enabled else "off", threshold=threshold)
@@ -38,7 +42,7 @@ class AutoHomeWatch:
             return
         if s["battery"] > self.threshold or self.state.state == "sent":
             return
-        if s["command"]:
+        if s["command"] or self.busy():
             self.state = AutoHome(state="waiting", reason="command_running", threshold=self.threshold)
             return
         quiet = time.time() - self.teleop.drove_at
@@ -50,7 +54,7 @@ class AutoHomeWatch:
             return  # someone stopped the robot on purpose
         try:
             self.teleop.hand_over()
-            ok = self.robot.return_home().ok
+            ok = self.go_home().ok
         except Exception:  # noqa: BLE001  network trouble: try again next round
             ok = False
         self.state = AutoHome(state="sent" if ok else "waiting", reason="sent" if ok else "failed", threshold=self.threshold)

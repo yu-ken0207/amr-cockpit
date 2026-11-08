@@ -23,7 +23,6 @@ export interface Protocol {
     | PhotoMsg
     | GotoMsg
     | GotoPoseMsg
-    | GotoRouteMsg
     | SpeakMsg
     | VolumeMsg
     | MoveShelfMsg
@@ -39,6 +38,8 @@ export interface Protocol {
   zones: ZonesDoc;
   zones_update: ZonesUpdate;
   volume: VolumeInfo;
+  route_request: RouteRequest;
+  route_plan: RoutePlan;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -226,6 +227,7 @@ export interface Note {
     | "route_failed"
     | "route_blocked"
     | "route_stuck"
+    | "no_route"
     | "estop_active";
   params: {
     [k: string]: number | string;
@@ -288,6 +290,7 @@ export interface Lights {
  */
 export interface RouteProgress {
   name: string;
+  kind: "point" | "place" | "home";
   leg: number;
   legs: number;
   /**
@@ -320,7 +323,6 @@ export interface ResultMsg {
     | "retrace"
     | "goto"
     | "goto_pose"
-    | "goto_route"
     | "speak"
     | "photo"
     | "move_shelf"
@@ -468,6 +470,8 @@ export interface GotoMsg {
   id: string;
 }
 /**
+ * Drive to a point on the map. The server plans the route around walls and keep-out zones.
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "GotoPoseMsg".
  */
@@ -475,24 +479,7 @@ export interface GotoPoseMsg {
   t: "goto_pose";
   x: number;
   y: number;
-  yaw: number;
-}
-/**
- * Follow a planned route: points[0] is where the robot is now, the rest are corners to visit.
- * The last leg goes to `location` with the robot's own command when given, else to the last point.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "GotoRouteMsg".
- */
-export interface GotoRouteMsg {
-  t: "goto_route";
-  /**
-   * @minItems 2
-   * @maxItems 100
-   */
-  points: [[number, number], [number, number], ...[number, number][]];
   yaw: number | null;
-  location: string | null;
   name: string;
 }
 /**
@@ -641,4 +628,23 @@ export interface ZonesUpdate {
  */
 export interface VolumeInfo {
   volume: number;
+}
+/**
+ * Plan from where the robot is now, for a preview.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RouteRequest".
+ */
+export interface RouteRequest {
+  x: number;
+  y: number;
+  reach: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RoutePlan".
+ */
+export interface RoutePlan {
+  points: [number, number][];
+  length: number;
 }

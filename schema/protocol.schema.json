@@ -484,6 +484,7 @@
     },
     "GotoPoseMsg": {
       "additionalProperties": false,
+      "description": "Drive to a point on the map. The server plans the route around walls and keep-out zones.",
       "properties": {
         "t": {
           "const": "goto_pose",
@@ -499,48 +500,6 @@
           "type": "number"
         },
         "yaw": {
-          "title": "Yaw",
-          "type": "number"
-        }
-      },
-      "required": [
-        "t",
-        "x",
-        "y",
-        "yaw"
-      ],
-      "title": "GotoPoseMsg",
-      "type": "object"
-    },
-    "GotoRouteMsg": {
-      "additionalProperties": false,
-      "description": "Follow a planned route: points[0] is where the robot is now, the rest are corners to visit.\nThe last leg goes to `location` with the robot's own command when given, else to the last point.",
-      "properties": {
-        "t": {
-          "const": "goto_route",
-          "title": "T",
-          "type": "string"
-        },
-        "points": {
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "maxItems": 100,
-          "minItems": 2,
-          "title": "Points",
-          "type": "array"
-        },
-        "yaw": {
           "anyOf": [
             {
               "type": "number"
@@ -552,19 +511,6 @@
           "default": null,
           "title": "Yaw"
         },
-        "location": {
-          "anyOf": [
-            {
-              "maxLength": 200,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Location"
-        },
         "name": {
           "default": "",
           "maxLength": 200,
@@ -574,12 +520,12 @@
       },
       "required": [
         "t",
-        "points",
+        "x",
+        "y",
         "yaw",
-        "location",
         "name"
       ],
-      "title": "GotoRouteMsg",
+      "title": "GotoPoseMsg",
       "type": "object"
     },
     "HelloMsg": {
@@ -896,6 +842,7 @@
             "route_failed",
             "route_blocked",
             "route_stuck",
+            "no_route",
             "estop_active"
           ],
           "title": "Code",
@@ -1019,7 +966,6 @@
             "retrace",
             "goto",
             "goto_pose",
-            "goto_route",
             "speak",
             "photo",
             "move_shelf",
@@ -1180,12 +1126,53 @@
       "title": "RobotInfo",
       "type": "object"
     },
+    "RoutePlan": {
+      "additionalProperties": false,
+      "properties": {
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "length": {
+          "title": "Length",
+          "type": "number"
+        }
+      },
+      "required": [
+        "points",
+        "length"
+      ],
+      "title": "RoutePlan",
+      "type": "object"
+    },
     "RouteProgress": {
       "additionalProperties": false,
       "description": "A route the cockpit is driving the robot along, one leg at a time.",
       "properties": {
         "name": {
           "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "point",
+            "place",
+            "home"
+          ],
+          "title": "Kind",
           "type": "string"
         },
         "leg": {
@@ -1230,12 +1217,39 @@
       },
       "required": [
         "name",
+        "kind",
         "leg",
         "legs",
         "goal",
         "corners"
       ],
       "title": "RouteProgress",
+      "type": "object"
+    },
+    "RouteRequest": {
+      "additionalProperties": false,
+      "description": "Plan from where the robot is now, for a preview.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "reach": {
+          "default": false,
+          "title": "Reach",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "reach"
+      ],
+      "title": "RouteRequest",
       "type": "object"
     },
     "SessionInfo": {
@@ -1935,7 +1949,6 @@
           "estop_release": "#/$defs/EStopReleaseMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
-          "goto_route": "#/$defs/GotoRouteMsg",
           "home": "#/$defs/HomeMsg",
           "keys": "#/$defs/KeysMsg",
           "lights": "#/$defs/LightsMsg",
@@ -2002,9 +2015,6 @@
           "$ref": "#/$defs/GotoPoseMsg"
         },
         {
-          "$ref": "#/$defs/GotoRouteMsg"
-        },
-        {
           "$ref": "#/$defs/SpeakMsg"
         },
         {
@@ -2051,6 +2061,12 @@
     },
     "volume": {
       "$ref": "#/$defs/VolumeInfo"
+    },
+    "route_request": {
+      "$ref": "#/$defs/RouteRequest"
+    },
+    "route_plan": {
+      "$ref": "#/$defs/RoutePlan"
     }
   },
   "required": [
@@ -2066,7 +2082,9 @@
     "camera_info",
     "zones",
     "zones_update",
-    "volume"
+    "volume",
+    "route_request",
+    "route_plan"
   ],
   "title": "Protocol",
   "type": "object"

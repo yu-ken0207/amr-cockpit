@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Vec2, Zone } from "../../api/protocol";
+import { api } from "../../api/rest";
+import type { RoutePlan, Vec2, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import { useZones } from "../../state/zones";
 import { useToast } from "../../ui/Toast";
-import { decodeGrid, type Route } from "./planner";
-import type { PlannerRequest } from "./planner.worker";
+
+export type Route = RoutePlan;
 
 export interface Target {
   x: number;
@@ -37,29 +38,21 @@ const Ctx = createContext<MapState | null>(null);
 const REPLAN_MS = 2000;
 const ARRIVED_M = 0.5;
 
-let worker: Worker | null = null;
-let requestId = 0;
-const pending = new Map<number, (r: Route | null) => void>();
-function post(msg: PlannerRequest) {
-  if (!worker) {
-    worker = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (ev: MessageEvent<{ id: number; route: Route | null }>) => {
-      pending.get(ev.data.id)?.(ev.data.route);
-      pending.delete(ev.data.id);
-    };
-  }
-  worker.postMessage(msg);
+function lengthOf(points: Vec2[]): number {
+  let n = 0;
+  for (let i = 1; i < points.length; i++) n += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  return n;
 }
 
 /**
  * Map state shared by the mini map, the full map and the navigation banner.
- * The route shown is the one the robot drives: the server follows it corner by corner.
+ * Routes come from the server, which plans around walls and keep-out zones and then drives them, so what is
+ * shown before Go is what the robot will follow, and while it drives the drawing is the server's own route.
  */
 export function MapStateProvider({ children }: { children: ReactNode }) {
   const link = useLink();
   const toast = useToast();
   const { t } = useI18n();
-  const caps = useCaps();
   const { state } = useRobot();
   const { map, locations } = useStatic();
   const { zones, add, clear } = useZones();
@@ -67,11 +60,9 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const [trail, setTrail] = useState<Vec2[]>([]);
   const [pin, setPin] = useState<Vec2 | null>(null);
   const [dest, setDest] = useState("");
-  const [homing, setHoming] = useState<{ sentAt: number; started: boolean } | null>(null);
-  const [route, setRoute] = useState<Route | null>(null);
+  const [planned, setPlanned] = useState<Route | null>(null);
   const [routeMissing, setRouteMissing] = useState(false);
   const pose = state?.pose ?? null;
-  const command = state?.status?.command ?? null;
   const following = state?.route ?? null;
 
   useEffect(() => {
@@ -79,7 +70,6 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     const img = new Image();
     img.onload = () => setImage(img);
     img.src = `data:image/png;base64,${map.image}`;
-    post({ type: "grid", grid: decodeGrid(map) });
     setTrail([]);
   }, [map]);
 
@@ -94,7 +84,6 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   }, [pose]);
 
   const location = locations.find((l) => l.id === dest);
-  const home = locations.find((l) => l.id === "home");
   const preview = useMemo<Target | null>(() => {
     if (pin) return { x: pin[0], y: pin[1], name: t("nav.pin") };
     if (location) return { x: location.x, y: location.y, name: location.name };
@@ -102,8 +91,11 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   }, [pin, location, t]);
 
   const nav: MapState["nav"] = following
-    ? { x: following.goal[0], y: following.goal[1], name: following.name, leg: following.leg, legs: following.legs }
-    : homing && home ? { x: home.x, y: home.y, name: t("map.home.hint") } : null;
+    ? {
+      x: following.goal[0], y: following.goal[1], leg: following.leg, legs: following.legs,
+      name: following.kind === "home" ? t("map.home.hint") : following.name || t("nav.pin"),
+    }
+    : null;
 
   // Clear the pin once the robot gets there.
   const wasFollowing = useRef(following);
@@ -113,35 +105,34 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     if (prev && !following && pin && pose && Math.hypot(pose[0] - pin[0], pose[1] - pin[1]) < ARRIVED_M) setPin(null);
   }, [following, pin, pose]);
 
-  // Going home is the robot's own command: show it until the command ends.
-  useEffect(() => {
-    if (!homing) return;
-    if (command && !homing.started) setHoming({ ...homing, started: true });
-    else if (!command && (homing.started || Date.now() - homing.sentAt > 5000)) setHoming(null);
-  }, [command, homing]);
+  // While driving: the rest of the server's route, from where the robot is now.
+  const driving = useMemo<Route | null>(() => {
+    if (!following || !pose) return null;
+    const points: Vec2[] = [[pose[0], pose[1]], ...following.corners.slice(following.leg - 1).map((c) => [c[0], c[1]] as Vec2)];
+    return { points, length: lengthOf(points) };
+  }, [following, pose]);
 
-  // Route from where the robot is now; again when the target or zones change, and every 2 s.
-  const target = nav ?? preview;
-  const lastPlan = useRef({ at: 0, key: "" });
+  // Before Go: ask the server, again when the target or zones change, and every 2 s as the robot moves.
+  const lastPlan = useRef({ at: 0, key: "", id: 0 });
   useEffect(() => {
-    if (!target || !pose || !map || !caps) {
-      setRoute(null);
+    if (following || !preview || !pose || !map) {
+      setPlanned(null);
       setRouteMissing(false);
       return;
     }
-    const key = `${target.x},${target.y}|${JSON.stringify(zones)}|${map.map_id}`;
+    const key = `${preview.x},${preview.y}|${JSON.stringify(zones)}|${map.map_id}`;
     const now = Date.now();
     if (key === lastPlan.current.key && now - lastPlan.current.at < REPLAN_MS) return;
-    lastPlan.current = { at: now, key };
-    const inflate = Math.max(Math.abs(caps.footprint.y0), Math.abs(caps.footprint.y1)) + 0.05;
-    const id = ++requestId;
-    pending.set(id, (r) => {
-      if (id !== requestId) return;
-      setRoute(r);
+    const id = lastPlan.current.id + 1;
+    lastPlan.current = { at: now, key, id };
+    void api.route({ x: preview.x, y: preview.y, reach: !pin }).then((r) => {
+      if (lastPlan.current.id !== id) return;
+      setPlanned(r);
       setRouteMissing(!r);
     });
-    post({ type: "plan", id, zones, inflate, start: [pose[0], pose[1]], goal: [target.x, target.y] });
-  }, [target, pose, zones, map, caps]);
+  }, [following, preview, pin, pose, zones, map]);
+
+  const route = following ? driving : planned;
 
   const value: MapState = {
     image, zones,
@@ -153,19 +144,16 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     nav, preview, route, routeMissing,
     goDest: () => {
       if (!location) { toast(t("toast.chooseFirst")); return; }
-      const sent = route
-        ? link.act({ t: "goto_route", points: route.points, yaw: null, location: location.id, name: location.name })
-        : link.act({ t: "goto", id: location.id }); // no map to plan on: let the robot find its way
+      const sent = link.act({ t: "goto", id: location.id });
       toast(sent ? t("toast.goTo", { name: location.name }) : t("toast.someoneElse"), !sent);
     },
     goPin: () => {
-      if (!pin || !route) return;
-      const sent = link.act({ t: "goto_route", points: route.points, yaw: null, location: null, name: t("nav.pin") });
+      if (!pin || !planned) return;
+      const sent = link.act({ t: "goto_pose", x: pin[0], y: pin[1], yaw: null, name: "" });
       toast(sent ? t("toast.goTo", { name: t("nav.pin") }) : t("toast.someoneElse"), !sent);
     },
     goHome: () => {
       if (!link.act({ t: "home" })) { toast(t("toast.someoneElse"), true); return; }
-      setHoming({ sentAt: Date.now(), started: false });
       toast(t("toast.home"));
     },
   };

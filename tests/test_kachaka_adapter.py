@@ -128,3 +128,46 @@ def test_velocity_uses_the_measured_scale():
     r.stub = Stub()
     r.set_velocity(0.22, 0.865)
     assert sent == [(0.5, 0.5)]
+
+
+class _RpcError(grpc.RpcError):
+    def __init__(self, code):
+        self._code = code
+
+    def code(self):
+        return self._code
+
+
+def _stream_with(answers):
+    """Run the adapter's read loop for one stream against canned answers; return the store afterwards."""
+    import threading
+    import time
+
+    from amr_cockpit.adapters.base import StreamStore
+    r = bare()
+    r.store = StreamStore()
+    seen = iter(answers)
+
+    def rpc(req, timeout):
+        a = next(seen, None)
+        if a is None:
+            threading.Event().wait()  # no more answers: wait like a robot with nothing new, for good
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    threading.Thread(target=r._stream, args=("pose", rpc, lambda resp: "value", None, None), daemon=True).start()
+    time.sleep(0.3)
+    return r.store
+
+
+def test_a_wait_that_ends_with_nothing_new_is_not_a_link_error():
+    # On the dock the robot ends a waiting read for pose or lidar with CANCELLED after about 2.7 s.
+    store = _stream_with([pb2.GetRobotPoseResponse(), _RpcError(grpc.StatusCode.CANCELLED),
+                          _RpcError(grpc.StatusCode.DEADLINE_EXCEEDED)])
+    assert store.errors == {} and store.get("pose")[1] == "value"
+
+
+def test_a_real_link_problem_is_reported():
+    store = _stream_with([_RpcError(grpc.StatusCode.UNAVAILABLE)])
+    assert store.errors == {"pose": "UNAVAILABLE"}

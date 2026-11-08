@@ -26,6 +26,9 @@ from .tf import mount_camera, pose_in_base
 # 0.2 m/s were still 5 % fast. Next to obstacles the robot slows down on its own.
 MAX_LINEAR, MAX_ANGULAR = 0.44, 1.73
 LABELS = {1: "person", 2: "shelf", 3: "charger", 4: "door"}
+# How a waiting read ends when nothing new came: the robot ends it with CANCELLED after about 2.7 s (seen on
+# 2026-11-08 for pose and lidar while docked), or our own timeout runs out. Neither is a link problem.
+NOTHING_NEW = {grpc.StatusCode.CANCELLED, grpc.StatusCode.DEADLINE_EXCEEDED}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
@@ -117,7 +120,7 @@ class KachakaAdapter(RobotAdapter):
             try:
                 resp = rpc(pb2.GetRequest(metadata=pb2.Metadata(cursor=cursor)), timeout=3)
             except grpc.RpcError as e:
-                if e.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
+                if e.code() not in NOTHING_NEW:
                     self.store.set_error(name, e.code().name)
                     time.sleep(1)
                 continue

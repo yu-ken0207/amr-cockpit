@@ -42,7 +42,7 @@ function routeInRobotFrame(route: Route | null, pose: Pose | null): Px[] | null 
 export function Windshield({ reversing }: { reversing: boolean }) {
   const link = useLink();
   const toast = useToast();
-  const { state, isOwner } = useRobot();
+  const { state, canAct } = useRobot();
   const caps = useCaps();
   const { camInfo } = useStatic();
   const { t } = useI18n();
@@ -135,7 +135,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
       <canvas ref={canvas} className={`${styles.overlay} ${canPin ? styles.clickable : ""}`} onClick={dropPin} />
       {chip && (
         <div className={styles.pinActions} style={{ left: chip[0], top: chip[1] }}>
-          <button className={styles.goChip} disabled={!isOwner || !ms.route} onClick={ms.goPin}>
+          <button className={styles.goChip} disabled={!canAct || !ms.route} onClick={ms.goPin}>
             <b>{t("click.go")}</b>
             <span>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>
           </button>

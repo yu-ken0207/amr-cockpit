@@ -17,6 +17,14 @@ type Listener<T> = (value: T) => void;
 const UNAUTHORIZED = 4401;
 const FORBIDDEN = 4403;
 
+export function isOwner(s: LinkSnapshot): boolean {
+  return !!s.state && !!s.hello && s.state.teleop.owner === s.hello.you;
+}
+
+export function canAct(s: LinkSnapshot): boolean {
+  return s.connected && !!s.state && (!s.state.teleop.owner || isOwner(s));
+}
+
 /** The WebSocket to the server: reconnects on its own, measures round-trip time once a second. */
 export class RobotLink {
   private ws: WebSocket | null = null;
@@ -44,12 +52,27 @@ export class RobotLink {
   }
 
   get isOwner(): boolean {
-    const s = this.snap.state;
-    return !!s && !!this.snap.hello && s.teleop.owner === this.snap.hello.you;
+    return isOwner(this.snap);
+  }
+
+  /** This page may send commands that need control: it has control, or nobody does. */
+  get canAct(): boolean {
+    return canAct(this.snap);
   }
 
   send(msg: ClientMsg): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  /**
+   * Send a command that needs control. Opening the page only watches; the first command taken while nobody
+   * has control takes it (the server handles one page's messages in order). False when someone else has it.
+   */
+  act(msg: ClientMsg): boolean {
+    if (!this.canAct) return false;
+    if (!this.isOwner) this.send({ t: "take" });
+    this.send(msg);
+    return true;
   }
 
   subscribe = (cb: () => void): (() => void) => {
@@ -102,12 +125,9 @@ export class RobotLink {
           this.update({ connected: true, auth: "ok", hello: msg, versionMismatch: msg.protocol !== PROTOCOL_VERSION });
           this.openListeners.forEach((cb) => cb());
           break;
-        case "state": {
-          const first = !this.snap.state;
+        case "state":
           this.update({ state: msg });
-          if (first && !msg.teleop.owner) this.send({ t: "take" });
           break;
-        }
         case "pong":
           this.update({ rtt: Math.round(performance.now() - msg.ts) });
           break;

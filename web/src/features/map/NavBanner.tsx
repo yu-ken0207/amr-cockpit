@@ -1,5 +1,6 @@
 import { useI18n } from "../../i18n";
 import { useLink } from "../../state/robot";
+import { useToast } from "../../ui/Toast";
 import { useMapState, useRouteSummary } from "./mapState";
 import styles from "./map.module.css";
 
@@ -7,6 +8,7 @@ import styles from "./map.module.css";
 export function NavBanner() {
   const { t } = useI18n();
   const link = useLink();
+  const toast = useToast();
   const { nav, route } = useMapState();
   const summary = useRouteSummary();
   if (!nav) return null;
@@ -20,7 +22,7 @@ export function NavBanner() {
           {nav.legs && nav.legs > 1 ? ` · ${t("nav.leg", { leg: nav.leg ?? 1, legs: nav.legs })}` : ""}
         </span>
       </div>
-      <button className="btn" onClick={() => link.send({ t: "cancel" })}>{t("nav.cancel")}</button>
+      <button className="btn" onClick={() => { if (!link.act({ t: "cancel" })) toast(t("toast.someoneElse"), true); }}>{t("nav.cancel")}</button>
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
   const link = useLink();
   const toast = useToast();
-  const { state, isOwner } = useRobot();
+  const { state, canAct } = useRobot();
   const { map, locations, shelves } = useStatic();
   const ms = useMapState();
   const summary = useRouteSummary();
@@ -98,8 +98,8 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
               <option value="">{t("map.choose")}</option>
               {locations.filter((l) => l.id !== "home").map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
-            <button className="btn primary" disabled={!isOwner || !ms.dest} onClick={ms.goDest}>{t("map.go")}</button>
-            {canDock && <button className="btn" disabled={!isOwner} title={t("map.home.hint")} onClick={ms.goHome}>{t("map.home")}</button>}
+            <button className="btn primary" disabled={!canAct || !ms.dest} onClick={ms.goDest}>{t("map.go")}</button>
+            {canDock && <button className="btn" disabled={!canAct} title={t("map.home.hint")} onClick={ms.goHome}>{t("map.home")}</button>}
           </div>
           {!ms.nav && ms.preview && (
             <div className={styles.summaryRow}>
@@ -113,11 +113,11 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
         </>
       )}
       {canDock && charging && !tp?.retrace.active && (
-        <button className="btn go" disabled={!isOwner}
-          onClick={() => { link.send({ t: "depart" }); toast(t("toast.depart")); }}>{t("map.depart")}</button>
+        <button className="btn go" disabled={!canAct}
+          onClick={() => { if (link.act({ t: "depart" })) toast(t("toast.depart")); }}>{t("map.depart")}</button>
       )}
       {canRetrace && tp && (tp.retrace.ready || tp.retrace.active) && (
-        <button className="btn" disabled={!isOwner} onClick={() => link.send({ t: tp.retrace.active ? "cancel_retrace" : "retrace" })}>
+        <button className="btn" disabled={!canAct} onClick={() => link.act({ t: tp.retrace.active ? "cancel_retrace" : "retrace" })}>
           {t(tp.retrace.active ? "map.retrace.cancel" : "map.retrace")}
         </button>
       )}

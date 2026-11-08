@@ -153,17 +153,18 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     nav, preview, route, routeMissing,
     goDest: () => {
       if (!location) { toast(t("toast.chooseFirst")); return; }
-      if (route) link.send({ t: "goto_route", points: route.points, yaw: null, location: location.id, name: location.name });
-      else link.send({ t: "goto", id: location.id }); // no map to plan on: let the robot find its way
-      toast(t("toast.goTo", { name: location.name }));
+      const sent = route
+        ? link.act({ t: "goto_route", points: route.points, yaw: null, location: location.id, name: location.name })
+        : link.act({ t: "goto", id: location.id }); // no map to plan on: let the robot find its way
+      toast(sent ? t("toast.goTo", { name: location.name }) : t("toast.someoneElse"), !sent);
     },
     goPin: () => {
       if (!pin || !route) return;
-      link.send({ t: "goto_route", points: route.points, yaw: null, location: null, name: t("nav.pin") });
-      toast(t("toast.goTo", { name: t("nav.pin") }));
+      const sent = link.act({ t: "goto_route", points: route.points, yaw: null, location: null, name: t("nav.pin") });
+      toast(sent ? t("toast.goTo", { name: t("nav.pin") }) : t("toast.someoneElse"), !sent);
     },
     goHome: () => {
-      link.send({ t: "home" });
+      if (!link.act({ t: "home" })) { toast(t("toast.someoneElse"), true); return; }
       setHoming({ sentAt: Date.now(), started: false });
       toast(t("toast.home"));
     },

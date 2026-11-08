@@ -14,7 +14,7 @@ const DRAG_PX = 6; // moves shorter than this are clicks
 export function MapModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { state, isOwner } = useRobot();
+  const { state, canAct } = useRobot();
   const { map, locations, shelves } = useStatic();
   const ms = useMapState();
   const summary = useRouteSummary();
@@ -110,7 +110,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           {canNavigate && (
             <>
               <span className={styles.summary}>{ms.pin && (ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…")}</span>
-              <button className="btn primary" disabled={!isOwner || !ms.pin || !ms.route}
+              <button className="btn primary" disabled={!canAct || !ms.pin || !ms.route}
                 onClick={() => { ms.goPin(); onClose(); }}>{t("map.goPin")}</button>
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>

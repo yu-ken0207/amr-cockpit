@@ -36,7 +36,7 @@ function Cockpit() {
   const link = useLink();
   const toast = useToast();
   const { t, note, pick } = useI18n();
-  const { state, isOwner } = useRobot();
+  const { state, canAct } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
   const [panel, setPanel] = useState<PanelName>(null);
@@ -73,10 +73,10 @@ function Cockpit() {
 
   const takePhoto = () => link.send({ t: "photo" });
   const toggleLights = () => {
-    if (!isOwner) { toast(t("toast.takeControl"), true); return; }
+    if (!link.canAct) { toast(t("toast.someoneElse"), true); return; }
     const on = !(state?.lights.front || state?.lights.back);
-    if (features.includes("lights_front")) link.send({ t: "lights", which: "front", intensity: on ? 255 : 0 });
-    if (features.includes("lights_back")) link.send({ t: "lights", which: "back", intensity: on ? 255 : 0 });
+    if (features.includes("lights_front")) link.act({ t: "lights", which: "front", intensity: on ? 255 : 0 });
+    if (features.includes("lights_back")) link.act({ t: "lights", which: "back", intensity: on ? 255 : 0 });
   };
 
   useEffect(() => {
@@ -85,7 +85,7 @@ function Cockpit() {
       const k = e.key.toLowerCase();
       if (mapOpen) return;
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
-      if (k === "enter" && ms.pin && ms.route && isOwner && !ms.nav) { ms.goPin(); return; }
+      if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p") takePhoto();
       else if (k === "t" && features.includes("depth_camera")) setTofOn((v) => !v);
       else if (k === "m" && features.includes("map")) setMapOpen(true);
@@ -99,7 +99,7 @@ function Cockpit() {
   const keyNote: { text: string; tone: "" | "warn" | "ok" } =
     tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
       : reversing && tp && caps?.rear_blind_spot ? { text: t("keys.hint.reverse", { cm: Math.round(tp.reverse_budget * 100) }), tone: "warn" }
-        : { text: t(isOwner ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
+        : { text: t(canAct ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
 
   return (
     <>

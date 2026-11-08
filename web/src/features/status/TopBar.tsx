@@ -18,7 +18,7 @@ interface Props {
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn }: Props) {
   const { t, lang, setLang } = useI18n();
   const link = useLink();
-  const { state, hello, connected, rtt, isOwner } = useRobot();
+  const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
   const hasTof = useFeature("depth_camera");
   const hasShelves = useFeature("shelves");
   const hasSpeech = useFeature("speech");
@@ -68,7 +68,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         </div>
         {hasLights && (
           <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}
-            disabled={!isOwner} onClick={toggleLights}>{t("chip.lights")}</button>
+            disabled={!canAct} onClick={toggleLights}>{t("chip.lights")}</button>
         )}
         {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} onClick={toggleTof}>{t("chip.tof")}</button>}
         {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}

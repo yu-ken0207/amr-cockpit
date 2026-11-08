@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { canAct, RobotLink, type LinkSnapshot } from "./link";
+import type { HelloMsg, StateMsg } from "./protocol";
+
+const snap = (owner: string | null, connected = true): LinkSnapshot => ({
+  connected, auth: "ok", rtt: null, versionMismatch: false,
+  hello: { you: "me" } as HelloMsg,
+  state: { teleop: { owner } } as StateMsg,
+});
+
+describe("control", () => {
+  it("lets a page act when it has control or nobody has", () => {
+    expect(canAct(snap(null))).toBe(true);
+    expect(canAct(snap("me"))).toBe(true);
+    expect(canAct(snap("someone"))).toBe(false);
+    expect(canAct(snap(null, false))).toBe(false);
+  });
+
+  it("only watches until the first command, which takes control", () => {
+    const sent: string[] = [];
+    const link = new RobotLink();
+    link.send = (m) => { sent.push(m.t); };
+    Object.assign(link, { snap: snap(null) });
+    expect(link.act({ t: "home" })).toBe(true);
+    Object.assign(link, { snap: snap("me") });
+    expect(link.act({ t: "cancel" })).toBe(true);
+    Object.assign(link, { snap: snap("someone") });
+    expect(link.act({ t: "home" })).toBe(false);
+    expect(sent).toEqual(["take", "home", "cancel"]);
+  });
+});

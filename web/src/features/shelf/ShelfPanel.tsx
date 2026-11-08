@@ -13,7 +13,7 @@ export function ShelfPanel() {
   const { t } = useI18n();
   const link = useLink();
   const toast = useToast();
-  const { state, isOwner } = useRobot();
+  const { state, canAct } = useRobot();
   const { shelves, locations, reloadShelves } = useStatic();
   const [shelf, setShelf] = useState("");
   const [dest, setDest] = useState("");
@@ -45,13 +45,13 @@ export function ShelfPanel() {
         </select>
       </label>
       <div className="row">
-        <button className="btn primary" style={{ flex: 1 }} disabled={!isOwner || !shelf || !dest}
+        <button className="btn primary" style={{ flex: 1 }} disabled={!canAct || !shelf || !dest}
           onClick={() => {
-            link.send({ t: "move_shelf", shelf, location: dest });
+            if (!link.act({ t: "move_shelf", shelf, location: dest })) return;
             toast(t("shelf.toastMove", { name: name(shelf), place: places.find((l) => l.id === dest)?.name ?? dest }));
           }}>{t("shelf.move")}</button>
-        <button className="btn" style={{ flex: 1 }} disabled={!isOwner || !shelf}
-          onClick={() => { link.send({ t: "return_shelf", shelf }); toast(t("shelf.toastReturn", { name: name(shelf) })); }}>
+        <button className="btn" style={{ flex: 1 }} disabled={!canAct || !shelf}
+          onClick={() => { if (link.act({ t: "return_shelf", shelf })) toast(t("shelf.toastReturn", { name: name(shelf) })); }}>
           {t("shelf.return")}
         </button>
       </div>

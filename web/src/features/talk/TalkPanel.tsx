@@ -12,7 +12,7 @@ export function TalkPanel() {
   const { t } = useI18n();
   const link = useLink();
   const toast = useToast();
-  const { isOwner } = useRobot();
+  const { canAct } = useRobot();
   const { volume: initial } = useStatic();
   const hasVolume = useFeature("volume");
   const [text, setText] = useState("");
@@ -25,9 +25,8 @@ export function TalkPanel() {
   const speak = (raw: string) => {
     const said = raw.trim();
     if (!said) return;
-    if (!isOwner) { toast(t("toast.takeControl"), true); return; }
+    if (!link.act({ t: "speak", text: said })) { toast(t("toast.someoneElse"), true); return; }
     if (hasVolume && volume === 0) toast(t("toast.volumeZero"));
-    link.send({ t: "speak", text: said });
     toast(t("toast.say", { text: said }));
   };
 
@@ -40,13 +39,13 @@ export function TalkPanel() {
         <input ref={input} className="field" maxLength={200} placeholder={t("talk.placeholder")} value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { speak(text); setText(""); } }} />
-        <button className="btn primary" disabled={!isOwner} onClick={() => { speak(text); setText(""); }}>{t("talk.say")}</button>
+        <button className="btn primary" disabled={!canAct} onClick={() => { speak(text); setText(""); }}>{t("talk.say")}</button>
       </div>
       {hasVolume && (
         <label className={styles.volume}>
           {t("talk.volume")}
-          <input type="range" min={0} max={10} step={1} value={volume} disabled={!isOwner}
-            onChange={(e) => { setVolume(+e.target.value); link.send({ t: "volume", v: +e.target.value }); }} />
+          <input type="range" min={0} max={10} step={1} value={volume} disabled={!canAct}
+            onChange={(e) => { if (link.act({ t: "volume", v: +e.target.value })) setVolume(+e.target.value); }} />
           <b className="num">{volume}</b>
         </label>
       )}

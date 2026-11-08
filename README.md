@@ -53,7 +53,7 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 | Enter / Esc | Drive to the pin / clear the pin |
 | P / T / M / L | Photo / depth camera / full map / lights |
 
-Any drive key takes over from navigation.
+One person drives at a time. Opening the page only watches; when nobody has control, a drive key or any command takes it. Any drive key takes over from navigation.
 
 ## Configuration
 

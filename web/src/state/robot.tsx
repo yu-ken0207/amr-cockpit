@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { RobotLink, type LinkSnapshot } from "../api/link";
+import { canAct, isOwner, RobotLink, type LinkSnapshot } from "../api/link";
 import type { CameraInfo, Capabilities, Feature, Location, MapInfo, Shelf } from "../api/protocol";
 import { api } from "../api/rest";
 
@@ -63,12 +63,12 @@ export function RobotProvider({ children }: { children: ReactNode }) {
 
 export const useLink = () => useContext(LinkContext);
 
-/** Latest robot state; the server pushes it ten times a second. */
-export function useRobot(): LinkSnapshot & { isOwner: boolean } {
+/** Latest robot state; the server pushes it ten times a second. `canAct`: this page has control, or nobody does
+ *  (its first command then takes control; see RobotLink.act). */
+export function useRobot(): LinkSnapshot & { isOwner: boolean; canAct: boolean } {
   const l = useLink();
   const snap = useSyncExternalStore(l.subscribe, () => l.snapshot);
-  const isOwner = !!snap.state && !!snap.hello && snap.state.teleop.owner === snap.hello.you;
-  return { ...snap, isOwner };
+  return { ...snap, isOwner: isOwner(snap), canAct: canAct(snap) };
 }
 
 export function useStatic(): StaticData {

@@ -168,11 +168,12 @@ class PatrolRunner:
             trial = not route.validated
             self.run = PatrolRun(id=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
                                  started=now, outcome="running",
-                                 stops=[PatrolRunStop(id=s.id, name=s.name, note=s.note, state="not_started")
+                                 stops=[PatrolRunStop(id=s.id, name=s.name, x=s.x, y=s.y, note=s.note, state="not_started")
                                         for s in route.stops])
             self.live = PatrolLive(run=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
                                    phase="driving", index=0, started=now,
-                                   stops=[PatrolStopState(id=s.id, name=s.name, state="pending") for s in route.stops])
+                                   stops=[PatrolStopState(id=s.id, name=s.name, x=s.x, y=s.y, state="pending")
+                                          for s in route.stops])
             self.flags, self.abort_note, self.last_pose = set(), None, None
             self.wake.clear()
         self.store.save_run(self.run)

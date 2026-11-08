@@ -151,12 +151,14 @@ class Cockpit:
         )
 
     # ---------- routes ----------
-    def plan(self, x: float, y: float, reach: bool):
-        """Route from where the robot is now, around walls and keep-out zones; None if there is none."""
-        _, pose = self.robot.get("pose")
-        if pose is None:
-            return None
-        return self.planner.plan((pose[0], pose[1]), (x, y), self.current_zones(), reach)
+    def plan(self, x: float, y: float, reach: bool, start: tuple[float, float] | None = None):
+        """Route from `start` (or where the robot is now), around walls and keep-out zones; None if there is none."""
+        if start is None:
+            _, pose = self.robot.get("pose")
+            if pose is None:
+                return None
+            start = (pose[0], pose[1])
+        return self.planner.plan(start, (x, y), self.current_zones(), reach)
 
     def _place(self, place_id: str):
         place = next((p for p in self.places if p.id == place_id), None)
@@ -228,7 +230,12 @@ class Cockpit:
         _, status = self.robot.get("status")
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
-        return self.patrol.start(self.route_view(route), trigger)
+        if any(s.place for s in route.stops) and "navigation" in self.robot.features:
+            self.places = self.robot.locations()  # saved places as the robot keeps them now
+        where = {p.id: p for p in self.places}
+        stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
+                 for s in route.stops]
+        return self.patrol.start(self.route_view(route.model_copy(update={"stops": stops})), trigger)
 
     def go_home(self) -> CommandResult:
         """Back to the dock around keep-out zones; the robot's own docking does the last bit."""
@@ -466,7 +473,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def route(body: P.RouteRequest):
         if ck.map is None:
             return JSONResponse({"detail": "no map"}, status_code=404)
-        plan = await asyncio.to_thread(ck.plan, body.x, body.y, body.reach)
+        plan = await asyncio.to_thread(ck.plan, body.x, body.y, body.reach, body.start)
         if plan is None:
             return JSONResponse({"detail": "no route"}, status_code=404)
         return P.RoutePlan(points=[(round(x, 3), round(y, 3)) for x, y in plan.points], length=round(plan.length, 2))

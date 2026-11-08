@@ -1,4 +1,6 @@
-import type { CameraInfo, Location, MapInfo, RoutePlan, RouteRequest, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc } from "./protocol";
+import type {
+  CameraInfo, Location, MapInfo, PatrolRoute, PatrolRun, RoutePlan, RouteRequest, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
+} from "./protocol";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
   try {
@@ -25,4 +27,9 @@ export const api = {
   zones: () => request<ZonesDoc>("/api/zones"),
   saveZones: (zones: Zone[]) => request<ZonesDoc>("/api/zones", json("PUT", { zones })),
   route: (body: RouteRequest) => request<RoutePlan>("/api/route", json("POST", body)),
+  patrolRoutes: () => request<PatrolRoute[]>("/api/patrol/routes"),
+  savePatrolRoute: (r: PatrolRoute) => request<PatrolRoute>(`/api/patrol/routes/${encodeURIComponent(r.id)}`, json("PUT", r)),
+  deletePatrolRoute: (id: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  patrolRuns: () => request<PatrolRun[]>("/api/patrol/runs"),
+  patrolPhoto: (run: string, name: string) => `/api/patrol/runs/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
 };

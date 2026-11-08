@@ -1230,6 +1230,14 @@
           "title": "Name",
           "type": "string"
         },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
         "note": {
           "title": "Note",
           "type": "string"
@@ -1278,6 +1286,8 @@
       "required": [
         "id",
         "name",
+        "x",
+        "y",
         "note",
         "state",
         "at",
@@ -1458,6 +1468,14 @@
           "title": "Name",
           "type": "string"
         },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
         "state": {
           "enum": [
             "pending",
@@ -1484,6 +1502,8 @@
       "required": [
         "id",
         "name",
+        "x",
+        "y",
         "state",
         "note"
       ],
@@ -1855,7 +1875,7 @@
     },
     "RouteRequest": {
       "additionalProperties": false,
-      "description": "Plan from where the robot is now, for a preview.",
+      "description": "Plan a route for a preview: from `start`, or from where the robot is now.",
       "properties": {
         "x": {
           "title": "X",
@@ -1869,12 +1889,35 @@
           "default": false,
           "title": "Reach",
           "type": "boolean"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
         }
       },
       "required": [
         "x",
         "y",
-        "reach"
+        "reach",
+        "start"
       ],
       "title": "RouteRequest",
       "type": "object"

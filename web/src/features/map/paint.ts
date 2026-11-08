@@ -2,6 +2,25 @@ import type { Location, MapInfo, Pose, Shelf, Vec2, Zone } from "../../api/proto
 import type { MapView } from "./mapView";
 import type { Route } from "./mapState";
 
+/** A patrol stop on the map: a numbered disc, optionally with the heading it faces. */
+export interface PaintStop {
+  x: number;
+  y: number;
+  text: string; // number or ✓ / ✕
+  color: string;
+  yaw?: number | null;
+  selected?: boolean;
+  label?: string;
+}
+
+/** A stretch of a patrol route: planned (blue), the way home (grey, dashed), or driven (blue, thin). */
+export interface PaintLeg {
+  points: Vec2[];
+  kind: "route" | "home" | "driven";
+}
+
+export const HEADING_PX = 26; // the heading arrow's tip, from the stop's centre (CSS pixels)
+
 export interface MapLayers {
   map: MapInfo;
   image: HTMLImageElement;
@@ -9,6 +28,8 @@ export interface MapLayers {
   draft?: Omit<Zone, "id"> | null;
   trail: Vec2[];
   route: Route | null;
+  legs?: PaintLeg[];
+  stops?: PaintStop[];
   locations: Location[];
   shelves: Shelf[];
   pin: Vec2 | null;
@@ -65,6 +86,30 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.stroke();
   }
 
+  for (const leg of L.legs ?? []) {
+    if (leg.points.length < 2) continue;
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    if (leg.kind === "home") {
+      g.setLineDash([8 * dpr, 7 * dpr]);
+      g.strokeStyle = "rgba(142,142,147,.95)";
+      g.lineWidth = 3.5 * dpr;
+      polyline(g, v, leg.points);
+      g.stroke();
+      g.setLineDash([]);
+      continue;
+    }
+    const wide = leg.kind === "route";
+    g.strokeStyle = "#fff";
+    g.lineWidth = (wide ? 8 : 6) * dpr;
+    polyline(g, v, leg.points);
+    g.stroke();
+    g.strokeStyle = wide ? "#0a84ff" : "rgba(10,132,255,.85)";
+    g.lineWidth = (wide ? 4.5 : 3) * dpr;
+    polyline(g, v, leg.points);
+    g.stroke();
+  }
+
   g.font = `600 ${11 * dpr}px ${L.font}`;
   const label = (text: string, x: number, y: number) => {
     if (!L.labels) return;
@@ -85,6 +130,34 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.fillStyle = "#8e5cf7";
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
     label(s.name, x, y);
+  }
+
+  for (const st of L.stops ?? []) {
+    const [x, y] = v.toCanvas(st.x, st.y), r = 10 * dpr;
+    if (st.selected) {
+      g.fillStyle = "rgba(10,132,255,.22)";
+      g.beginPath(); g.arc(x, y, r * 1.9, 0, Math.PI * 2); g.fill();
+    }
+    if (st.yaw != null) {
+      const [ax, ay] = v.toCanvas(st.x + Math.cos(st.yaw), st.y + Math.sin(st.yaw));
+      const a = Math.atan2(ay - y, ax - x), tip = HEADING_PX * dpr;
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.fillStyle = st.color; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.moveTo(tip, 0); g.lineTo(r + 2 * dpr, -6 * dpr); g.lineTo(r + 2 * dpr, 6 * dpr); g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+    }
+    g.fillStyle = st.color; g.strokeStyle = "#fff"; g.lineWidth = 2.5 * dpr;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = "#fff";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `700 ${11 * dpr}px ${L.font}`;
+    g.fillText(st.text, x, y + 0.5 * dpr);
+    g.textAlign = "start"; g.textBaseline = "alphabetic";
+    g.font = `600 ${11 * dpr}px ${L.font}`;
+    if (st.label) label(st.label, x + 8 * dpr, y + 4 * dpr);
   }
 
   if (L.pin) {

@@ -1,6 +1,7 @@
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { api } from "../../api/rest";
 import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
+import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
 export type PanelName = "talk" | "shelf" | null;
@@ -13,9 +14,10 @@ interface Props {
   takePhoto: () => void;
   toggleLights: () => void;
   signedIn: boolean;
+  openPatrol: () => void;
 }
 
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn }: Props) {
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol }: Props) {
   const { t, lang, setLang } = useI18n();
   const link = useLink();
   const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
@@ -26,6 +28,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const hasBackLight = useFeature("lights_back");
   const hasLights = hasFrontLight || hasBackLight;
   const hasBattery = useFeature("battery");
+  const hasNavigation = useFeature("navigation");
+  const hasMap = useFeature("map");
+  const canPatrol = hasNavigation && hasMap;
+  const { unseen } = usePatrol();
   const owner = state?.teleop.owner;
   const camId = hello?.robot.capabilities.cameras[0]?.id ?? "";
   const fps = state && hello ? (state.fps[camId] ?? 0) : 0;
@@ -79,6 +85,11 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
         {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
         <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
+        {canPatrol && (
+          <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")} onClick={openPatrol}>
+            {t(state?.patrol ? "chip.patrol.live" : "chip.patrol")}{unseen && <span className={styles.alertDot} />}
+          </button>
+        )}
         {hasBattery && (
           <div className="chip glass">
             <span className={styles.battShell}>

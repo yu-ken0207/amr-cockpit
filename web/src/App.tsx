@@ -9,6 +9,9 @@ import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
+import { PatrolBanner } from "./features/patrol/PatrolBanner";
+import { PatrolModal } from "./features/patrol/PatrolModal";
+import { PatrolProvider } from "./features/patrol/patrolState";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
 import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
@@ -26,8 +29,10 @@ export function App() {
   if (auth === "required" || auth === "forbidden") return <Login />;
   return (
     <MapStateProvider>
-      {versionMismatch && <div className={styles.version}>{t("link.version")}</div>}
-      <Cockpit />
+      <PatrolProvider>
+        {versionMismatch && <div className={styles.version}>{t("link.version")}</div>}
+        <Cockpit />
+      </PatrolProvider>
     </MapStateProvider>
   );
 }
@@ -39,12 +44,13 @@ function Cockpit() {
   const { state, canAct } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
+  const [patrolOpen, setPatrolOpen] = useState(false);
   const [panel, setPanel] = useState<PanelName>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const drive = useDriveKeys(!mapOpen);
+  const drive = useDriveKeys(!mapOpen && !patrolOpen);
   const ms = useMapState();
   const features = caps?.features ?? [];
 
@@ -83,7 +89,7 @@ function Cockpit() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (mapOpen) return;
+      if (mapOpen || patrolOpen) return;
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p") takePhoto();
@@ -99,17 +105,18 @@ function Cockpit() {
   const keyNote: { text: string; tone: "" | "warn" | "ok" } =
     tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
       : reversing && caps?.rear_blind_spot ? { text: t("keys.hint.reverse"), tone: "warn" }
-        : { text: t(canAct ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
+        : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
+          : { text: t(canAct ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
 
   return (
     <>
       <Windshield reversing={reversing} />
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} />
+        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        <NavBanner />
+        {state?.patrol ? <PatrolBanner /> : <NavBanner />}
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}
@@ -121,6 +128,7 @@ function Cockpit() {
         <Gauges drive={drive} />
       </div>
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
+      {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
     </>
   );
 }

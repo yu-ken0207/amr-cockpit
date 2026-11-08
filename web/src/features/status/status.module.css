@@ -34,3 +34,5 @@
 .alert.bad b { color: #ff6961; white-space: nowrap; }
 .alert.warn { background: rgba(255, 214, 10, .14); border-color: rgba(255, 214, 10, .45); }
 .alert.warn b { color: var(--warn); white-space: nowrap; }
+
+.alertDot { width: 7px; height: 7px; border-radius: 4px; background: var(--stop); box-shadow: 0 0 6px var(--stop); }

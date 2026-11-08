@@ -349,6 +349,8 @@ export interface PatrolLive {
 export interface PatrolStopState {
   id: string;
   name: string;
+  x: number;
+  y: number;
   state: "pending" | "driving" | "here" | "reached" | "skipped";
   note: Note | null;
 }
@@ -681,9 +683,6 @@ export interface Zone {
  * via the `definition` "ZonesUpdate".
  */
 export interface ZonesUpdate {
-  /**
-   * @maxItems 200
-   */
   zones: Zone[];
 }
 /**
@@ -694,7 +693,7 @@ export interface VolumeInfo {
   volume: number;
 }
 /**
- * Plan from where the robot is now, for a preview.
+ * Plan a route for a preview: from `start`, or from where the robot is now.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "RouteRequest".
@@ -703,6 +702,7 @@ export interface RouteRequest {
   x: number;
   y: number;
   reach: boolean;
+  start: [number, number] | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -720,9 +720,6 @@ export interface PatrolRoute {
   id: string;
   name: string;
   map_id: string;
-  /**
-   * @maxItems 50
-   */
   stops: PatrolStop[];
   options: PatrolOptions;
   schedule: PatrolSchedule;
@@ -742,19 +739,7 @@ export interface PatrolStop {
   x: number;
   y: number;
   yaw: number | null;
-  /**
-   * @maxItems 8
-   */
-  cameras:
-    | []
-    | [string]
-    | [string, string]
-    | [string, string, string]
-    | [string, string, string, string]
-    | [string, string, string, string, string]
-    | [string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string];
+  cameras: string[];
   dwell: number;
   note: string;
 }
@@ -766,25 +751,8 @@ export interface PatrolOptions {
 }
 export interface PatrolSchedule {
   enabled: boolean;
-  /**
-   * @maxItems 24
-   */
   times: string[];
-  /**
-   * @maxItems 7
-   */
-  days:
-    | []
-    | [number]
-    | [number, number]
-    | [number, number, number]
-    | [number, number, number, number]
-    | [number, number, number, number, number]
-    | [number, number, number, number, number, number]
-    | [number, number, number, number, number, number, number];
-  /**
-   * @maxItems 366
-   */
+  days: number[];
   skip: string[];
 }
 /**
@@ -823,6 +791,8 @@ export interface PatrolRun {
 export interface PatrolRunStop {
   id: string;
   name: string;
+  x: number;
+  y: number;
   note: string;
   state: "reached" | "skipped" | "not_started";
   at: number | null;
@@ -845,24 +815,7 @@ export interface PatrolOptions1 {
  */
 export interface PatrolSchedule1 {
   enabled: boolean;
-  /**
-   * @maxItems 24
-   */
   times: string[];
-  /**
-   * @maxItems 7
-   */
-  days:
-    | []
-    | [number]
-    | [number, number]
-    | [number, number, number]
-    | [number, number, number, number]
-    | [number, number, number, number, number]
-    | [number, number, number, number, number, number]
-    | [number, number, number, number, number, number, number];
-  /**
-   * @maxItems 366
-   */
+  days: number[];
   skip: string[];
 }

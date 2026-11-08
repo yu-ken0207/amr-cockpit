@@ -1,6 +1,7 @@
 // Generate src/api/protocol.gen.ts from ../schema/protocol.schema.json (which comes from amr_cockpit/protocol.py).
 // Field-level titles are dropped so only real types get names, and 2020-12 tuples (prefixItems) are
-// rewritten in the older form the generator understands.
+// rewritten in the older form the generator understands. Length limits on plain lists are dropped: the
+// generator would turn "at most 8" into a union of tuples, and the server checks the limits anyway.
 import { readFileSync, writeFileSync } from "node:fs";
 import { compile } from "json-schema-to-typescript";
 
@@ -15,6 +16,8 @@ function clean(node, keepTitle = false) {
     if (key === "title" && !keepTitle) continue;
     if (key === "$defs") {
       out.$defs = Object.fromEntries(Object.entries(value).map(([name, def]) => [name, clean(def, true)]));
+    } else if ((key === "maxItems" || key === "minItems") && !node.prefixItems) {
+      continue;
     } else if (key === "prefixItems") {
       out.items = value.map((n) => clean(n));
       out.minItems = value.length;

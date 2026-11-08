@@ -125,7 +125,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     if (key === lastPlan.current.key && now - lastPlan.current.at < REPLAN_MS) return;
     const id = lastPlan.current.id + 1;
     lastPlan.current = { at: now, key, id };
-    void api.route({ x: preview.x, y: preview.y, reach: !pin }).then((r) => {
+    void api.route({ x: preview.x, y: preview.y, reach: !pin, start: null }).then((r) => {
       if (lastPlan.current.id !== id) return;
       setPlanned(r);
       setRouteMissing(!r);

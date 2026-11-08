@@ -161,6 +161,8 @@ class RouteProgress(Model):
 class PatrolStopState(Model):
     id: str
     name: str
+    x: float  # where it is (a saved place: where the robot keeps it)
+    y: float
     state: Literal["pending", "driving", "here", "reached", "skipped"]
     note: Note | None = None  # why it was skipped
 
@@ -506,6 +508,8 @@ class PatrolRoute(Model):
 class PatrolRunStop(Model):
     id: str
     name: str
+    x: float  # where it was during the run
+    y: float
     note: str  # what to check here, as it was during the run
     state: Literal["reached", "skipped", "not_started"]
     at: float | None = None  # when it was reached or given up
@@ -529,10 +533,11 @@ class PatrolRun(Model):
 
 
 class RouteRequest(Model):
-    """Plan from where the robot is now, for a preview."""
+    """Plan a route for a preview: from `start`, or from where the robot is now."""
     x: float
     y: float
     reach: bool = False  # the robot's own command does the last bit (a saved place, the dock)
+    start: Vec2 | None = None
 
 
 class RoutePlan(Model):

@@ -4,6 +4,7 @@ import { en, enNotes, type Messages, type UiKey } from "./en";
 import { ja, jaNotes } from "./ja";
 import { zhTW, zhTWNotes } from "./zh-TW";
 
+export type { UiKey };
 export type Lang = "en" | "ja" | "zh-TW";
 export const LANGS: { id: Lang; label: string }[] = [
   { id: "en", label: "English" },

@@ -1,6 +1,6 @@
 # AMR Cockpit
 
-自律移動ロボット(AMR)を、乗り込んだような感覚でブラウザから運転できます。前方カメラがフロントガラス、後方カメラがバックミラーになり、地図・進入禁止エリア・経路ナビゲーションを同じ画面で扱えます。[Kachaka](https://kachaka.life/)、内蔵のシミュレーション用ロボット、そしてアダプターを書いたあらゆるロボットで動きます。
+自律移動ロボット(AMR)を、乗り込んだような感覚でブラウザから運転できます。前方カメラがフロントガラス、後方カメラがバックミラーになり、地図・進入禁止エリア・経路ナビゲーションを同じ画面で扱えます。[Kachaka](https://kachaka.life/)、Nav2 で走る ROS 2 ロボット、内蔵のシミュレーション用ロボット、そしてアダプターを書いたあらゆるロボットで動きます。
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | **日本語**
 
@@ -49,6 +49,18 @@ Kachaka の API にはパスワードがなく、同じネットワーク上の�
 ### 起動時に自動で立ち上げる
 
 定期巡回と低バッテリー時の自動帰還は、サーバーが動いている間しか働きません。マシンの起動と一緒に立ち上げるには systemd のユーザーサービスとして登録してください。[deploy/amr-cockpit.service](deploy/amr-cockpit.service) に設定ファイルと 4 つの手順があります。
+
+## ROS 2 ロボット(Nav2)を運転する
+
+ROS 2 アダプターは普通の ROS 2 ノードです。LiDAR、オドメトリ、tf、地図、カメラを読み、`cmd_vel` と Nav2 の `navigate_to_pose` で走らせます。rclpy はお使いの ROS 2 のものを使います(Jazzy と NVIDIA Isaac Sim の Nova Carter で確認済み)。
+
+```bash
+.venv/bin/pip install -e ".[ros2]"            # rclpy に必要で、仮想環境に入っていないもの
+source /opt/ros/jazzy/setup.bash              # ROS_DOMAIN_ID と RMW もロボットと同じにする
+.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2"、トピックは [robot.ros2] に
+```
+
+`[robot.ros2]` にトピック、車体の大きさ、LiDAR が見える角度、カメラを書きます([`cockpit.example.toml`](cockpit.example.toml) を参照)。カメラの取り付け位置は tf から読み、tf にそのフレームがなければ `mount` で指定します。登録地点も設定ファイルに書き、id が `home` の地点が「ホーム」と巡回の終わりの行き先です。シミュレーターの LiDAR は 1 回転を何回かに分けて送ることが多いので、0.4 秒分をつなぎ合わせます。シミュレーターでは `use_sim_time = true` にしてください。
 
 ## キー操作
 
@@ -145,7 +157,7 @@ schema/                生成されたプロトコルの JSON スキーマ
 - 自分のスレッドでデータを入れる:`status`、`scan`、`odom`、`pose`、各カメラの JPEG
 - `set_velocity` と `release`、そして `features` で約束した指令を実装する
 
-最後に `adapters/__init__.py` に登録します。`features` にない機能は画面に表示されません。次は ROS 2 / Nav2 アダプターを作る予定です。
+最後に `adapters/__init__.py` に登録します。`features` にない機能は画面に表示されません。Nav2 を使う ROS 2 ロボットなら `adapters/ros2.py` がそのまま使えます。
 
 ## 開発
 

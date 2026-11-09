@@ -15,7 +15,6 @@ What comes next, roughly in order. Each item is something people operating robot
 
 Also planned:
 
-- **ROS 2 / Nav2 adapter**, the second robot type after Kachaka.
 - **Agents that do more than review a patrol**: ask for a closer look at the current stop, then drive through the cockpit's planner (stages B and C in [docs/patrol.md](docs/patrol.md#agent-api)).
 
 Done since the first version:
@@ -23,5 +22,6 @@ Done since the first version:
 - Scheduled patrols: routes of stops with what to check at each, a trial run, schedules, records with what was met on the way and a map replay, people masked in stored photos, and an agent API to review runs. See [docs/patrol.md](docs/patrol.md).
 - Click a spot on the floor in the camera view to drive there along a route that avoids keep-out zones.
 - Kachaka manual driving moves at the speed you ask for (measured within 5%).
+- A ROS 2 / Nav2 adapter, the second robot type after Kachaka (tested on Isaac Sim's Nova Carter).
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

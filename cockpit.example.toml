@@ -29,6 +29,25 @@ host = "192.0.2.10"      # the robot's IP address
 [robot.mock]
 # camera_delay = 0.2       # s: the simulated cameras show frames this old, as real ones do
 
+[robot.ros2]               # any ROS 2 robot with Nav2; these fit NVIDIA Isaac Sim's Nova Carter
+# scan = "/scan"           # sensor_msgs/LaserScan
+# odom = "/chassis/odom"   # nav_msgs/Odometry
+# cmd_vel = "/cmd_vel"
+# map = "/map"             # nav_msgs/OccupancyGrid from Nav2's map server
+# navigate = "/navigate_to_pose"
+# map_frame = "map"
+# base_frame = "base_link"
+# use_sim_time = true      # with a simulator
+# body = [-0.607, 0.14, -0.25, 0.25]   # x0, x1, y0, y1 of the body in base_link (m)
+# lidar_fov = 180          # degrees the lidar sees, centred ahead; less than 360 makes reversing careful
+# max_linear = 0.6
+# max_angular = 0.9
+# nav_speed = 0.6          # for arrival estimates
+# cameras = [{ id = "front", role = "front", image = "/front_stereo_camera/left/image_raw",
+#              info = "/front_stereo_camera/left/camera_info", mount = [0.10, 0.055, 0.35, 0.0, 0.0, 0.0] }]
+#                          # mount = x, y, z, yaw, pitch, roll in base_link; leave it out to read it from tf
+# places = [{ id = "home", name = "Start", x = 0.0, y = 0.0, theta = 0.0 }]
+
 [autohome]
 battery = 15               # go home below this battery percentage when nobody drives; 0 turns it off
 idle_sec = 60

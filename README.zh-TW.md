@@ -1,6 +1,6 @@
 # AMR Cockpit
 
-在瀏覽器裡開自主移動機器人（AMR），就像坐在車上一樣：前鏡頭是擋風玻璃，後鏡頭是後照鏡，地圖、禁行區和路線導航都在同一個畫面上。支援 [Kachaka](https://kachaka.life/)、內建的模擬機器人，以及任何你寫好 adapter 的機器人。
+在瀏覽器裡開自主移動機器人（AMR），就像坐在車上一樣：前鏡頭是擋風玻璃，後鏡頭是後照鏡，地圖、禁行區和路線導航都在同一個畫面上。支援 [Kachaka](https://kachaka.life/)、用 Nav2 導航的 ROS 2 機器人、內建的模擬機器人，以及任何你寫好 adapter 的機器人。
 
 [English](README.md) | **繁體中文** | [日本語](README.ja.md)
 
@@ -49,6 +49,18 @@ Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。�
 ### 開機自動啟動
 
 排程巡檢和低電量自動回家，都只在伺服器開著時才有效。要讓它跟著電腦開機啟動，請裝成 systemd 使用者服務：[deploy/amr-cockpit.service](deploy/amr-cockpit.service) 裡有設定檔和四個步驟。
+
+## 開 ROS 2 機器人（Nav2）
+
+ROS 2 adapter 就是一個普通的 ROS 2 節點：讀光達、里程計、tf、地圖和鏡頭，用 `cmd_vel` 和 Nav2 的 `navigate_to_pose` 開車。它用你電腦上 ROS 2 裡的 rclpy（在 Jazzy 上用 NVIDIA Isaac Sim 的 Nova Carter 測過）。
+
+```bash
+.venv/bin/pip install -e ".[ros2]"            # 補上 rclpy 要用、虛擬環境裡沒有的套件
+source /opt/ros/jazzy/setup.bash              # ROS_DOMAIN_ID、RMW 也要跟機器人一樣
+.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2"，topic 設在 [robot.ros2]
+```
+
+在 `[robot.ros2]` 設定 topic、車身大小、光達看得到的角度和鏡頭（參考 [`cockpit.example.toml`](cockpit.example.toml)）。鏡頭裝在哪裡從 tf 讀，tf 沒有那個座標時用 `mount` 寫明。存好的地點也寫在設定檔，id 是 `home` 的那個就是「回家」和巡檢結束時的終點。模擬器的光達常常一次只送一圈的一部分，adapter 會把 0.4 秒內收到的拼起來。用模擬器時要設 `use_sim_time = true`。
 
 ## 按鍵
 
@@ -145,7 +157,7 @@ schema/                自動產生的協定 JSON schema
 - 用自己的執行緒把資料放進去：`status`、`scan`、`odom`、`pose`、各鏡頭的 JPEG；
 - 實作 `set_velocity` 和 `release`，再加上 `features` 裡承諾的指令。
 
-最後在 `adapters/__init__.py` 登記。機器人沒有列在 `features` 的功能，畫面上都不會出現。下一個要做的是 ROS 2 / Nav2 adapter。
+最後在 `adapters/__init__.py` 登記。機器人沒有列在 `features` 的功能，畫面上都不會出現。`adapters/ros2.py` 是任何用 Nav2 的 ROS 2 機器人都能用的例子。
 
 ## 開發
 

@@ -4,7 +4,8 @@ Data comes in through `put()` from the adapter's own threads and is read with `g
 
     "status"     dict: battery (int|None), power ("charging"|"full"|"discharging"|"unknown"),
                  command (str|None), manual (bool), shelf (str|None),
-                 errors ([{"code": int, "texts": {lang: text}}])
+                 errors ([{"code": int, "texts": {lang: text}}]),
+                 optionally remaining (float, m): how far the robot's own navigation still has to drive
     "scan"       np.ndarray Nx2, lidar points in base_link (x forward, y left), meters
     "odom"       {"pose": (x, y, yaw) in the odometry frame, "v": m/s, "w": rad/s}
     "pose"       (x, y, yaw) in the map frame

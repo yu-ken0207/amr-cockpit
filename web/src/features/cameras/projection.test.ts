@@ -183,6 +183,22 @@ describe("coverTransform", () => {
   });
 });
 
+describe("a rational_polynomial lens (eight coefficients)", () => {
+  // the simulated Nova Carter's front camera, as its camera_info says, at the size it is streamed
+  const SIM: CameraInfo = {
+    width: 640, height: 360, K: [319.27, 0, 320, 0, 319.27, 180, 0, 0, 1],
+    D: [0.14781, -0.032313, -0.000194, -0.000035, 0.008823, 0.517913, -0.06708, 0.01695],
+  };
+  it("pulls the edges in, and unproject() undoes project()", () => {
+    const edge = project(FRONT, SIM, FRONT.x + 1.0, 0.9)!; // well off to the left
+    const pinhole = project(FRONT, { ...SIM, D: [] }, FRONT.x + 1.0, 0.9)!;
+    expect(Math.abs(edge[0] - 320)).toBeLessThan(Math.abs(pinhole[0] - 320)); // barrel: nearer the centre
+    const back = unproject(FRONT, SIM, edge[0], edge[1])!;
+    expect(back[0]).toBeCloseTo(FRONT.x + 1.0, 3);
+    expect(back[1]).toBeCloseTo(0.9, 3);
+  });
+});
+
 describe("occluder", () => {
   // a cabinet 1 m in front of the camera, 60 cm wide, sampled about as densely as a Kachaka's lidar
   const cabinet: [number, number][] = [];

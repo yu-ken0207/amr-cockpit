@@ -1,6 +1,6 @@
 # AMR Cockpit
 
-Drive an autonomous mobile robot from your browser as if you were sitting in it: the front camera is the windshield, the rear camera is the mirror, and a map, keep-out zones and route navigation sit on top. Works with [Kachaka](https://kachaka.life/), a built-in simulated robot, and any robot you write an adapter for.
+Drive an autonomous mobile robot from your browser as if you were sitting in it: the front camera is the windshield, the rear camera is the mirror, and a map, keep-out zones and route navigation sit on top. Works with [Kachaka](https://kachaka.life/), ROS 2 robots that navigate with Nav2, a built-in simulated robot, and any robot you write an adapter for.
 
 **English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
@@ -49,6 +49,18 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 ### Start at boot
 
 Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.
+
+## Drive a ROS 2 robot with Nav2
+
+The ROS 2 adapter is an ordinary ROS 2 node: it reads a laser scan, odometry, tf, the map and cameras, and drives with `cmd_vel` and Nav2's `navigate_to_pose`. It uses rclpy from your ROS 2 install (tested with Jazzy, on NVIDIA Isaac Sim's Nova Carter).
+
+```bash
+.venv/bin/pip install -e ".[ros2]"            # what rclpy needs that a virtualenv lacks
+source /opt/ros/jazzy/setup.bash              # and ROS_DOMAIN_ID and RMW as the robot uses them
+.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2", topics under [robot.ros2]
+```
+
+Set the topics, the body's footprint, how far round the lidar sees and the cameras under `[robot.ros2]` (see [`cockpit.example.toml`](cockpit.example.toml)). A camera's mounting comes from tf, or from `mount` when tf has no frame for it. Saved places are in the config file too; the one with the id `home` is where Home and the end of a patrol go. A lidar that sends part of a turn at a time, as simulated ones often do, is pieced together over 0.4 s. With a simulator, set `use_sim_time = true`.
 
 ## Keys
 
@@ -145,7 +157,7 @@ Subclass `RobotAdapter` in `amr_cockpit/adapters/base.py`:
 - fill the data store from your own threads: `status`, `scan`, `odom`, `pose`, camera JPEGs;
 - implement `set_velocity` and `release`, plus whichever commands your features promise.
 
-Register it in `adapters/__init__.py`. The UI hides everything the robot does not list in `features`. A ROS 2 / Nav2 adapter is the next one planned.
+Register it in `adapters/__init__.py`. The UI hides everything the robot does not list in `features`. `adapters/ros2.py` shows one for any ROS 2 robot with Nav2.
 
 ## Development
 

@@ -18,7 +18,15 @@ function axes(cam: CameraSpec): [Vec3, Vec3, Vec3] {
   ];
 }
 
-/** A point in base_link (m; z above the floor, 0 by default) to camera image pixels, with plumb_bob distortion;
+/** How far the lens moves a point out from the image centre at squared normalized radius r2: plumb_bob (k1, k2,
+ *  p1, p2, k3) or, with eight coefficients, rational_polynomial (k4, k5, k6 divide), as ROS's camera_info has them. */
+function radialFactor(D: number[], r2: number): number {
+  const [k1 = 0, k2 = 0, , , k3 = 0, k4 = 0, k5 = 0, k6 = 0] = D;
+  const r4 = r2 * r2, r6 = r4 * r2;
+  return (1 + k1 * r2 + k2 * r4 + k3 * r6) / (1 + k4 * r2 + k5 * r4 + k6 * r6);
+}
+
+/** A point in base_link (m; z above the floor, 0 by default) to camera image pixels, with the lens's distortion;
  *  null if not visible. */
 export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number, z = 0): Px | null {
   const [fwd, left, up] = axes(cam);
@@ -26,9 +34,9 @@ export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number,
   const Z = dot(d, fwd);
   if (Z < 0.12) return null;
   const xn = -dot(d, left) / Z, yn = -dot(d, up) / Z, r2 = xn * xn + yn * yn;
-  const [k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0] = info.D;
-  const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
-  if (radial < 0.3) return null;
+  const [, , p1 = 0, p2 = 0] = info.D;
+  const radial = radialFactor(info.D, r2);
+  if (!(radial >= 0.3)) return null;
   const xd = xn * radial + 2 * p1 * xn * yn + p2 * (r2 + 2 * xn * xn);
   const yd = yn * radial + p1 * (r2 + 2 * yn * yn) + 2 * p2 * xn * yn;
   const [fx = 1, , cx = 0, , fy = 1, cy = 0] = info.K;
@@ -41,12 +49,12 @@ export function project(cam: CameraSpec, info: CameraInfo, x: number, y: number,
  */
 export function unproject(cam: CameraSpec, info: CameraInfo, u: number, v: number, maxRange = 10): Px | null {
   const [fx = 1, , cx = 0, , fy = 1, cy = 0] = info.K;
-  const [k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0] = info.D;
+  const [, , p1 = 0, p2 = 0] = info.D;
   const xd = (u - cx) / fx, yd = (v - cy) / fy;
   let x = xd, y = yd;
-  for (let i = 0; i < 20; i++) { // undo plumb_bob distortion by fixed-point iteration
+  for (let i = 0; i < 20; i++) { // undo the distortion by fixed-point iteration
     const r2 = x * x + y * y;
-    const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
+    const radial = radialFactor(info.D, r2);
     if (!(radial > 0.3)) return null;
     x = (xd - (2 * p1 * x * y + p2 * (r2 + 2 * x * x))) / radial;
     y = (yd - (p1 * (r2 + 2 * y * y) + 2 * p2 * x * y)) / radial;

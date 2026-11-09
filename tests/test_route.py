@@ -60,6 +60,28 @@ def test_gives_up_when_the_robot_gets_no_closer(fake, monkeypatch):
     assert runner.alert.code == "route_stuck" and r.cancelled == 1
 
 
+def test_a_detour_the_robots_own_navigation_reports_is_not_taken_for_being_stuck(fake, monkeypatch):
+    monkeypatch.setattr(route_runner, "STUCK_S", 0.4)
+    r = _stuck_robot(fake)  # it gets no closer as the crow flies...
+    left = [9.0]
+
+    def status():  # ...but its own path keeps getting shorter, until it arrives
+        left[0] -= 0.3  # more than PROGRESS_M a look
+        done = left[0] <= 0
+        if done:
+            r.data["pose"] = (2.0, 0.0, 0.0)
+        return {"battery": None, "power": "unknown", "command": None if done else "move_to_pose", "manual": False,
+                "shelf": None, "errors": [], "remaining": left[0]}
+
+    r.get = lambda name: (time.time(), status()) if name == "status" else (time.time(), r.data.get(name))
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    deadline = time.time() + 20
+    while runner.progress is not None and time.time() < deadline:
+        time.sleep(0.05)
+    assert runner.alert is None and r.cancelled == 0
+
+
 def test_goal_in_a_zone_is_refused():
     runner = RouteRunner(MockAdapter(), lambda: [Zone(id="z", x1=4, y1=4, x2=5, y2=5)])
     assert runner.start([(1, 1), (4.5, 4.5)], Finish(kind="point"), "pin").detail == "goal_in_zone"

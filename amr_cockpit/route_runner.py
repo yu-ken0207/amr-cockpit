@@ -256,7 +256,7 @@ class RouteRunner:
         of the goal it is never "stuck": that is the robot's own final approach."""
         started, t0 = False, time.time()
         error_since: float | None = None
-        best, best_at = math.inf, time.time()
+        best, best_left, best_at = math.inf, math.inf, time.time()
         while self._current(run):
             _, status = self.robot.get("status")
             now = time.time()
@@ -267,12 +267,17 @@ class RouteRunner:
                 if error_since is not None and now - error_since >= ERROR_GRACE_S:
                     return False, Note(code="route_blocked", params={"codes": ", ".join(str(e["code"]) for e in errors)})
                 dist = self._distance(goal)
+                left = status.get("remaining")  # the robot's own path still to drive, when it says
                 if near is not None and dist is not None and dist < near:
                     return True, None
                 if dist is not None and dist < patient:
                     best_at = now
+                # Getting closer, or along a detour that takes it further away for a while (Nav2 tells how far it
+                # still has to go; on 2026-11-09 a simulated Nova Carter was given up on such a detour).
                 if dist is not None and dist < best - PROGRESS_M:
                     best, best_at = dist, now
+                elif left is not None and left < best_left - PROGRESS_M:
+                    best_left, best_at = left, now
                 elif now - best_at >= STUCK_S:
                     return False, Note(code="route_stuck")
             elif started or now - t0 > START_WAIT_S:

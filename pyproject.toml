@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 kachaka = ["kachaka-api>=3.17"]
 people = ["opencv-python-headless>=4.8"]  # a second person detector for masking patrol photos (see people.py)
+ros2 = ["pyyaml>=6"]  # rclpy itself comes from your ROS 2 install (see adapters/ros2.py)
 dev = ["pytest>=8", "httpx2>=2.15"]
 
 [project.scripts]

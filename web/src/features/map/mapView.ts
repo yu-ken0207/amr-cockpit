@@ -44,3 +44,9 @@ export const fitPpm = (m: MapInfo, W: number, H: number) =>
 
 /** Smallest difference between two angles, for animating rotation the short way round. */
 export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** The center that puts `world` under canvas pixel (px, py) at this scale, north up: what keeps the spot between
+ *  two fingers under them while they pinch. */
+export function centerKeeping(world: Vec2, px: number, py: number, W: number, H: number, ppm: number): Vec2 {
+  return [world[0] - (px - W / 2) / ppm, world[1] + (py - H / 2) / ppm];
+}

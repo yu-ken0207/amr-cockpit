@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapInfo } from "../../api/protocol";
-import { angleDiff, fitPpm, makeView, mapCenter } from "./mapView";
+import { angleDiff, centerKeeping, fitPpm, makeView, mapCenter } from "./mapView";
 
 const MAP: MapInfo = { map_id: "m", width: 800, height: 600, resolution: 0.05, origin_x: -10, origin_y: -5, image: "", occupancy: "" };
 
@@ -42,5 +42,15 @@ describe("makeView", () => {
 describe("angleDiff", () => {
   it("goes the short way round", () => {
     expect(angleDiff(3.1, -3.1)).toBeCloseTo(-0.0832, 3);
+  });
+});
+
+describe("pinching the map", () => {
+  it("keeps the spot between the fingers under them at the new scale", () => {
+    const W = 800, H = 600, ppm = 40, world: [number, number] = [3, -2];
+    const center = centerKeeping(world, 600, 150, W, H, ppm);
+    const [x, y] = makeView(W, H, ppm, center).toCanvas(...world);
+    expect(x).toBeCloseTo(600, 9);
+    expect(y).toBeCloseTo(150, 9);
   });
 });

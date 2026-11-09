@@ -207,6 +207,22 @@ class PatrolStore:
     def save_coverage(self, run_id: str, cells: PatrolCoverageCells, data: dict) -> None:
         _write(self.runs_dir / run_id / "coverage.json", json.dumps({"cells": cells.model_dump(mode="json"), "data": data}))
 
+    def save_scans(self, run_id: str, arrays: dict[str, np.ndarray]) -> None:
+        """The run's lidar per cell (hits and free space, rows of i, j, n), for comparing runs."""
+        if arrays:
+            tmp = self.runs_dir / run_id / "scan.tmp.npz"
+            np.savez_compressed(tmp, **arrays)
+            tmp.replace(self.runs_dir / run_id / "scan.npz")
+
+    def scans(self, run_id: str) -> dict[str, np.ndarray] | None:
+        if not SAFE.match(run_id):
+            return None
+        try:
+            with np.load(self.runs_dir / run_id / "scan.npz") as z:
+                return {k: z[k] for k in z.files}
+        except (OSError, ValueError):
+            return None
+
     def coverage(self, run_id: str) -> tuple[PatrolCoverageCells, dict] | None:
         """A run's coverage cells and what working out look points from it needs; None if it has none."""
         if not SAFE.match(run_id):
@@ -817,6 +833,7 @@ class PatrolRunner:
                 target, got = rec.cells(final=True)
                 coverage = rec.summary(target, got, self.looks_done, self.looks_missed)
                 self.store.save_coverage(run.id, rec.cells_doc(target, got), rec.data())
+                self.store.save_scans(run.id, rec.scan_arrays())
             except Exception:  # noqa: BLE001  the run's record matters more than its coverage
                 _log("patrol coverage failed:\n" + traceback.format_exc())
         run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time(), "findings": findings,

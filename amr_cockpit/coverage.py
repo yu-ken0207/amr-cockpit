@@ -17,7 +17,6 @@ i * CELL <= x < (i + 1) * CELL and the same for y.
 from __future__ import annotations
 
 import math
-from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -26,6 +25,8 @@ CELL = 0.05  # m
 COVER_M = 3.0  # target: lidar returns no farther than this from the path driven
 LIGHT_M = 3.0  # a camera frame sees this far
 MIN_HITS = 3  # a cell is solid once the lidar hit it in this many scans (a passer-by rarely is)
+FREE_M = 5.0  # free space is traced this far along each lidar ray
+FREE_MIN = 2  # a cell is seen free once rays crossed it in this many scans, far more often than they ended on it
 SLACK = 2  # cells
 DEPTH_M = 0.2  # the surface band behind a ray's first occupied cell
 RAY_STEP = math.radians(0.5)
@@ -67,25 +68,57 @@ def camera_view(x: float, y: float, yaw: float, mount_x: float, mount_y: float, 
 
 
 class Scans:
-    """A run's lidar returns, counted per cell (once per scan)."""
+    """A run's lidar, per cell of a box and once per scan: how often a return landed in the cell, and how often a
+    ray crossed it on the way to its return (seen free). Free space lets "something is gone" be told apart from
+    "nobody looked"."""
 
-    def __init__(self, hits: dict[Cell, int] | None = None):
-        self.hits: Counter[Cell] = Counter(hits or {})
+    def __init__(self, box: tuple[int, int, int, int]):
+        self.i0, self.j0, i1, j1 = box
+        self.hits = np.zeros((i1 - self.i0 + 1, j1 - self.j0 + 1), dtype=np.uint16)
+        self.free = np.zeros_like(self.hits)
 
-    def add(self, pts: np.ndarray) -> list[Cell]:
-        """One scan, in the map frame. Returns the cells that just became solid."""
+    def _flat(self, i: np.ndarray, j: np.ndarray) -> np.ndarray:
+        i, j = i - self.i0, j - self.j0
+        ok = (i >= 0) & (i < self.hits.shape[0]) & (j >= 0) & (j < self.hits.shape[1])
+        return np.unique(i[ok] * self.hits.shape[1] + j[ok])
+
+    def add(self, pts: np.ndarray, origin: tuple[float, float] | None = None) -> list[Cell]:
+        """One scan in the map frame, from a lidar at `origin` (for the free space). Returns the cells that just
+        became solid."""
+        pts = np.asarray(pts, dtype=float).reshape(-1, 2)
         if not len(pts):
             return []
-        new = []
-        for i, j in np.unique(np.floor(np.asarray(pts, dtype=float) / CELL).astype(np.int64), axis=0):
-            c = (int(i), int(j))
-            self.hits[c] += 1
-            if self.hits[c] == MIN_HITS:
-                new.append(c)
-        return new
+        cells = np.floor(pts / CELL).astype(np.int64)
+        flat = self._flat(cells[:, 0], cells[:, 1])
+        hits = self.hits.reshape(-1)
+        hits[flat] = np.minimum(hits[flat].astype(np.int64) + 1, 65535)
+        if origin is not None:
+            vec = pts - np.asarray(origin, dtype=float)
+            dist = np.hypot(vec[:, 0], vec[:, 1])
+            far = dist > CELL
+            vec, dist = vec[far], dist[far]
+            if len(dist):
+                s = np.arange(CELL / 2, FREE_M, CELL / 2)
+                inside = s[None, :] < (np.minimum(dist, FREE_M) - CELL)[:, None]  # stop a cell short of the return
+                x = origin[0] + (vec[:, 0] / dist)[:, None] * s[None, :]
+                y = origin[1] + (vec[:, 1] / dist)[:, None] * s[None, :]
+                ff = self._flat(np.floor(x[inside] / CELL).astype(np.int64), np.floor(y[inside] / CELL).astype(np.int64))
+                free = self.free.reshape(-1)
+                free[ff] = np.minimum(free[ff].astype(np.int64) + 1, 65535)
+        new = flat[hits[flat] == MIN_HITS]
+        return [(int(k // self.hits.shape[1]) + self.i0, int(k % self.hits.shape[1]) + self.j0) for k in new]
 
     def solid(self) -> set[Cell]:
-        return {c for c, n in self.hits.items() if n >= MIN_HITS}
+        i, j = np.nonzero(self.hits >= MIN_HITS)
+        return set(zip((i + self.i0).tolist(), (j + self.j0).tolist()))
+
+    def sparse(self) -> dict[str, np.ndarray]:
+        """The counts as rows of (i, j, n), for storing beside the run."""
+        out = {}
+        for name, a in (("hits", self.hits), ("free", self.free)):
+            i, j = np.nonzero(a)
+            out[name] = np.column_stack((i + self.i0, j + self.j0, a[i, j])).astype(np.int32)
+        return out
 
 
 class Grid:

@@ -101,3 +101,17 @@ def test_a_surface_the_lidar_spread_over_a_few_cells_is_seen_as_one_and_what_sta
     grid = cv.Grid((-5, -5, 85, 45), band | hidden)
     hits = {tuple(c) for c in grid.first_hits(cv.View(0.0, 1.0, 0.0, FOV))}
     assert band <= hits and not hits & hidden
+
+
+def test_scans_count_returns_and_the_free_space_their_rays_crossed():
+    scans = cv.Scans((-10, -10, 60, 30))
+    wall = np.array([[2.02, y] for y in np.arange(0.5, 1.51, 0.05)])  # 2 m ahead of a lidar at (0, 1)
+    for _ in range(cv.MIN_HITS):
+        new = scans.add(wall, origin=(0.0, 1.0))
+    assert new and set(new) <= scans.solid() and cv.cell_of(2.02, 1.0) in scans.solid()
+    i, j = cv.cell_of(1.0, 1.0)
+    assert scans.free[i - scans.i0, j - scans.j0] == cv.MIN_HITS  # crossed once a scan on the way to the wall
+    i, j = cv.cell_of(2.02, 1.0)
+    assert scans.free[i - scans.i0, j - scans.j0] == 0  # the return's own cell is not free
+    rows = scans.sparse()
+    assert {tuple(r[:2]) for r in rows["hits"] if r[2] >= cv.MIN_HITS} == scans.solid()

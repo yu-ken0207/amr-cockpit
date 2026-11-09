@@ -3,7 +3,8 @@
 - Every camera about once a second (FRAME_S) while the robot moves or turns, never twice from the same spot and
   heading; each frame with where its camera stood and looked when it was taken (the pose then, from a short pose
   history and how late the camera's frames arrive).
-- The lidar's returns, counted per cell (coverage.Scans), away from people the robot recognises.
+- The lidar's returns and the free space its rays crossed, counted per cell (coverage.Scans), away from people
+  the robot recognises.
 - Stop photos and closer looks count too (`add_photo`); look points are photographed with `capture`.
 - What the frames cover, worked out as they come in (for the live view) and again from scratch at the end.
 
@@ -49,9 +50,12 @@ class Recorder:
             fov = 2 * math.atan(info.width / (2 * info.K[0])) if info and info.K and info.K[0] > 0 else DEFAULT_FOV
             self.mounts[c.id] = cv.Mount(c.x, c.y, c.yaw, fov)
         self.wall_cells = {cv.cell_of(x, y) for x, y in walls} if len(walls) else set()
-        self.grid = cv.Grid(cv.Grid.around(walls, 3.0), self.wall_cells) if len(walls) else None
+        box = cv.Grid.around(walls, 3.0) if len(walls) else None
+        self.grid = cv.Grid(box, self.wall_cells) if box else None
+        self.scans = cv.Scans(box) if box else None
+        lidar = getattr(robot, "lidar", None)
+        self.lidar_x = float(getattr(lidar, "x", 0.0) or 0.0)  # where the lidar sits along the robot, for its rays
         self.frames: list[PatrolFrame] = []
-        self.scans = cv.Scans()
         self.seen: set[cv.Cell] = set()  # live: first hits of the frames so far
         self.path: list[tuple[float, float, float]] = []  # x, y, t
         self.poses: deque = deque(maxlen=POSES)
@@ -139,8 +143,9 @@ class Recorder:
         if len(people) and len(world):
             pp = np.asarray(people, dtype=float)
             world = world[np.linalg.norm(world[:, None, :] - pp[None], axis=2).min(axis=1) > PERSON_ROOM]
+        origin = to_world(np.array([[self.lidar_x, 0.0]]), *pose)[0]
         with self.lock:
-            new = self.scans.add(world)
+            new = self.scans.add(world, (float(origin[0]), float(origin[1])))
         if new and self.grid is not None:
             self.grid.add(new)
 
@@ -160,8 +165,8 @@ class Recorder:
 
     def _ensure_grid(self, pose) -> None:
         if self.grid is None:  # no map: a box around where the run started
-            c = np.array([[pose[0], pose[1]]])
-            self.grid = cv.Grid(cv.Grid.around(c, 40.0))
+            box = cv.Grid.around(np.array([[pose[0], pose[1]]]), 40.0)
+            self.grid, self.scans = cv.Grid(box), cv.Scans(box)
 
     # ---------- results ----------
     def views(self, looks: bool = True) -> list[cv.View]:
@@ -174,7 +179,7 @@ class Recorder:
         """Target and covered cells: as they stand while the run drives, or worked out again from every frame."""
         with self.lock:
             path = np.array([(x, y) for x, y, _ in self.path]) if self.path else np.empty((0, 2))
-            solid, seen = self.scans.solid(), set(self.seen)
+            solid, seen = (self.scans.solid() if self.scans else set()), set(self.seen)
         target = cv.targets(solid, path, self.reach)
         if self.grid is None:
             return target, set()
@@ -193,8 +198,13 @@ class Recorder:
     def data(self) -> dict:
         """What working out look points later needs, besides the frames (kept in the track) and the map."""
         with self.lock:
-            return {"cell": cv.CELL, "reach": self.reach, "path": list(self.path), "solid": sorted(self.scans.solid()),
+            return {"cell": cv.CELL, "reach": self.reach, "path": list(self.path),
+                    "solid": sorted(self.scans.solid()) if self.scans else [],
                     "mounts": {cam: [m.x, m.y, m.yaw, round(m.fov, 4)] for cam, m in self.mounts.items()}}
+
+    def scan_arrays(self) -> dict[str, np.ndarray]:
+        with self.lock:
+            return self.scans.sparse() if self.scans else {}
 
 
 def _zone_gap(z: Zone, x: float, y: float) -> float:

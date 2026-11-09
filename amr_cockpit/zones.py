@@ -81,6 +81,10 @@ class ZoneStore:
                 self.cache[map_id] = [normalized(Zone(**z)) for z in raw]
             return self.cache[map_id]
 
+    def maps(self) -> list[str]:
+        """Ids of the maps that have zones stored (as their file names spell them)."""
+        return sorted(p.stem for p in self.dir.glob("*.json")) if self.dir.exists() else []
+
     def save(self, map_id: str, zones: list[Zone]) -> int:
         zones = [normalized(z) for z in zones]
         with self.lock:

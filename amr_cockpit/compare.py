@@ -183,3 +183,20 @@ def best_frame(frames, x: float, y: float, fovs: dict[str, float], near_to=None)
         if s < score:
             best, score = f, s
     return best
+
+
+def moved_rows(rows: dict[str, np.ndarray], move) -> dict[str, np.ndarray]:
+    """A run's lidar rows (i, j, n) from the map it ran on onto another one (maps.Move); cells that land together
+    keep the larger count."""
+    out = {}
+    for name, r in rows.items():
+        if r is None or not len(r):
+            out[name] = r
+            continue
+        pts = move.points((r[:, :2].astype(float) + 0.5) * cv.CELL)
+        cells = np.floor(pts / cv.CELL).astype(np.int64)
+        merged: dict[tuple[int, int], int] = {}
+        for (i, j), n in zip(cells.tolist(), r[:, 2].tolist()):
+            merged[(i, j)] = max(merged.get((i, j), 0), int(n))
+        out[name] = np.array([(i, j, n) for (i, j), n in merged.items()], dtype=np.int32).reshape(-1, 3)
+    return out

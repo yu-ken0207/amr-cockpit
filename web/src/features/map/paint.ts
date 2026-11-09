@@ -50,6 +50,7 @@ export interface MapLayers {
   cover?: PaintCover | null;
   looks?: PaintLook[];
   quietZones?: boolean; // keep-out zones in grey: under a coverage layer, red means missed
+  overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
@@ -132,6 +133,15 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
       const [x, y] = v.toCanvas((i + 0.5) * c.cell, (j + 0.5) * c.cell);
       g.fillStyle = c.covered.has(`${i},${j}`) ? "rgba(48,209,88,.9)" : "rgba(255,69,58,.95)";
       g.fillRect(x - side / 2, y - side / 2, side, side);
+    }
+  }
+
+  if (L.overlay?.length) {
+    g.fillStyle = "rgba(255,45,85,.85)";
+    const r = Math.max(1.5 * dpr, 0.03 * v.ppm);
+    for (const [x, y] of L.overlay) {
+      const [a, b] = v.toCanvas(x, y);
+      g.fillRect(a - r, b - r, 2 * r, 2 * r);
     }
   }
 

@@ -68,6 +68,8 @@ One folder per run:
 data/patrol/routes/<route-id>.json      the route, with its trial run and its look points (both set by the server)
 data/patrol/baselines/<route-id>.json   corridor baseline, tied to the map it was recorded on
 data/patrol/accepted/<route-id>.json    changes someone marked normal: their cells, left out of later comparisons
+data/maps/<map-id>/                     every map the cockpit loaded, for lining up a map made again
+data/maps/moves.json                    confirmed moves from an old map to a new one
 data/patrol/schedule.json               which scheduled times have been handled
 data/patrol/runs/<timestamp>/
     run.json            outcome, per-stop results, findings, distance, coverage
@@ -81,6 +83,7 @@ data/patrol/runs/<timestamp>/
 
 - Outcomes: completed, incomplete (a stop was skipped), skipped (with reason), missed, aborted.
 - The records page lists runs by day; a run shows the driven path on the map with stop results and finding markers, a timeline for replay along the trail (front camera, with the back one in a corner), each stop's photos next to its note, and its coverage: covered cells green, missed ones red, look points with the ways the cameras faced. `GET /api/patrol/runs/{id}/coverage` gives the cells, live while the run drives. A run also lists its changes against earlier runs at the same time of day, each with a before and after photo to wipe between and a "this is normal" button (`POST /api/patrol/runs/{id}/changes/{change}/normal`). Coverage, look points and changes are described in [patrol-v2.md](patrol-v2.md); `POST /api/patrol/routes/{id}/look` works a route's look points out again from its latest completed run.
+- **A map made again** on the robot gets a new id and frame. `GET /api/maps/moving` names the kept map that still has routes or keep-out zones; `POST /api/maps/align` lines it up with the current one (the best turn every 2 degrees by FFT cross-correlation of the walls' surfaces, then point matching on finer grids) and returns the move and the old walls where it puts them, for someone to check; `POST /api/maps/move` brings routes (stops moved; saved places matched by name on the new map, or turned into points facing the way the robot faced there), keep-out zones and accepted changes over, clears trials and look points, and keeps the move so that comparisons can still use runs made on the old map.
 - **Retention**: trail photos 30 days; stop photos and findings 365 days. Records are files, so a backup is a copy and retention is a delete.
 - **Notifications**: in the first version, in-page only. The patrol button in the top bar shows a dot when a run ended incomplete or had findings, or an agent judged something abnormal.
 

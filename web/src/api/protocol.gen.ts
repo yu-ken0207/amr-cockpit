@@ -46,6 +46,9 @@ export interface Protocol {
   patrol_run: PatrolRun;
   patrol_track: PatrolTrack;
   patrol_coverage_cells: PatrolCoverageCells;
+  map_moving: MapMoving;
+  map_alignment: MapAlignment;
+  map_move_request: MapMoveRequest;
   annotation_request: AnnotationRequest;
   patrol_settings: PatrolSettings;
   patrol_settings_update: PatrolSettingsUpdate;
@@ -930,6 +933,7 @@ export interface PatrolRun {
   id: string;
   route: string;
   name: string;
+  map_id: string | null;
   trial: boolean;
   trigger: "manual" | "schedule";
   started: number;
@@ -1051,6 +1055,41 @@ export interface PatrolCoverageCells {
   cell: number;
   target: [number, number][];
   covered: [number, number][];
+}
+/**
+ * Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "MapMoving".
+ */
+export interface MapMoving {
+  from_map: string | null;
+  routes: string[];
+  zones: number;
+}
+/**
+ * How an old map lines up with the current one: turn by theta about the origin, then shift by (x, y).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "MapAlignment".
+ */
+export interface MapAlignment {
+  from_map: string;
+  x: number;
+  y: number;
+  theta: number;
+  share: number;
+  walls: [number, number][];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "MapMoveRequest".
+ */
+export interface MapMoveRequest {
+  from_map: string;
+  x: number;
+  y: number;
+  theta: number;
 }
 /**
  * An agent's verdict on one stop, finding or change of a run (experimental).

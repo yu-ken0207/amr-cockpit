@@ -232,6 +232,15 @@ class PatrolStore:
             out.setdefault(a["kind"], set()).update(tuple(c) for c in a["cells"])
         return out
 
+    def accepted_entries(self, route_id: str) -> list[dict]:
+        try:
+            return json.loads((self.root / "accepted" / f"{route_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def save_accepted(self, route_id: str, entries: list[dict]) -> None:
+        _write(self.root / "accepted" / f"{route_id}.json", json.dumps(entries))
+
     def accept(self, route_id: str, kind: str, cells: list, run_id: str) -> None:
         path = self.root / "accepted" / f"{route_id}.json"
         with self.lock:
@@ -321,8 +330,10 @@ class PatrolRunner:
                  people: Callable[[bytes], list] | None = None,
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
                  hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: [],
-                 compare_settings: Callable[[], CompareSettings] = CompareSettings):
+                 compare_settings: Callable[[], CompareSettings] = CompareSettings,
+                 map_move: Callable[[str, str], object | None] = lambda old, new: None):
         self.robot, self.store, self.route = robot, store, route
+        self.map_move = map_move  # maps.Move from an old map to a new one, for records made before a map was redone
         self.zones = zones  # today's keep-out zones, which look points keep away from
         self.compare_settings = compare_settings
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
@@ -358,8 +369,8 @@ class PatrolRunner:
             run_id = self.store.new_run_id()
             now = time.time()
             trial = not route.validated
-            self.run = PatrolRun(id=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
-                                 started=now, outcome="running",
+            self.run = PatrolRun(id=run_id, route=route.id, name=route.name, map_id=route.map_id, trial=trial,
+                                 trigger=trigger, started=now, outcome="running",
                                  stops=[PatrolRunStop(id=s.id, name=s.name, x=s.x, y=s.y, note=s.note, state="not_started")
                                         for s in route.stops])
             self.live = PatrolLive(run=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,
@@ -928,16 +939,22 @@ class PatrolRunner:
     def _compare(self, route: PatrolRoute, run: PatrolRun, rec: Recorder) -> tuple[int, list[PatrolChange]]:
         """This run against the route's earlier runs at the same time of day (compare.py): how many it was compared
         with, and the changes, largest first, the first few marked for agents to judge."""
-        refs = []
+        refs, moves = [], {}
         for r in self.store.runs(limit=400):
             if r.route != route.id or r.id == run.id or r.outcome != "completed" or r.started >= run.started \
                     or not compare.same_time(r.started, run.started):
                 continue
             rows = self.store.scans(r.id)
-            if rows is not None and len(rows.get("free", ())):
-                refs.append((r, rows))
-                if len(refs) >= compare.REFS:
-                    break
+            if rows is None or not len(rows.get("free", ())):
+                continue
+            if r.map_id and run.map_id and r.map_id != run.map_id:  # made on a map since made again
+                move = self.map_move(r.map_id, run.map_id)
+                if move is None:
+                    continue
+                rows, moves[r.id] = compare.moved_rows(rows, move), move
+            refs.append((r, rows))
+            if len(refs) >= compare.REFS:
+                break
         if not refs or len(rec.path) < 2:
             return 0, []
         path = np.array([(x, y) for x, y, _ in rec.path])
@@ -956,6 +973,11 @@ class PatrolRunner:
             if ref_run is not None and mine is not None:
                 if ref_run not in tracks:
                     tracks[ref_run] = self.store.track(ref_run)
+                    m = moves.get(ref_run)
+                    if m is not None and tracks[ref_run] is not None:  # its photos' poses on the current map
+                        tracks[ref_run] = tracks[ref_run].model_copy(update={"frames": [
+                            f.model_copy(update=dict(zip(("x", "y"), m.point(f.x, f.y))) | {"yaw": m.yaw(f.yaw)})
+                            for f in tracks[ref_run].frames]})
                 ref = compare.best_frame(tracks[ref_run].frames if tracks[ref_run] else [], c.x, c.y, fovs, near_to=mine)
             in_way = c.kind == "new" and float(cv.path_distance(c.cells, path).min()) <= BAND  # its near edge counts
             cid = f"c{k + 1}"

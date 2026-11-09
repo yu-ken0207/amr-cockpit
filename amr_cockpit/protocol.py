@@ -703,6 +703,7 @@ class PatrolRun(Model):
     id: str
     route: str
     name: str
+    map_id: str | None = None  # the map it ran on (older runs: the route's map then)
     trial: bool
     trigger: Literal["manual", "schedule"]
     started: float
@@ -764,6 +765,30 @@ class RouteRequest(Model):
     start: Vec2 | None = None
 
 
+class MapMoving(Model):
+    """Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot)."""
+    from_map: str | None = None
+    routes: list[str] = []  # their names
+    zones: int = 0
+
+
+class MapAlignment(Model):
+    """How an old map lines up with the current one: turn by theta about the origin, then shift by (x, y)."""
+    from_map: str
+    x: float
+    y: float
+    theta: float
+    share: float  # of the old map's walls that land on a wall of the current one (0 to 1)
+    walls: list[Vec2] = []  # some of the old walls where they land, to show
+
+
+class MapMoveRequest(Model):
+    from_map: str = Field(min_length=1, max_length=200)
+    x: float
+    y: float
+    theta: float
+
+
 class RoutePlan(Model):
     points: list[Vec2]  # from the robot to the goal
     length: float  # m
@@ -790,6 +815,9 @@ class Protocol(Model):
     patrol_run: PatrolRun
     patrol_track: PatrolTrack
     patrol_coverage_cells: PatrolCoverageCells
+    map_moving: MapMoving
+    map_alignment: MapAlignment
+    map_move_request: MapMoveRequest
     annotation_request: AnnotationRequest
     patrol_settings: PatrolSettings
     patrol_settings_update: PatrolSettingsUpdate

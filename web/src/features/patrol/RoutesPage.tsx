@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
+import type { MapAlignment, MapMoving, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
@@ -41,6 +41,32 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const grab = useRef<{ kind: "move" | "turn"; i: number } | null>(null);
 
   const routes = pd.routes.filter((r) => !map || r.map_id === map.map_id);
+  // a map made again on the robot: routes and zones left on the old one, lined up and brought over once checked
+  const [moving, setMoving] = useState<MapMoving | null>(null);
+  const [aligned, setAligned] = useState<MapAlignment | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setAligned(null);
+    void api.mapsMoving().then((m) => setMoving(m?.from_map ? m : null));
+  }, [map?.map_id]);
+  const align = async () => {
+    if (!moving?.from_map) return;
+    setBusy(true);
+    const a = await api.alignMaps(moving.from_map);
+    setBusy(false);
+    if (a) setAligned(a); else toast(t("patrol.move.alignFailed"), true);
+  };
+  const moveOver = async () => {
+    if (!aligned) return;
+    setBusy(true);
+    const r = await api.moveMaps({ from_map: aligned.from_map, x: aligned.x, y: aligned.y, theta: aligned.theta });
+    setBusy(false);
+    if (!r) { toast(t("patrol.move.failed"), true); return; }
+    toast(t("patrol.move.done", { routes: r.routes, zones: r.zones }));
+    setAligned(null);
+    setMoving(null);
+    pd.reload();
+  };
   const hasBack = !!caps?.cameras.some((c) => c.id === "back");
   useEffect(() => {
     if ((!selId || !routes.some((r) => r.id === selId)) && routes.length) setSelId(routes[0]!.id);
@@ -146,6 +172,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones: ms.zones, trail: [], route: null, legs: paintLegs, stops: paintStops,
+      overlay: aligned?.walls,
       looks: draft?.options.trail ? (draft.look?.points ?? []).map((p) => ({ ...p, back: hasBack })) : [],
       locations: locations.filter((l) => !stops.some((s) => s.place === l.id)), // a stop already names its place
       shelves: [], pin: null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily,
@@ -242,7 +269,26 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} style={{ cursor: draft ? "crosshair" : "default" }} {...mc.handlers} />
-          <div className={styles.float} style={{ left: 10, top: 10 }}>{t("patrol.tip")}</div>
+          {!moving && <div className={styles.float} style={{ left: 10, top: 10 }}>{t("patrol.tip")}</div>}
+          {moving && (
+            <div className={styles.moveBar} role="status">
+              <div className={styles.main}>
+                <b>{t("patrol.move.title")}</b>
+                <div className={styles.sub}>
+                  {aligned
+                    ? t("patrol.move.check", { pct: Math.round(aligned.share * 100) })
+                    : t("patrol.move.what", { routes: moving.routes.length, names: moving.routes.join(t("map.zone.sep")) || "-",
+                      zones: moving.zones })}
+                </div>
+              </div>
+              {aligned ? (
+                <>
+                  <button className="btn" disabled={busy} onClick={() => setAligned(null)}>{t("patrol.move.cancel")}</button>
+                  <button className="btn primary" disabled={busy} onClick={moveOver}>{t("patrol.move.go")}</button>
+                </>
+              ) : <button className="btn primary" disabled={busy} onClick={align}>{busy ? "…" : t("patrol.move.align")}</button>}
+            </div>
+          )}
           <div className={`${styles.float} ${styles.legend}`} style={{ left: 10, bottom: 10 }}>
             <span><i style={{ background: "#0a84ff" }} />{t("patrol.legend.route")}</span>
             <span><i style={{ background: "repeating-linear-gradient(90deg,#8e8e93 0 6px,transparent 6px 10px)" }} />{t("patrol.legend.home")}</span>

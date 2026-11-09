@@ -209,3 +209,12 @@
   position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 6px;
   background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-weight: 600;
 }
+
+/* a map made again: what is left on the old one, and lining it up */
+.moveBar {
+  position: absolute; left: 10px; right: 10px; top: 10px; z-index: 2;
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: rgba(46, 34, 14, .9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 159, 10, .55); color: var(--ink);
+}
+.moveBar b { font-size: 14px; }

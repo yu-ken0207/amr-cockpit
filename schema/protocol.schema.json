@@ -902,6 +902,60 @@
       "title": "LoginRequest",
       "type": "object"
     },
+    "MapAlignment": {
+      "additionalProperties": false,
+      "description": "How an old map lines up with the current one: turn by theta about the origin, then shift by (x, y).",
+      "properties": {
+        "from_map": {
+          "title": "From Map",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "theta": {
+          "title": "Theta",
+          "type": "number"
+        },
+        "share": {
+          "title": "Share",
+          "type": "number"
+        },
+        "walls": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Walls",
+          "type": "array"
+        }
+      },
+      "required": [
+        "from_map",
+        "x",
+        "y",
+        "theta",
+        "share",
+        "walls"
+      ],
+      "title": "MapAlignment",
+      "type": "object"
+    },
     "MapInfo": {
       "additionalProperties": false,
       "properties": {
@@ -949,6 +1003,75 @@
         "occupancy"
       ],
       "title": "MapInfo",
+      "type": "object"
+    },
+    "MapMoveRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "from_map": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "From Map",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "theta": {
+          "title": "Theta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "from_map",
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "MapMoveRequest",
+      "type": "object"
+    },
+    "MapMoving": {
+      "additionalProperties": false,
+      "description": "Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).",
+      "properties": {
+        "from_map": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Map"
+        },
+        "routes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Routes",
+          "type": "array"
+        },
+        "zones": {
+          "default": 0,
+          "title": "Zones",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from_map",
+        "routes",
+        "zones"
+      ],
+      "title": "MapMoving",
       "type": "object"
     },
     "MoveShelfMsg": {
@@ -2308,6 +2431,18 @@
           "title": "Name",
           "type": "string"
         },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
         "trial": {
           "title": "Trial",
           "type": "boolean"
@@ -2440,6 +2575,7 @@
         "id",
         "route",
         "name",
+        "map_id",
         "trial",
         "trigger",
         "started",
@@ -4214,6 +4350,15 @@
     "patrol_coverage_cells": {
       "$ref": "#/$defs/PatrolCoverageCells"
     },
+    "map_moving": {
+      "$ref": "#/$defs/MapMoving"
+    },
+    "map_alignment": {
+      "$ref": "#/$defs/MapAlignment"
+    },
+    "map_move_request": {
+      "$ref": "#/$defs/MapMoveRequest"
+    },
     "annotation_request": {
       "$ref": "#/$defs/AnnotationRequest"
     },
@@ -4244,6 +4389,9 @@
     "patrol_run",
     "patrol_track",
     "patrol_coverage_cells",
+    "map_moving",
+    "map_alignment",
+    "map_move_request",
     "annotation_request",
     "patrol_settings",
     "patrol_settings_update"

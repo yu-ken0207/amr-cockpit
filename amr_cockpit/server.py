@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
+from . import coverage as cv
 from . import people, photos, safety
 from . import protocol as P
 from . import zones as zone_ops
@@ -28,6 +29,8 @@ from .autohome import AutoHomeWatch
 from .config import Config
 from .corridor import BaselineStore
 from .discord import Discord
+from . import maps as map_ops
+from .maps import MapArchive, Move
 from .patrol import PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
 from .patrol_settings import PatrolSettingsStore, SettingsError
@@ -75,6 +78,7 @@ class Cockpit:
         self.auth = Auth(cfg.token, cfg.allow_networks)
         self.agents = Auth(None, cfg.agent_networks)  # network only: no token opens the agent calls
         self.zone_store = ZoneStore(cfg.data_dir)
+        self.map_archive = MapArchive(cfg.data_dir)
         self.map: MapData | None = None
         self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
         self.map_lock = threading.Lock()
@@ -103,6 +107,7 @@ class Cockpit:
                                    baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add,
                                    people=self.people, hooks=self.alerts, zones=self.current_zones,
                                    compare_settings=self.patrol_settings.compare,
+                                   map_move=lambda old, new: self.map_archive.move_between(old, new),
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
@@ -137,6 +142,8 @@ class Cockpit:
             rows, cols = np.nonzero(m.occupancy == 1)
             h = m.occupancy.shape[0]
             walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
+        if m is not None:
+            self.map_archive.keep(m)  # for lining it up with the next map made on the robot
         with self.map_lock:
             self.map, self.walls = m, walls
         self.planner.set_map(m)
@@ -317,6 +324,112 @@ class Cockpit:
             route = route.model_copy(update={"schedule": route.schedule.model_copy(update={"enabled": False})})
         self.patrol_store.save_route(route)
         return self.route_view(route)
+
+    # ---------- a map made again: bring routes and zones over ----------
+    def map_moving(self) -> P.MapMoving:
+        """Routes and keep-out zones on another map the cockpit kept: the map with the most of them."""
+        current = self.map_id
+        if current is None:
+            return P.MapMoving()
+        found: dict[str, tuple[list[str], int]] = {}
+        for r in self.patrol_store.routes():
+            if r.map_id != current:
+                names, n = found.get(r.map_id, ([], 0))
+                found[r.map_id] = (names + [r.name], n)
+        for map_id in self.zone_store.maps():
+            zones = self.zone_store.get(map_id)
+            if map_id != current and zones:
+                names, _ = found.get(map_id, ([], 0))
+                found[map_id] = (names, len(zones))
+        kept = [m for m in found if self.map_archive.load(m) is not None]
+        if not kept:
+            return P.MapMoving()
+        best = max(kept, key=lambda m: (len(found[m][0]), found[m][1]))
+        return P.MapMoving(from_map=best, routes=found[best][0], zones=found[best][1])
+
+    def align_maps(self, from_map: str):
+        old = self.map_archive.load(from_map)
+        if old is None or self.map is None:
+            return JSONResponse({"detail": "that map was not kept"}, status_code=404)
+        ow, nw = map_ops.surfaces(old), map_ops.surfaces(self.map)
+        move, share = map_ops.align(ow, nw)
+        shown = move.points(ow[::max(1, len(ow) // 3000)])
+        return P.MapAlignment(from_map=from_map, x=round(move.x, 4), y=round(move.y, 4), theta=round(move.theta, 5),
+                              share=round(share, 3), walls=[(round(float(x), 2), round(float(y), 2)) for x, y in shown])
+
+    def move_maps(self, req: P.MapMoveRequest):
+        """Bring routes, keep-out zones and accepted changes from an old map onto the current one, through a move
+        someone has looked at. Routes need a trial run again; their look points are worked out again after it."""
+        new_id, old_id = self.map_id, req.from_map
+        if new_id is None or old_id == new_id:
+            return JSONResponse({"detail": "nothing to move"}, status_code=409)
+        if self.patrol.live is not None:
+            return JSONResponse({"detail": "a patrol is running"}, status_code=409)
+        move = Move(req.x, req.y, req.theta)
+        zones = []
+        for z in self.zone_store.get(old_id):
+            c = move.points(np.array([[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]))
+            lo, hi = c.min(axis=0), c.max(axis=0)  # a turned rectangle: the box around it
+            zones.append(P.Zone(id=z.id, x1=round(float(lo[0]), 2), y1=round(float(lo[1]), 2),
+                                x2=round(float(hi[0]), 2), y2=round(float(hi[1]), 2)))
+        if zones:
+            here = self.current_zones()
+            self.zone_store.save(new_id, here + [z for z in zones if z.id not in {h.id for h in here}])
+            self.zone_store.save(old_id, [])
+        places = {p.name: p for p in self.places}
+        moved = 0
+        for r in self.patrol_store.routes():
+            if r.map_id != old_id:
+                continue
+            headings = self._stop_headings(r)
+            stops = []
+            for s in r.stops:
+                x, y = move.point(s.x, s.y)
+                if s.place and s.name in places:  # the place saved again on the new map under the same name
+                    p = places[s.name]
+                    stops.append(s.model_copy(update={"place": p.id, "x": p.x, "y": p.y}))
+                elif s.place:  # not saved there (yet): a point where it stood, facing the way it faced
+                    yaw = headings.get(s.id)
+                    stops.append(s.model_copy(update={"place": None, "x": round(x, 3), "y": round(y, 3),
+                                                      "yaw": None if yaw is None else round(move.yaw(yaw), 4)}))
+                else:
+                    stops.append(s.model_copy(update={"x": round(x, 3), "y": round(y, 3),
+                                                      "yaw": None if s.yaw is None else round(move.yaw(s.yaw), 4)}))
+            self.patrol_store.save_route(r.model_copy(update={"map_id": new_id, "stops": stops, "trial": None,
+                                                              "validated": False, "look": None}))
+            entries = self.patrol_store.accepted_entries(r.id)
+            for e in entries:
+                pts = move.points((np.asarray(e["cells"], dtype=float).reshape(-1, 2) + 0.5) * cv.CELL)
+                e["cells"] = sorted({(int(i), int(j)) for i, j in np.floor(pts / cv.CELL).astype(int)})
+            if entries:
+                self.patrol_store.save_accepted(r.id, entries)
+            for run in self.patrol_store.runs(limit=10000):  # older runs did not say which map they ran on
+                if run.route == r.id and run.map_id is None:
+                    self.patrol_store.save_run(run.model_copy(update={"map_id": old_id}))
+            moved += 1
+        old = self.map_archive.load(old_id)
+        share = map_ops.share_near(move, map_ops.surfaces(old), map_ops.surfaces(self.map)) if old is not None else 0.0
+        self.map_archive.add_move(old_id, new_id, move, share)
+        self.records_rev += 1
+        _log(f"moved {moved} routes and {len(zones)} keep-out zones from map {old_id} to {new_id}")
+        return {"routes": moved, "zones": len(zones)}
+
+    def _stop_headings(self, route: P.PatrolRoute) -> dict[str, float]:
+        """Which way the robot faced at each stop on the route's latest run that photographed it (from the stop
+        photos' frames): for a saved place that does not exist on the new map."""
+        out: dict[str, float] = {}
+        for run in self.patrol_store.runs(limit=50):
+            if run.route != route.id:
+                continue
+            track = self.patrol_store.track(run.id)
+            by_photo = {f.photo: f.yaw for f in (track.frames if track else []) if f.camera == "front" and f.photo}
+            for s in run.stops:
+                for p in s.photos:
+                    if s.id not in out and p in by_photo:
+                        out[s.id] = by_photo[p]
+            if len(out) == len(route.stops):
+                break
+        return out
 
     def replan_looks(self, route_id: str):
         """Work a route's look points out again, from its latest completed run that has coverage data."""
@@ -752,6 +865,20 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.post("/api/patrol/runs/{run_id}/changes/{change_id}/normal")
     async def patrol_change_normal(run_id: str, change_id: str):
         return await asyncio.to_thread(ck.change_normal, run_id, change_id)
+
+    @app.get("/api/maps/moving")
+    async def maps_moving() -> P.MapMoving:
+        return await asyncio.to_thread(ck.map_moving)
+
+    @app.post("/api/maps/align")
+    async def maps_align(body: P.MapMoving):
+        if not body.from_map:
+            return JSONResponse({"detail": "which map?"}, status_code=422)
+        return await asyncio.to_thread(ck.align_maps, body.from_map)
+
+    @app.post("/api/maps/move")
+    async def maps_move(body: P.MapMoveRequest):
+        return await asyncio.to_thread(ck.move_maps, body)
 
     @app.get("/api/patrol/runs/{run_id}/coverage")
     async def patrol_coverage(run_id: str):

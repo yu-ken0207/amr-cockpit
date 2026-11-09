@@ -403,6 +403,44 @@ class LoginRequest(Model):
     token: str = Field(max_length=500)
 
 
+class HealthPoint(Model):
+    t: float  # start of the step (unix s)
+    battery: int | None  # last reading in the step
+    up: float  # share of the step the robot could be reached (0 to 1)
+    charging: float
+    patrol: float
+    error: float  # share of the step with a robot error showing
+
+
+class HealthEvent(Model):
+    t: float
+    kind: Literal["started", "unreachable", "reachable", "error", "error_cleared", "charging", "discharging"]
+    codes: list[int] = []
+    battery: int | None = None
+    texts: dict[str, LocalizedText] = {}  # error code -> the robot's own explanation
+
+
+class HealthErrorSummary(Model):
+    code: int
+    texts: LocalizedText = {}
+    times: int  # how often it showed
+    last: float
+
+
+class HealthDoc(Model):
+    """How the robot has been over a window, for finding recurring problems and measuring availability."""
+    since: float
+    until: float
+    step: float  # seconds a point stands for
+    points: list[HealthPoint]
+    events: list[HealthEvent]  # newest first
+    errors: list[HealthErrorSummary]  # most frequent first
+    samples: int  # minutes the cockpit was watching (one sample a minute)
+    up_share: float | None  # of those, the share the robot could be reached
+    patrol_minutes: float
+    battery_low: int | None
+
+
 class MapInfo(Model):
     map_id: str
     width: int
@@ -830,6 +868,7 @@ class Protocol(Model):
     annotation_request: AnnotationRequest
     patrol_settings: PatrolSettings
     patrol_settings_update: PatrolSettingsUpdate
+    health: HealthDoc
 
 
 def json_schema() -> dict:

@@ -12,6 +12,7 @@ import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
 import { PatrolBanner } from "./features/patrol/PatrolBanner";
+import { HealthModal } from "./features/health/HealthModal";
 import { PatrolModal } from "./features/patrol/PatrolModal";
 import { PatrolProvider } from "./features/patrol/patrolState";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
@@ -47,12 +48,13 @@ function Cockpit() {
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
   const [patrolOpen, setPatrolOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
   const [panel, setPanel] = useState<PanelName>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const drive = useDriveKeys(!mapOpen && !patrolOpen);
+  const drive = useDriveKeys(!mapOpen && !patrolOpen && !healthOpen);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
   const features = caps?.features ?? [];
@@ -92,7 +94,7 @@ function Cockpit() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (mapOpen || patrolOpen) return;
+      if (mapOpen || patrolOpen || healthOpen) return;
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p") takePhoto();
@@ -117,6 +119,7 @@ function Cockpit() {
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)}
+        openHealth={() => setHealthOpen(true)}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
@@ -141,6 +144,7 @@ function Cockpit() {
       )}
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
       {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
+      {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
     </>
   );
 }

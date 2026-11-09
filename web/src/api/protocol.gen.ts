@@ -52,6 +52,7 @@ export interface Protocol {
   annotation_request: AnnotationRequest;
   patrol_settings: PatrolSettings;
   patrol_settings_update: PatrolSettingsUpdate;
+  health: HealthDoc;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1167,6 +1168,63 @@ export interface CompareSettings1 {
   judged: number;
   looks: boolean;
   live: boolean;
+}
+/**
+ * How the robot has been over a window, for finding recurring problems and measuring availability.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HealthDoc".
+ */
+export interface HealthDoc {
+  since: number;
+  until: number;
+  step: number;
+  points: HealthPoint[];
+  events: HealthEvent[];
+  errors: HealthErrorSummary[];
+  samples: number;
+  up_share: number | null;
+  patrol_minutes: number;
+  battery_low: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HealthPoint".
+ */
+export interface HealthPoint {
+  t: number;
+  battery: number | null;
+  up: number;
+  charging: number;
+  patrol: number;
+  error: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HealthEvent".
+ */
+export interface HealthEvent {
+  t: number;
+  kind: "started" | "unreachable" | "reachable" | "error" | "error_cleared" | "charging" | "discharging";
+  codes: number[];
+  battery: number | null;
+  texts: {
+    [k: string]: {
+      [k: string]: string;
+    };
+  };
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HealthErrorSummary".
+ */
+export interface HealthErrorSummary {
+  code: number;
+  texts: {
+    [k: string]: string;
+  };
+  times: number;
+  last: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

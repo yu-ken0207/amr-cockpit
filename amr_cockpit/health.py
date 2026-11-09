@@ -1,0 +1,184 @@
+"""How the robot has been: battery, whether it could be reached, errors, charging and patrols, over time.
+
+A sample a minute, and an event the moment something changes: the robot cannot be reached or is back, an error
+shows or clears, charging starts or stops, the cockpit starts. One file a day (data/health/YYYY-MM-DD.jsonl, local
+dates), kept HEALTH_DAYS days. The page shows a window of it (Health): the battery over time, when the robot could
+not be reached, had an error or was patrolling, and which errors keep coming back. Only time the cockpit ran is
+counted: while it was off, nothing was watching.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from . import protocol as P
+
+SAMPLE_S = 60.0
+CHECK_S = 2.0
+STALE_S = 10.0  # no status from the robot for this long: it cannot be reached
+STARTUP_S = 15.0  # the robot gets this long to report after the cockpit starts, before anything is written down
+HEALTH_DAYS = 90
+MAX_POINTS = 1500  # a window is shown in at most this many steps
+MAX_EVENTS = 300
+
+
+class HealthLog:
+    def __init__(self, data_dir: Path, robot, patrolling: Callable[[], bool]):
+        self.dir = Path(data_dir) / "health"
+        self.robot = robot
+        self.patrolling = patrolling
+        self.lock = threading.Lock()
+        self.last: dict | None = None  # what the last check saw
+        self.texts: dict[int, dict[str, str]] = {}
+
+    def start(self) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self._prune()
+        self._write({"t": time.time(), "event": "started"})
+        threading.Thread(target=self._loop, daemon=True, name="health").start()
+
+    # ---------- recording ----------
+    def _loop(self) -> None:
+        time.sleep(STARTUP_S)  # not yet heard from is not out of reach
+        next_sample, day = 0.0, date.today()
+        while True:
+            now = time.time()
+            try:
+                seen = self.check(now)
+                if now >= next_sample:
+                    self._write({"t": now, **seen})
+                    next_sample = now + SAMPLE_S
+                if date.today() != day:
+                    day = date.today()
+                    self._prune()
+            except Exception as e:  # noqa: BLE001  a bad read must not end the record
+                print(f"{time.strftime('%H:%M:%S')} health: {type(e).__name__}: {e}", flush=True)
+            time.sleep(CHECK_S)
+
+    def check(self, now: float) -> dict:
+        """What the robot looks like now; changes since the last check are written down as events."""
+        status_t, status = self.robot.get("status")
+        up = status is not None and now - status_t <= STALE_S
+        status = status if up else None
+        seen = {
+            "up": up,
+            "battery": status.get("battery") if status else None,
+            "power": status.get("power") if status else None,
+            "errors": sorted({int(e["code"]) for e in (status or {}).get("errors") or []}),
+            "patrol": bool(self.patrolling()),
+            "command": bool(status and status.get("command")),
+        }
+        before = self.last
+        self.last = seen
+        if before is None:
+            return seen
+        if before["up"] != up:
+            self._write({"t": now, "event": "reachable" if up else "unreachable"})
+        if not up:
+            return seen
+        new = [c for c in seen["errors"] if c not in before["errors"]]
+        gone = [c for c in before["errors"] if c not in seen["errors"]] if before["up"] else []
+        if new:
+            self._write({"t": now, "event": "error", "codes": new, "texts": {str(c): self._texts(c) for c in new}})
+        if gone:
+            self._write({"t": now, "event": "error_cleared", "codes": gone})
+        charging = seen["power"] in ("charging", "full")
+        if before["up"] and before["power"] is not None and (before["power"] in ("charging", "full")) != charging:
+            self._write({"t": now, "event": "charging" if charging else "discharging", "battery": seen["battery"]})
+        return seen
+
+    def _texts(self, code: int) -> dict[str, str]:
+        if code not in self.texts:
+            try:
+                self.texts[code] = dict(self.robot.error_texts(code) or {})
+            except Exception:  # noqa: BLE001  the robot could not say
+                self.texts[code] = {}
+        return self.texts[code]
+
+    def _write(self, row: dict) -> None:
+        path = self.dir / f"{datetime.fromtimestamp(row['t']).date().isoformat()}.jsonl"
+        with self.lock:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+    def _prune(self) -> None:
+        cut = (date.today() - timedelta(days=HEALTH_DAYS)).isoformat()
+        for p in self.dir.glob("*.jsonl"):
+            if p.stem < cut:
+                p.unlink(missing_ok=True)
+
+    # ---------- reading ----------
+    def rows(self, since: float, until: float) -> list[dict]:
+        first, last = datetime.fromtimestamp(since).date(), datetime.fromtimestamp(until).date()
+        out = []
+        day = first
+        while day <= last:
+            path = self.dir / f"{day.isoformat()}.jsonl"
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                lines = []
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue  # a line cut short when the machine went off
+                if since <= row.get("t", 0) <= until:
+                    out.append(row)
+            day += timedelta(days=1)
+        return out
+
+    def window(self, hours: float, now: float | None = None) -> P.HealthDoc:
+        until = time.time() if now is None else now
+        since = until - hours * 3600
+        return summarize(self.rows(since, until), since, until)
+
+
+def summarize(rows: list[dict], since: float, until: float) -> P.HealthDoc:
+    """A window of the record: samples in steps (at most MAX_POINTS), the events, and the errors that came back."""
+    step = max(SAMPLE_S, (until - since) / MAX_POINTS)
+    step = float(min((s for s in (60, 120, 300, 600, 900, 1800, 3600) if s >= step), default=3600))
+    samples = [r for r in rows if "event" not in r]
+    events = [r for r in rows if "event" in r]
+    buckets: dict[int, list[dict]] = {}
+    for r in samples:
+        buckets.setdefault(int((r["t"] - since) // step), []).append(r)
+    points = []
+    for k in sorted(buckets):
+        rs = buckets[k]
+        battery = next((r["battery"] for r in reversed(rs) if r.get("battery") is not None), None)
+        points.append(P.HealthPoint(
+            t=since + k * step, battery=battery,
+            up=sum(r["up"] for r in rs) / len(rs),
+            charging=sum(r.get("power") in ("charging", "full") for r in rs) / len(rs),
+            patrol=sum(bool(r.get("patrol")) for r in rs) / len(rs),
+            error=sum(bool(r.get("errors")) for r in rs) / len(rs)))
+    errors: dict[int, P.HealthErrorSummary] = {}
+    for e in events:
+        if e["event"] != "error":
+            continue
+        for code in e.get("codes", []):
+            texts = (e.get("texts") or {}).get(str(code), {})
+            got = errors.get(code)
+            if got is None:
+                errors[code] = P.HealthErrorSummary(code=code, texts=texts, times=1, last=e["t"])
+            else:
+                errors[code] = got.model_copy(update={"times": got.times + 1, "last": max(got.last, e["t"]),
+                                                      "texts": got.texts or texts})
+    batteries = [r["battery"] for r in samples if r.get("up") and r.get("battery") is not None]
+    return P.HealthDoc(
+        since=since, until=until, step=step, points=points,
+        events=[P.HealthEvent(t=e["t"], kind=e["event"], codes=e.get("codes", []), battery=e.get("battery"),
+                              texts={str(k): v for k, v in (e.get("texts") or {}).items()})
+                for e in sorted(events, key=lambda e: -e["t"])[:MAX_EVENTS]],
+        errors=sorted(errors.values(), key=lambda e: (-e.times, -e.last)),
+        samples=len(samples),
+        up_share=sum(r["up"] for r in samples) / len(samples) if samples else None,
+        patrol_minutes=sum(bool(r.get("patrol")) for r in samples) * SAMPLE_S / 60,
+        battery_low=min(batteries) if batteries else None,
+    )

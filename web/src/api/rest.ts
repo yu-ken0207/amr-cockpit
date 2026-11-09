@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -34,6 +34,7 @@ export const api = {
   deletePatrolRoute: (id: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   patrolRuns: () => request<PatrolRun[]>("/api/patrol/runs"),
   patrolSettings: () => request<PatrolSettings>("/api/patrol/settings"),
+  health: (hours: number) => request<HealthDoc>(`/api/health?hours=${hours}`),
   /** The saved settings, or why they were refused. */
   savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {
     try {

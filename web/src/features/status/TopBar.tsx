@@ -18,11 +18,12 @@ interface Props {
   toggleLights: () => void;
   signedIn: boolean;
   openPatrol: () => void;
+  openHealth: () => void;
   drive: DriveControls;
   compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
 }
 
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, drive, compact }: Props) {
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, openHealth, drive, compact }: Props) {
   const [menu, setMenu] = useState(false);
   const { t, lang, setLang } = useI18n();
   const link = useLink();
@@ -84,6 +85,9 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           {t(state?.patrol ? "chip.patrol.live" : "chip.patrol")}{unseen && <span className={styles.alertDot} />}
         </button>
       )}
+      <button className="chip glass" title={t("chip.health.hint")} onClick={() => { setMenu(false); openHealth(); }}>
+        {t("chip.health")}
+      </button>
       {hasBattery && (
         <div className="chip glass">
           <span className={styles.battShell}>

@@ -29,6 +29,7 @@ from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
 from .corridor import BaselineStore
+from .health import HEALTH_DAYS, HealthLog
 from .lights import ReversingLight
 from .discord import Discord
 from . import maps as map_ops
@@ -117,6 +118,7 @@ class Cockpit:
                                    map_move=lambda old, new: self.map_archive.move_between(old, new),
                                    look_model=self.look_model,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
+        self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None
@@ -130,6 +132,7 @@ class Cockpit:
         self.robot.start()
         self.teleop.start()
         self.autohome.start()
+        self.health.start()
         if "map" in self.robot.features:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
         if {"map", "navigation"} <= set(self.robot.features):
@@ -975,6 +978,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         items = await asyncio.to_thread(robot.shelves)
         ck.shelves = {s.id: s for s in items}
         return [P.Shelf(id=s.id, name=s.name, x=s.x, y=s.y, home=s.home, size=s.size) for s in items]
+
+    @app.get("/api/health")
+    async def health(hours: float = 24) -> P.HealthDoc:
+        return await asyncio.to_thread(ck.health.window, min(max(hours, 1.0), 24.0 * HEALTH_DAYS))
 
     @app.get("/api/camera_info/{camera_id}")
     async def camera_info(camera_id: str):

@@ -715,6 +715,230 @@
       "title": "GotoPoseMsg",
       "type": "object"
     },
+    "HealthDoc": {
+      "additionalProperties": false,
+      "description": "How the robot has been over a window, for finding recurring problems and measuring availability.",
+      "properties": {
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "step": {
+          "title": "Step",
+          "type": "number"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/HealthPoint"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/HealthEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/HealthErrorSummary"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        },
+        "up_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Up Share"
+        },
+        "patrol_minutes": {
+          "title": "Patrol Minutes",
+          "type": "number"
+        },
+        "battery_low": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery Low"
+        }
+      },
+      "required": [
+        "since",
+        "until",
+        "step",
+        "points",
+        "events",
+        "errors",
+        "samples",
+        "up_share",
+        "patrol_minutes",
+        "battery_low"
+      ],
+      "title": "HealthDoc",
+      "type": "object"
+    },
+    "HealthErrorSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "integer"
+        },
+        "texts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Texts",
+          "type": "object"
+        },
+        "times": {
+          "title": "Times",
+          "type": "integer"
+        },
+        "last": {
+          "title": "Last",
+          "type": "number"
+        }
+      },
+      "required": [
+        "code",
+        "texts",
+        "times",
+        "last"
+      ],
+      "title": "HealthErrorSummary",
+      "type": "object"
+    },
+    "HealthEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "started",
+            "unreachable",
+            "reachable",
+            "error",
+            "error_cleared",
+            "charging",
+            "discharging"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "codes": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Codes",
+          "type": "array"
+        },
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Battery"
+        },
+        "texts": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "default": {},
+          "title": "Texts",
+          "type": "object"
+        }
+      },
+      "required": [
+        "t",
+        "kind",
+        "codes",
+        "battery",
+        "texts"
+      ],
+      "title": "HealthEvent",
+      "type": "object"
+    },
+    "HealthPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery"
+        },
+        "up": {
+          "title": "Up",
+          "type": "number"
+        },
+        "charging": {
+          "title": "Charging",
+          "type": "number"
+        },
+        "patrol": {
+          "title": "Patrol",
+          "type": "number"
+        },
+        "error": {
+          "title": "Error",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "battery",
+        "up",
+        "charging",
+        "patrol",
+        "error"
+      ],
+      "title": "HealthPoint",
+      "type": "object"
+    },
     "HelloMsg": {
       "additionalProperties": false,
       "properties": {
@@ -4440,6 +4664,9 @@
     },
     "patrol_settings_update": {
       "$ref": "#/$defs/PatrolSettingsUpdate"
+    },
+    "health": {
+      "$ref": "#/$defs/HealthDoc"
     }
   },
   "required": [
@@ -4467,7 +4694,8 @@
     "map_move_request",
     "annotation_request",
     "patrol_settings",
-    "patrol_settings_update"
+    "patrol_settings_update",
+    "health"
   ],
   "title": "Protocol",
   "type": "object"

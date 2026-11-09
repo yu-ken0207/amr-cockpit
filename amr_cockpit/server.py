@@ -531,12 +531,16 @@ class Cockpit:
         return a
 
     def _react(self, run: P.PatrolRun, a: P.PatrolAnnotation) -> None:
-        """An abnormal verdict naming an event: alert as that event says, and take a closer look if it asks."""
+        """An abnormal verdict naming an event: alert as that event says (once per event and spot), and take a
+        closer look when the event is live and asks for one. The look does not wait for the alert to be a new one:
+        a change in the way alerts as soon as the fast layer hands it out, before its verdict (alerts.change), and
+        in the simulator (2026-11-09) that kept a pallet in the way from ever getting its look."""
         live = self.patrol.live is not None and self.patrol.run is not None and self.patrol.run.id == run.id
         findings = run.findings or self.patrol.live_findings(run.id)
         changes = run.changes or self.patrol.live_changes_of(run.id)
         view = run.model_copy(update={"findings": findings, "changes": changes})
-        ev = self.alerts.verdict(view, a.target, a.event, a.note, live)
+        self.alerts.verdict(view, a.target, a.event, a.note, live)
+        ev = self.patrol_settings.event(a.event)
         if ev is None or not (live and ev.live and ev.reaction == "look_closer"):
             return
         x, y = a.x, a.y

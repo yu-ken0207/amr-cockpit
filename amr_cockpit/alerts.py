@@ -110,14 +110,11 @@ class Alerts(PatrolHooks):
     def events(self) -> list[PatrolEventType]:
         return self.settings.events()
 
-    def verdict(self, run: PatrolRun, target: str, event: str | None, note: str,
-                live_run: bool) -> PatrolEventType | None:
-        """An agent found something abnormal: returns the event when it is new for this run and spot."""
+    def verdict(self, run: PatrolRun, target: str, event: str | None, note: str, live_run: bool) -> None:
+        """An agent found something abnormal: alert as its event says, once per event and spot of a run."""
         ev = self.settings.event(event)
-        if ev is None:
-            return None
-        new = self._raise(run, ev, target, note, self._where(run, target), self._photo_of(run, target), live_run)
-        return ev if new else None
+        if ev is not None:
+            self._raise(run, ev, target, note, self._where(run, target), self._photo_of(run, target), live_run)
 
     def finding(self, run: PatrolRun, f: PatrolFinding, live_run: bool) -> None:
         t = self._t()

@@ -284,6 +284,30 @@ def test_look_points_show_while_they_fit_the_route_and_the_page_cannot_overwrite
     assert c.get("/api/patrol/runs/nope/coverage").status_code == 404
 
 
+def test_a_change_in_the_way_that_alerted_at_once_still_gets_its_closer_look(tmp_path, monkeypatch):
+    """In the simulator (2026-11-09) a pallet in the way went out while driving and alerted at once, before any
+    verdict; the agent's verdict then counted as the same alert again, so the robot never stopped for it."""
+    ck, _ = make(tmp_path)
+    events = [e.model_copy(update={"live": True, "reaction": "look_closer"}) if e.id == "new_object" else e
+              for e in ck.patrol_settings.events()]
+    ck.patrol_settings.update(P.PatrolSettingsUpdate(events=events))
+    change = P.PatrolChange(id="l1", kind="new", x=1.0, y=2.0, size=1.0, in_way=True, judged=True, live=True)
+    run = P.PatrolRun(id="20261109-231805", route="r1", name="R", trial=False, trigger="manual", started=1,
+                      outcome="running")
+    ck.patrol.run, ck.patrol.live_changes = run, [change]
+    ck.patrol.live = P.PatrolLive(run=run.id, route="r1", name="R", trial=False, trigger="manual", started=1,
+                                  phase="driving", index=0, stops=[])
+    looks = []
+    monkeypatch.setattr(ck.patrol, "look", lambda event, target, x, y: looks.append((event, target, x, y)) or True)
+    ck.alerts.change(run, change, True)  # what the fast layer does with a change in the way
+    verdict = P.PatrolAnnotation(target="l1", verdict="abnormal", severity="high", event="new_object", kind="change",
+                                 at=2)
+    ck._react(run, verdict)
+    assert looks == [("new_object", "l1", 1.0, 2.0)]
+    ck._react(run, verdict)  # the same verdict again: the run itself takes a look once per event and spot
+    assert len(looks) == 2
+
+
 def test_a_change_can_be_judged_by_an_agent_and_marked_normal(tmp_path):
     ck, c = make(tmp_path, networks=["127.0.0.0/8"])  # like a real setup: the agent runs on this machine
     c.post("/api/login", json={"token": "tok"})

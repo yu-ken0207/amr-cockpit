@@ -84,13 +84,15 @@ def test_live_events_go_out_at_once_the_others_in_the_summary(tmp_path):
     d = FakeDiscord()
     al = Alerts(st, d, lambda run, name: b"masked jpg" if name == "01-stop-front.jpg" else None)
     run = run_with_a_stop()
-    ev = al.verdict(run, "s1", "person_down", "someone on the floor", live_run=True)
-    assert ev.id == "person_down" and len(d.posts) == 1
+    al.verdict(run, "s1", "person_down", "someone on the floor", live_run=True)
+    assert len(d.posts) == 1
     content, embed, image = d.posts[0]
     assert content == "@here" and embed["title"] == "[High] Someone lying on the floor" and image == b"masked jpg"
     assert "closer look" in embed["description"]
-    assert al.verdict(run, "s1", "person_down", "again", True) is None and len(d.posts) == 1  # once per spot
-    assert al.verdict(run, "s1", "new_object", "a box", True).id == "new_object" and len(d.posts) == 1  # not live
+    al.verdict(run, "s1", "person_down", "again", True)
+    assert len(d.posts) == 1  # once per spot
+    al.verdict(run, "s1", "new_object", "a box", True)
+    assert len(d.posts) == 1  # not live: in the summary
     al.verdict(run, "s1", "door_open", "open", True)  # no Discord for this one by default
     al.finding(run, PatrolFinding(id="f1", kind="obstacle", at=1, x=2, y=3, after="Printer", before="", size=0.4,
                                   stage="finding"), live_run=False)
@@ -150,7 +152,8 @@ def test_the_summary_waits_for_the_last_verdicts_and_a_later_one_goes_on_its_own
     assert waited_for(d.posts, 2)
     _, embed, _ = d.posts[1]
     assert embed["title"] == "[High] Smoke or flames" and "Judged after the run ended." in embed["description"]
-    assert al.verdict(run, "s1", "smoke_fire", "again", live_run=False) is None and len(d.posts) == 2
+    al.verdict(run, "s1", "smoke_fire", "again", live_run=False)
+    assert len(d.posts) == 2
 
 
 def test_the_summary_does_not_wait_forever(tmp_path, monkeypatch):

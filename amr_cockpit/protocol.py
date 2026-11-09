@@ -206,6 +206,7 @@ class HelloMsg(Model):
     protocol: int
     you: str
     robot: RobotInfo
+    webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
 
 
 class StateMsg(Model):
@@ -401,6 +402,16 @@ class SessionInfo(Model):
 
 class LoginRequest(Model):
     token: str = Field(max_length=500)
+
+
+class WebRTCOffer(Model):
+    sdp: str = Field(max_length=200_000)
+    type: Literal["offer"]
+
+
+class WebRTCAnswer(Model):
+    sdp: str
+    type: Literal["answer"]
 
 
 class HealthPoint(Model):
@@ -869,6 +880,8 @@ class Protocol(Model):
     patrol_settings: PatrolSettings
     patrol_settings_update: PatrolSettingsUpdate
     health: HealthDoc
+    webrtc_offer: WebRTCOffer
+    webrtc_answer: WebRTCAnswer
 
 
 def json_schema() -> dict:

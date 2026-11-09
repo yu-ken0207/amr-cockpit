@@ -22,6 +22,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from . import coverage as cv
 from . import look, people, photos, safety
 from . import protocol as P
+from . import webrtc as rtc
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import Alerts
@@ -119,6 +120,7 @@ class Cockpit:
                                    look_model=self.look_model,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
+        self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None
@@ -1008,6 +1010,15 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         rev = ck.zone_store.save(ck.map_id, body.zones)
         return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.current_zones())
 
+    @app.post("/api/webrtc/{camera_id}")
+    async def webrtc_offer(camera_id: str, body: P.WebRTCOffer):
+        if ck.webrtc is None:
+            return JSONResponse({"detail": "WebRTC needs aiortc: pip install 'amr-cockpit[webrtc]'"}, status_code=501)
+        if not any(c.id == camera_id for c in robot.cameras):
+            return PlainTextResponse("unknown camera", status_code=404)
+        sdp, kind = await ck.webrtc.answer(camera_id, body.sdp, body.type)
+        return P.WebRTCAnswer(sdp=sdp, type=kind)
+
     @app.get("/stream/{camera_id}")
     async def stream(camera_id: str):
         cam = next((c for c in robot.cameras if c.id == camera_id), None)
@@ -1059,7 +1070,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         me = uuid.uuid4().hex[:8]
         tof = {"on": False}
         robot.store.watch("page", +1)
-        await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info()).model_dump_json())
+        await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info(),
+                                        webrtc=ck.webrtc is not None).model_dump_json())
 
         async def push():
             last_tof, last_event = 0.0, ck.events.seq

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { api } from "../../api/rest";
 import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
 import type { DriveControls } from "../drive/useDriveKeys";
 import { DriveSliders } from "../gauges/Gauges";
+import { setTransport, useTransport, type Transport } from "../cameras/transport";
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
@@ -25,6 +26,7 @@ interface Props {
 
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, openHealth, drive, compact }: Props) {
   const [menu, setMenu] = useState(false);
+  const transport = useTransport();
   const { t, lang, setLang } = useI18n();
   const link = useLink();
   const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
@@ -100,12 +102,36 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           {isCharging(state?.status?.power) && <span className="dim">{t("battery.charging")}</span>}
         </div>
       )}
+    </>
+  );
+  // what is set once and left: in the menu on every screen
+  const settings = (
+    <>
+      {hello?.webrtc && (
+        <select className={`chip glass ${styles.lang}`} value={transport} aria-label={t("video.label")} title={t("video.hint")}
+          onChange={(e) => setTransport(e.target.value as Transport)}>
+          <option value="mjpeg">{t("video.mjpeg")}</option>
+          <option value="webrtc">{t("video.webrtc")}</option>
+        </select>
+      )}
       <select className={`chip glass ${styles.lang}`} value={lang} aria-label={t("lang.label")}
         onChange={(e) => setLang(e.target.value as Lang)}>
         {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
       </select>
       {signedIn && (
         <button className="chip glass" onClick={() => { void api.logout().then(() => location.reload()); }}>{t("logout")}</button>
+      )}
+    </>
+  );
+  const more = (inside: ReactNode) => (
+    <>
+      <button className={`chip glass ${menu ? "on" : ""}`} aria-expanded={menu} aria-label={t("menu.more")}
+        onClick={() => setMenu(!menu)}>⋯{compact && unseen && <span className={styles.alertDot} />}</button>
+      {menu && (
+        <>
+          <div className={styles.menuShade} onPointerDown={() => setMenu(false)} />
+          <div className={`glass ${styles.menu}`}>{inside}</div>
+        </>
       )}
     </>
   );
@@ -130,21 +156,15 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       {compact ? (
         <div className={styles.group}>
           {slowNet && net}
-          <button className={`chip glass ${menu ? "on" : ""}`} aria-expanded={menu} aria-label={t("menu.more")}
-            onClick={() => setMenu(!menu)}>⋯{unseen && <span className={styles.alertDot} />}</button>
-          {menu && (
-            <>
-              <div className={styles.menuShade} onPointerDown={() => setMenu(false)} />
-              <div className={`glass ${styles.menu}`}>
-                {net}
-                <div className={styles.menuChips}>{actions}</div>
-                <DriveSliders drive={drive} />
-              </div>
-            </>
-          )}
+          {more(<>
+            {net}
+            <div className={styles.menuChips}>{actions}</div>
+            <DriveSliders drive={drive} />
+            <div className={styles.menuChips}>{settings}</div>
+          </>)}
         </div>
       ) : (
-        <div className={styles.group}>{net}{actions}</div>
+        <div className={styles.group}>{net}{actions}{more(<div className={styles.menuChips}>{settings}</div>)}</div>
       )}
     </div>
   );

@@ -120,6 +120,12 @@ export class Turns {
     return h[0]![1];
   }
 
+  /** Server time (unix s) at page time `now` (ms), by the last state message: NaN before the first. */
+  serverTime(now: number): number {
+    const last = this.h[this.h.length - 1];
+    return last ? last[0] + (now - this.arrived) / 1000 : NaN;
+  }
+
   /** How far the robot has turned (rad, left positive, at most MAX_TURN) from server time `taken` to page time
    *  `now` (ms); `lead` (s) for how long state messages take to arrive. */
   since(taken: number, now: number, lead = 0): number {
@@ -133,6 +139,55 @@ export class Turns {
 
 /** One robot per page. */
 export const robotTurns = new Turns();
+
+/**
+ * Read a camera over WebRTC until the returned function is called; `onFail` when it cannot (no answer, the
+ * connection fails, or no frame within 8 s), so the caller can use the MJPEG stream instead. A video frame does
+ * not say when it was taken: `takenOf` works it out from when it arrived (page time, ms).
+ */
+export function openWebRTC(url: string, onFrame: (f: Frame) => void, takenOf: (arrived: number) => number,
+                           onFail: () => void): () => void {
+  let stopped = false, got = false;
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  pc.addTransceiver("video", { direction: "recvonly" });
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  const close = () => { stopped = true; clearTimeout(timer); pc.close(); video.srcObject = null; };
+  const fail = () => { if (!stopped) { close(); onFail(); } };
+  const timer = setTimeout(() => { if (!got) fail(); }, 8000);
+  if (!("requestVideoFrameCallback" in video)) { setTimeout(fail, 0); return close; }
+  pc.ontrack = (e) => {
+    video.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+    void video.play().catch(() => { /* muted: allowed */ });
+  };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") fail(); };
+  const each = (_now: number, meta: VideoFrameCallbackMetadata) => {
+    if (stopped) return;
+    got = true;
+    const arrived = meta.receiveTime ?? performance.now();
+    createImageBitmap(video).then((bitmap) => {
+      if (stopped) bitmap.close(); else onFrame({ bitmap, taken: takenOf(arrived) });
+    }, () => { /* between frames: the next one comes */ });
+    video.requestVideoFrameCallback(each);
+  };
+  video.requestVideoFrameCallback(each);
+  void (async () => {
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise<void>((done) => { // the whole offer at once: the server takes no trickled candidates
+      if (pc.iceGatheringState === "complete") { done(); return; }
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done(); };
+      setTimeout(done, 2000);
+    });
+    const res = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: "offer" }),
+    });
+    if (!res.ok) throw new Error(`answer ${res.status}`);
+    if (!stopped) await pc.setRemoteDescription((await res.json()) as RTCSessionDescriptionInit);
+  })().catch(fail);
+  return close;
+}
 
 /** Vertical strips of a frame turned by `turn` (rad, left positive), in image pixels: [left, right] in the frame
  *  and [left, right] where they show now. */

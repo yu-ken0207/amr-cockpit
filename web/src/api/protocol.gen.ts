@@ -53,6 +53,8 @@ export interface Protocol {
   patrol_settings: PatrolSettings;
   patrol_settings_update: PatrolSettingsUpdate;
   health: HealthDoc;
+  webrtc_offer: WebRTCOffer;
+  webrtc_answer: WebRTCAnswer;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -63,6 +65,7 @@ export interface HelloMsg {
   protocol: number;
   you: string;
   robot: RobotInfo;
+  webrtc: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1225,6 +1228,22 @@ export interface HealthErrorSummary {
   };
   times: number;
   last: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WebRTCOffer".
+ */
+export interface WebRTCOffer {
+  sdp: string;
+  type: "offer";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WebRTCAnswer".
+ */
+export interface WebRTCAnswer {
+  sdp: string;
+  type: "answer";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

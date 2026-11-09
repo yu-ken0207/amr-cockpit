@@ -5,7 +5,7 @@ What comes next, roughly in order. Each item is something people operating robot
 | | Feature | Why |
 |---|---|---|
 | 1 | **Inspection history.** Photos of the same spot over time, side by side, with changes flagged. | Turns evidence photos into something you can compare. |
-| 2 | **WebRTC video.** | Far less bandwidth than MJPEG, so video stays smooth on slow or remote links, and it works across the internet without a VPN. |
+| 2 | **Video across the internet without a VPN** (WebRTC through STUN and TURN). | Reaching a robot from anywhere without setting up a VPN. |
 | 3 | **Several robots on one map.** | One site often has more than one robot. |
 | 4 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
 | 5 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
@@ -23,5 +23,6 @@ Done since the first version:
 - A ROS 2 / Nav2 adapter, the second robot type after Kachaka (tested on Isaac Sim's Nova Carter).
 - A phone and tablet layout, with a touch stick: the further it is pushed, the faster the robot goes.
 - Health history: availability, battery, errors that come back, charging and patrols, over a day, a week or a month.
+- WebRTC video (optional, `amr-cockpit[webrtc]`): far less bandwidth than MJPEG, on the same network or through a VPN.
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

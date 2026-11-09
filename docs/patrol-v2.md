@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and of step 3 the shape comparison (3a); the look comparison and the fast layer are not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and of step 3 the shape comparison (3a) and the look comparison (3b, on trial); the fast layer is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -62,7 +62,7 @@ A change is
 
 - **new**: occupied in this run, seen free in most of the reference runs that saw it
 - **gone**: seen free in this run, occupied in most of the reference runs
-- **changed look**: same shape, the descriptor far from every reference run's
+- **changed look**: same shape, a different look. Each frame is compared with the reference run's frame from the closest pose (within 25 cm and 10 degrees, same camera), each patch against the most similar patch within a row and three columns of it, since the poses differ a little; patches under 0.4 that touch in threes or more are placed on the map along their bearing, where the ray meets the lidar's surface, and kept when two frames saw the same place. Changes the shape already explains are left out. While the setting *compare looks* is off (the default, until it has been tried on a few nights), look changes are only listed in the record, marked on trial: no alert, no agent.
 
 Changed cells within 10 cm of each other make one change. A change smaller than the minimum size is left out: 15 cm across by default, set on the settings page. Cells that changed in 3 or more of the last 7 runs are marked *usually varies* (chairs at desks) and reported only when the change is at least twice the minimum size. "This is normal" on a change adds its cells to the route's accepted set, so they are not reported again unless they change further; "use as reference" makes this run the only reference for those cells.
 
@@ -71,7 +71,8 @@ A new change that reaches into the corridor band (0.6 m either side of the path 
 Two additions to what a run records:
 
 - **Free cells**: along each lidar ray, the cells it passed through count as seen free. Without them, *gone* cannot be told from *not looked at*.
-- **Look descriptor**: DINOv2 small (ViT-S/14, Apache-2.0, about 90 MB), an optional install like the second person detector, run on the CPU or on a GPU when there is one. Without it, aligned crops are compared by structural similarity, which tolerates less change of viewpoint.
+- **Look descriptor**: DINOv2 small (ViT-S/14, Apache-2.0, the official weights, about 88 MB), an optional install like the second person detector (`amr-cockpit --get-look-model`). It runs in plain numpy (`look.py`, checked against the reference implementation: the same features to 1e-4), about 0.2 s a frame on a CPU at 336 x 182 pixels (24 x 13 patches), on a thread of its own while the run drives, from each frame as stored (masked). Each run keeps its frames' features (`looks.npz`, about 240 KB a frame) as long as its trail photos. Without the model, looks are not compared.
+- **Masked areas**: every frame records where it was masked for privacy; comparing looks leaves those patches (and one around) out in both frames. On the first real runs, people who sat down or left were almost all of what looked different.
 
 ### Full layer, when the run ends
 
@@ -99,7 +100,7 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 2. Recording everything on the way, coverage and look points. (Built.)
 3. Comparing runs:
    - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
-   - 3b. The look descriptor (optional install) and *changed look*. Tested by opening a cabinet door between two runs.
+   - 3b. The look descriptor (optional install) and *changed look*. (Built, on trial. Two simulated runs of the same scene: none. Two real runs seven minutes apart, before masked areas were recorded: six candidates, three of them people who sat down or left and three under the minimum size.) To test with someone there: open a cabinet door or put something on a desk between two runs.
    - 3c. The fast layer: changes noticed while driving, with live alerts.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).
 

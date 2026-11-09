@@ -9,6 +9,7 @@ from amr_cockpit import coverage as cv
 from amr_cockpit.protocol import PatrolFrame
 
 BOX = (0, 0, 59, 39)  # 3 m x 2 m of cells
+FOV = math.radians(100)
 SHAPE = (60, 40)
 
 
@@ -97,3 +98,60 @@ def test_region_is_the_cells_within_reach_of_the_path():
     i0, j0 = box[0], box[1]
     assert near[cv.cell_of(1.0, 0.9)[0] - i0, cv.cell_of(1.0, 0.9)[1] - j0]
     assert not near[cv.cell_of(1.0, 1.3)[0] - i0, cv.cell_of(1.0, 1.3)[1] - j0]
+
+
+# ---------- looks ----------
+
+def unit(a):
+    return a / np.linalg.norm(a, axis=-1, keepdims=True)
+
+
+def test_a_patch_counts_as_unchanged_when_something_like_it_sits_a_little_over():
+    rng = np.random.default_rng(3)
+    ref = unit(rng.normal(size=(13, 24, 16)))
+    shifted = np.roll(ref, 2, axis=1)  # the robot stood a little to the side
+    assert (compare.near_best(shifted, ref)[:, 3:] > 0.99).all()
+    assert (compare.near_best(unit(rng.normal(size=(13, 24, 16))), ref) < 0.9).mean() > 0.9
+
+
+def test_masked_areas_cover_their_patches_and_one_around():
+    m = compare.masked_patches([(640, 360, 700, 400)], (1280, 720), (13, 24))
+    rows, cols = np.nonzero(m)
+    assert rows.min() == 5 and cols.min() == 11 and m.sum() < 30
+
+
+def look_scene(changed_frames=(0, 1), masked_frames=()):
+    """Two runs photographing a wall 2 m ahead from the same poses; this run's frames see a new patch block."""
+    rng = np.random.default_rng(5)
+    base = unit(rng.normal(size=(13, 24, 16)))
+    grid = cv.Grid((-10, -30, 60, 30), {(40, j) for j in range(-30, 30)})
+    ref_frames, now_frames, ref_feats, now_feats = [], [], {}, {}
+    for k, x in enumerate((0.0, 0.1, 0.2)):
+        ref_frames.append(PatrolFrame(t=k, camera="front", x=x, y=0.0, yaw=0.0, photo=f"r{k}.jpg"))
+        masked = [(560, 200, 720, 400)] if k in masked_frames else []
+        now_frames.append(PatrolFrame(t=k, camera="front", x=x, y=0.0, yaw=0.0, photo=f"n{k}.jpg", masked=masked))
+        ref_feats[f"r{k}.jpg"] = base
+        f = base.copy()
+        if k in changed_frames:
+            f[5:8, 10:14] = unit(rng.normal(size=(3, 4, 16)))  # something new in the middle of the view
+        now_feats[f"n{k}.jpg"] = f
+    return now_frames, now_feats, ref_frames, ref_feats, grid
+
+
+def test_a_look_change_seen_from_two_poses_is_placed_on_the_map():
+    now_frames, now_feats, ref_frames, ref_feats, grid = look_scene()
+    found = compare.look_changes(now_frames, now_feats, ref_frames, ref_feats, grid, {"front": FOV},
+                                 {"front": (1280, 720)})
+    assert len(found) == 1
+    c = found[0]
+    assert abs(c.x - 2.0) < 0.1 and abs(c.y) < 0.15 and c.frames == 2 and c.photo in ("n0.jpg", "n1.jpg")
+
+
+def test_one_frame_masked_people_and_changes_found_by_shape_are_not_look_changes():
+    for kw in ({"changed_frames": (1,)}, {"masked_frames": (0, 1)}):
+        now_frames, now_feats, ref_frames, ref_feats, grid = look_scene(**kw)
+        assert compare.look_changes(now_frames, now_feats, ref_frames, ref_feats, grid, {"front": FOV},
+                                    {"front": (1280, 720)}) == []
+    now_frames, now_feats, ref_frames, ref_feats, grid = look_scene()
+    assert compare.look_changes(now_frames, now_feats, ref_frames, ref_feats, grid, {"front": FOV},
+                                {"front": (1280, 720)}, skip=[(2.0, 0.0)]) == []

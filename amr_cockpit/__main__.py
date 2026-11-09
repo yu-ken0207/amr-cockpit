@@ -6,7 +6,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters, people
+from . import __version__, adapters, look, people
 from .config import load
 from .server import Cockpit, create_app
 
@@ -19,12 +19,17 @@ def main() -> None:
     ap.add_argument("--port", type=int, help="web server port")
     ap.add_argument("--get-people-model", action="store_true",
                     help="download the second person detector's model into the data folder, then exit")
+    ap.add_argument("--get-look-model", action="store_true",
+                    help="download DINOv2 small's weights (for comparing patrol photos' looks) into the data folder, then exit")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
 
     cfg = load(args.config)
     if args.get_people_model:
         print(f"people detector model: {people.fetch_model(cfg.data_dir)}")
+        return
+    if args.get_look_model:
+        print(f"look model: {look.fetch_model(cfg.data_dir)}")
         return
     if args.adapter and args.adapter != cfg.adapter:
         cfg.adapter, cfg.adapter_options = args.adapter, {}
@@ -39,7 +44,7 @@ def main() -> None:
     who = ", ".join(cfg.allow_networks) or "nobody"
     print(f"AMR Cockpit {__version__}: {cfg.adapter} robot on http://{cfg.host}:{cfg.port} "
           f"(no login from {who}; token login {'on' if cfg.token else 'off'}); "
-          f"people in patrol photos masked from {cockpit.masking}", flush=True)
+          f"people in patrol photos masked from {cockpit.masking}; {cockpit.looks_line}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
     uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2)
 

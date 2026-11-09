@@ -251,6 +251,22 @@ class PatrolStore:
             raw.append({"kind": kind, "cells": cells, "run": run_id, "at": time.time()})
             _write(path, json.dumps(raw))
 
+    def save_looks(self, run_id: str, arrays: dict[str, np.ndarray]) -> None:
+        """Look features of the run's frames (look.py): names and features, float16. Kept as long as the trail."""
+        if arrays:
+            tmp = self.runs_dir / run_id / "looks.tmp.npz"
+            np.savez(tmp, **arrays)
+            tmp.replace(self.runs_dir / run_id / "looks.npz")
+
+    def looks(self, run_id: str) -> dict[str, np.ndarray] | None:
+        if not SAFE.match(run_id):
+            return None
+        try:
+            with np.load(self.runs_dir / run_id / "looks.npz") as z:
+                return {"names": z["names"], "features": z["features"]}
+        except (OSError, ValueError, KeyError):
+            return None
+
     def save_scans(self, run_id: str, arrays: dict[str, np.ndarray]) -> None:
         """The run's lidar per cell (hits and free space, rows of i, j, n), for comparing runs."""
         if arrays:
@@ -298,6 +314,7 @@ class PatrolStore:
                 photos = list((d / "photos").glob("trail-*.jpg"))
                 for p in photos:
                     p.unlink(missing_ok=True)
+                (d / "looks.npz").unlink(missing_ok=True)  # the frames' look features go with them
                 track = self.track(run.id)
                 if track is not None:
                     self.save_track(run.id, track.model_copy(update={
@@ -331,9 +348,10 @@ class PatrolRunner:
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
                  hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: [],
                  compare_settings: Callable[[], CompareSettings] = CompareSettings,
-                 map_move: Callable[[str, str], object | None] = lambda old, new: None):
+                 map_move: Callable[[str, str], object | None] = lambda old, new: None, look_model=None):
         self.robot, self.store, self.route = robot, store, route
         self.map_move = map_move  # maps.Move from an old map to a new one, for records made before a map was redone
+        self.look_model = look_model  # look.py, when its weights are installed
         self.zones = zones  # today's keep-out zones, which look points keep away from
         self.compare_settings = compare_settings
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
@@ -483,7 +501,10 @@ class PatrolRunner:
         corridor = None
         if route.options.obstacles and self.baselines is not None:
             corridor = Corridor(self.walls(), self.baselines.load(route.id, route.map_id))
-        recorder = Recorder(self.robot, self._save_photo, self.walls()) if recording else None
+        run_id = self.run.id
+        recorder = Recorder(self.robot, self._save_photo, self.walls(), look=self.look_model,
+                            stored=lambda name: (p.read_bytes() if (p := self.store.photo(run_id, name)) else None)) \
+            if recording else None
         self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found, recorder=recorder)
         try:
             if route.options.light and self.set_light is not None:  # the back light only when the back camera works
@@ -694,8 +715,7 @@ class PatrolRunner:
                 _, det = self.robot.get("detection")
                 boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
                 name = f"look-{n}-{cam}-{k + 1}.jpg"
-                self._save_photo(name, jpg, boxes, True)
-                self._covers(cam, name)
+                self._covers(cam, name, self._save_photo(name, jpg, boxes, True))
                 names.append(name)
         return names
 
@@ -764,8 +784,7 @@ class PatrolRunner:
             _, det = self.robot.get("detection")
             boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
             name = f"{i + 1:02d}-{what}-{cam}.jpg"
-            self._save_photo(name, jpg, boxes, True)
-            self._covers(cam, name)
+            self._covers(cam, name, self._save_photo(name, jpg, boxes, True))
             names.append(name)
             ref_run, ref_cams = self.stop_refs.get(stop.id, (None, {}))
             ref = ref_cams.get(cam) if what == "stop" else None
@@ -773,17 +792,20 @@ class PatrolRunner:
                         ref_run=ref_run if ref else None, ref_photo=ref)
         return names
 
-    def _covers(self, cam: str, name: str) -> None:
+    def _covers(self, cam: str, name: str, masked: list) -> None:
         if self.way is not None and self.way.recorder is not None:
-            self.way.recorder.add_photo(cam, name)
+            self.way.recorder.add_photo(cam, name, masked)
 
-    def _save_photo(self, name: str, jpg: bytes, boxes: list, keep_raw: bool) -> None:
+    def _save_photo(self, name: str, jpg: bytes, boxes: list, keep_raw: bool) -> list[tuple[int, int, int, int]]:
         """The one place a run's photo is written: people masked first, both those the robot saw and those the
-        cockpit's own detector finds in this very frame; the unmasked frame only kept in memory."""
-        self.store.save_photo(self.run.id, name, privacy.mask(jpg, list(boxes) + self._people(jpg)))
+        cockpit's own detector finds in this very frame; the unmasked frame only kept in memory. Returns the
+        areas masked (x0, y0, x1, y1), which comparing looks leaves out."""
+        people = list(boxes) + self._people(jpg)
+        self.store.save_photo(self.run.id, name, privacy.mask(jpg, people))
         if keep_raw:
             with self.lock:
                 self.raw[name] = jpg
+        return privacy.regions(people, *privacy.size(jpg)) if people else []
 
     def _people(self, jpg: bytes) -> list:
         if self.people is None:
@@ -902,6 +924,7 @@ class PatrolRunner:
                 coverage = rec.summary(target, got, self.looks_done, self.looks_missed)
                 self.store.save_coverage(run.id, rec.cells_doc(target, got), rec.data())
                 self.store.save_scans(run.id, rec.scan_arrays())
+                self.store.save_looks(run.id, rec.look_arrays())
             except Exception:  # noqa: BLE001  the run's record matters more than its coverage
                 _log("patrol coverage failed:\n" + traceback.format_exc())
         compared, changes = 0, []
@@ -985,10 +1008,42 @@ class PatrolRunner:
                                     photo=mine.photo if mine else None, ref_run=ref_run,
                                     ref_photo=ref.photo if ref else None, judged=k < settings.judged))
             cells[cid] = [list(x) for x in c.cells]
+        out += self._look_changes(route, run, rec, refs, moves, [(c.x, c.y) for c in out], settings, len(out))
         self.store.save_change_cells(run.id, cells)
-        _log(f"patrol {run.name}: compared with {len(snaps)} earlier runs, "
-             f"{sum(c.kind == 'new' for c in out)} new, {sum(c.kind == 'gone' for c in out)} gone")
+        _log(f"patrol {run.name}: compared with {len(snaps)} earlier runs, {sum(c.kind == 'new' for c in out)} new, "
+             f"{sum(c.kind == 'gone' for c in out)} gone, {sum(c.kind == 'look' for c in out)} looks")
         return len(snaps), out
+
+    def _look_changes(self, route, run, rec: Recorder, refs, moves, skip, settings, first: int) -> list[PatrolChange]:
+        """Looks against the latest reference run that kept its look features (compare.look_changes)."""
+        mine = self.store.looks(run.id)
+        if mine is None:
+            return []
+        for r, _ in refs:
+            theirs = self.store.looks(r.id)
+            track = self.store.track(r.id)
+            if theirs is None or track is None:
+                continue
+            frames = track.frames
+            m = moves.get(r.id)
+            if m is not None:  # its photos' poses on the current map
+                frames = [f.model_copy(update=dict(zip(("x", "y"), m.point(f.x, f.y))) | {"yaw": m.yaw(f.yaw)})
+                          for f in frames]
+            sizes = {}
+            for f in rec.frames:
+                if f.camera not in sizes and f.photo and (p := self.store.photo(run.id, f.photo)):
+                    sizes[f.camera] = privacy.size(p.read_bytes())
+            feats = lambda z: {str(n): z["features"][k] for k, n in enumerate(z["names"])}  # noqa: E731
+            normal = self.store.accepted(route.id).get("look", set())  # places someone said look different anyway
+            found = [c for c in compare.look_changes(list(rec.frames), feats(mine), frames, feats(theirs), rec.grid,
+                                                     {cam: mt.fov for cam, mt in rec.mounts.items()}, sizes, skip,
+                                                     settings.min_size)
+                     if cv.cell_of(c.x, c.y) not in normal]
+            trial = not settings.looks
+            return [PatrolChange(id=f"c{first + k + 1}", kind="look", x=c.x, y=c.y, size=c.size, photo=c.photo,
+                                 ref_run=r.id, ref_photo=c.ref_photo, trial=trial,
+                                 judged=not trial and first + k < settings.judged) for k, c in enumerate(found)]
+        return []
 
     def _plan_looks(self, route_id: str, run: PatrolRun, rec: Recorder, geometry_at_start: str) -> None:
         """Work out the route's look points from this run, unless it has some for the way it is now."""

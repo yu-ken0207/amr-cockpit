@@ -76,6 +76,7 @@ data/patrol/runs/<timestamp>/
     track.json          pose at 1 Hz; every frame on the way with where its camera stood and looked
     coverage.json       the covered and missed cells, and what working out look points needs
     scan.npz            the lidar per cell: returns and free space, for comparing later runs with this one
+    looks.npz           look features of every frame (with the look model), kept as long as the trail
     changes.json        the cells of each change found against earlier runs
     annotations.json    agents' verdicts (written only through the API)
     photos/             stop photos, trail photos (trail-<camera>-<n>.jpg), finding photos

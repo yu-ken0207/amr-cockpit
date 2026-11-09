@@ -407,11 +407,17 @@
           "minimum": 0,
           "title": "Judged",
           "type": "integer"
+        },
+        "looks": {
+          "default": false,
+          "title": "Looks",
+          "type": "boolean"
         }
       },
       "required": [
         "min_size",
-        "judged"
+        "judged",
+        "looks"
       ],
       "title": "CompareSettings",
       "type": "object"
@@ -1358,7 +1364,8 @@
         "kind": {
           "enum": [
             "new",
-            "gone"
+            "gone",
+            "look"
           ],
           "title": "Kind",
           "type": "string"
@@ -1426,6 +1433,11 @@
           "title": "Judged",
           "type": "boolean"
         },
+        "trial": {
+          "default": false,
+          "title": "Trial",
+          "type": "boolean"
+        },
         "normal": {
           "default": false,
           "title": "Normal",
@@ -1444,6 +1456,7 @@
         "ref_run",
         "ref_photo",
         "judged",
+        "trial",
         "normal"
       ],
       "title": "PatrolChange",
@@ -2036,6 +2049,30 @@
           ],
           "default": null,
           "title": "Look"
+        },
+        "masked": {
+          "default": [],
+          "items": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Masked",
+          "type": "array"
         }
       },
       "required": [
@@ -2045,7 +2082,8 @@
         "y",
         "yaw",
         "photo",
-        "look"
+        "look",
+        "masked"
       ],
       "title": "PatrolFrame",
       "type": "object"
@@ -2743,7 +2781,8 @@
           "$ref": "#/$defs/CompareSettings",
           "default": {
             "min_size": 0.15,
-            "judged": 10
+            "judged": 10,
+            "looks": false
           }
         }
       },

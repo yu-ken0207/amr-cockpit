@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from pydantic import ValidationError
 
 from . import coverage as cv
-from . import people, photos, safety
+from . import look, people, photos, safety
 from . import protocol as P
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
@@ -98,6 +98,7 @@ class Cockpit:
         self.events = Events()
         self.records_rev = 0
         self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
+        self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
                              settled=self._verdicts_in)
@@ -108,6 +109,7 @@ class Cockpit:
                                    people=self.people, hooks=self.alerts, zones=self.current_zones,
                                    compare_settings=self.patrol_settings.compare,
                                    map_move=lambda old, new: self.map_archive.move_between(old, new),
+                                   look_model=self.look_model,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
@@ -471,6 +473,9 @@ class Cockpit:
                                                  for x in run.changes]})
         self.patrol_store.save_run(run)
         cells = self.patrol_store.change_cells(run_id).get(change_id, [])
+        if c.kind == "look":  # no cells of its own: the place around it, as the photos placed it
+            i, j = cv.cell_of(c.x, c.y)
+            cells = [[i + di, j + dj] for di in range(-6, 7) for dj in range(-6, 7)]
         if cells:
             self.patrol_store.accept(run.route, c.kind, cells, run_id)
         self.records_rev += 1

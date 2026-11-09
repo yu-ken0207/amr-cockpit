@@ -15,6 +15,7 @@ accepted in the state they have now) is left out too.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -200,3 +201,93 @@ def moved_rows(rows: dict[str, np.ndarray], move) -> dict[str, np.ndarray]:
             merged[(i, j)] = max(merged.get((i, j), 0), int(n))
         out[name] = np.array([(i, j, n) for (i, j), n in merged.items()], dtype=np.int32).reshape(-1, 3)
     return out
+
+
+# ---------- looks (patrol-v2.md, 3b): the same spot, a different look ----------
+
+LOOK_SIM = 0.4  # a patch this unlike every patch near it in the reference frame has changed
+LOOK_PATCHES = 3  # changed patches touching, at least
+LOOK_FRAMES = 2  # frames that saw the same change
+LOOK_POSE_M, LOOK_TURN = 0.25, math.radians(10)  # how close the reference frame's pose must be
+LOOK_NEAR = (1, 3)  # rows and columns around a patch searched in the reference frame (the poses differ a little)
+LOOK_SAME_M = 0.4  # changes seen this close together are one
+
+
+@dataclass
+class LookChange:
+    x: float
+    y: float
+    size: float
+    photo: str
+    ref_photo: str
+    frames: int
+
+
+def near_best(a: np.ndarray, b: np.ndarray, near: tuple[int, int] = LOOK_NEAR) -> np.ndarray:
+    """For each patch of `a` (h x w x d, unit length), its best similarity to the patches of `b` around it."""
+    h, w, d = a.shape
+    s = a.reshape(-1, d).astype(np.float32) @ b.reshape(-1, d).astype(np.float32).T
+    r, c = np.divmod(np.arange(h * w), w)
+    window = (np.abs(r[:, None] - r[None, :]) <= near[0]) & (np.abs(c[:, None] - c[None, :]) <= near[1])
+    return np.where(window, s, -1.0).max(axis=1).reshape(h, w)
+
+
+def masked_patches(regions, size: tuple[int, int], shape: tuple[int, int], margin: int = 1) -> np.ndarray:
+    """Patches (h x w) that a frame's masked areas (x0, y0, x1, y1 in its pixels) touch, and `margin` around."""
+    out = np.zeros(shape, dtype=bool)
+    sw, sh = shape[1] / size[0], shape[0] / size[1]
+    for x0, y0, x1, y1 in regions:
+        c0, c1 = max(0, int(x0 * sw) - margin), min(shape[1], int(np.ceil(x1 * sw)) + margin)
+        r0, r1 = max(0, int(y0 * sh) - margin), min(shape[0], int(np.ceil(y1 * sh)) + margin)
+        out[r0:r1, c0:c1] = True
+    return out
+
+
+def look_changes(now_frames, now_feats: dict, ref_frames, ref_feats: dict, grid: cv.Grid, fovs: dict[str, float],
+                 sizes: dict[str, tuple[int, int]], skip: list[tuple[float, float]] = (),
+                 min_size: float = 0.15) -> list[LookChange]:
+    """Places that look different from the reference run's photos of them, though their shape did not change:
+    each frame against the reference frame taken from about the same pose, patch by patch; changed patches
+    placed on the map along their bearing; kept when LOOK_FRAMES frames saw them. `skip`: changes already found
+    by shape."""
+    pool: dict[str, list] = {}
+    for g in ref_frames:
+        if g.photo in ref_feats:
+            pool.setdefault(g.camera, []).append(g)
+    seen = []
+    for f in now_frames:
+        if f.photo not in now_feats or f.camera not in fovs or f.camera not in sizes:
+            continue
+        g = min(pool.get(f.camera, []), default=None,
+                key=lambda g: math.hypot(g.x - f.x, g.y - f.y) + 0.6 * abs(math.remainder(g.yaw - f.yaw, math.tau)))
+        if g is None or math.hypot(g.x - f.x, g.y - f.y) > LOOK_POSE_M \
+                or abs(math.remainder(g.yaw - f.yaw, math.tau)) > LOOK_TURN:
+            continue
+        a, b = now_feats[f.photo], ref_feats[g.photo]
+        changed = near_best(a, b) < LOOK_SIM
+        changed &= ~masked_patches(f.masked, sizes[f.camera], changed.shape)
+        changed &= ~masked_patches(g.masked, sizes[g.camera], changed.shape)
+        h, w = changed.shape
+        for group in _groups(changed, (0, 0, h - 1, w - 1)):
+            if len(group) < LOOK_PATCHES:
+                continue
+            cols = [c for _, c in group]
+            bearing = (w / 2 - (np.mean(cols) + 0.5)) / (w / 2) * math.tan(fovs[f.camera] / 2)
+            angle = f.yaw + math.atan(bearing)
+            at = grid.ray(f.x, f.y, angle, cv.LIGHT_M + 0.5)
+            if at is None:
+                continue
+            dist = math.hypot(at[0] - f.x, at[1] - f.y)
+            size = (max(cols) - min(cols) + 1) * fovs[f.camera] / w * dist
+            seen.append((at[0], at[1], size, f.photo, g.photo, len(group)))
+    out: list[LookChange] = []
+    for x, y, size, photo, ref, n in sorted(seen, key=lambda s: -s[5]):
+        if any(math.hypot(x - sx, y - sy) < LOOK_SAME_M for sx, sy in skip):
+            continue
+        same = next((c for c in out if math.hypot(c.x - x, c.y - y) < LOOK_SAME_M), None)
+        if same is None:
+            out.append(LookChange(round(x, 2), round(y, 2), round(size, 2), photo, ref, 1))
+        else:
+            same.frames += 1
+            same.size = max(same.size, round(size, 2))
+    return [c for c in out if c.frames >= LOOK_FRAMES and c.size >= min_size]

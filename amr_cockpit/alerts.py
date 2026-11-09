@@ -42,6 +42,7 @@ TEXT = {
         "coverage": "Photos show {pct:.0f}% of what the lidar saw within {m:g} m of the way",
         "compared": "Against the last {n} runs at this time: {a} new, {b} gone", "near": "near {name}",
         "new_here": "Something new in the way since the last runs at this time",
+        "looks": "Looks different in {n} places",
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -59,6 +60,7 @@ TEXT = {
         "coverage": "光達在路線 {m:g} 公尺內看到的地方，照片拍到 {pct:.0f}%",
         "compared": "跟前 {n} 趟同時段的巡檢比：多了 {a} 處、少了 {b} 處", "near": "{name}附近",
         "new_here": "跟前幾趟同時段比，走道上多了東西",
+        "looks": "外觀不一樣的有 {n} 處",
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -76,6 +78,7 @@ TEXT = {
         "coverage": "経路から {m:g} m 以内で LiDAR が捉えた所のうち、写真に写ったのは {pct:.0f}%",
         "compared": "同じ時間帯の前 {n} 回と比べて：増えた所 {a}、減った所 {b}", "near": "{name}付近",
         "new_here": "同じ時間帯の前回までと比べて、通路に物が増えています",
+        "looks": "見た目が変わった所 {n}",
     },
 }
 
@@ -182,6 +185,9 @@ class Alerts(PatrolHooks):
         if run.compared:
             lines.append(t["compared"].format(n=run.compared, a=sum(c.kind == "new" for c in run.changes),
                                               b=sum(c.kind == "gone" for c in run.changes)))
+            looks = sum(c.kind == "look" and not c.trial for c in run.changes)
+            if looks:
+                lines.append(t["looks"].format(n=looks))
         if items:
             lines.append(t["found"])
             lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")

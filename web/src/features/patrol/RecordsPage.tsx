@@ -18,7 +18,8 @@ const mss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).p
 const FINDING_COLOR: Record<PatrolFinding["kind"], string> = {
   obstacle: "#ff453a", person: "#0a84ff", stuck: "#ff9f0a", detour: "#ff9f0a",
 };
-const CHANGE_COLOR: Record<PatrolChange["kind"], string> = { new: "#ff9f0a", gone: "#64d2ff" };
+const CHANGE_COLOR: Record<PatrolChange["kind"], string> = { new: "#ff9f0a", gone: "#64d2ff", look: "#ffd60a" };
+const CHANGE_MARK: Record<PatrolChange["kind"], string> = { new: "+", gone: "−", look: "≈" };
 
 /** Candidates stay gray until the next run sees them too. */
 const findingColor = (f: PatrolFinding) => (f.stage === "candidate" ? "#8e8e93" : FINDING_COLOR[f.kind]);
@@ -153,7 +154,7 @@ export function RecordsPage() {
       x: f.x, y: f.y, text: kindMark(f.kind), color: findingColor(f),
     })),
     ...(run?.changes ?? []).filter((c) => !c.normal).map((c) => ({
-      x: c.x, y: c.y, text: c.kind === "new" ? "+" : "−", color: CHANGE_COLOR[c.kind],
+      x: c.x, y: c.y, text: CHANGE_MARK[c.kind], color: CHANGE_COLOR[c.kind],
     })),
   ];
   const legs: PaintLeg[] = track && track.points.length > 1 ? [{ points: track.points.map((p) => [p.x, p.y]), kind: "driven" }] : [];
@@ -321,12 +322,13 @@ export function RecordsPage() {
                   {run.changes.map((c) => (
                     <div key={c.id} className={styles.row}>
                       <span className={styles.num} style={{ background: c.normal ? "#636366" : CHANGE_COLOR[c.kind], borderRadius: 6 }}>
-                        {c.kind === "new" ? "+" : "−"}
+                        {CHANGE_MARK[c.kind]}
                       </span>
                       <div className={styles.main}>
                         <div className={styles.name}>
                           {t(`patrol.change.${c.kind}`)}・{t("patrol.size", { m: c.size.toFixed(1) })}
                           {c.in_way ? `・${t("patrol.change.inWay")}` : ""}
+                          {c.trial ? `・${t("patrol.change.trial")}` : ""}
                         </div>
                         <div className={styles.sub}>{nearStop(c)}{c.varies ? `・${t("patrol.change.varies")}` : ""}</div>
                         {c.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}

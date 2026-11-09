@@ -115,3 +115,10 @@ def test_scans_count_returns_and_the_free_space_their_rays_crossed():
     assert scans.free[i - scans.i0, j - scans.j0] == 0  # the return's own cell is not free
     rows = scans.sparse()
     assert {tuple(r[:2]) for r in rows["hits"] if r[2] >= cv.MIN_HITS} == scans.solid()
+
+
+def test_a_ray_stops_at_the_first_occupied_cell():
+    grid = cv.Grid((-10, -10, 60, 30), {(40, j) for j in range(-10, 30)})
+    x, y = grid.ray(0.0, 0.5, 0.0, 3.0)
+    assert abs(x - 2.0) < 0.03 and abs(y - 0.5) < 1e-9
+    assert grid.ray(0.0, 0.5, math.pi, 3.0) is None

@@ -583,6 +583,7 @@ class CompareSettings(Model):
     """Comparing runs with earlier runs at the same time of day (patrol-v2.md)."""
     min_size: float = Field(0.15, ge=0.05, le=2.0)  # m: smaller changes are left out
     judged: int = Field(10, ge=0, le=50)  # changes a run hands to agents, largest first
+    looks: bool = False  # compare photos too (with the look model); off: looks are only listed, on trial
 
 
 class PatrolSettings(Model):
@@ -646,6 +647,7 @@ class PatrolFrame(Model):
     yaw: float
     photo: str | None  # None once the trail's keeping time is over
     look: int | None = None  # taken at this look point (index in the route's plan)
+    masked: list[tuple[int, int, int, int]] = []  # areas of the photo masked for privacy (x0, y0, x1, y1, pixels)
 
 
 class PatrolTrack(Model):
@@ -679,7 +681,7 @@ class PatrolChange(Model):
     (new), or free now where they found something (gone). Photos: this run's best view of it, and the reference
     run's view from about the same spot."""
     id: str
-    kind: Literal["new", "gone"]
+    kind: Literal["new", "gone", "look"]  # look: the same shape, a different look in the photos
     x: float
     y: float
     size: float  # m across
@@ -689,6 +691,7 @@ class PatrolChange(Model):
     ref_run: str | None = None
     ref_photo: str | None = None
     judged: bool = False  # handed to agents (the largest few)
+    trial: bool = False  # a look change while comparing looks is on trial: listed only, no alert, no agent
     normal: bool = False  # someone said this is normal: it is not reported again
 
 

@@ -161,6 +161,19 @@ class Grid:
             return np.empty((0, 2), dtype=np.int64)
         return np.unique(np.column_stack((i[band] + self.i0, j[band] + self.j0)), axis=0)
 
+    def ray(self, x: float, y: float, angle: float, reach: float) -> tuple[float, float] | None:
+        """Where a ray from (x, y) first meets an occupied cell within `reach`; None if it meets none."""
+        d = np.arange(CELL / 2, reach + 1e-9, CELL / 2)
+        i = np.floor((x + np.cos(angle) * d) / CELL).astype(np.int64) - self.i0
+        j = np.floor((y + np.sin(angle) * d) / CELL).astype(np.int64) - self.j0
+        ok = (i >= 0) & (i < self.occ.shape[0]) & (j >= 0) & (j < self.occ.shape[1])
+        hit = np.zeros(len(d), dtype=bool)
+        hit[ok] = self.occ[i[ok], j[ok]]
+        if not hit.any():
+            return None
+        k = int(hit.argmax())
+        return float(x + np.cos(angle) * d[k]), float(y + np.sin(angle) * d[k])
+
     def free(self, x: float, y: float, radius: float) -> bool:
         """No occupied cell within `radius` of (x, y)."""
         r = math.ceil(radius / CELL)

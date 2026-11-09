@@ -284,8 +284,8 @@ def test_comparison_settings_are_kept_when_a_page_sends_none(tmp_path):
     ck, c = make(tmp_path)
     c.post("/api/login", json={"token": "tok"})
     s = c.get("/api/patrol/settings").json()
-    assert s["compare"] == {"min_size": 0.15, "judged": 10}
-    body = {"events": s["events"], "compare": {"min_size": 0.3, "judged": 4}}
-    assert c.put("/api/patrol/settings", json=body).json()["compare"] == {"min_size": 0.3, "judged": 4}
+    assert s["compare"] == {"min_size": 0.15, "judged": 10, "looks": False}  # comparing looks starts on trial
+    body = {"events": s["events"], "compare": {"min_size": 0.3, "judged": 4, "looks": True}}
+    assert c.put("/api/patrol/settings", json=body).json()["compare"] == {"min_size": 0.3, "judged": 4, "looks": True}
     assert c.put("/api/patrol/settings", json={"events": s["events"]}).json()["compare"]["judged"] == 4
     assert c.put("/api/patrol/settings", json={**body, "compare": {"min_size": 9, "judged": 4}}).status_code == 422

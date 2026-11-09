@@ -14,6 +14,7 @@ photos, trail-<camera>-<n>.jpg, kept as long as the trail.
 from __future__ import annotations
 
 import math
+import queue
 import threading
 import time
 from collections import deque
@@ -35,12 +36,19 @@ PATH_M = 0.1  # path points this far apart
 PERSON_ROOM = 0.6  # lidar returns this close to a recognised person are the person
 DEFAULT_FOV = math.radians(100)
 POSES = 80  # pose history (about 16 s at the patrol's five polls a second)
+LOOK_WAIT_S = 90.0  # at the end of a run, how long to wait for the last frames' look features
 
 
 class Recorder:
-    def __init__(self, robot: RobotAdapter, save_photo: Callable[[str, bytes, list, bool], None], walls: np.ndarray,
-                 reach: float = cv.COVER_M):
+    def __init__(self, robot: RobotAdapter, save_photo: Callable[[str, bytes, list, bool], list], walls: np.ndarray,
+                 reach: float = cv.COVER_M, look=None, stored: Callable[[str], bytes | None] | None = None):
         self.robot, self.save_photo, self.reach = robot, save_photo, reach
+        # look features (look.py) of every frame as stored (masked), worked out on a thread of their own
+        self.look, self.stored = look, stored
+        self.looks: dict[str, np.ndarray] = {}
+        self.look_queue: queue.Queue = queue.Queue()
+        if look is not None and stored is not None:
+            threading.Thread(target=self._look_loop, daemon=True, name="looks").start()
         self.mounts: dict[str, cv.Mount] = {}
         for c in robot.cameras:
             try:
@@ -100,13 +108,13 @@ class Recorder:
             names.append(self._save(cam, t, jpg, self._pose_at(t - (self.robot.store.age(cam) or 0.0)), look))
         return names
 
-    def add_photo(self, cam: str, name: str) -> None:
+    def add_photo(self, cam: str, name: str, masked: list = ()) -> None:
         """A photo the run saved itself (a stop, a closer look): it covers what it shows too."""
         t, _ = self.robot.get(cam)
         if cam not in self.mounts or not t:
             return
         self._here()
-        self._frame(cam, t, name, self._pose_at(t - (self.robot.store.age(cam) or 0.0)))
+        self._frame(cam, t, name, self._pose_at(t - (self.robot.store.age(cam) or 0.0)), masked=masked)
 
     def _here(self) -> None:
         """Standing still, observe() has not been called for a while: note where the robot is now."""
@@ -120,19 +128,49 @@ class Recorder:
         name = f"trail-{cam}-{self.n:04d}.jpg"
         _, det = self.robot.get("detection")
         boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
-        self.save_photo(name, jpg, boxes, False)
-        self._frame(cam, t, name, at, look)
+        masked = self.save_photo(name, jpg, boxes, False) or []
+        self._frame(cam, t, name, at, look, masked)
         self.last[cam] = (t, *at)
         return name
 
-    def _frame(self, cam: str, t: float, name: str, at, look: int | None = None) -> None:
+    def _frame(self, cam: str, t: float, name: str, at, look: int | None = None, masked=()) -> None:
         m = self.mounts[cam]
         v = cv.camera_view(*at, m.x, m.y, m.yaw, m.fov)
         hits = self.grid.first_hits(v).tolist() if self.grid is not None else []
         with self.lock:
             self.frames.append(PatrolFrame(t=round(t, 2), camera=cam, x=round(v.x, 3), y=round(v.y, 3),
-                                           yaw=round(math.remainder(v.yaw, math.tau), 3), photo=name, look=look))
+                                           yaw=round(math.remainder(v.yaw, math.tau), 3), photo=name, look=look,
+                                           masked=[list(r) for r in masked]))
+        if self.look is not None and self.stored is not None:
+            self.look_queue.put(name)
             self.seen.update(map(tuple, hits))
+
+    def _look_loop(self) -> None:
+        while True:
+            name = self.look_queue.get()
+            try:
+                jpg = self.stored(name)
+                if jpg is not None:
+                    f = self.look.features(jpg).astype(np.float16)
+                    with self.lock:
+                        self.looks[name] = f
+            except Exception:  # noqa: BLE001  a frame without look features is only left out of comparisons
+                pass
+            finally:
+                self.look_queue.task_done()
+
+    def look_arrays(self, wait_s: float = LOOK_WAIT_S) -> dict[str, np.ndarray]:
+        """Every frame's look features, once the thread has caught up (or `wait_s` has passed)."""
+        if self.look is None:
+            return {}
+        deadline = time.time() + wait_s
+        while self.look_queue.unfinished_tasks and time.time() < deadline:
+            time.sleep(0.2)
+        with self.lock:
+            names = sorted(self.looks)
+            if not names:
+                return {}
+            return {"names": np.array(names), "features": np.stack([self.looks[n] for n in names])}
 
     def _scan(self, now: float, pose, people) -> None:
         scan_t, pts = self.robot.get("scan")

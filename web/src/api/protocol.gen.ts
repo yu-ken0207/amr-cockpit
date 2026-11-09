@@ -505,7 +505,7 @@ export interface PatrolFinding {
  */
 export interface PatrolChange {
   id: string;
-  kind: "new" | "gone";
+  kind: "new" | "gone" | "look";
   x: number;
   y: number;
   size: number;
@@ -515,6 +515,7 @@ export interface PatrolChange {
   ref_run: string | null;
   ref_photo: string | null;
   judged: boolean;
+  trial: boolean;
   normal: boolean;
 }
 /**
@@ -1044,6 +1045,7 @@ export interface PatrolFrame {
   yaw: number;
   photo: string | null;
   look: number | null;
+  masked: [number, number, number, number][];
 }
 /**
  * The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell.
@@ -1134,6 +1136,7 @@ export interface DiscordSettings {
 export interface CompareSettings {
   min_size: number;
   judged: number;
+  looks: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1157,6 +1160,7 @@ export interface PatrolSettingsUpdate {
 export interface CompareSettings1 {
   min_size: number;
   judged: number;
+  looks: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

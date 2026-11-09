@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -18,6 +18,8 @@ const mss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).p
 const FINDING_COLOR: Record<PatrolFinding["kind"], string> = {
   obstacle: "#ff453a", person: "#0a84ff", stuck: "#ff9f0a", detour: "#ff9f0a",
 };
+const CHANGE_COLOR: Record<PatrolChange["kind"], string> = { new: "#ff9f0a", gone: "#64d2ff" };
+
 /** Candidates stay gray until the next run sees them too. */
 const findingColor = (f: PatrolFinding) => (f.stage === "candidate" ? "#8e8e93" : FINDING_COLOR[f.kind]);
 
@@ -82,6 +84,8 @@ export function RecordsPage() {
   const pd = usePatrol();
   const [selId, setSelId] = useState<string | null>(null);
   const [big, setBig] = useState<{ src: string; caption: string } | null>(null);
+  const [cmp, setCmp] = useState<{ before: string; after: string; caption: string } | null>(null);
+  const [wipe, setWipe] = useState(50);
   const [track, setTrack] = useState<PatrolTrack | null>(null);
   const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
   const [showCover, setShowCover] = useState(true);
@@ -148,6 +152,9 @@ export function RecordsPage() {
     ...(run?.findings ?? []).filter((f) => !f.normal).map((f) => ({
       x: f.x, y: f.y, text: kindMark(f.kind), color: findingColor(f),
     })),
+    ...(run?.changes ?? []).filter((c) => !c.normal).map((c) => ({
+      x: c.x, y: c.y, text: c.kind === "new" ? "+" : "−", color: CHANGE_COLOR[c.kind],
+    })),
   ];
   const legs: PaintLeg[] = track && track.points.length > 1 ? [{ points: track.points.map((p) => [p.x, p.y]), kind: "driven" }] : [];
   const mc = useMapCanvas({
@@ -158,6 +165,24 @@ export function RecordsPage() {
       pose: marker, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
   });
+
+  const changeNormal = (c: PatrolChange) => {
+    if (!run) return;
+    void api.changeNormal(run.id, c.id).then((r) => { if (r) pd.reload(); else toast(t("toast.zoneSaveFailed"), true); });
+  };
+  const nearStop = (c: PatrolChange) => {
+    const s = run?.stops.reduce<{ name: string; d: number } | null>((b, s) => {
+      const d = Math.hypot(s.x - c.x, s.y - c.y);
+      return !b || d < b.d ? { name: s.name, d } : b;
+    }, null);
+    return s && s.d <= 3 ? t("patrol.change.near", { name: s.name }) : `(${c.x.toFixed(1)}, ${c.y.toFixed(1)})`;
+  };
+  const compareView = (c: PatrolChange) => {
+    if (!run || !c.photo || !c.ref_run || !c.ref_photo) return;
+    setWipe(50);
+    setCmp({ before: api.patrolPhoto(c.ref_run, c.ref_photo), after: api.patrolPhoto(run.id, c.photo),
+      caption: `${t(`patrol.change.${c.kind}`)}・${nearStop(c)}` });
+  };
 
   const markNormal = (f: PatrolFinding) => {
     if (!run) return;
@@ -177,12 +202,14 @@ export function RecordsPage() {
               const gotTo = r.stops.filter((s) => s.state === "reached").length;
               const found = r.findings.filter((f) => f.stage === "finding" && !f.normal).length;
               const bad = r.annotations.filter((a) => a.verdict === "abnormal").length;
+              const changed = r.changes.filter((c) => !c.normal).length;
               return (
                 <button key={r.id} className={`${styles.item} ${r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
                       {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `・${t("patrol.findings")} ${found}` : ""}
+                      {changed ? `・${t("patrol.change.count", { n: changed })}` : ""}
                       {bad ? <span className={styles.aiBadText}>・{t("patrol.ai.listAbnormal", { n: bad })}</span> : null}
                     </div>
                   )}
@@ -280,6 +307,56 @@ export function RecordsPage() {
                 </div>
               </>
             )}
+            {hasCover && !live && (
+              <>
+                <div className={styles.secHead}>
+                  <span>{t("patrol.change.title")}</span>
+                  <span>{run.compared ? t("patrol.change.against", { n: run.compared }) : ""}</span>
+                </div>
+                <div className={styles.card}>
+                  {!run.compared && <div className={styles.sub} style={{ padding: "10px 12px" }}>{t("patrol.change.noRef")}</div>}
+                  {run.compared > 0 && run.changes.length === 0 && (
+                    <div className={styles.sub} style={{ padding: "10px 12px" }}>{t("patrol.change.none")}</div>
+                  )}
+                  {run.changes.map((c) => (
+                    <div key={c.id} className={styles.row}>
+                      <span className={styles.num} style={{ background: c.normal ? "#636366" : CHANGE_COLOR[c.kind], borderRadius: 6 }}>
+                        {c.kind === "new" ? "+" : "−"}
+                      </span>
+                      <div className={styles.main}>
+                        <div className={styles.name}>
+                          {t(`patrol.change.${c.kind}`)}・{t("patrol.size", { m: c.size.toFixed(1) })}
+                          {c.in_way ? `・${t("patrol.change.inWay")}` : ""}
+                        </div>
+                        <div className={styles.sub}>{nearStop(c)}{c.varies ? `・${t("patrol.change.varies")}` : ""}</div>
+                        {c.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
+                        <Verdicts items={run.annotations.filter((a) => a.target === c.id)} />
+                        {(c.photo || c.ref_photo) && (
+                          <div className={styles.pair}>
+                            {c.ref_run && c.ref_photo ? (
+                              <button className={styles.pairImg} title={t("patrol.change.before")} onClick={() => compareView(c)}>
+                                <img src={api.patrolPhoto(c.ref_run, c.ref_photo)} alt={t("patrol.change.before")} loading="lazy" />
+                                <span>{t("patrol.change.before")}</span>
+                              </button>
+                            ) : <span />}
+                            {c.photo && (
+                              <button className={styles.pairImg} title={t("patrol.change.after")}
+                                onClick={() => (c.ref_photo ? compareView(c) : show(c.photo!, t(`patrol.change.${c.kind}`)))}>
+                                <img src={api.patrolPhoto(run.id, c.photo)} alt={t("patrol.change.after")} loading="lazy" />
+                                <span>{t("patrol.change.after")}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {!c.normal && (
+                          <button className={styles.mini} style={{ marginTop: 8 }} onClick={() => changeNormal(c)}>{t("patrol.normal")}</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             {drove && run.stops.length > 0 && (
               <>
                 <div className={styles.secHead}><span>{t("patrol.stops")}</span><span>{t("patrol.records.reached", { a: reached, b: run.stops.length })}</span></div>
@@ -347,6 +424,22 @@ export function RecordsPage() {
       {big && (
         <div className={styles.light} onClick={() => setBig(null)} role="dialog">
           <div><img src={big.src} alt={big.caption} /><p>{big.caption}</p></div>
+        </div>
+      )}
+      {cmp && (
+        <div className={styles.light} onClick={() => setCmp(null)} role="dialog" aria-label={cmp.caption}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <div className={styles.wipe}>
+              <img src={cmp.before} alt={t("patrol.change.before")} />
+              <img src={cmp.after} alt={t("patrol.change.after")} style={{ clipPath: `inset(0 0 0 ${wipe}%)` }} />
+              <span className={styles.wipeLine} style={{ left: `${wipe}%` }} />
+              <span className={styles.wipeTag} style={{ left: 10 }}>{t("patrol.change.before")}</span>
+              <span className={styles.wipeTag} style={{ right: 10 }}>{t("patrol.change.after")}</span>
+            </div>
+            <input type="range" min={0} max={100} value={wipe} aria-label={t("patrol.change.slider")}
+              onChange={(e) => setWipe(Number(e.target.value))} style={{ width: "100%", marginTop: 10 }} />
+            <p>{cmp.caption}</p>
+          </div>
         </div>
       )}
     </div>

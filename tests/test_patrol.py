@@ -451,3 +451,62 @@ def test_trail_frames_go_with_the_trail_photos(tmp_path):
     store.prune()
     assert [f.photo for f in store.track(run.id).frames] == [None, "01-stop-front.jpg"]
 
+
+
+# ---------- comparing runs (patrol-v2.md, step 3) ----------
+
+class Hooks(patrol.PatrolHooks):
+    def __init__(self):
+        self.changes = []
+
+    def change(self, run, c):
+        self.changes.append(c)
+
+
+def test_a_run_compares_with_the_earlier_one_and_hands_its_changes_to_agents(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "SCAN_S", 0.0)
+    walls = room_walls()  # the robot drives along y = 0 from x = 0 to 2
+    box = np.array([[1.0 + a, 0.5 + b] for a in np.linspace(0, 0.25, 6) for b in (0.0, 0.25)]
+                   + [[1.0 + a, 0.5 + b] for a in (0.0, 0.25) for b in np.linspace(0, 0.25, 6)])
+    events = []
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, events=events)
+    runner.walls = lambda: walls
+    hooks = runner.hooks = Hooks()
+    world = {"pts": walls}
+
+    def go_stop(stop):  # drive there; the lidar sees the room from where the robot now is
+        r.data["pose"] = (stop.x, stop.y, 0.0)
+        r.data["scan"] = world["pts"] - np.array([stop.x, stop.y])
+        routes.drive(stop.name)
+        return CommandResult(ok=True)
+
+    runner.go_stop = go_stop
+    r.data["scan"] = walls
+    runner.start(route)
+    first = finish(runner)
+    assert first.compared == 0 and first.changes == [] and store.scans(first.id) is not None
+    world["pts"] = np.vstack([walls, box])  # someone put a box down beside the way
+    r.data["pose"], r.data["scan"] = (0.0, 0.0, 0.0), world["pts"]
+    events.clear()
+    runner.start(route)
+    second = finish(runner)
+    assert second.compared == 1 and len(second.changes) == 1
+    c = second.changes[0]
+    assert c.kind == "new" and c.in_way and c.judged and abs(c.x - 1.12) < 0.1 and abs(c.y - 0.62) < 0.1
+    assert c.photo and c.ref_run == first.id and c.ref_photo
+    names = [e["event"] for e in events]
+    assert names.index("change") < names.index("ended") and hooks.changes == [c]
+    assert set(store.change_cells(second.id)) == {c.id}
+
+
+def test_changes_only_compare_with_runs_at_the_same_time_of_day(tmp_path):
+    store = PatrolStore(tmp_path)
+    day = time.mktime((2026, 11, 9, 22, 0, 0, 0, 0, -1))
+    for k, at in enumerate((day - 86400, day - 86400 + 8 * 3600)):  # last night at 22:00, this morning at 06:00
+        run = PatrolRun(id=store.new_run_id(at), route="r1", name="n", trial=False, trigger="schedule", started=at,
+                        ended=at + 60, outcome="completed")
+        store.save_run(run)
+        store.save_scans(run.id, {"hits": np.array([[0, 0, 5]], dtype=np.int32), "free": np.array([[1, 1, 3]], dtype=np.int32)})
+    from amr_cockpit import compare
+    refs = [r for r in store.runs() if compare.same_time(r.started, day)]
+    assert [time.localtime(r.started).tm_hour for r in refs] == [22]

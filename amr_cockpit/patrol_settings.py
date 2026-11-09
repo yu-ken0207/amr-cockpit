@@ -12,7 +12,7 @@ import re
 import threading
 from pathlib import Path
 
-from .protocol import DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate
+from .protocol import CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
@@ -75,7 +75,13 @@ class PatrolSettingsStore:
         hook = self.webhook()
         discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
                                   **{k: raw[k] for k in ("mention", "link", "summary", "language") if k in raw})
-        return PatrolSettings(events=self.events(), discord=discord)
+        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare())
+
+    def compare(self) -> CompareSettings:
+        try:
+            return CompareSettings.model_validate(self._load().get("compare", {}))
+        except ValueError:
+            return CompareSettings()
 
     def update(self, u: PatrolSettingsUpdate) -> PatrolSettings:
         ids = [e.id for e in u.events]
@@ -94,10 +100,11 @@ class PatrolSettingsStore:
             raise SettingsError("not a Discord webhook URL")
         if u.link and not re.match(r"^https?://", u.link):
             raise SettingsError("the link must start with http:// or https://")
+        compare = (u.compare or self.compare()).model_dump()
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
-                                                 "language": u.language}}
+                                                 "language": u.language}, "compare": compare}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)

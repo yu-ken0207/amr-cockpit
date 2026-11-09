@@ -45,7 +45,7 @@ describe("next scheduled run", () => {
 describe("what needs a look", () => {
   const run = (over: Partial<PatrolRun>): PatrolRun => ({
     id: "20261109-010000", route: "r", name: "R", trial: false, trigger: "schedule", started: 100, ended: 200,
-    outcome: "completed", reason: null, stops: [], docked: true, distance: 10, findings: [], baseline: false, coverage: null,
+    outcome: "completed", reason: null, stops: [], docked: true, distance: 10, findings: [], baseline: false, coverage: null, compared: 0, changes: [],
     trail_cleared: false, annotations: [], looks: [], ...over,
   });
   it("a clean run needs nothing; a stopped one or one away from the dock does", () => {

@@ -13,6 +13,7 @@ Drive an autonomous mobile robot from your browser as if you were sitting in it:
 - **Scheduled patrols.** Put stops on the map (saved places or any point, with a heading) and note for each what to check there. After one complete trial run, a route may run on a schedule with nobody at the controls: it waits for enough battery and for nobody driving, turns the lights on, photographs each stop, skips a stop it cannot reach (with a photo of what blocked it) and docks at the end. Any drive key takes over and pauses the patrol.
 - **Patrol records.** Every run keeps its path, the stop photos and what it met on the way: people, places where it got stuck or detoured, and things in the corridor that the trial run did not see. Replay a run along the map, front and back camera side by side. People in stored photos are masked. An external agent, such as a vision model looking for anything wrong, gets each stop's photos while the run drives and can write its verdicts into the record. Details in [docs/patrol.md](docs/patrol.md).
 - **Coverage.** Both cameras record about once a second on the way, and each run works out how much of what the lidar saw within 3 m of its path the photos show, with the places they missed in red on the map. After a complete run the route gets look points: places on the way where the robot stops and turns so the cameras catch what driving past misses. Later runs stop at them, and the map fills in live while a run drives.
+- **What changed since earlier runs.** Each run is compared with the earlier runs of its route at the same time of day: things that appeared and things that are gone, from 15 cm across (adjustable), each with a before and after photo to wipe between. An agent looks at the largest few and says what they are and whether they matter; something new in the way alerts at once. Places that usually vary, like chairs at desks, are learned and left out, and "this is normal" teaches the rest.
 - **Alerts.** Choose what patrols watch for (someone lying on the floor, smoke, something new in the way, events of your own), whether the robot then stops to take a closer look, and which go to a Discord channel: at once, or in a summary after the run.
 - **The rest of the dashboard.** Battery, lights, robot errors in the robot's own words, video delay and frame rate, low-battery return to the dock, evidence photos (all cameras plus position), talking through the robot's speaker, moving shelves, and a depth camera view, each shown only when the robot has it.
 - **Three languages.** English, 日本語, 繁體中文.
@@ -118,6 +119,7 @@ amr_cockpit/           Python server (FastAPI)
   onway.py             what a patrol records between stops
   recording.py         both cameras on the way, with where each frame was taken
   coverage.py          what the photos show of what the lidar saw; blind spots and look points
+  compare.py           what changed since earlier runs at the same time of day
   corridor.py          new things in the corridor, compared with the trial run
   privacy.py           masking people in stored photos
   people.py            the optional second person detector

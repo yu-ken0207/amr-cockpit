@@ -2,7 +2,7 @@
   "$defs": {
     "AnnotationRequest": {
       "additionalProperties": false,
-      "description": "An agent's verdict on one stop or finding of a run (experimental).",
+      "description": "An agent's verdict on one stop, finding or change of a run (experimental).",
       "properties": {
         "target": {
           "title": "Target",
@@ -388,6 +388,32 @@
         "detail"
       ],
       "title": "CommandError",
+      "type": "object"
+    },
+    "CompareSettings": {
+      "additionalProperties": false,
+      "description": "Comparing runs with earlier runs at the same time of day (patrol-v2.md).",
+      "properties": {
+        "min_size": {
+          "default": 0.15,
+          "maximum": 2.0,
+          "minimum": 0.05,
+          "title": "Min Size",
+          "type": "number"
+        },
+        "judged": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Judged",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "min_size",
+        "judged"
+      ],
+      "title": "CompareSettings",
       "type": "object"
     },
     "DepartMsg": {
@@ -1143,7 +1169,8 @@
         "kind": {
           "enum": [
             "stop",
-            "finding"
+            "finding",
+            "change"
           ],
           "title": "Kind",
           "type": "string"
@@ -1195,6 +1222,108 @@
         "cells"
       ],
       "title": "PatrolBlindSpot",
+      "type": "object"
+    },
+    "PatrolChange": {
+      "additionalProperties": false,
+      "description": "Something that differs from earlier runs at the same time of day: occupied now where they saw free floor\n(new), or free now where they found something (gone). Photos: this run's best view of it, and the reference\nrun's view from about the same spot.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "new",
+            "gone"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "size": {
+          "title": "Size",
+          "type": "number"
+        },
+        "in_way": {
+          "default": false,
+          "title": "In Way",
+          "type": "boolean"
+        },
+        "varies": {
+          "default": false,
+          "title": "Varies",
+          "type": "boolean"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "ref_run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref Run"
+        },
+        "ref_photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref Photo"
+        },
+        "judged": {
+          "default": false,
+          "title": "Judged",
+          "type": "boolean"
+        },
+        "normal": {
+          "default": false,
+          "title": "Normal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "x",
+        "y",
+        "size",
+        "in_way",
+        "varies",
+        "photo",
+        "ref_run",
+        "ref_photo",
+        "judged",
+        "normal"
+      ],
+      "title": "PatrolChange",
       "type": "object"
     },
     "PatrolControlMsg": {
@@ -1347,6 +1476,7 @@
             "arrived",
             "photo",
             "finding",
+            "change",
             "ended",
             "annotated"
           ],
@@ -1443,6 +1573,17 @@
           ],
           "default": null
         },
+        "change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolChange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "outcome": {
           "anyOf": [
             {
@@ -1486,6 +1627,7 @@
         "photo",
         "purpose",
         "finding",
+        "change",
         "outcome",
         "annotation"
       ],
@@ -2246,6 +2388,19 @@
           ],
           "default": null
         },
+        "compared": {
+          "default": 0,
+          "title": "Compared",
+          "type": "integer"
+        },
+        "changes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolChange"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
         "annotations": {
           "default": [],
           "items": {
@@ -2273,6 +2428,8 @@
         "trail_cleared",
         "looks",
         "coverage",
+        "compared",
+        "changes",
         "annotations"
       ],
       "title": "PatrolRun",
@@ -2419,11 +2576,19 @@
         },
         "discord": {
           "$ref": "#/$defs/DiscordSettings"
+        },
+        "compare": {
+          "$ref": "#/$defs/CompareSettings",
+          "default": {
+            "min_size": 0.15,
+            "judged": 10
+          }
         }
       },
       "required": [
         "events",
-        "discord"
+        "discord",
+        "compare"
       ],
       "title": "PatrolSettings",
       "type": "object"
@@ -2437,6 +2602,17 @@
           },
           "title": "Events",
           "type": "array"
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompareSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "mention": {
           "default": "",
@@ -2481,6 +2657,7 @@
       },
       "required": [
         "events",
+        "compare",
         "mention",
         "link",
         "summary",

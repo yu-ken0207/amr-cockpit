@@ -259,3 +259,33 @@ def test_look_points_show_while_they_fit_the_route_and_the_page_cannot_overwrite
     assert c.put("/api/patrol/routes/r1", json=moved).json()["look"] is None
     assert c.post("/api/patrol/routes/r1/look").status_code == 409  # no completed run with coverage to work from
     assert c.get("/api/patrol/runs/nope/coverage").status_code == 404
+
+
+def test_a_change_can_be_judged_by_an_agent_and_marked_normal(tmp_path):
+    ck, c = make(tmp_path, networks=["127.0.0.0/8"])  # like a real setup: the agent runs on this machine
+    c.post("/api/login", json={"token": "tok"})
+    change = P.PatrolChange(id="c1", kind="new", x=1.0, y=2.0, size=0.3, in_way=True, judged=True)
+    run = P.PatrolRun(id="20261109-220000", route="r1", name="R", trial=False, trigger="schedule", started=1,
+                      ended=2, outcome="completed", compared=2, changes=[change])
+    ck.patrol_store.save_run(run)
+    ck.patrol_store.save_change_cells(run.id, {"c1": [[20, 40], [21, 40]]})
+    agent = TestClient(create_app(ck), client=("127.0.0.1", 50000))
+    got = agent.post(f"/api/patrol/runs/{run.id}/annotations", json={"target": "c1", "verdict": "abnormal",
+                                                                     "severity": "medium", "event": "new_object"})
+    assert got.status_code == 200 and got.json()["kind"] == "change"
+    assert ck._verdicts_in(run.id)  # the stops took no photos and the one change handed out has its verdict
+    marked = c.post(f"/api/patrol/runs/{run.id}/changes/c1/normal").json()
+    assert marked["changes"][0]["normal"]
+    assert ck.patrol_store.accepted("r1")["new"] == {(20, 40), (21, 40)}
+    assert c.post(f"/api/patrol/runs/{run.id}/changes/nope/normal").status_code == 404
+
+
+def test_comparison_settings_are_kept_when_a_page_sends_none(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    s = c.get("/api/patrol/settings").json()
+    assert s["compare"] == {"min_size": 0.15, "judged": 10}
+    body = {"events": s["events"], "compare": {"min_size": 0.3, "judged": 4}}
+    assert c.put("/api/patrol/settings", json=body).json()["compare"] == {"min_size": 0.3, "judged": 4}
+    assert c.put("/api/patrol/settings", json={"events": s["events"]}).json()["compare"]["judged"] == 4
+    assert c.put("/api/patrol/settings", json={**body, "compare": {"min_size": 9, "judged": 4}}).status_code == 422

@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points); comparing nights is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and of step 3 the shape comparison (3a); the look comparison and the fast layer are not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -66,7 +66,7 @@ A change is
 
 Changed cells within 10 cm of each other make one change. A change smaller than the minimum size is left out: 15 cm across by default, set on the settings page. Cells that changed in 3 or more of the last 7 runs are marked *usually varies* (chairs at desks) and reported only when the change is at least twice the minimum size. "This is normal" on a change adds its cells to the route's accepted set, so they are not reported again unless they change further; "use as reference" makes this run the only reference for those cells.
 
-Within the corridor band (0.6 m either side of the planned route) a new change is *something new in the way*, as now: this comparison replaces the one with the trial run.
+A new change that reaches into the corridor band (0.6 m either side of the path driven) is *something new in the way* and alerts as that event does; a run that has a reference leaves the old corridor comparison with the trial run out. Other changes alert only through an agent's verdict, which names their event.
 
 Two additions to what a run records:
 
@@ -98,7 +98,7 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 1. Discord and the events and reactions settings, including *stop and take a closer look*. Useful with the current patrols, whose stop verdicts can already name an event. (Built.)
 2. Recording everything on the way, coverage and look points. (Built.)
 3. Comparing runs:
-   - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. Tested in daytime with someone there: two runs, with a box put down and something taken away in between.
+   - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
    - 3b. The look descriptor (optional install) and *changed look*. Tested by opening a cabinet door between two runs.
    - 3c. The fast layer: changes noticed while driving, with live alerts.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).

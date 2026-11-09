@@ -17,9 +17,9 @@ from typing import Callable
 from .discord import Discord
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
-from .protocol import PatrolEventType, PatrolFinding, PatrolLook, PatrolRun
+from .protocol import PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun
 
-SUMMARY_WAIT_S = 60.0  # the longest a summary waits for agents' verdicts on the last stops
+SUMMARY_WAIT_S = 150.0  # the longest a summary waits for agents' verdicts on the last stops and the changes
 SETTLE_POLL_S = 1.0
 KEEP_RUNS = 20  # runs whose sent alerts are remembered (to post nothing twice)
 
@@ -40,6 +40,8 @@ TEXT = {
         "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
         "late": "Judged after the run ended.",
         "coverage": "Photos show {pct:.0f}% of what the lidar saw within {m:g} m of the way",
+        "compared": "Against the last {n} runs at this time: {a} new, {b} gone", "near": "near {name}",
+        "new_here": "Something new in the way since the last runs at this time",
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -55,6 +57,8 @@ TEXT = {
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
         "late": "巡檢結束後才判讀完。",
         "coverage": "光達在路線 {m:g} 公尺內看到的地方，照片拍到 {pct:.0f}%",
+        "compared": "跟前 {n} 趟同時段的巡檢比：多了 {a} 處、少了 {b} 處", "near": "{name}附近",
+        "new_here": "跟前幾趟同時段比，走道上多了東西",
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -70,6 +74,8 @@ TEXT = {
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
         "late": "巡回の終了後に判定されました。",
         "coverage": "経路から {m:g} m 以内で LiDAR が捉えた所のうち、写真に写ったのは {pct:.0f}%",
+        "compared": "同じ時間帯の前 {n} 回と比べて：増えた所 {a}、減った所 {b}", "near": "{name}付近",
+        "new_here": "同じ時間帯の前回までと比べて、通路に物が増えています",
     },
 }
 
@@ -122,6 +128,16 @@ class Alerts(PatrolHooks):
         if ev is not None:
             self._raise(run, ev, f.id, note, self._between(f.after, f.before), f.photo, live_run)
 
+    def change(self, run: PatrolRun, c: PatrolChange) -> None:
+        """Something new in the way since earlier runs: like a confirmed obstacle. Other changes wait for an agent's
+        verdict, which names their event."""
+        if c.kind != "new" or not c.in_way or c.normal:
+            return
+        ev = self.settings.event("new_object")
+        if ev is not None:
+            t = self._t()
+            self._raise(run, ev, c.id, f"{t['new_here']} ({c.size:.1f} m)", self._where(run, c.id), c.photo, False)
+
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
         ev = self.settings.event(look.event)
         if ev is None or not ev.discord:
@@ -163,6 +179,9 @@ class Alerts(PatrolHooks):
                                    end=_hhmm(run.ended))]
         if run.coverage is not None and run.coverage.target:
             lines.append(t["coverage"].format(pct=100 * run.coverage.covered / run.coverage.target, m=run.coverage.reach))
+        if run.compared:
+            lines.append(t["compared"].format(n=run.compared, a=sum(c.kind == "new" for c in run.changes),
+                                              b=sum(c.kind == "gone" for c in run.changes)))
         if items:
             lines.append(t["found"])
             lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")
@@ -217,7 +236,16 @@ class Alerts(PatrolHooks):
         if stop is not None:
             return stop.name
         f = next((f for f in run.findings if f.id == target), None)
-        return self._between(f.after, f.before) if f is not None else ""
+        if f is not None:
+            return self._between(f.after, f.before)
+        c = next((c for c in run.changes if c.id == target), None)
+        if c is None:
+            return ""
+        t = self._t()
+        near = min(run.stops, key=lambda s: (s.x - c.x) ** 2 + (s.y - c.y) ** 2, default=None)
+        if near is not None and (near.x - c.x) ** 2 + (near.y - c.y) ** 2 <= 9:
+            return t["near"].format(name=near.name)
+        return t["map"].format(x=c.x, y=c.y)
 
     def _between(self, a: str, b: str) -> str:
         t = self._t()
@@ -228,4 +256,7 @@ class Alerts(PatrolHooks):
         if stop is not None:
             return stop.photos[0] if stop.photos else None
         f = next((f for f in run.findings if f.id == target), None)
-        return f.photo if f is not None else None
+        if f is not None:
+            return f.photo
+        c = next((c for c in run.changes if c.id == target), None)
+        return c.photo if c is not None else None

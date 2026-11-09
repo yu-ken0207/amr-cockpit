@@ -579,13 +579,21 @@ class DiscordSettings(Model):
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
 
 
+class CompareSettings(Model):
+    """Comparing runs with earlier runs at the same time of day (patrol-v2.md)."""
+    min_size: float = Field(0.15, ge=0.05, le=2.0)  # m: smaller changes are left out
+    judged: int = Field(10, ge=0, le=50)  # changes a run hands to agents, largest first
+
+
 class PatrolSettings(Model):
     events: list[PatrolEventType]
     discord: DiscordSettings
+    compare: CompareSettings = CompareSettings()
 
 
 class PatrolSettingsUpdate(Model):
     events: list[PatrolEventType]
+    compare: CompareSettings | None = None  # None keeps the stored ones
     mention: str = Field("", max_length=100)
     link: str = Field("", max_length=200)
     summary: bool = True
@@ -594,8 +602,8 @@ class PatrolSettingsUpdate(Model):
 
 
 class AnnotationRequest(Model):
-    """An agent's verdict on one stop or finding of a run (experimental)."""
-    target: str  # a stop id or a finding id of the run
+    """An agent's verdict on one stop, finding or change of a run (experimental)."""
+    target: str  # a stop, finding or change id of the run
     verdict: Literal["normal", "abnormal"]
     severity: Severity | None = None  # for abnormal
     note: str = Field("", max_length=200)  # one line
@@ -617,7 +625,7 @@ class PatrolLook(Model):
 
 
 class PatrolAnnotation(AnnotationRequest):
-    kind: Literal["stop", "finding"]
+    kind: Literal["stop", "finding", "change"]
     at: float
 
 
@@ -666,6 +674,24 @@ class PatrolCoverage(Model):
     looks_missed: int = 0  # look points it could not get to
 
 
+class PatrolChange(Model):
+    """Something that differs from earlier runs at the same time of day: occupied now where they saw free floor
+    (new), or free now where they found something (gone). Photos: this run's best view of it, and the reference
+    run's view from about the same spot."""
+    id: str
+    kind: Literal["new", "gone"]
+    x: float
+    y: float
+    size: float  # m across
+    in_way: bool = False  # it reaches into the corridor band beside the route: something new in the way
+    varies: bool = False  # cells that usually vary (chairs at desks); reported only when the change is large
+    photo: str | None = None
+    ref_run: str | None = None
+    ref_photo: str | None = None
+    judged: bool = False  # handed to agents (the largest few)
+    normal: bool = False  # someone said this is normal: it is not reported again
+
+
 class PatrolCoverageCells(Model):
     """The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell."""
     cell: float
@@ -691,6 +717,8 @@ class PatrolRun(Model):
     trail_cleared: bool = False  # the trail photos were past their keeping time and are gone
     looks: list[PatrolLook] = []  # closer looks taken during the run
     coverage: PatrolCoverage | None = None  # with the trail option, once the run has ended
+    compared: int = 0  # earlier runs at the same time of day this one was compared with
+    changes: list[PatrolChange] = []  # what differs from them, largest first
     annotations: list[PatrolAnnotation] = []  # what agents said about stops and findings (kept in their own file)
 
 
@@ -707,7 +735,7 @@ class PatrolEventMsg(Model):
     """What a patrol run does, as it happens, for agents watching (experimental). Pages ignore these."""
     t: Literal["patrol_event"] = "patrol_event"
     seq: int  # counts up from 1 since the server started
-    event: Literal["started", "arrived", "photo", "finding", "ended", "annotated"]
+    event: Literal["started", "arrived", "photo", "finding", "change", "ended", "annotated"]
     at: float
     run: str
     route: str
@@ -718,6 +746,7 @@ class PatrolEventMsg(Model):
     photo: str | None = None  # photo: GET /api/patrol/runs/{run}/photos/{photo}, add ?raw=1 for the unmasked frame
     purpose: Literal["stop", "ahead"] | None = None  # photo: at the stop, or what was ahead when it was unreachable
     finding: PatrolFinding | None = None  # finding
+    change: PatrolChange | None = None  # change: before ended; photos are masked (GET without ?raw=1)
     outcome: Literal["completed", "incomplete", "aborted"] | None = None  # ended
     annotation: PatrolAnnotation | None = None  # annotated
 

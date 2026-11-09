@@ -48,6 +48,8 @@ export const api = {
   patrolTrack: (run: string) => request<PatrolTrack>(`/api/patrol/runs/${encodeURIComponent(run)}/track`),
   patrolCoverage: (run: string) => request<PatrolCoverageCells>(`/api/patrol/runs/${encodeURIComponent(run)}/coverage`),
   replanLooks: (route: string) => request<PatrolRoute>(`/api/patrol/routes/${encodeURIComponent(route)}/look`, { method: "POST" }),
+  changeNormal: (run: string, change: string) =>
+    request<PatrolRun>(`/api/patrol/runs/${encodeURIComponent(run)}/changes/${encodeURIComponent(change)}/normal`, { method: "POST" }),
   markNormal: (run: string, finding: string) =>
     request<PatrolRun>(`/api/patrol/runs/${encodeURIComponent(run)}/findings/${encodeURIComponent(finding)}/normal`, { method: "POST" }),
   resetBaseline: (route: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(route)}/baseline`, { method: "DELETE" }),

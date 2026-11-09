@@ -102,6 +102,7 @@ class Cockpit:
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
                                    baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add,
                                    people=self.people, hooks=self.alerts, zones=self.current_zones,
+                                   compare_settings=self.patrol_settings.compare,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
@@ -347,6 +348,21 @@ class Cockpit:
         stored = self.patrol_store.coverage(run_id)
         return stored[0] if stored is not None else JSONResponse({"detail": "no coverage"}, status_code=404)
 
+    def change_normal(self, run_id: str, change_id: str):
+        """Someone says a change belongs: mark it, and leave those cells in that state out of later comparisons."""
+        run = self.patrol_store.run(run_id)
+        c = next((c for c in run.changes if c.id == change_id), None) if run else None
+        if c is None:
+            return JSONResponse({"detail": "unknown change"}, status_code=404)
+        run = run.model_copy(update={"changes": [x.model_copy(update={"normal": True}) if x.id == change_id else x
+                                                 for x in run.changes]})
+        self.patrol_store.save_run(run)
+        cells = self.patrol_store.change_cells(run_id).get(change_id, [])
+        if cells:
+            self.patrol_store.accept(run.route, c.kind, cells, run_id)
+        self.records_rev += 1
+        return run
+
     def mark_normal(self, run_id: str, finding_id: str):
         """Someone looked at a finding and says it belongs there: mark it, and teach the route's baseline."""
         run = self.patrol_store.run(run_id)
@@ -369,6 +385,7 @@ class Cockpit:
             return JSONResponse({"detail": "unknown run"}, status_code=404)
         kinds = {s.id: "stop" for s in run.stops}
         kinds |= {f.id: "finding" for f in run.findings + self.patrol.live_findings(run_id)}
+        kinds |= {c.id: "change" for c in run.changes}
         if req.target not in kinds:
             return JSONResponse({"detail": "unknown target"}, status_code=404)
         a = P.PatrolAnnotation(**(req.model_dump() | {"severity": req.severity if req.verdict == "abnormal" else None}),
@@ -396,13 +413,13 @@ class Cockpit:
 
     def _verdicts_in(self, run_id: str) -> bool:
         """Whether an ended run still waits for agents' verdicts: not when none came for it at all (no agent judges
-        this run), nor once every stop that took photos has one."""
+        this run), nor once every stop that took photos and every change handed to agents has one."""
         run = self.patrol_store.run(run_id)
         notes = self.patrol_store.annotations(run_id)
         if run is None or not notes:
             return True
         judged = {a.target for a in notes}
-        return all(s.id in judged for s in run.stops if s.photos)
+        return all(s.id in judged for s in run.stops if s.photos) and all(c.id in judged for c in run.changes if c.judged)
 
     def _stored_photo(self, run_id: str, name: str) -> bytes | None:
         path = self.patrol_store.photo(run_id, name)
@@ -731,6 +748,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def patrol_track(run_id: str):
         track = await asyncio.to_thread(ck.patrol_store.track, run_id)
         return track if track is not None else P.PatrolTrack()
+
+    @app.post("/api/patrol/runs/{run_id}/changes/{change_id}/normal")
+    async def patrol_change_normal(run_id: str, change_id: str):
+        return await asyncio.to_thread(ck.change_normal, run_id, change_id)
 
     @app.get("/api/patrol/runs/{run_id}/coverage")
     async def patrol_coverage(run_id: str):

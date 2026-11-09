@@ -39,15 +39,16 @@ from typing import Callable
 
 import numpy as np
 
-from . import privacy
+from . import compare, privacy
+from . import coverage as cv
 from .adapters.base import CommandResult, Place, RobotAdapter
-from .corridor import BaselineStore, Corridor
+from .corridor import BAND, BaselineStore, Corridor
 from .onway import OnTheWay
 from pydantic import TypeAdapter
 
-from .protocol import (Note, PatrolAnnotation, PatrolCoverageCells, PatrolEventStop, PatrolEventType, PatrolFinding,
-                       PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop,
-                       PatrolStopState, PatrolTrack, PatrolTrial, Zone)
+from .protocol import (CompareSettings, Note, PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolEventStop,
+                       PatrolEventType, PatrolFinding, PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun,
+                       PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial, Zone)
 from .recording import Recorder, look_plan
 from .route_runner import RouteRunner
 
@@ -78,6 +79,9 @@ class PatrolHooks:
         pass
 
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
+        pass
+
+    def change(self, run: PatrolRun, change: PatrolChange) -> None:
         pass
 
     def ended(self, run: PatrolRun) -> None:
@@ -112,7 +116,7 @@ class PatrolStore:
     """Routes and run records on disk."""
 
     def __init__(self, data_dir: Path):
-        root = Path(data_dir) / "patrol"
+        root = self.root = Path(data_dir) / "patrol"
         self.routes_dir, self.runs_dir = root / "routes", root / "runs"
         self.lock = threading.Lock()
 
@@ -207,6 +211,36 @@ class PatrolStore:
     def save_coverage(self, run_id: str, cells: PatrolCoverageCells, data: dict) -> None:
         _write(self.runs_dir / run_id / "coverage.json", json.dumps({"cells": cells.model_dump(mode="json"), "data": data}))
 
+    def save_change_cells(self, run_id: str, cells: dict[str, list]) -> None:
+        _write(self.runs_dir / run_id / "changes.json", json.dumps(cells))
+
+    def change_cells(self, run_id: str) -> dict[str, list]:
+        try:
+            return json.loads((self.runs_dir / run_id / "changes.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def accepted(self, route_id: str) -> dict[str, set]:
+        """Cells someone marked normal, per kind of change (new: something belongs there; gone: it may be away)."""
+        out: dict[str, set] = {"new": set(), "gone": set()}
+        try:
+            raw = json.loads((self.root / "accepted" / f"{route_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return out
+        for a in raw:
+            out.setdefault(a["kind"], set()).update(tuple(c) for c in a["cells"])
+        return out
+
+    def accept(self, route_id: str, kind: str, cells: list, run_id: str) -> None:
+        path = self.root / "accepted" / f"{route_id}.json"
+        with self.lock:
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw = []
+            raw.append({"kind": kind, "cells": cells, "run": run_id, "at": time.time()})
+            _write(path, json.dumps(raw))
+
     def save_scans(self, run_id: str, arrays: dict[str, np.ndarray]) -> None:
         """The run's lidar per cell (hits and free space, rows of i, j, n), for comparing runs."""
         if arrays:
@@ -285,9 +319,11 @@ class PatrolRunner:
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None,
                  people: Callable[[bytes], list] | None = None,
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
-                 hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: []):
+                 hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: [],
+                 compare_settings: Callable[[], CompareSettings] = CompareSettings):
         self.robot, self.store, self.route = robot, store, route
         self.zones = zones  # today's keep-out zones, which look points keep away from
+        self.compare_settings = compare_settings
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
         self.hooks = hooks or PatrolHooks()
         self.wanted: list[tuple[str, str, float | None, float | None]] = []  # looks asked for: event, target, x, y
@@ -836,8 +872,17 @@ class PatrolRunner:
                 self.store.save_scans(run.id, rec.scan_arrays())
             except Exception:  # noqa: BLE001  the run's record matters more than its coverage
                 _log("patrol coverage failed:\n" + traceback.format_exc())
+        compared, changes = 0, []
+        if rec is not None and coverage is not None and outcome in ("completed", "incomplete"):
+            try:
+                compared, changes = self._compare(route, run, rec)
+            except Exception:  # noqa: BLE001
+                _log("patrol comparison failed:\n" + traceback.format_exc())
+        if compared:  # compared with earlier runs: that replaces the corridor's comparison with the trial run
+            findings = [f for f in findings if f.kind != "obstacle"]
         run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time(), "findings": findings,
-                                     "baseline": recording, "coverage": coverage})
+                                     "baseline": recording, "coverage": coverage, "compared": compared,
+                                     "changes": changes})
         self.store.save_run(run)
         if run.trial and outcome == "completed" and run.docked:
             self._validate(route.id, run, geometry_at_start)
@@ -850,10 +895,57 @@ class PatrolRunner:
             if f.kind == "obstacle":  # the others were sent as they happened
                 self._event("finding", finding=f)
                 self._hook("finding", run, f, False)
+        for c in changes:
+            if c.judged:
+                self._event("change", change=c)
+            self._hook("change", run, c)
         self._event("ended", outcome=outcome)
         self._hook("ended", run)
         _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
              f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
+
+    def _compare(self, route: PatrolRoute, run: PatrolRun, rec: Recorder) -> tuple[int, list[PatrolChange]]:
+        """This run against the route's earlier runs at the same time of day (compare.py): how many it was compared
+        with, and the changes, largest first, the first few marked for agents to judge."""
+        refs = []
+        for r in self.store.runs(limit=400):
+            if r.route != route.id or r.id == run.id or r.outcome != "completed" or r.started >= run.started \
+                    or not compare.same_time(r.started, run.started):
+                continue
+            rows = self.store.scans(r.id)
+            if rows is not None and len(rows.get("free", ())):
+                refs.append((r, rows))
+                if len(refs) >= compare.REFS:
+                    break
+        if not refs or len(rec.path) < 2:
+            return 0, []
+        path = np.array([(x, y) for x, y, _ in rec.path])
+        box, near = compare.region(np.vstack([path[::3], path[-1:]]), rec.reach)  # every 30 cm is close enough
+        now = compare.Snapshot.of(run.id, rec.scan_arrays(), box)
+        snaps = [compare.Snapshot.of(r.id, rows, box) for r, rows in refs]
+        settings = self.compare_settings()
+        found = compare.changes(now, snaps, near, box, settings.min_size, self.store.accepted(route.id))
+        frames, fovs = list(rec.frames), {cam: m.fov for cam, m in rec.mounts.items()}
+        tracks: dict[str, PatrolTrack | None] = {}
+        out, cells = [], {}
+        for k, c in enumerate(found):
+            mine = compare.best_frame(frames, c.x, c.y, fovs)
+            ref_run = c.refs[0] if c.refs else None
+            ref = None
+            if ref_run is not None and mine is not None:
+                if ref_run not in tracks:
+                    tracks[ref_run] = self.store.track(ref_run)
+                ref = compare.best_frame(tracks[ref_run].frames if tracks[ref_run] else [], c.x, c.y, fovs, near_to=mine)
+            in_way = c.kind == "new" and float(cv.path_distance(c.cells, path).min()) <= BAND  # its near edge counts
+            cid = f"c{k + 1}"
+            out.append(PatrolChange(id=cid, kind=c.kind, x=c.x, y=c.y, size=c.size, in_way=in_way, varies=c.varies,
+                                    photo=mine.photo if mine else None, ref_run=ref_run,
+                                    ref_photo=ref.photo if ref else None, judged=k < settings.judged))
+            cells[cid] = [list(x) for x in c.cells]
+        self.store.save_change_cells(run.id, cells)
+        _log(f"patrol {run.name}: compared with {len(snaps)} earlier runs, "
+             f"{sum(c.kind == 'new' for c in out)} new, {sum(c.kind == 'gone' for c in out)} gone")
+        return len(snaps), out
 
     def _plan_looks(self, route_id: str, run: PatrolRun, rec: Recorder, geometry_at_start: str) -> None:
         """Work out the route's look points from this run, unless it has some for the way it is now."""

@@ -13,8 +13,8 @@ from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.discord import Discord
 from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError
-from amr_cockpit.protocol import (PatrolAnnotation, PatrolCoverage, PatrolEventType, PatrolFinding, PatrolLook,
-                                  PatrolRun, PatrolRunStop, PatrolSettingsUpdate)
+from amr_cockpit.protocol import (PatrolAnnotation, PatrolChange, PatrolCoverage, PatrolEventType, PatrolFinding,
+                                  PatrolLook, PatrolRun, PatrolRunStop, PatrolSettingsUpdate)
 from amr_cockpit.server import Cockpit, create_app
 
 HOOK = "https://discord.com/api/webhooks/0/example-token"
@@ -212,3 +212,18 @@ def test_the_settings_page_never_gets_the_webhook_back(tmp_path, monkeypatch):
     monkeypatch.setattr(ck.alerts.discord, "send_now", lambda content, *a: (True, content))
     r = c.post("/api/patrol/settings/discord/test").json()
     assert r["ok"] and "テスト" in r["detail"]
+
+
+def test_something_new_in_the_way_since_earlier_runs_alerts_and_the_summary_counts_the_changes(tmp_path):
+    d = FakeDiscord()
+    al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None)
+    near = PatrolChange(id="c1", kind="new", x=0.5, y=0.2, size=0.3, in_way=True, photo="trail-front-0003.jpg")
+    away = PatrolChange(id="c2", kind="gone", x=4.0, y=4.0, size=0.4)  # waits for an agent's verdict
+    run = run_with_a_stop(compared=3, changes=[near, away])
+    al.change(run, near)
+    al.change(run, away)
+    al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
+    desc = d.posts[-1][1]["description"]
+    assert "Something new in the way: near Printer" in desc and "map (4.0, 4.0)" not in desc
+    assert "Against the last 3 runs at this time: 1 new, 1 gone" in desc
+

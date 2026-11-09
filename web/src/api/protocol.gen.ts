@@ -427,7 +427,7 @@ export interface PongMsg {
 export interface PatrolEventMsg {
   t: "patrol_event";
   seq: number;
-  event: "started" | "arrived" | "photo" | "finding" | "ended" | "annotated";
+  event: "started" | "arrived" | "photo" | "finding" | "change" | "ended" | "annotated";
   at: number;
   run: string;
   route: string;
@@ -438,6 +438,7 @@ export interface PatrolEventMsg {
   photo: string | null;
   purpose: ("stop" | "ahead") | null;
   finding: PatrolFinding | null;
+  change: PatrolChange | null;
   outcome: ("completed" | "incomplete" | "aborted") | null;
   annotation: PatrolAnnotation | null;
 }
@@ -490,6 +491,28 @@ export interface PatrolFinding {
   normal: boolean;
 }
 /**
+ * Something that differs from earlier runs at the same time of day: occupied now where they saw free floor
+ * (new), or free now where they found something (gone). Photos: this run's best view of it, and the reference
+ * run's view from about the same spot.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolChange".
+ */
+export interface PatrolChange {
+  id: string;
+  kind: "new" | "gone";
+  x: number;
+  y: number;
+  size: number;
+  in_way: boolean;
+  varies: boolean;
+  photo: string | null;
+  ref_run: string | null;
+  ref_photo: string | null;
+  judged: boolean;
+  normal: boolean;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolAnnotation".
  */
@@ -502,7 +525,7 @@ export interface PatrolAnnotation {
   event: string | null;
   x: number | null;
   y: number | null;
-  kind: "stop" | "finding";
+  kind: "stop" | "finding" | "change";
   at: number;
 }
 /**
@@ -919,6 +942,8 @@ export interface PatrolRun {
   trail_cleared: boolean;
   looks: PatrolLook[];
   coverage: PatrolCoverage | null;
+  compared: number;
+  changes: PatrolChange[];
   annotations: PatrolAnnotation[];
 }
 /**
@@ -1026,7 +1051,7 @@ export interface PatrolCoverageCells {
   covered: [number, number][];
 }
 /**
- * An agent's verdict on one stop or finding of a run (experimental).
+ * An agent's verdict on one stop, finding or change of a run (experimental).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AnnotationRequest".
@@ -1048,6 +1073,7 @@ export interface AnnotationRequest {
 export interface PatrolSettings {
   events: PatrolEventType[];
   discord: DiscordSettings;
+  compare: CompareSettings;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1062,16 +1088,34 @@ export interface DiscordSettings {
   language: "en" | "zh-TW" | "ja";
 }
 /**
+ * Comparing runs with earlier runs at the same time of day (patrol-v2.md).
+ */
+export interface CompareSettings {
+  min_size: number;
+  judged: number;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolSettingsUpdate".
  */
 export interface PatrolSettingsUpdate {
   events: PatrolEventType[];
+  compare: CompareSettings1 | null;
   mention: string;
   link: string;
   summary: boolean;
   language: "en" | "zh-TW" | "ja";
   webhook: string | null;
+}
+/**
+ * Comparing runs with earlier runs at the same time of day (patrol-v2.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CompareSettings".
+ */
+export interface CompareSettings1 {
+  min_size: number;
+  judged: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

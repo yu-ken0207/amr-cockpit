@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState } from "../map/mapState";
-import type { PaintLeg, PaintStop } from "../map/paint";
+import type { PaintCover, PaintLeg, PaintLook, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import { usePatrol } from "./patrolState";
@@ -31,6 +31,20 @@ export function outcomeChip(run: PatrolRun): { key: UiKey; n?: number; tone: str
     case "skipped": return { key: "patrol.outcome.skipped", tone: "" };
     default: return { key: "patrol.outcome.missed", tone: "" };
   }
+}
+
+const COVER_POLL_MS = 3000; // a run being driven: its coverage fills in
+
+/** The look points a run photographed, from its frames: where the robot stood and which ways it faced. */
+export function looksOf(track: PatrolTrack | null): PaintLook[] {
+  const by = new Map<number, PatrolTrack["frames"]>();
+  for (const f of track?.frames ?? []) if (f.look != null) by.set(f.look, [...(by.get(f.look) ?? []), f]);
+  return [...by.values()].map((fs) => ({
+    x: fs.reduce((a, f) => a + f.x, 0) / fs.length,
+    y: fs.reduce((a, f) => a + f.y, 0) / fs.length,
+    yaws: fs.filter((f) => f.camera === "front").map((f) => f.yaw),
+    back: fs.some((f) => f.camera === "back"),
+  }));
 }
 
 /** What agents said about one stop or finding: verdict, severity and their one-line note. */
@@ -69,6 +83,8 @@ export function RecordsPage() {
   const [selId, setSelId] = useState<string | null>(null);
   const [big, setBig] = useState<{ src: string; caption: string } | null>(null);
   const [track, setTrack] = useState<PatrolTrack | null>(null);
+  const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
+  const [showCover, setShowCover] = useState(true);
   const [at, setAt] = useState<number | null>(null);
   const { markSeen } = pd;
 
@@ -82,6 +98,23 @@ export function RecordsPage() {
     if (run && drove) void api.patrolTrack(run.id).then(setTrack);
   }, [run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const live = run?.outcome === "running";
+  const hasCover = !!run && (live || !!run.coverage);
+  useEffect(() => {
+    setCells(null);
+    if (!run || !hasCover) return;
+    let gone = false;
+    const load = () => void api.patrolCoverage(run.id).then((c) => { if (!gone && c) setCells(c); });
+    load();
+    const timer = live ? window.setInterval(load, COVER_POLL_MS) : undefined;
+    return () => { gone = true; window.clearInterval(timer); };
+  }, [run?.id, live, hasCover]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cover = useMemo<PaintCover | null>(() => (cells && showCover
+    ? { cell: cells.cell, target: cells.target, covered: new Set(cells.covered.map(([i, j]) => `${i},${j}`)) }
+    : null), [cells, showCover]);
+  const looks = useMemo(() => looksOf(track), [track]);
+
   const days = new Map<string, PatrolRun[]>();
   for (const r of pd.runs) days.set(r.id.slice(0, 8), [...(days.get(r.id.slice(0, 8)) ?? []), r]);
   const dayLabel = (key: string) => {
@@ -92,11 +125,17 @@ export function RecordsPage() {
   const kindMark = (k: PatrolFinding["kind"]) =>
     k === "obstacle" ? "!" : k === "person" ? t("patrol.mark.person") : k === "stuck" ? t("patrol.mark.stuck") : t("patrol.mark.detour");
 
-  const photos = useMemo(() => (track?.points ?? []).filter((p) => p.photo), [track]);
+  // the front camera on the way (older runs kept those photos on the track points); the back one beside it
+  const photos = useMemo(() => {
+    const front = (track?.frames ?? []).filter((f) => f.camera === "front" && f.photo);
+    return front.length ? front.map((f) => ({ t: f.t, photo: f.photo })) : (track?.points ?? []).filter((p) => p.photo);
+  }, [track]);
+  const backs = useMemo(() => (track?.frames ?? []).filter((f) => f.camera === "back" && f.photo), [track]);
   const start = run?.started ?? 0;
   const end = run?.ended ?? (track?.points.at(-1)?.t ?? start);
   const now = at ?? start;
   const frame = photos.length ? photos.reduce((b, p) => (Math.abs(p.t - now) < Math.abs(b.t - now) ? p : b)) : null;
+  const back = frame && backs.length ? backs.reduce((b, p) => (Math.abs(p.t - frame.t) < Math.abs(b.t - frame.t) ? p : b)) : null;
   const marker = at != null ? poseAt(track, at) : null;
   const pct = (t0: number) => `${((t0 - start) / Math.max(1, end - start)) * 100}%`;
 
@@ -115,7 +154,7 @@ export function RecordsPage() {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, shelves: [], pin: null,
-      locations: locations.filter((l) => l.id === "home"),
+      locations: locations.filter((l) => l.id === "home"), cover, looks: showCover ? looks : [],
       pose: marker, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
   });
@@ -171,6 +210,11 @@ export function RecordsPage() {
               {frame?.photo
                 ? <img src={api.patrolPhoto(run.id, frame.photo)} alt={t("patrol.replay")} onClick={() => show(frame.photo!, hhmmss(frame.t))} />
                 : <span className={styles.hint}>{t(run.trail_cleared ? "patrol.replay.cleared" : "patrol.replay.none")}</span>}
+              {back?.photo && Math.abs(back.t - (frame?.t ?? 0)) < 1.5 && (
+                <button className={styles.inset} title={t("cam.rear")} onClick={() => show(back.photo!, `${t("cam.rear")} ${hhmmss(back.t)}`)}>
+                  <img src={api.patrolPhoto(run.id, back.photo)} alt={t("cam.rear")} />
+                </button>
+              )}
             </div>
             <div className={styles.tl}>
               <div className="row">
@@ -210,6 +254,30 @@ export function RecordsPage() {
               {run.baseline && <div className={styles.hint} style={{ marginTop: 6 }}>{t("patrol.baselineRecorded")}</div>}
               {drove && !run.docked && run.ended && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.notDocked")}</div>}
             </div>
+            {hasCover && (
+              <>
+                <div className={styles.secHead}>
+                  <span>{t("patrol.cover.title")}</span>
+                  <span>{cells && cells.target.length ? `${Math.round((cells.covered.length / cells.target.length) * 100)}%` : "…"}</span>
+                </div>
+                <div className={styles.card} style={{ padding: "10px 12px" }}>
+                  <div className={styles.sub}>
+                    {t("patrol.cover.what", { m: run.coverage?.reach ?? 3, n: run.coverage?.frames ?? (track?.frames.length || "…") })}
+                  </div>
+                  {run.coverage && (run.coverage.looks + run.coverage.looks_missed > 0) && (
+                    <div className={styles.sub}>{t("patrol.cover.looks", { a: run.coverage.looks, b: run.coverage.looks + run.coverage.looks_missed })}</div>
+                  )}
+                  {run.coverage && run.coverage.blind.length > 0 && (
+                    <div className={styles.sub}>{t("patrol.cover.blind", { n: run.coverage.blind.length, m: run.coverage.blind[0]!.size.toFixed(1) })}</div>
+                  )}
+                  <div className="row" style={{ marginTop: 8, justifyContent: "space-between" }}>
+                    <span className={styles.sub} style={{ margin: 0 }}>{t("patrol.cover.show")}</span>
+                    <button className={`${styles.switch} ${showCover ? styles.on : ""}`} role="switch" aria-checked={showCover}
+                      aria-label={t("patrol.cover.show")} onClick={() => setShowCover(!showCover)} />
+                  </div>
+                </div>
+              </>
+            )}
             {drove && run.stops.length > 0 && (
               <>
                 <div className={styles.secHead}><span>{t("patrol.stops")}</span><span>{t("patrol.records.reached", { a: reached, b: run.stops.length })}</span></div>

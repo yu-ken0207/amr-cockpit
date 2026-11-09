@@ -18,6 +18,11 @@ written. Their verdicts are kept in annotations.json beside the run, so the run 
 
 A verdict or finding that matches a live event set to "take a closer look" (docs/patrol-v2.md) makes the run stop,
 turn to the spot (and drive up to it when it can), photograph it with every camera and then carry on.
+
+With the trail option a run records every camera on the way (recording.py) and ends with its coverage: how much of
+what the lidar saw near the path the cameras photographed (coverage.json beside the run). A completed run of a
+route that has no look points for the way it is now works them out (where to stop and turn to photograph what the
+cameras missed); later runs drive to them on the way, leg by leg.
 """
 from __future__ import annotations
 
@@ -40,9 +45,10 @@ from .corridor import BaselineStore, Corridor
 from .onway import OnTheWay
 from pydantic import TypeAdapter
 
-from .protocol import (Note, PatrolAnnotation, PatrolEventStop, PatrolEventType, PatrolFinding, PatrolLive, PatrolLook,
-                       PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial,
-                       Zone)
+from .protocol import (Note, PatrolAnnotation, PatrolCoverageCells, PatrolEventStop, PatrolEventType, PatrolFinding,
+                       PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop,
+                       PatrolStopState, PatrolTrack, PatrolTrial, Zone)
+from .recording import Recorder, look_plan
 from .route_runner import RouteRunner
 
 POLL_S = 0.2
@@ -59,6 +65,7 @@ LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
 LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
 LOOK_SHOTS = 3  # photos per camera, a second apart
 LOOK_MAX_PER_RUN = 3
+SETTLE_S = 0.6  # at a look point, wait this long after turning so the frames are from after the turn
 
 
 class PatrolHooks:
@@ -197,6 +204,19 @@ class PatrolStore:
                 return run
         return None
 
+    def save_coverage(self, run_id: str, cells: PatrolCoverageCells, data: dict) -> None:
+        _write(self.runs_dir / run_id / "coverage.json", json.dumps({"cells": cells.model_dump(mode="json"), "data": data}))
+
+    def coverage(self, run_id: str) -> tuple[PatrolCoverageCells, dict] | None:
+        """A run's coverage cells and what working out look points from it needs; None if it has none."""
+        if not SAFE.match(run_id):
+            return None
+        try:
+            raw = json.loads((self.runs_dir / run_id / "coverage.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return PatrolCoverageCells(**raw["cells"]), raw.get("data", {})
+
     def photo(self, run_id: str, name: str) -> Path | None:
         if not SAFE.match(run_id) or not SAFE.match(name):
             return None
@@ -221,7 +241,9 @@ class PatrolStore:
                 track = self.track(run.id)
                 if track is not None:
                     self.save_track(run.id, track.model_copy(update={
-                        "points": [p.model_copy(update={"photo": None}) for p in track.points]}))
+                        "points": [p.model_copy(update={"photo": None}) for p in track.points],
+                        "frames": [f.model_copy(update={"photo": None}) if (f.photo or "").startswith("trail-") else f
+                                   for f in track.frames]}))
                 self.save_run(run.model_copy(update={"trail_cleared": True}))
                 if photos:
                     _log(f"patrol run {run.id}: {len(photos)} trail photos over {TRAIL_KEEP_DAYS} days old; deleted")
@@ -247,13 +269,17 @@ class PatrolRunner:
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None,
                  people: Callable[[bytes], list] | None = None,
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
-                 hooks: PatrolHooks | None = None):
+                 hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: []):
         self.robot, self.store, self.route = robot, store, route
+        self.zones = zones  # today's keep-out zones, which look points keep away from
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
         self.hooks = hooks or PatrolHooks()
         self.wanted: list[tuple[str, str, float | None, float | None]] = []  # looks asked for: event, target, x, y
         self.looked: set[tuple[str, str]] = set()
         self.shot_from: dict[str, tuple[float, float, float]] = {}  # stop id -> where its photos were taken
+        self.plan: PatrolLookPlan | None = None  # the route's look points, while they match it
+        self.legs_done: set[int] = set()
+        self.looks_done = self.looks_missed = 0
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
         self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
         self.baselines, self.walls, self.emit, self.people = baselines, walls, emit, people
@@ -289,6 +315,8 @@ class PatrolRunner:
             self.flags, self.abort_note, self.last_pose = set(), None, None
             self.raw, self.raw_until = {}, 0.0
             self.wanted, self.looked, self.shot_from = [], set(), {}
+            self.plan = route.look if route.look is not None and route.look.geometry == self.fingerprint(route) else None
+            self.legs_done, self.looks_done, self.looks_missed = set(), 0, 0
             self.wake.clear()
         self.store.save_run(self.run)
         _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
@@ -364,7 +392,9 @@ class PatrolRunner:
     # ---------- the run (patrol thread) ----------
     def _drive(self, route: PatrolRoute) -> None:
         restore: dict[str, int] = {}
-        uses_back = any("back" in s.cameras for s in route.stops)
+        recording = route.options.trail
+        uses_back = any("back" in s.cameras for s in route.stops) or (
+            recording and "back" in {c.id for c in self.robot.cameras})
         watching = {"page"} | ({"back"} if uses_back else set())
         for name in watching:  # keep the lidar and the cameras the stops need running with no page open
             self.robot.store.watch(name, +1)
@@ -372,9 +402,10 @@ class PatrolRunner:
         corridor = None
         if route.options.obstacles and self.baselines is not None:
             corridor = Corridor(self.walls(), self.baselines.load(route.id, route.map_id))
-        self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found)
+        recorder = Recorder(self.robot, self._save_photo, self.walls()) if recording else None
+        self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found, recorder=recorder)
         try:
-            if route.options.light and self.set_light is not None:  # the back light only when photos need it
+            if route.options.light and self.set_light is not None:  # the back light only when the back camera works
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
                     restore[which] = self.set_light(which, LIGHT_ON)
             self._stops(route)
@@ -415,6 +446,8 @@ class PatrolRunner:
                     self.flags.add("end")
                     self.abort_note = Note(code="battery_low")
                 return
+            if self._cover(route, i):
+                continue  # cut short at a look point: handled at the top
             stop = route.stops[i]
             self._stop_state(i, "driving")
             self._phase("driving", i)
@@ -455,6 +488,8 @@ class PatrolRunner:
             if self._take("look") and not self._has("end"):
                 self._looks(route, index)
                 continue
+            if not self._has("end") and self._cover(route, len(route.stops)):
+                continue
             self._phase("going_home", index)
             result = self.go_home()
             if not result.ok:
@@ -468,6 +503,41 @@ class PatrolRunner:
                 return
             self._note_home(outcome == "arrived")
             return
+
+    def _cover(self, route: PatrolRoute, leg: int) -> bool:
+        """The look points on the way to stop `leg` (or home, after the last stop): drive to each and photograph
+        every heading with every camera. True when a pause, skip, end or closer look cut it short; the look
+        points left on this leg are then left out."""
+        if leg in self.legs_done:
+            return False
+        self.legs_done.add(leg)
+        rec = self.way.recorder if self.way is not None else None
+        if self.plan is None or rec is None or self.go_look is None:
+            return False
+        for k, p in enumerate(self.plan.points):
+            if p.leg != leg:
+                continue
+            if self._interrupted():
+                return True
+            self._phase("covering", leg)
+            shot = False
+            for yaw in p.yaws:
+                if not self._go_look(p.x, p.y, yaw) or self._interrupted():
+                    break
+                time.sleep(SETTLE_S)
+                shot = bool(rec.capture(k)) or shot
+            with self.lock:
+                if shot:
+                    self.looks_done += 1
+                else:
+                    self.looks_missed += 1
+            if not shot:
+                _log(f"patrol: look point {k + 1} ({p.x:.1f}, {p.y:.1f}) not reached")
+        return self._interrupted()
+
+    def _interrupted(self) -> bool:
+        with self.lock:
+            return bool(self.flags & {"pause", "skip", "end", "abort", "look"})
 
     def _looks(self, route: PatrolRoute, index: int) -> None:
         """Take the closer looks asked for: drive up to or turn to each spot, photograph it, record it."""
@@ -526,6 +596,8 @@ class PatrolRunner:
         result = self.go_look(x, y, yaw)
         if not result.ok:
             return False
+        if self.way is not None:  # off the leg's route on purpose: not a detour
+            self.way.reroute(self.route.planned)
         outcome, _ = self._follow(self.route.run_id)
         return outcome == "arrived"
 
@@ -542,6 +614,7 @@ class PatrolRunner:
                 boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
                 name = f"look-{n}-{cam}-{k + 1}.jpg"
                 self._save_photo(name, jpg, boxes, True)
+                self._covers(cam, name)
                 names.append(name)
         return names
 
@@ -611,9 +684,14 @@ class PatrolRunner:
             boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
             name = f"{i + 1:02d}-{what}-{cam}.jpg"
             self._save_photo(name, jpg, boxes, True)
+            self._covers(cam, name)
             names.append(name)
             self._event("photo", stop=_event_stop(stop), camera=cam, photo=name, purpose=what)
         return names
+
+    def _covers(self, cam: str, name: str) -> None:
+        if self.way is not None and self.way.recorder is not None:
+            self.way.recorder.add_photo(cam, name)
 
     def _save_photo(self, name: str, jpg: bytes, boxes: list, keep_raw: bool) -> None:
         """The one place a run's photo is written: people masked first, both those the robot saw and those the
@@ -638,6 +716,16 @@ class PatrolRunner:
             if self.run is None or self.run.id != run_id or (self.live is None and time.time() > self.raw_until):
                 return None
             return self.raw.get(name)
+
+    def live_coverage(self, run_id: str) -> PatrolCoverageCells | None:
+        """What the run being driven has covered so far; None for any other run."""
+        with self.lock:
+            live = self.live is not None and self.run is not None and self.run.id == run_id
+            way = self.way
+        if not live or way is None or way.recorder is None:
+            return None
+        target, got = way.recorder.cells(final=False)
+        return way.recorder.cells_doc(target, got)
 
     def live_findings(self, run_id: str) -> list[PatrolFinding]:
         with self.lock:
@@ -714,19 +802,30 @@ class PatrolRunner:
         else:
             outcome, reason = ("completed" if reached else "incomplete"), (None if run.docked else Note(code="home_failed"))
         way, recording = self.way, bool(self.way and self.way.corridor and self.way.corridor.recording)
+        rec = way.recorder if way is not None else None
         findings: list[PatrolFinding] = []
+        coverage = None
         if way is not None:
             before = self.store.previous(route.id, run.id)
             findings = way.finish(before.findings if before else [])
-            self.store.save_track(run.id, PatrolTrack(points=way.points))
+            self.store.save_track(run.id, PatrolTrack(points=way.points, frames=list(rec.frames) if rec else []))
             if recording and outcome == "completed" and self.baselines is not None:
                 self.baselines.save(route.id, route.map_id, way.corridor.seen, run.id)
                 _log(f"patrol {run.name}: corridor baseline recorded ({len(way.corridor.seen)} cells)")
+        if rec is not None:
+            try:
+                target, got = rec.cells(final=True)
+                coverage = rec.summary(target, got, self.looks_done, self.looks_missed)
+                self.store.save_coverage(run.id, rec.cells_doc(target, got), rec.data())
+            except Exception:  # noqa: BLE001  the run's record matters more than its coverage
+                _log("patrol coverage failed:\n" + traceback.format_exc())
         run = run.model_copy(update={"outcome": outcome, "reason": reason, "ended": time.time(), "findings": findings,
-                                     "baseline": recording})
+                                     "baseline": recording, "coverage": coverage})
         self.store.save_run(run)
         if run.trial and outcome == "completed" and run.docked:
             self._validate(route.id, run, geometry_at_start)
+        if rec is not None and coverage is not None and outcome == "completed":
+            self._plan_looks(route.id, run, rec, geometry_at_start)
         with self.lock:
             self.run, self.live = run, None
             self.raw_until = time.time() + RAW_KEEP_S
@@ -738,6 +837,26 @@ class PatrolRunner:
         self._hook("ended", run)
         _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
              f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
+
+    def _plan_looks(self, route_id: str, run: PatrolRun, rec: Recorder, geometry_at_start: str) -> None:
+        """Work out the route's look points from this run, unless it has some for the way it is now."""
+        current = self.store.route(route_id)
+        if current is None or self.fingerprint(current) != geometry_at_start:
+            return
+        if current.look is not None and current.look.geometry == geometry_at_start:
+            return
+        try:
+            got = look_plan(list(rec.frames), rec.data(), self.walls(), self.zones(), [s.at for s in run.stops])
+        except Exception:  # noqa: BLE001
+            _log("patrol look points failed:\n" + traceback.format_exc())
+            return
+        if got is None:
+            return
+        points, before, after = got
+        plan = PatrolLookPlan(points=points, run=run.id, geometry=geometry_at_start, at=time.time(),
+                              before=round(before, 3), expected=round(after, 3))
+        self.store.save_route(current.model_copy(update={"look": plan}))
+        _log(f"patrol {run.name}: {len(points)} look points, coverage {before:.0%} on the way, {after:.0%} expected")
 
     def _validate(self, route_id: str, run: PatrolRun, geometry_at_start: str) -> None:
         """A full trial: record it on the route, unless the route or its surroundings changed during the run."""

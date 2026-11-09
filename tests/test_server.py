@@ -241,3 +241,21 @@ def test_what_keeps_a_scheduled_patrol_waiting(tmp_path):
     assert ck.departure_blocker() == ("battery_low", True)  # waits for charging
     ck.robot.store.put("status", {**status, "shelf": "S01"})
     assert ck.departure_blocker() == ("carrying_shelf", False)
+
+
+def test_look_points_show_while_they_fit_the_route_and_the_page_cannot_overwrite_them(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    stop = P.PatrolStop(id="s1", name="Desk", x=3.3, y=5.6)
+    route = P.PatrolRoute(id="r1", name="R", map_id=ck.map_id, stops=[stop])
+    plan = P.PatrolLookPlan(points=[P.PatrolLookPoint(x=2, y=3, yaws=[0.0], leg=0, gain=12)], run="x",
+                            geometry=ck.fingerprint(route), at=1, before=0.7, expected=0.9)
+    ck.patrol_store.save_route(route.model_copy(update={"look": plan}))
+    got = c.get("/api/patrol/routes").json()[0]
+    assert got["look"]["points"][0]["gain"] == 12
+    edited = {**got, "name": "Renamed", "look": None}  # the page sends what it has; look points are the server's
+    assert c.put("/api/patrol/routes/r1", json=edited).json()["look"]["expected"] == 0.9
+    moved = {**edited, "stops": [{**got["stops"][0], "x": 4.0}]}  # a stop moved: the look points no longer fit
+    assert c.put("/api/patrol/routes/r1", json=moved).json()["look"] is None
+    assert c.post("/api/patrol/routes/r1/look").status_code == 409  # no completed run with coverage to work from
+    assert c.get("/api/patrol/runs/nope/coverage").status_code == 404

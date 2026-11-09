@@ -29,6 +29,7 @@ from .config import Config
 from .corridor import BaselineStore
 from .discord import Discord
 from .patrol import PatrolRunner, PatrolStore, geometry
+from .recording import look_plan
 from .patrol_settings import PatrolSettingsStore, SettingsError
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
@@ -100,7 +101,7 @@ class Cockpit:
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
                                    baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add,
-                                   people=self.people, hooks=self.alerts,
+                                   people=self.people, hooks=self.alerts, zones=self.current_zones,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
@@ -299,19 +300,52 @@ class Cockpit:
         return geometry(route, self.zone_store.get(route.map_id), self.places)
 
     def route_view(self, route: P.PatrolRoute) -> P.PatrolRoute:
-        """A route as the page sees it: whether its trial run still holds."""
-        ok = route.trial is not None and route.trial.geometry == self.fingerprint(route)
-        return route.model_copy(update={"validated": ok})
+        """A route as the page sees it: whether its trial run still holds, and its look points while they match."""
+        fp = self.fingerprint(route)
+        ok = route.trial is not None and route.trial.geometry == fp
+        look = route.look if route.look is not None and route.look.geometry == fp else None
+        return route.model_copy(update={"validated": ok, "look": look})
 
     def save_patrol_route(self, route: P.PatrolRoute) -> P.PatrolRoute:
-        """The page edits stops, options and schedule; the trial record is the server's."""
+        """The page edits stops, options and schedule; the trial record and the look points are the server's."""
         old = self.patrol_store.route(route.id)
-        route = route.model_copy(update={"trial": old.trial if old else None, "validated": False})
+        route = route.model_copy(update={"trial": old.trial if old else None, "validated": False,
+                                         "look": old.look if old else None})
         view = self.route_view(route)
         if route.schedule.enabled and not view.validated:
             route = route.model_copy(update={"schedule": route.schedule.model_copy(update={"enabled": False})})
         self.patrol_store.save_route(route)
         return self.route_view(route)
+
+    def replan_looks(self, route_id: str):
+        """Work a route's look points out again, from its latest completed run that has coverage data."""
+        route = self.patrol_store.route(route_id)
+        if route is None:
+            return JSONResponse({"detail": "unknown route"}, status_code=404)
+        fp = self.fingerprint(route)
+        for run in self.patrol_store.runs():
+            if run.route != route_id or run.outcome != "completed" or run.coverage is None:
+                continue
+            stored, track = self.patrol_store.coverage(run.id), self.patrol_store.track(run.id)
+            if stored is None or track is None:
+                continue
+            got = look_plan(track.frames, stored[1], self.walls, self.current_zones(), [s.at for s in run.stops])
+            if got is None:
+                continue
+            points, before, after = got
+            plan = P.PatrolLookPlan(points=points, run=run.id, geometry=fp, at=time.time(), before=round(before, 3),
+                                    expected=round(after, 3))
+            route = route.model_copy(update={"look": plan})
+            self.patrol_store.save_route(route)
+            return self.route_view(route)
+        return JSONResponse({"detail": "no completed run with coverage yet"}, status_code=409)
+
+    def coverage_cells(self, run_id: str):
+        live = self.patrol.live_coverage(run_id)
+        if live is not None:
+            return live
+        stored = self.patrol_store.coverage(run_id)
+        return stored[0] if stored is not None else JSONResponse({"detail": "no coverage"}, status_code=404)
 
     def mark_normal(self, run_id: str, finding_id: str):
         """Someone looked at a finding and says it belongs there: mark it, and teach the route's baseline."""
@@ -697,6 +731,14 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def patrol_track(run_id: str):
         track = await asyncio.to_thread(ck.patrol_store.track, run_id)
         return track if track is not None else P.PatrolTrack()
+
+    @app.get("/api/patrol/runs/{run_id}/coverage")
+    async def patrol_coverage(run_id: str):
+        return await asyncio.to_thread(ck.coverage_cells, run_id)
+
+    @app.post("/api/patrol/routes/{route_id}/look")
+    async def patrol_replan_looks(route_id: str):
+        return await asyncio.to_thread(ck.replan_looks, route_id)
 
     @app.post("/api/patrol/runs/{run_id}/findings/{finding_id}/normal")
     async def finding_is_normal(run_id: str, finding_id: str):

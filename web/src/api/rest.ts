@@ -1,5 +1,6 @@
 import type {
-  CameraInfo, Location, MapInfo, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack, RoutePlan, RouteRequest,
+  CameraInfo, Location, MapInfo, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
@@ -45,6 +46,8 @@ export const api = {
   },
   testDiscord: () => request<{ ok: boolean; detail: string }>("/api/patrol/settings/discord/test", { method: "POST" }),
   patrolTrack: (run: string) => request<PatrolTrack>(`/api/patrol/runs/${encodeURIComponent(run)}/track`),
+  patrolCoverage: (run: string) => request<PatrolCoverageCells>(`/api/patrol/runs/${encodeURIComponent(run)}/coverage`),
+  replanLooks: (route: string) => request<PatrolRoute>(`/api/patrol/routes/${encodeURIComponent(route)}/look`, { method: "POST" }),
   markNormal: (run: string, finding: string) =>
     request<PatrolRun>(`/api/patrol/runs/${encodeURIComponent(run)}/findings/${encodeURIComponent(finding)}/normal`, { method: "POST" }),
   resetBaseline: (route: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(route)}/baseline`, { method: "DELETE" }),

@@ -45,6 +45,7 @@ export interface Protocol {
   patrol_route: PatrolRoute;
   patrol_run: PatrolRun;
   patrol_track: PatrolTrack;
+  patrol_coverage_cells: PatrolCoverageCells;
   annotation_request: AnnotationRequest;
   patrol_settings: PatrolSettings;
   patrol_settings_update: PatrolSettingsUpdate;
@@ -350,7 +351,7 @@ export interface PatrolLive {
   name: string;
   trial: boolean;
   trigger: "manual" | "schedule";
-  phase: "driving" | "at_stop" | "paused" | "going_home" | "looking";
+  phase: "driving" | "at_stop" | "paused" | "going_home" | "looking" | "covering";
   index: number;
   stops: PatrolStopState[];
   started: number;
@@ -827,6 +828,7 @@ export interface PatrolRoute {
   schedule: PatrolSchedule;
   trial: PatrolTrial | null;
   validated: boolean;
+  look: PatrolLookPlan | null;
 }
 /**
  * A stop: a saved place on the robot (its position follows the robot's own copy) or a point with a heading.
@@ -869,6 +871,33 @@ export interface PatrolTrial {
   geometry: string;
 }
 /**
+ * A route's look points and the run they were worked out from. Stale once the route's fingerprint changes.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolLookPlan".
+ */
+export interface PatrolLookPlan {
+  points: PatrolLookPoint[];
+  run: string;
+  geometry: string;
+  at: number;
+  before: number;
+  expected: number;
+}
+/**
+ * Where runs stop and turn to photograph what the cameras miss on the way (patrol-v2.md, coverage).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolLookPoint".
+ */
+export interface PatrolLookPoint {
+  x: number;
+  y: number;
+  yaws: number[];
+  leg: number;
+  gain: number;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolRun".
  */
@@ -889,6 +918,7 @@ export interface PatrolRun {
   baseline: boolean;
   trail_cleared: boolean;
   looks: PatrolLook[];
+  coverage: PatrolCoverage | null;
   annotations: PatrolAnnotation[];
 }
 /**
@@ -922,13 +952,41 @@ export interface PatrolLook {
   photos: string[];
 }
 /**
- * The path a run drove, about once a second, with the photos taken on the way.
+ * How much of what the lidar saw within `reach` of the path the cameras photographed (patrol-v2.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolCoverage".
+ */
+export interface PatrolCoverage {
+  reach: number;
+  light: number;
+  target: number;
+  covered: number;
+  frames: number;
+  blind: PatrolBlindSpot[];
+  looks: number;
+  looks_missed: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolBlindSpot".
+ */
+export interface PatrolBlindSpot {
+  x: number;
+  y: number;
+  size: number;
+  cells: number;
+}
+/**
+ * The path a run drove, about once a second; the photos taken on the way (`frames`, both cameras; older runs
+ * have front-camera photos on the points instead).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolTrack".
  */
 export interface PatrolTrack {
   points: TrailPoint[];
+  frames: PatrolFrame[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -940,6 +998,32 @@ export interface TrailPoint {
   y: number;
   yaw: number;
   photo: string | null;
+}
+/**
+ * A photo a run took, with where its camera stood and looked (map frame) when it was taken.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolFrame".
+ */
+export interface PatrolFrame {
+  t: number;
+  camera: string;
+  x: number;
+  y: number;
+  yaw: number;
+  photo: string | null;
+  look: number | null;
+}
+/**
+ * The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolCoverageCells".
+ */
+export interface PatrolCoverageCells {
+  cell: number;
+  target: [number, number][];
+  covered: [number, number][];
 }
 /**
  * An agent's verdict on one stop or finding of a run (experimental).

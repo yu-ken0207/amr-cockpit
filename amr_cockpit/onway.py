@@ -1,6 +1,7 @@
 """What a patrol notices while it drives between stops.
 
-- The track: the pose about once a second, and (with the trail option) a front-camera photo every metre.
+- The track: the pose about once a second. With the trail option, a Recorder (recording.py) keeps every camera's
+  frames, the lidar's returns and what they cover.
 - People the robot recognises, once per person and place, with where they were.
 - Stuck: the robot stood still for STUCK_S while it should have been driving.
 - Detour: it went more than DETOUR_M from the route the cockpit planned.
@@ -23,9 +24,9 @@ from .adapters.base import RobotAdapter
 from .corridor import CELL, MATCH, Corridor, distance_to_path
 from .geometry import to_world
 from .protocol import PatrolFinding, PatrolOptions, TrailPoint
+from .recording import Recorder
 
 TRACK_S = 1.0  # a track point this often
-PHOTO_M = 1.0  # a trail photo this far apart
 FRAME_S = 0.5  # recent frames kept for evidence photos...
 FRAMES = 40  # ...this many (20 s)
 FRESH_S = 1.0  # camera frames and scans older than this are not used
@@ -40,9 +41,10 @@ VIEW_M = 4.0  # ...and this close
 
 class OnTheWay:
     def __init__(self, robot: RobotAdapter, save_photo: Callable[[str, bytes, list, bool], None], options: PatrolOptions,
-                 corridor: Corridor | None, on_find: Callable[[PatrolFinding], None] = lambda f: None):
+                 corridor: Corridor | None, on_find: Callable[[PatrolFinding], None] = lambda f: None,
+                 recorder: Recorder | None = None):
         self.robot, self.save_photo, self.options, self.corridor = robot, save_photo, options, corridor
-        self.on_find = on_find
+        self.on_find, self.recorder = on_find, recorder
         self.points: list[TrailPoint] = []
         self.findings: list[PatrolFinding] = []
         self.frames: deque = deque(maxlen=FRAMES)
@@ -50,11 +52,10 @@ class OnTheWay:
         self.legs: list[tuple[float, str, str]] = []  # (since, after, before)
         self.path: np.ndarray | None = None
         self.last_point = self.last_frame = 0.0
-        self.last_photo_at = None
         self.last_scan = 0.0
         self.still_since: float | None = None
         self.leg_flags: set[str] = set()
-        self.n_photo = self.n_find = 0
+        self.n_find = 0
         info = robot.camera_info("front") if any(c.id == "front" for c in robot.cameras) else None
         self.fx, self.cx = (info.K[0], info.K[2]) if info else (None, None)
 
@@ -63,6 +64,12 @@ class OnTheWay:
         self.legs.append((time.time(), after, before))
         self.path = np.asarray(path, dtype=float) if path and len(path) >= 2 else None
         self.leg_flags = set()
+        self.still_since = None
+
+    def reroute(self, path: list[tuple[float, float]] | None) -> None:
+        """Same leg, another route (to a look point or a closer look)."""
+        self.path = np.asarray(path, dtype=float) if path and len(path) >= 2 else None
+        self.leg_flags.discard("detour")
         self.still_since = None
 
     def _where(self, t: float) -> tuple[str, str]:
@@ -86,17 +93,12 @@ class OnTheWay:
         if now - self.last_point >= TRACK_S:
             self.points.append(TrailPoint(t=now, x=round(x, 3), y=round(y, 3), yaw=round(yaw, 3)))
             self.last_point = now
-        if self.options.trail and fresh and (self.last_photo_at is None
-                                            or math.hypot(x - self.last_photo_at[0], y - self.last_photo_at[1]) >= PHOTO_M):
-            self.n_photo += 1
-            name = f"trail-{self.n_photo:04d}.jpg"
-            self.save_photo(name, jpg, boxes, False)
-            self.points.append(TrailPoint(t=now, x=round(x, 3), y=round(y, 3), yaw=round(yaw, 3), photo=name))
-            self.last_photo_at = (x, y)
         if fresh and now - self.last_frame >= FRAME_S:
             self.frames.append((now, pose, jpg, boxes))
             self.last_frame = now
         people = self._people(now, pose, det, jpg if fresh else None, boxes)
+        if self.recorder is not None:
+            self.recorder.observe(people)
         self._stuck_or_detour(now, pose, jpg if fresh else None, boxes)
         self._corridor(now, pose, people)
 

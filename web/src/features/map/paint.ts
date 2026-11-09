@@ -22,6 +22,21 @@ export interface PaintLeg {
 
 export const HEADING_PX = 26; // the heading arrow's tip, from the stop's centre (CSS pixels)
 
+/** A run's coverage: what the lidar saw near the path, and which of it the cameras photographed. */
+export interface PaintCover {
+  cell: number; // m; cell (i, j) holds x from i * cell to (i + 1) * cell
+  target: [number, number][];
+  covered: Set<string>; // "i,j"
+}
+
+/** A look point: where runs stop and turn to photograph what the way misses. */
+export interface PaintLook {
+  x: number;
+  y: number;
+  yaws: number[]; // where the front camera faces; with `back`, the back camera faces the other way at the same time
+  back?: boolean;
+}
+
 export interface MapLayers {
   map: MapInfo;
   image: HTMLImageElement;
@@ -32,6 +47,8 @@ export interface MapLayers {
   route: Route | null;
   legs?: PaintLeg[];
   stops?: PaintStop[];
+  cover?: PaintCover | null;
+  looks?: PaintLook[];
   locations: Location[];
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
@@ -106,6 +123,15 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   }
   if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
 
+  if (L.cover) {
+    const c = L.cover, side = Math.max(2 * dpr, c.cell * v.ppm);
+    for (const [i, j] of c.target) {
+      const [x, y] = v.toCanvas((i + 0.5) * c.cell, (j + 0.5) * c.cell);
+      g.fillStyle = c.covered.has(`${i},${j}`) ? "rgba(48,209,88,.9)" : "rgba(255,69,58,.95)";
+      g.fillRect(x - side / 2, y - side / 2, side, side);
+    }
+  }
+
   if (L.trail.length > 1) {
     g.strokeStyle = "rgba(10,132,255,.45)";
     g.lineWidth = 3 * dpr;
@@ -149,6 +175,25 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.lineWidth = (wide ? 4.5 : 3) * dpr;
     polyline(g, v, leg.points);
     g.stroke();
+  }
+
+  for (const lk of L.looks ?? []) {
+    const [x, y] = v.toCanvas(lk.x, lk.y), r = 6 * dpr;
+    g.strokeStyle = "#bf5af2";
+    g.lineWidth = 2.5 * dpr;
+    g.lineCap = "round";
+    for (const yaw of lk.yaws) { // a short line each way the cameras look from here; the back camera's fainter
+      const [ax, ay] = v.toCanvas(lk.x + Math.cos(yaw), lk.y + Math.sin(yaw));
+      const a = Math.atan2(ay - y, ax - x);
+      g.strokeStyle = "#bf5af2";
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 18 * dpr, y + Math.sin(a) * 18 * dpr); g.stroke();
+      if (lk.back) {
+        g.strokeStyle = "rgba(191,90,242,.45)";
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.cos(a) * 14 * dpr, y - Math.sin(a) * 14 * dpr); g.stroke();
+      }
+    }
+    g.fillStyle = "#bf5af2"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
   }
 
   g.font = `600 ${11 * dpr}px ${L.font}`;

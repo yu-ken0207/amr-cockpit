@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed. Step 1 of the build order (events and reactions, Discord) is built; the rest is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points); comparing nights is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -35,18 +35,19 @@ Any event can be switched to live or back, and new events can be added: a name a
 
 ## Recording everything on the way
 
-- While a run drives, both cameras keep a frame about every second or every 0.5 m, whichever comes first, together with the pose at the moment the frame was taken, a lidar scan, and a depth frame when the robot has a depth camera.
-- At night the front and back lights are both on for the whole run.
-- Frames are masked before they are stored, like every patrol photo; unmasked frames exist only in memory for the fast layer. Frames are kept as long as trail photos (30 days).
+- While a run drives, both cameras keep a frame about every second (`recording.py`), but only once the robot has moved 10 cm or turned 15° since that camera's last frame, so standing still adds nothing. Each frame is stored with where its camera stood and looked when it was taken: the pose then, from a short pose history and how late that camera's frames arrive. Stop photos and closer looks count as frames too.
+- The lidar's returns are counted per 5 cm cell, twice a second, leaving out returns near a person the robot recognises; a cell hit in three scans is solid. A depth camera is not used yet.
+- With the route's light option, the front and back lights are both on for the whole run.
+- Frames are masked before they are stored, like every patrol photo, and kept as long as trail photos (30 days). About 150 KB a frame, a few hundred a run.
 
 ## Coverage: no blind spots within 3 m
 
-- **Target**: every surface the lidar sees within 3 m of the route (the distance is a route setting, to be widened later).
-- **Covered**: a camera frame has the spot in view, within light range (3 m at night), not hidden behind something on the map or in the scan.
-- **Look points**: after the trial run the cockpit works out where the robot must stop and turn to photograph what the cameras miss: candidate poses along the route, a few headings each, chosen until coverage is complete or nothing more can be gained. They are stored with the route and driven on every run (stop, turn, photograph, drive on, about 10 to 20 seconds each). Like stops, they are recomputed when the route's geometry changes.
-- **Report**: every run records its coverage and the remaining blind spots (places the robot cannot see into, such as under a desk).
+- **Target**: every solid lidar cell within 3 m of the path the run drove (`coverage.py`; the distance will become a route setting when it is widened).
+- **Covered**: a camera frame looks at the cell: it is the first solid cell along a ray from the camera, inside the field of view (from the camera's intrinsics) and within light range (3 m, the robot's own lights at night). Walls on the map and the run's solid cells block the view. A cell within 10 cm of a seen one counts as covered, since map and scans disagree by a few centimetres.
+- **Look points**: when a run completes and its route has none for the way it is now, the cockpit works them out from that run: candidate places every 0.5 m along the path driven, where the robot has 0.35 m of free room to turn and stands at least 0.5 m from keep-out zones; at each, a heading every 30°, with every camera at once. They are picked greedily by how many missed cells each sees, until none adds half a metre of surface, at most 6 places and 3 headings each. Each look point belongs to a leg (on the way to a stop, or home), and later runs drive to the look points of each leg before its stop: stop, turn, photograph, drive on, a few seconds a heading. Look points are tied to the route's fingerprint like the trial run: when stops, zones or saved places change they are dropped and worked out again after the next completed run, and the routes page can work them out again from the latest run. They lie on a path the robot drove, so they do not need a trial run of their own; one it cannot reach is counted and left out.
+- **Report**: every run records its coverage, its blind spots (missed cells grouped into places, largest first) and the look points it photographed. The records page draws covered cells green and missed ones red, live while the run drives; the run's Discord summary gives the percentage.
 
-Estimated from the map for the first real route (37.7 m, an office), taking 3 m as the light range at night: photos every metre with the front camera cover 59% of what the lidar sees within 3 m; a front frame every second 77%; both cameras every second 86%. The look points are meant to close the rest.
+Estimated from the map for the first real route (37.7 m, an office), taking 3 m as the light range at night: photos every metre with the front camera cover 59% of what the lidar sees within 3 m; a front frame every second 77%; both cameras every second 86%. The look points are meant to close the rest. On the simulated office (two stops, 28.6 m), the way alone covered 79% with 224 frames; four look points brought it to 100% for 22 seconds more.
 
 ## Comparing nights
 
@@ -87,8 +88,8 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 
 ## Build order
 
-1. Discord and the events and reactions settings, including *stop and take a closer look*. Useful with the current patrols, whose stop verdicts can already name an event.
-2. Recording everything on the way, coverage and look points.
+1. Discord and the events and reactions settings, including *stop and take a closer look*. Useful with the current patrols, whose stop verdicts can already name an event. (Built.)
+2. Recording everything on the way, coverage and look points. (Built.)
 3. Comparing nights: the full layer and its report first, then the fast layer.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).
 
@@ -96,4 +97,5 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 
 - Descriptor model for the look comparison (a small vision model on the GPU, optional install like the person detector; aligned crops with a structural similarity measure as the fallback).
 - How far a closer look may drive off the route.
-- Storage: two cameras about every second is a few hundred photos a run; to be measured.
+- Storage: two cameras about every second is a few hundred photos a run, about 150 KB each; to be measured on real runs.
+- Light range by day: frames count only to 3 m, as at night; daytime runs could count farther.

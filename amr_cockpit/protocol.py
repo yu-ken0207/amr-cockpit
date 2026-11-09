@@ -174,7 +174,8 @@ class PatrolLive(Model):
     name: str
     trial: bool  # the route has not had a full trial run yet: this run is one
     trigger: Literal["manual", "schedule"]
-    phase: Literal["driving", "at_stop", "paused", "going_home", "looking"]  # looking: a closer look (patrol-v2.md)
+    # looking: a closer look; covering: at a look point (patrol-v2.md)
+    phase: Literal["driving", "at_stop", "paused", "going_home", "looking", "covering"]
     index: int  # current stop (0-based); equals the number of stops while going home
     stops: list[PatrolStopState]
     started: float
@@ -475,10 +476,10 @@ class PatrolStop(Model):
 
 
 class PatrolOptions(Model):
-    trail: bool = True  # the path driven and a photo every metre
+    trail: bool = True  # the path driven, every camera about once a second, and what that covers (patrol-v2.md)
     people: bool = True  # note where people were met
     obstacles: bool = True  # things in the corridor the trial run did not see
-    light: bool = True  # front light on during the run
+    light: bool = True  # lights on during the run (the back one too while the back camera records)
 
 
 class PatrolSchedule(Model):
@@ -495,6 +496,25 @@ class PatrolTrial(Model):
     geometry: str  # fingerprint of stops, zones and saved places
 
 
+class PatrolLookPoint(Model):
+    """Where runs stop and turn to photograph what the cameras miss on the way (patrol-v2.md, coverage)."""
+    x: float
+    y: float
+    yaws: list[float]  # headings to photograph from here, every camera at each
+    leg: int  # stops reached before it: 0 on the way to the first stop, the number of stops on the way home
+    gain: int  # cells of surface it adds
+
+
+class PatrolLookPlan(Model):
+    """A route's look points and the run they were worked out from. Stale once the route's fingerprint changes."""
+    points: list[PatrolLookPoint] = []
+    run: str
+    geometry: str  # the route's fingerprint then
+    at: float
+    before: float  # that run's coverage (0 to 1) without look points
+    expected: float  # with them
+
+
 class PatrolRoute(Model):
     id: str = Field(pattern=ID)
     name: str = Field(min_length=1, max_length=100)
@@ -504,6 +524,7 @@ class PatrolRoute(Model):
     schedule: PatrolSchedule = PatrolSchedule()
     trial: PatrolTrial | None = None  # set by the server; None or out of date means a trial run is due
     validated: bool = False  # set by the server: the trial still matches stops, zones and places
+    look: PatrolLookPlan | None = None  # set by the server; shown only while it matches the route
 
 
 class PatrolRunStop(Model):
@@ -608,9 +629,48 @@ class TrailPoint(Model):
     photo: str | None = None  # a photo was taken here
 
 
+class PatrolFrame(Model):
+    """A photo a run took, with where its camera stood and looked (map frame) when it was taken."""
+    t: float
+    camera: str
+    x: float
+    y: float
+    yaw: float
+    photo: str | None  # None once the trail's keeping time is over
+    look: int | None = None  # taken at this look point (index in the route's plan)
+
+
 class PatrolTrack(Model):
-    """The path a run drove, about once a second, with the photos taken on the way."""
+    """The path a run drove, about once a second; the photos taken on the way (`frames`, both cameras; older runs
+    have front-camera photos on the points instead)."""
     points: list[TrailPoint] = []
+    frames: list[PatrolFrame] = []
+
+
+class PatrolBlindSpot(Model):
+    x: float
+    y: float
+    size: float  # m across
+    cells: int
+
+
+class PatrolCoverage(Model):
+    """How much of what the lidar saw within `reach` of the path the cameras photographed (patrol-v2.md)."""
+    reach: float  # m
+    light: float  # how far a camera frame counts as seeing, m
+    target: int  # cells of surface
+    covered: int
+    frames: int
+    blind: list[PatrolBlindSpot] = []  # largest first
+    looks: int = 0  # look points photographed
+    looks_missed: int = 0  # look points it could not get to
+
+
+class PatrolCoverageCells(Model):
+    """The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell."""
+    cell: float
+    target: list[tuple[int, int]] = []
+    covered: list[tuple[int, int]] = []
 
 
 class PatrolRun(Model):
@@ -630,6 +690,7 @@ class PatrolRun(Model):
     baseline: bool = False  # this run recorded the corridor baseline instead of comparing with it
     trail_cleared: bool = False  # the trail photos were past their keeping time and are gone
     looks: list[PatrolLook] = []  # closer looks taken during the run
+    coverage: PatrolCoverage | None = None  # with the trail option, once the run has ended
     annotations: list[PatrolAnnotation] = []  # what agents said about stops and findings (kept in their own file)
 
 
@@ -697,6 +758,7 @@ class Protocol(Model):
     patrol_route: PatrolRoute
     patrol_run: PatrolRun
     patrol_track: PatrolTrack
+    patrol_coverage_cells: PatrolCoverageCells
     annotation_request: AnnotationRequest
     patrol_settings: PatrolSettings
     patrol_settings_update: PatrolSettingsUpdate

@@ -39,6 +39,7 @@ TEXT = {
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
         "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
         "late": "Judged after the run ended.",
+        "coverage": "Photos show {pct:.0f}% of what the lidar saw within {m:g} m of the way",
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -53,6 +54,7 @@ TEXT = {
         "person": "路上遇到人", "test": "AMR Cockpit 測試通知：巡檢的通知會發到這裡。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
         "late": "巡檢結束後才判讀完。",
+        "coverage": "光達在路線 {m:g} 公尺內看到的地方，照片拍到 {pct:.0f}%",
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -67,6 +69,7 @@ TEXT = {
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
         "late": "巡回の終了後に判定されました。",
+        "coverage": "経路から {m:g} m 以内で LiDAR が捉えた所のうち、写真に写ったのは {pct:.0f}%",
     },
 }
 
@@ -158,6 +161,8 @@ class Alerts(PatrolHooks):
         reached = sum(st.state == "reached" for st in run.stops)
         lines = [t["stats"].format(reached=reached, stops=len(run.stops), m=run.distance, start=_hhmm(run.started),
                                    end=_hhmm(run.ended))]
+        if run.coverage is not None and run.coverage.target:
+            lines.append(t["coverage"].format(pct=100 * run.coverage.covered / run.coverage.target, m=run.coverage.reach))
         if items:
             lines.append(t["found"])
             lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")

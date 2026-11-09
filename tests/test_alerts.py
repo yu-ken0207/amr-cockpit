@@ -13,8 +13,8 @@ from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.discord import Discord
 from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError
-from amr_cockpit.protocol import (PatrolAnnotation, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun,
-                                  PatrolRunStop, PatrolSettingsUpdate)
+from amr_cockpit.protocol import (PatrolAnnotation, PatrolCoverage, PatrolEventType, PatrolFinding, PatrolLook,
+                                  PatrolRun, PatrolRunStop, PatrolSettingsUpdate)
 from amr_cockpit.server import Cockpit, create_app
 
 HOOK = "https://discord.com/api/webhooks/0/example-token"
@@ -96,8 +96,10 @@ def test_a_quiet_run_gets_a_short_summary_unless_switched_off(tmp_path):
     st = PatrolSettingsStore(tmp_path)
     d = FakeDiscord()
     al = Alerts(st, d, lambda run, name: None)
-    al.ended(run_with_a_stop(outcome="completed", ended=60))
+    cov = PatrolCoverage(reach=3.0, light=3.0, target=200, covered=172, frames=300)
+    al.ended(run_with_a_stop(outcome="completed", ended=60, coverage=cov))
     assert "Nothing found" in d.posts[0][1]["description"] and d.posts[0][1]["color"] == 0x30D158
+    assert "Photos show 86% of what the lidar saw within 3 m of the way" in d.posts[0][1]["description"]
     update(st, summary=False, language="zh-TW")
     al.ended(run_with_a_stop(outcome="completed", ended=60))
     assert len(d.posts) == 1

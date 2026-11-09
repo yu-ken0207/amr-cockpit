@@ -41,6 +41,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const grab = useRef<{ kind: "move" | "turn"; i: number } | null>(null);
 
   const routes = pd.routes.filter((r) => !map || r.map_id === map.map_id);
+  const hasBack = !!caps?.cameras.some((c) => c.id === "back");
   useEffect(() => {
     if ((!selId || !routes.some((r) => r.id === selId)) && routes.length) setSelId(routes[0]!.id);
   }, [routes, selId]);
@@ -145,6 +146,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones: ms.zones, trail: [], route: null, legs: paintLegs, stops: paintStops,
+      looks: draft?.options.trail ? (draft.look?.points ?? []).map((p) => ({ ...p, back: hasBack })) : [],
       locations: locations.filter((l) => !stops.some((s) => s.place === l.id)), // a stop already names its place
       shelves: [], pin: null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, homeLabel: t("label.charger"),
@@ -189,7 +191,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     const r: PatrolRoute = {
       id: newId("r"), name: t("patrol.defaultName", { n: routes.length + 1 }), map_id: map.map_id, stops: [],
       options: { trail: true, people: true, obstacles: true, light: true },
-      schedule: { enabled: false, times: [], days: [0, 1, 2, 3, 4], skip: [] }, trial: null, validated: false,
+      schedule: { enabled: false, times: [], days: [0, 1, 2, 3, 4], skip: [] }, trial: null, validated: false, look: null,
     };
     void pd.save(r).then((s) => { if (s) { setSelId(s.id); setSelStop(null); } });
   };
@@ -259,6 +261,22 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                 <div className={styles.main}>
                   <div className={styles.name}>{t(`patrol.opt.${k}`)}</div>
                   <div className={styles.sub}>{t(`patrol.opt.${k}.hint`)}</div>
+                  {k === "trail" && draft.options.trail && (
+                    <div className={styles.sub} style={{ marginTop: 6 }}>
+                      {draft.look
+                        ? t("patrol.look.plan", { n: draft.look.points.length, a: Math.round(draft.look.before * 100),
+                          b: Math.round(draft.look.expected * 100) })
+                        : t("patrol.look.none")}
+                      {draft.look && (
+                        <button className={styles.mini} style={{ marginTop: 6, display: "block" }} onClick={() => {
+                          void api.replanLooks(draft.id).then((r) => {
+                            toast(t(r ? "patrol.look.replanned" : "patrol.look.replanFailed"), !r);
+                            if (r) pd.reload();
+                          });
+                        }}>{t("patrol.look.replan")}</button>
+                      )}
+                    </div>
+                  )}
                   {k === "obstacles" && draft.options.obstacles && (
                     <button className={styles.mini} style={{ marginTop: 6 }} onClick={() => {
                       void api.resetBaseline(draft.id).then((ok) => toast(t(ok ? "patrol.resetBaseline.done" : "toast.zoneSaveFailed"), !ok));

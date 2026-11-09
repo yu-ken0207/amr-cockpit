@@ -1,11 +1,11 @@
-"""On the way between stops: the track, trail photos, people, stuck, detours and new things in the corridor."""
+"""On the way between stops: the track, every camera's frames, people, stuck, detours and new things in the corridor."""
 import io
 import time
 
 import numpy as np
 from PIL import Image
 
-from amr_cockpit import onway
+from amr_cockpit import onway, recording
 from amr_cockpit.adapters.base import Camera, Intrinsics
 from amr_cockpit.corridor import MIN_HITS, BaselineStore, Corridor
 from amr_cockpit.onway import OnTheWay
@@ -61,6 +61,11 @@ def jpeg() -> bytes:
     return out.getvalue()
 
 
+class Store:
+    def age(self, name):
+        return None
+
+
 class Robot:
     cameras = (Camera("front", "front", x=0.2, z=0.07),)
 
@@ -68,6 +73,7 @@ class Robot:
         self.data = {"pose": (0.0, 0.0, 0.0), "front": jpeg(), "detection": [], "odom": {"v": 0.3, "w": 0.0},
                      "scan": None}
         self.t = {}
+        self.store = Store()
 
     def get(self, name):
         return self.t.get(name, time.time()), self.data.get(name)
@@ -82,16 +88,22 @@ def drive(way, robot, xs):
         way.observe()
 
 
-def test_track_and_a_photo_every_metre(monkeypatch):
+def test_the_track_and_every_cameras_frames_with_where_they_were_taken(monkeypatch):
     monkeypatch.setattr(onway, "TRACK_S", 0.0)
+    monkeypatch.setattr(recording, "FRAME_S", 0.0)  # in real time: about once a second
     saved = {}
     robot = Robot()
-    way = OnTheWay(robot, lambda name, jpg, boxes, raw: saved.__setitem__(name, jpg), PatrolOptions(), corridor=None)
+    save = lambda name, jpg, boxes, raw: saved.__setitem__(name, jpg)  # noqa: E731
+    rec = recording.Recorder(robot, save, np.empty((0, 2)))
+    way = OnTheWay(robot, save, PatrolOptions(), corridor=None, recorder=rec)
     way.leg("", "A", [(0, 0), (10, 0)])
     drive(way, robot, np.arange(0, 3.05, 0.25))
-    photos = [p for p in way.points if p.photo]
-    assert [p.x for p in photos] == [0.0, 1.0, 2.0, 3.0] and len(saved) == 4
-    assert len(way.points) > len(photos)
+    xs = [round(f.x - 0.2, 2) for f in rec.frames]  # the front camera stands 0.2 m ahead of the robot's centre
+    assert xs == [round(x, 2) for x in np.arange(0, 3.05, 0.25)] and len(saved) == len(xs)
+    assert all(name.startswith("trail-front-") for name in saved)
+    assert len(way.points) == len(xs) and not any(p.photo for p in way.points)
+    drive(way, robot, [3.0, 3.02, 3.05])  # nearly standing still: nothing new to see
+    assert len(rec.frames) == len(xs)
 
 
 def test_people_once_per_person_and_place():

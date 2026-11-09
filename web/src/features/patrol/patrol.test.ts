@@ -3,7 +3,7 @@ import type { PatrolRoute, PatrolRun } from "../../api/protocol";
 import { dirKey, lookAt, nextRun, routeStatus } from "./logic";
 
 const route = (over: Partial<PatrolRoute>): PatrolRoute => ({
-  id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false,
+  id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false, look: null,
   options: { trail: true, people: true, obstacles: true, light: true },
   schedule: { enabled: false, times: [], days: [0, 1, 2, 3, 4], skip: [] }, ...over,
 });
@@ -45,7 +45,7 @@ describe("next scheduled run", () => {
 describe("what needs a look", () => {
   const run = (over: Partial<PatrolRun>): PatrolRun => ({
     id: "20261109-010000", route: "r", name: "R", trial: false, trigger: "schedule", started: 100, ended: 200,
-    outcome: "completed", reason: null, stops: [], docked: true, distance: 10, findings: [], baseline: false,
+    outcome: "completed", reason: null, stops: [], docked: true, distance: 10, findings: [], baseline: false, coverage: null,
     trail_cleared: false, annotations: [], looks: [], ...over,
   });
   it("a clean run needs nothing; a stopped one or one away from the dock does", () => {

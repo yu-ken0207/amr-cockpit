@@ -1,16 +1,17 @@
 """Patrols: stops in order, photos, skipping what cannot be reached, pausing, ending, and the trial run."""
 import io
+import math
 import threading
 import time
 
 import numpy as np
 from PIL import Image
 
-from amr_cockpit import patrol, privacy
+from amr_cockpit import coverage, patrol, privacy, recording
 from amr_cockpit.adapters.base import Camera, CommandResult
 from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
-from amr_cockpit.protocol import (Note, PatrolAnnotation, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint,
-                                  Zone)
+from amr_cockpit.protocol import (Note, PatrolAnnotation, PatrolFrame, PatrolLookPlan, PatrolLookPoint, PatrolRoute,
+                                  PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone)
 
 
 def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
@@ -364,3 +365,89 @@ def test_an_agents_verdicts_sit_beside_the_run_and_the_latest_one_counts(fake, t
     store.save_run(store.run(run.id))  # rewriting the run keeps its verdicts apart
     assert "annotations" not in (tmp_path / "patrol" / "runs" / run.id / "run.json").read_text()
     assert len(store.runs()[0].annotations) == 3
+
+
+# ---------- recording everything, coverage and look points (patrol-v2.md, step 2) ----------
+
+def room_walls(half=2.0, step=0.05):
+    xs = np.arange(-half, half + 1e-9, step)
+    return np.vstack([np.column_stack((xs, np.full(len(xs), -half))), np.column_stack((xs, np.full(len(xs), half))),
+                      np.column_stack((np.full(len(xs), -half), xs)), np.column_stack((np.full(len(xs), half), xs))])
+
+
+def test_a_run_records_both_cameras_works_out_its_coverage_and_the_routes_look_points(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "SCAN_S", 0.0)
+    monkeypatch.setattr(coverage, "MIN_HITS", 2)
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path)
+    r.cameras = (Camera("front", "front", x=0.2, z=0.07), Camera("back", "back", x=-0.14, z=0.07, yaw=math.pi))
+    r.data["back"] = jpeg((90, 90, 90))
+    walls = room_walls()
+    runner.walls = lambda: walls
+    r.data["scan"] = walls  # standing at the origin facing east, the robot's frame is the map's
+    assert runner.start(route).ok
+    run = finish(runner)
+    track = store.track(run.id)
+    assert {f.camera for f in track.frames} == {"front", "back"} and all(f.photo for f in track.frames)
+    back = next(f for f in track.frames if f.camera == "back")
+    assert abs(back.x + 0.14) < 1e-3 and abs(abs(back.yaw) - math.pi) < 1e-3  # where that camera stood and looked
+    assert store.photo(run.id, back.photo) is not None
+    cov = run.coverage
+    assert cov is not None and 0 < cov.covered < cov.target and cov.blind  # front and back, not the side walls
+    assert len(store.coverage(run.id)[0].target) == cov.target
+    plan = store.route("r1").look
+    assert plan is not None and plan.run == run.id and plan.geometry == "geo" and plan.points
+    assert plan.expected > plan.before and all(p.leg == 0 for p in plan.points)
+    assert ("back", 255) in lights  # the back camera records the whole run: its light is on too
+
+
+def test_runs_stop_at_the_look_points_leg_by_leg_and_photograph_every_heading(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(patrol, "SETTLE_S", 0.0)
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path)
+
+    def go_look(x, y, yaw):
+        calls.append(f"look {x:g},{y:g}")
+        r.data["pose"] = (x, y, yaw)
+        routes.drive("look")
+        return CommandResult(ok=True)
+
+    runner.go_look = go_look
+    plan = PatrolLookPlan(points=[PatrolLookPoint(x=5, y=0, yaws=[1.5], leg=1, gain=20),
+                                  PatrolLookPoint(x=1, y=1, yaws=[0.0, 3.0], leg=0, gain=30),
+                                  PatrolLookPoint(x=9, y=9, yaws=[0.0], leg=3, gain=10)],
+                          run="before", geometry="geo", at=0, before=0.5, expected=0.9)
+    assert runner.start(route.model_copy(update={"look": plan})).ok
+    run = finish(runner)
+    assert calls == ["look 1,1", "look 1,1", "A", "look 5,0", "B", "C", "look 9,9", "home"]
+    frames = store.track(run.id).frames
+    assert sorted({f.look for f in frames if f.look is not None}) == [0, 1, 2]
+    assert run.coverage.looks == 3 and run.coverage.looks_missed == 0
+    calls.clear()
+    stale = plan.model_copy(update={"geometry": "older"})  # worked out before the route last changed
+    assert runner.start(route.model_copy(update={"look": stale})).ok
+    finish(runner)
+    assert calls == ["A", "B", "C", "home"]
+
+
+def test_a_look_point_out_of_reach_is_counted_and_the_run_goes_on(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(patrol, "SETTLE_S", 0.0)
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, stops=("A",))
+    runner.go_look = lambda x, y, yaw: CommandResult(ok=False, detail="no_route")
+    plan = PatrolLookPlan(points=[PatrolLookPoint(x=5, y=0, yaws=[1.5], leg=0, gain=20)], run="before",
+                          geometry="geo", at=0, before=0.5, expected=0.9)
+    run = (runner.start(route.model_copy(update={"look": plan})), finish(runner))[1]
+    assert run.outcome == "completed" and run.coverage.looks == 0 and run.coverage.looks_missed == 1
+
+
+def test_trail_frames_go_with_the_trail_photos(tmp_path):
+    store = PatrolStore(tmp_path)
+    old = time.time() - (TRAIL_KEEP_DAYS + 1) * 86400
+    run = PatrolRun(id=store.new_run_id(old), route="r", name="n", trial=False, trigger="manual", started=old,
+                    ended=old + 60, outcome="completed")
+    store.save_run(run)
+    store.save_photo(run.id, "trail-front-0001.jpg", jpeg())
+    store.save_track(run.id, PatrolTrack(frames=[
+        PatrolFrame(t=old, camera="front", x=0, y=0, yaw=0, photo="trail-front-0001.jpg"),
+        PatrolFrame(t=old, camera="front", x=0, y=0, yaw=0, photo="01-stop-front.jpg")]))
+    store.prune()
+    assert [f.photo for f in store.track(run.id).frames] == [None, "01-stop-front.jpg"]
+

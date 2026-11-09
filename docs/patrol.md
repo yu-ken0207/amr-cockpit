@@ -65,18 +65,19 @@ Findings appear on the banner as they happen and in the record afterwards.
 One folder per run:
 
 ```
-data/patrol/routes/<route-id>.json
+data/patrol/routes/<route-id>.json      the route, with its trial run and its look points (both set by the server)
 data/patrol/baselines/<route-id>.json   corridor baseline, tied to the map it was recorded on
 data/patrol/schedule.json               which scheduled times have been handled
 data/patrol/runs/<timestamp>/
-    run.json            outcome, per-stop results, findings, distance
-    track.json          pose at 1 Hz, with the trail photos
+    run.json            outcome, per-stop results, findings, distance, coverage
+    track.json          pose at 1 Hz; every frame on the way with where its camera stood and looked
+    coverage.json       the covered and missed cells, and what working out look points needs
     annotations.json    agents' verdicts (written only through the API)
-    photos/             stop photos, trail photos, finding photos
+    photos/             stop photos, trail photos (trail-<camera>-<n>.jpg), finding photos
 ```
 
 - Outcomes: completed, incomplete (a stop was skipped), skipped (with reason), missed, aborted.
-- The records page lists runs by day; a run shows the driven path on the map with stop results and finding markers, a timeline for replay along the trail, and each stop's photos next to its note.
+- The records page lists runs by day; a run shows the driven path on the map with stop results and finding markers, a timeline for replay along the trail (front camera, with the back one in a corner), each stop's photos next to its note, and its coverage: covered cells green, missed ones red, look points with the ways the cameras faced. `GET /api/patrol/runs/{id}/coverage` gives the cells, live while the run drives. Coverage and look points are described in [patrol-v2.md](patrol-v2.md); `POST /api/patrol/routes/{id}/look` works a route's look points out again from its latest completed run.
 - **Retention**: trail photos 30 days; stop photos and findings 365 days. Records are files, so a backup is a copy and retention is a delete.
 - **Notifications**: in the first version, in-page only. The patrol button in the top bar shows a dot when a run ended incomplete or had findings, or an agent judged something abnormal.
 

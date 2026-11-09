@@ -1168,6 +1168,35 @@
       "title": "PatrolAnnotation",
       "type": "object"
     },
+    "PatrolBlindSpot": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "size": {
+          "title": "Size",
+          "type": "number"
+        },
+        "cells": {
+          "title": "Cells",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "size",
+        "cells"
+      ],
+      "title": "PatrolBlindSpot",
+      "type": "object"
+    },
     "PatrolControlMsg": {
       "additionalProperties": false,
       "description": "Pause, go on, skip the stop it is heading for, or end the run and go home.",
@@ -1187,6 +1216,115 @@
         "t"
       ],
       "title": "PatrolControlMsg",
+      "type": "object"
+    },
+    "PatrolCoverage": {
+      "additionalProperties": false,
+      "description": "How much of what the lidar saw within `reach` of the path the cameras photographed (patrol-v2.md).",
+      "properties": {
+        "reach": {
+          "title": "Reach",
+          "type": "number"
+        },
+        "light": {
+          "title": "Light",
+          "type": "number"
+        },
+        "target": {
+          "title": "Target",
+          "type": "integer"
+        },
+        "covered": {
+          "title": "Covered",
+          "type": "integer"
+        },
+        "frames": {
+          "title": "Frames",
+          "type": "integer"
+        },
+        "blind": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolBlindSpot"
+          },
+          "title": "Blind",
+          "type": "array"
+        },
+        "looks": {
+          "default": 0,
+          "title": "Looks",
+          "type": "integer"
+        },
+        "looks_missed": {
+          "default": 0,
+          "title": "Looks Missed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reach",
+        "light",
+        "target",
+        "covered",
+        "frames",
+        "blind",
+        "looks",
+        "looks_missed"
+      ],
+      "title": "PatrolCoverage",
+      "type": "object"
+    },
+    "PatrolCoverageCells": {
+      "additionalProperties": false,
+      "description": "The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell.",
+      "properties": {
+        "cell": {
+          "title": "Cell",
+          "type": "number"
+        },
+        "target": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Target",
+          "type": "array"
+        },
+        "covered": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Covered",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cell",
+        "target",
+        "covered"
+      ],
+      "title": "PatrolCoverageCells",
       "type": "object"
     },
     "PatrolEventMsg": {
@@ -1561,6 +1699,66 @@
       "title": "PatrolFinding",
       "type": "object"
     },
+    "PatrolFrame": {
+      "additionalProperties": false,
+      "description": "A photo a run took, with where its camera stood and looked (map frame) when it was taken.",
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "camera": {
+          "title": "Camera",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Photo"
+        },
+        "look": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Look"
+        }
+      },
+      "required": [
+        "t",
+        "camera",
+        "x",
+        "y",
+        "yaw",
+        "photo",
+        "look"
+      ],
+      "title": "PatrolFrame",
+      "type": "object"
+    },
     "PatrolLive": {
       "additionalProperties": false,
       "description": "The patrol being driven right now.",
@@ -1595,7 +1793,8 @@
             "at_stop",
             "paused",
             "going_home",
-            "looking"
+            "looking",
+            "covering"
           ],
           "title": "Phase",
           "type": "string"
@@ -1718,6 +1917,88 @@
       "title": "PatrolLook",
       "type": "object"
     },
+    "PatrolLookPlan": {
+      "additionalProperties": false,
+      "description": "A route's look points and the run they were worked out from. Stale once the route's fingerprint changes.",
+      "properties": {
+        "points": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolLookPoint"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "geometry": {
+          "title": "Geometry",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "before": {
+          "title": "Before",
+          "type": "number"
+        },
+        "expected": {
+          "title": "Expected",
+          "type": "number"
+        }
+      },
+      "required": [
+        "points",
+        "run",
+        "geometry",
+        "at",
+        "before",
+        "expected"
+      ],
+      "title": "PatrolLookPlan",
+      "type": "object"
+    },
+    "PatrolLookPoint": {
+      "additionalProperties": false,
+      "description": "Where runs stop and turn to photograph what the cameras miss on the way (patrol-v2.md, coverage).",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaws": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Yaws",
+          "type": "array"
+        },
+        "leg": {
+          "title": "Leg",
+          "type": "integer"
+        },
+        "gain": {
+          "title": "Gain",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaws",
+        "leg",
+        "gain"
+      ],
+      "title": "PatrolLookPoint",
+      "type": "object"
+    },
     "PatrolOptions": {
       "additionalProperties": false,
       "properties": {
@@ -1817,6 +2098,17 @@
           "default": false,
           "title": "Validated",
           "type": "boolean"
+        },
+        "look": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolLookPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1827,7 +2119,8 @@
         "options",
         "schedule",
         "trial",
-        "validated"
+        "validated",
+        "look"
       ],
       "title": "PatrolRoute",
       "type": "object"
@@ -1942,6 +2235,17 @@
           "title": "Looks",
           "type": "array"
         },
+        "coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "annotations": {
           "default": [],
           "items": {
@@ -1968,6 +2272,7 @@
         "baseline",
         "trail_cleared",
         "looks",
+        "coverage",
         "annotations"
       ],
       "title": "PatrolRun",
@@ -2349,7 +2654,7 @@
     },
     "PatrolTrack": {
       "additionalProperties": false,
-      "description": "The path a run drove, about once a second, with the photos taken on the way.",
+      "description": "The path a run drove, about once a second; the photos taken on the way (`frames`, both cameras; older runs\nhave front-camera photos on the points instead).",
       "properties": {
         "points": {
           "default": [],
@@ -2358,10 +2663,19 @@
           },
           "title": "Points",
           "type": "array"
+        },
+        "frames": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolFrame"
+          },
+          "title": "Frames",
+          "type": "array"
         }
       },
       "required": [
-        "points"
+        "points",
+        "frames"
       ],
       "title": "PatrolTrack",
       "type": "object"
@@ -3694,6 +4008,9 @@
     "patrol_track": {
       "$ref": "#/$defs/PatrolTrack"
     },
+    "patrol_coverage_cells": {
+      "$ref": "#/$defs/PatrolCoverageCells"
+    },
     "annotation_request": {
       "$ref": "#/$defs/AnnotationRequest"
     },
@@ -3723,6 +4040,7 @@
     "patrol_route",
     "patrol_run",
     "patrol_track",
+    "patrol_coverage_cells",
     "annotation_request",
     "patrol_settings",
     "patrol_settings_update"

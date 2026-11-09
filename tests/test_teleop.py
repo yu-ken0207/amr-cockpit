@@ -338,6 +338,18 @@ def test_with_a_shelf_on_board_the_wider_load_counts(fake):
         assert r.cancelled == cancelled
 
 
+def test_navigation_cancelled_early_enough_to_stop_outside(fake):
+    # 2026-11-09: cancelled once one second of driving at 0.40 m/s reached a zone, a Kachaka carrying a shelf took
+    # 0.37 m to stop and ended 9 cm inside. Half a metre short of a zone at that speed is the time to cancel.
+    nose_gap = 0.5
+    for v, cancelled in ((0.1, 0), (0.4, 1)):
+        r = fake(command="move_to_pose_command", pose=(ZONE.x1 - nose_gap - KachakaAdapter.body.x1, 0.0, 0.0))
+        r.data["odom"]["v"] = v
+        t = teleop.Teleop(r, zones=lambda: [ZONE])
+        t._tick()
+        assert r.cancelled == cancelled, v
+
+
 def test_look_ahead_stops_where_the_command_ends(fake):
     # A route corner 25 cm ahead with the zone beyond it: the robot stops and turns there, no reason to cancel.
     r = fake(command="move_to_pose_command", pose=(-0.2, 0.0, 0.0))

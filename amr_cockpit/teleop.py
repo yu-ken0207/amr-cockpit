@@ -36,9 +36,12 @@ DEFAULT_V, DEFAULT_W = 0.2, 0.4
 BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
 ZONE_ALERT_SEC = 8.0
-# How far ahead the navigation watchdog looks, at the speed the robot is actually doing. On 2026-11-08 a Kachaka
-# going home at 0.40 m/s was cancelled the moment its body touched a zone and stopped 38 cm inside it.
+# How far ahead the navigation watchdog looks: one second at the speed the robot is actually doing, then
+# NAV_MARGIN_M further on. On 2026-11-08 a Kachaka going home at 0.40 m/s was cancelled the moment its body touched
+# a zone and stopped 38 cm inside it. On 2026-11-09, carrying a shelf at 0.40 m/s and cancelled once one second of
+# driving reached a zone, it still took 0.37 m to stop and ended 9 cm inside: the margin covers that.
 NAV_LOOKAHEAD_S, NAV_STEP_S = 1.0, 0.1
+NAV_MARGIN_M, NAV_MOVING = 0.25, 0.05  # the margin counts while moving faster than NAV_MOVING (m/s)
 # A command that starts with the body this close to a zone (typically: the watchdog stopped it there) may swing a
 # corner up to NAV_SWING_M deeper than it started while turning to leave; without this it could never drive away.
 NAV_NEXT_TO_M, NAV_SWING_M = 0.05, 0.10
@@ -330,9 +333,10 @@ class Teleop:
             self.scale, self.note = 1.0, Note(code="estop_active")
 
     def _ahead(self, pose, motion: tuple[float, float] | None) -> list:
-        """The pose now and where the robot will be within NAV_LOOKAHEAD_S at its current speed and turn rate.
-        The look-ahead stops where the current command ends, so a route corner next to a zone (the robot slows
-        down and turns there) is not taken for driving into it."""
+        """The pose now and where the robot will be within NAV_LOOKAHEAD_S at its current speed and turn rate,
+        then NAV_MARGIN_M straight on (what it takes to stop). The look-ahead stops where the current command
+        ends, so a route corner next to a zone (the robot slows down and turns there) is not taken for driving
+        into it."""
         poses = [tuple(pose)]
         if motion is None:
             return poses
@@ -344,9 +348,17 @@ class Teleop:
         for _ in range(round(NAV_LOOKAHEAD_S / NAV_STEP_S)):
             travelled += abs(v) * NAV_STEP_S
             if travelled > limit:
-                break
+                return poses
             x, y, th = safety.advance(x, y, th, v, w, NAV_STEP_S)
             poses.append((x, y, th))
+        if abs(v) > NAV_MOVING:
+            sign = 1.0 if v > 0 else -1.0
+            for _ in range(round(NAV_MARGIN_M / 0.05)):
+                travelled += 0.05
+                if travelled > limit:
+                    break
+                x, y = x + sign * 0.05 * math.cos(th), y + sign * 0.05 * math.sin(th)
+                poses.append((x, y, th))
         return poses
 
     def _nav_body(self, status) -> safety.Body:

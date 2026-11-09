@@ -154,7 +154,7 @@ export function RecordsPage() {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, shelves: [], pin: null,
-      locations: locations.filter((l) => l.id === "home"), cover, looks: showCover ? looks : [],
+      locations: locations.filter((l) => l.id === "home"), cover, looks: showCover ? looks : [], quietZones: !!cover,
       pose: marker, labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
   });
@@ -209,7 +209,9 @@ export function RecordsPage() {
             <div className={styles.frame}>
               {frame?.photo
                 ? <img src={api.patrolPhoto(run.id, frame.photo)} alt={t("patrol.replay")} onClick={() => show(frame.photo!, hhmmss(frame.t))} />
-                : <span className={styles.hint}>{t(run.trail_cleared ? "patrol.replay.cleared" : "patrol.replay.none")}</span>}
+                : <span className={styles.hint}>
+                  {t(live ? "patrol.replay.live" : run.trail_cleared ? "patrol.replay.cleared" : "patrol.replay.none")}
+                </span>}
               {back?.photo && Math.abs(back.t - (frame?.t ?? 0)) < 1.5 && (
                 <button className={styles.inset} title={t("cam.rear")} onClick={() => show(back.photo!, `${t("cam.rear")} ${hhmmss(back.t)}`)}>
                   <img src={api.patrolPhoto(run.id, back.photo)} alt={t("cam.rear")} />

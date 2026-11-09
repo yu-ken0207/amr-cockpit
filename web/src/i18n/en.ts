@@ -326,6 +326,7 @@ export const en = {
   "patrol.size": "about {m} m across",
   "patrol.replay": "Replay along the way",
   "patrol.replay.none": "No trail recorded on this run",
+  "patrol.replay.live": "Replay once the run has ended",
   "patrol.cover.title": "Coverage",
   "patrol.cover.what": "What the lidar saw within {m} m of the path that the photos show ({n} photos).",
   "patrol.cover.looks": "Look points photographed: {a} of {b}.",

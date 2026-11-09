@@ -4,10 +4,11 @@ docs/patrol-v2.md, step 2. Everything is on a grid of CELL m in the map frame: c
 i * CELL <= x < (i + 1) * CELL and the same for y.
 
 - Target: cells the lidar hit in at least MIN_HITS scans, no farther than `reach` (COVER_M) from the path driven.
-- Seen: a camera frame looked at it, meaning it is the first occupied cell along a ray from the camera, inside the
-  camera's field of view and no farther than LIGHT_M (how far the robot's own lights reach at night). Walls on the
-  map and the run's own lidar returns block the view. A target cell within SLACK cells of a seen one counts as
-  seen: map and scans disagree by a few centimetres.
+- Seen: a camera frame looked at it: along a ray from the camera, inside its field of view and no farther than
+  LIGHT_M (how far the robot's own lights reach at night), it is the first occupied cell or lies in the DEPTH_M
+  behind it. Lidar returns from a few poses spread one surface over a band 10 to 20 cm deep (localisation wobbles,
+  the angle changes), and the camera sees that surface, not just the band's first cell. Walls on the map and the
+  run's own lidar returns block the view. A target cell within SLACK cells of a seen one counts as seen too.
 - Blind spots: target cells no frame saw, grouped into places.
 - Look points: where a run should stop and turn to photograph what it missed. Candidates every LOOK_STEP_M along
   the path, where the robot has room to turn and is clear of keep-out zones, every LOOK_HEADING apart (all cameras
@@ -26,6 +27,7 @@ COVER_M = 3.0  # target: lidar returns no farther than this from the path driven
 LIGHT_M = 3.0  # a camera frame sees this far
 MIN_HITS = 3  # a cell is solid once the lidar hit it in this many scans (a passer-by rarely is)
 SLACK = 2  # cells
+DEPTH_M = 0.2  # the surface band behind a ray's first occupied cell
 RAY_STEP = math.radians(0.5)
 BLIND_MIN_CELLS = 4  # a blind spot smaller than this (20 cm of surface) is not reported
 BLIND_MAX = 30
@@ -108,21 +110,23 @@ class Grid:
         ok = (i >= 0) & (i < self.occ.shape[0]) & (j >= 0) & (j < self.occ.shape[1])
         self.occ[i[ok], j[ok]] = True
 
-    def first_hits(self, v: View, reach: float = LIGHT_M) -> np.ndarray:
-        """The first occupied cell along each ray in the view (K x 2, unique)."""
+    def first_hits(self, v: View, reach: float = LIGHT_M, depth: float = DEPTH_M) -> np.ndarray:
+        """The surface each ray in the view meets: its first occupied cell within `reach`, and the occupied cells in
+        the `depth` behind that one (K x 2, unique)."""
         n = max(2, int(v.fov / RAY_STEP) + 1)
         angles = v.yaw + np.linspace(-v.fov / 2, v.fov / 2, n)
-        d = np.arange(CELL / 2, reach + 1e-9, CELL / 2)
+        d = np.arange(CELL / 2, reach + depth + 1e-9, CELL / 2)
         i = np.floor((v.x + np.cos(angles)[:, None] * d[None, :]) / CELL).astype(np.int64) - self.i0
         j = np.floor((v.y + np.sin(angles)[:, None] * d[None, :]) / CELL).astype(np.int64) - self.j0
         inside = (i >= 0) & (i < self.occ.shape[0]) & (j >= 0) & (j < self.occ.shape[1])
         hit = np.zeros(i.shape, dtype=bool)
         hit[inside] = self.occ[i[inside], j[inside]]
-        k = hit.argmax(axis=1)
-        rows = np.nonzero(hit[np.arange(n), k])[0]
-        if not len(rows):
+        first = hit.argmax(axis=1)
+        met = hit[np.arange(n), first] & (d[first] <= reach)
+        band = hit & met[:, None] & (np.arange(len(d))[None, :] >= first[:, None]) & (d[None, :] <= d[first][:, None] + depth)
+        if not band.any():
             return np.empty((0, 2), dtype=np.int64)
-        return np.unique(np.column_stack((i[rows, k[rows]] + self.i0, j[rows, k[rows]] + self.j0)), axis=0)
+        return np.unique(np.column_stack((i[band] + self.i0, j[band] + self.j0)), axis=0)
 
     def free(self, x: float, y: float, radius: float) -> bool:
         """No occupied cell within `radius` of (x, y)."""

@@ -93,3 +93,11 @@ def test_a_route_plan_from_a_stored_run_puts_each_look_point_on_its_leg():
     fenced, _, _ = look_plan(frames, data, wall_pts, [Zone(id="z", x1=0, y1=0, x2=4, y2=3)], [12.0])
     assert fenced == []  # every spot is inside the keep-out zone
     assert look_plan(frames, data | {"solid": []}, wall_pts, [], [12.0]) is None  # no lidar returns: nothing to go on
+
+
+def test_a_surface_the_lidar_spread_over_a_few_cells_is_seen_as_one_and_what_stands_behind_it_is_not():
+    band = {(i, j) for i in range(40, 44) for j in range(10, 30)}  # one wall the scans made 20 cm deep, 2 m ahead
+    hidden = {(i, j) for i in range(52, 54) for j in range(15, 25)}  # something else, 40 cm behind it
+    grid = cv.Grid((-5, -5, 85, 45), band | hidden)
+    hits = {tuple(c) for c in grid.first_hits(cv.View(0.0, 1.0, 0.0, FOV))}
+    assert band <= hits and not hits & hidden

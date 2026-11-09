@@ -49,6 +49,7 @@ export interface MapLayers {
   stops?: PaintStop[];
   cover?: PaintCover | null;
   looks?: PaintLook[];
+  quietZones?: boolean; // keep-out zones in grey: under a coverage layer, red means missed
   locations: Location[];
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
@@ -115,11 +116,13 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   for (const z of L.draft ? [...L.zones, L.draft] : L.zones) {
     polyline(g, v, [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]);
     g.closePath();
-    g.fillStyle = "rgba(255,69,58,.22)";
-    g.strokeStyle = "rgba(255,69,58,.9)";
-    g.lineWidth = 2 * dpr;
+    g.fillStyle = L.quietZones ? "rgba(142,142,147,.14)" : "rgba(255,69,58,.22)";
+    g.strokeStyle = L.quietZones ? "rgba(99,99,102,.8)" : "rgba(255,69,58,.9)";
+    g.lineWidth = (L.quietZones ? 1.5 : 2) * dpr;
+    if (L.quietZones) g.setLineDash([6 * dpr, 4 * dpr]);
     g.fill();
     g.stroke();
+    g.setLineDash([]);
   }
   if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
 

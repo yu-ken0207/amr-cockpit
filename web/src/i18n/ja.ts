@@ -326,6 +326,7 @@ export const ja: Messages = {
   "patrol.size": "約 {m} m",
   "patrol.replay": "移動の再生",
   "patrol.replay.none": "この回は移動の記録がありません",
+  "patrol.replay.live": "巡回が終わると再生できます",
   "patrol.cover.title": "カバー率",
   "patrol.cover.what": "経路から {m} m 以内で LiDAR が捉えた面のうち、写真に写った割合（{n} 枚）。",
   "patrol.cover.looks": "撮影ポイント：{b} か所中 {a} か所を撮影。",

@@ -326,6 +326,7 @@ export const zhTW: Messages = {
   "patrol.size": "約 {m} 公尺",
   "patrol.replay": "沿路回放",
   "patrol.replay.none": "這趟沒有沿路紀錄",
+  "patrol.replay.live": "跑完後才能回放",
   "patrol.cover.title": "覆蓋率",
   "patrol.cover.what": "光達在路線 {m} 公尺內看到的表面，有多少被照片拍到（共 {n} 張）。",
   "patrol.cover.looks": "補拍點拍了 {a} 個，共 {b} 個。",

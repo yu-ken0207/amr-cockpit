@@ -1,6 +1,6 @@
 import type {
-  CameraInfo, Location, MapInfo, PatrolRoute, PatrolRun, PatrolTrack, RoutePlan, RouteRequest, SessionInfo, Shelf, VolumeInfo, Zone,
-  ZonesDoc,
+  CameraInfo, Location, MapInfo, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack, RoutePlan, RouteRequest,
+  SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
@@ -32,6 +32,18 @@ export const api = {
   savePatrolRoute: (r: PatrolRoute) => request<PatrolRoute>(`/api/patrol/routes/${encodeURIComponent(r.id)}`, json("PUT", r)),
   deletePatrolRoute: (id: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   patrolRuns: () => request<PatrolRun[]>("/api/patrol/runs"),
+  patrolSettings: () => request<PatrolSettings>("/api/patrol/settings"),
+  /** The saved settings, or why they were refused. */
+  savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {
+    try {
+      const r = await fetch("/api/patrol/settings", json("PUT", u));
+      const body = await r.json().catch(() => ({}));
+      return r.ok ? { saved: body as PatrolSettings, detail: "" } : { saved: null, detail: String(body.detail ?? r.status) };
+    } catch {
+      return { saved: null, detail: "offline" };
+    }
+  },
+  testDiscord: () => request<{ ok: boolean; detail: string }>("/api/patrol/settings/discord/test", { method: "POST" }),
   patrolTrack: (run: string) => request<PatrolTrack>(`/api/patrol/runs/${encodeURIComponent(run)}/track`),
   markNormal: (run: string, finding: string) =>
     request<PatrolRun>(`/api/patrol/runs/${encodeURIComponent(run)}/findings/${encodeURIComponent(finding)}/normal`, { method: "POST" }),

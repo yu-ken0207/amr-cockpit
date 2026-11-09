@@ -46,6 +46,8 @@ export interface Protocol {
   patrol_run: PatrolRun;
   patrol_track: PatrolTrack;
   annotation_request: AnnotationRequest;
+  patrol_settings: PatrolSettings;
+  patrol_settings_update: PatrolSettingsUpdate;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -348,7 +350,7 @@ export interface PatrolLive {
   name: string;
   trial: boolean;
   trigger: "manual" | "schedule";
-  phase: "driving" | "at_stop" | "paused" | "going_home";
+  phase: "driving" | "at_stop" | "paused" | "going_home" | "looking";
   index: number;
   stops: PatrolStopState[];
   started: number;
@@ -429,6 +431,7 @@ export interface PatrolEventMsg {
   run: string;
   route: string;
   stops: PatrolEventStop[];
+  events: PatrolEventType[];
   stop: PatrolEventStop | null;
   camera: string | null;
   photo: string | null;
@@ -448,6 +451,22 @@ export interface PatrolEventStop {
   x: number;
   y: number;
   cameras: string[];
+}
+/**
+ * Something patrols watch for, and what happens when it is found (docs/patrol-v2.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolEventType".
+ */
+export interface PatrolEventType {
+  id: string;
+  name: string;
+  look_for: string;
+  live: boolean;
+  severity: "low" | "medium" | "high";
+  reaction: "notify" | "look_closer";
+  discord: boolean;
+  builtin: boolean;
 }
 /**
  * Something noticed on the way: a thing in the corridor the trial run did not see, a person met, a place where
@@ -479,6 +498,9 @@ export interface PatrolAnnotation {
   severity: ("low" | "medium" | "high") | null;
   note: string;
   by: string;
+  event: string | null;
+  x: number | null;
+  y: number | null;
   kind: "stop" | "finding";
   at: number;
 }
@@ -866,6 +888,7 @@ export interface PatrolRun {
   findings: PatrolFinding[];
   baseline: boolean;
   trail_cleared: boolean;
+  looks: PatrolLook[];
   annotations: PatrolAnnotation[];
 }
 /**
@@ -881,6 +904,21 @@ export interface PatrolRunStop {
   state: "reached" | "skipped" | "not_started";
   at: number | null;
   reason: Note | null;
+  photos: string[];
+}
+/**
+ * A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolLook".
+ */
+export interface PatrolLook {
+  at: number;
+  event: string;
+  target: string;
+  x: number | null;
+  y: number | null;
+  outcome: "approached" | "turned" | "here";
   photos: string[];
 }
 /**
@@ -915,6 +953,41 @@ export interface AnnotationRequest {
   severity: ("low" | "medium" | "high") | null;
   note: string;
   by: string;
+  event: string | null;
+  x: number | null;
+  y: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolSettings".
+ */
+export interface PatrolSettings {
+  events: PatrolEventType[];
+  discord: DiscordSettings;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DiscordSettings".
+ */
+export interface DiscordSettings {
+  webhook_set: boolean;
+  webhook_hint: string;
+  mention: string;
+  link: string;
+  summary: boolean;
+  language: "en" | "zh-TW" | "ja";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolSettingsUpdate".
+ */
+export interface PatrolSettingsUpdate {
+  events: PatrolEventType[];
+  mention: string;
+  link: string;
+  summary: boolean;
+  language: "en" | "zh-TW" | "ja";
+  webhook: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -45,6 +45,43 @@
           "minLength": 1,
           "title": "By",
           "type": "string"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
         }
       },
       "required": [
@@ -52,7 +89,10 @@
         "verdict",
         "severity",
         "note",
-        "by"
+        "by",
+        "event",
+        "x",
+        "y"
       ],
       "title": "AnnotationRequest",
       "type": "object"
@@ -419,6 +459,58 @@
         "h"
       ],
       "title": "Detection",
+      "type": "object"
+    },
+    "DiscordSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "webhook_set": {
+          "default": false,
+          "title": "Webhook Set",
+          "type": "boolean"
+        },
+        "webhook_hint": {
+          "default": "",
+          "title": "Webhook Hint",
+          "type": "string"
+        },
+        "mention": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Mention",
+          "type": "string"
+        },
+        "link": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Link",
+          "type": "string"
+        },
+        "summary": {
+          "default": true,
+          "title": "Summary",
+          "type": "boolean"
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "required": [
+        "webhook_set",
+        "webhook_hint",
+        "mention",
+        "link",
+        "summary",
+        "language"
+      ],
+      "title": "DiscordSettings",
       "type": "object"
     },
     "DropMsg": {
@@ -1011,6 +1103,43 @@
           "title": "By",
           "type": "string"
         },
+        "event": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
         "kind": {
           "enum": [
             "stop",
@@ -1030,6 +1159,9 @@
         "severity",
         "note",
         "by",
+        "event",
+        "x",
+        "y",
         "kind",
         "at"
       ],
@@ -1101,6 +1233,14 @@
             "$ref": "#/$defs/PatrolEventStop"
           },
           "title": "Stops",
+          "type": "array"
+        },
+        "events": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolEventType"
+          },
+          "title": "Events",
           "type": "array"
         },
         "stop": {
@@ -1202,6 +1342,7 @@
         "run",
         "route",
         "stops",
+        "events",
         "stop",
         "camera",
         "photo",
@@ -1255,6 +1396,76 @@
         "cameras"
       ],
       "title": "PatrolEventStop",
+      "type": "object"
+    },
+    "PatrolEventType": {
+      "additionalProperties": false,
+      "description": "Something patrols watch for, and what happens when it is found (docs/patrol-v2.md).",
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Name",
+          "type": "string"
+        },
+        "look_for": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Look For",
+          "type": "string"
+        },
+        "live": {
+          "default": false,
+          "title": "Live",
+          "type": "boolean"
+        },
+        "severity": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "reaction": {
+          "default": "notify",
+          "enum": [
+            "notify",
+            "look_closer"
+          ],
+          "title": "Reaction",
+          "type": "string"
+        },
+        "discord": {
+          "default": false,
+          "title": "Discord",
+          "type": "boolean"
+        },
+        "builtin": {
+          "default": false,
+          "title": "Builtin",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "look_for",
+        "live",
+        "severity",
+        "reaction",
+        "discord",
+        "builtin"
+      ],
+      "title": "PatrolEventType",
       "type": "object"
     },
     "PatrolFinding": {
@@ -1383,7 +1594,8 @@
             "driving",
             "at_stop",
             "paused",
-            "going_home"
+            "going_home",
+            "looking"
           ],
           "title": "Phase",
           "type": "string"
@@ -1434,6 +1646,76 @@
         "findings"
       ],
       "title": "PatrolLive",
+      "type": "object"
+    },
+    "PatrolLook": {
+      "additionalProperties": false,
+      "description": "A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "event": {
+          "title": "Event",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "outcome": {
+          "enum": [
+            "approached",
+            "turned",
+            "here"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "photos": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "event",
+        "target",
+        "x",
+        "y",
+        "outcome",
+        "photos"
+      ],
+      "title": "PatrolLook",
       "type": "object"
     },
     "PatrolOptions": {
@@ -1652,6 +1934,14 @@
           "title": "Trail Cleared",
           "type": "boolean"
         },
+        "looks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolLook"
+          },
+          "title": "Looks",
+          "type": "array"
+        },
         "annotations": {
           "default": [],
           "items": {
@@ -1677,6 +1967,7 @@
         "findings",
         "baseline",
         "trail_cleared",
+        "looks",
         "annotations"
       ],
       "title": "PatrolRun",
@@ -1809,6 +2100,89 @@
         "skip"
       ],
       "title": "PatrolSchedule",
+      "type": "object"
+    },
+    "PatrolSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/PatrolEventType"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "discord": {
+          "$ref": "#/$defs/DiscordSettings"
+        }
+      },
+      "required": [
+        "events",
+        "discord"
+      ],
+      "title": "PatrolSettings",
+      "type": "object"
+    },
+    "PatrolSettingsUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/PatrolEventType"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "mention": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Mention",
+          "type": "string"
+        },
+        "link": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Link",
+          "type": "string"
+        },
+        "summary": {
+          "default": true,
+          "title": "Summary",
+          "type": "boolean"
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Language",
+          "type": "string"
+        },
+        "webhook": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook"
+        }
+      },
+      "required": [
+        "events",
+        "mention",
+        "link",
+        "summary",
+        "language",
+        "webhook"
+      ],
+      "title": "PatrolSettingsUpdate",
       "type": "object"
     },
     "PatrolStartMsg": {
@@ -3322,6 +3696,12 @@
     },
     "annotation_request": {
       "$ref": "#/$defs/AnnotationRequest"
+    },
+    "patrol_settings": {
+      "$ref": "#/$defs/PatrolSettings"
+    },
+    "patrol_settings_update": {
+      "$ref": "#/$defs/PatrolSettingsUpdate"
     }
   },
   "required": [
@@ -3343,7 +3723,9 @@
     "patrol_route",
     "patrol_run",
     "patrol_track",
-    "annotation_request"
+    "annotation_request",
+    "patrol_settings",
+    "patrol_settings_update"
   ],
   "title": "Protocol",
   "type": "object"

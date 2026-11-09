@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed, not yet built. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Step 1 of the build order (events and reactions, Discord) is built; the rest is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -22,7 +22,7 @@ A settings page lists the events the patrol watches for. Each event has:
 | Door left open | no | medium | notify |
 | Somebody there after hours | no | low | notify |
 
-Any event can be switched to live or back, and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`).
+Any event can be switched to live or back, and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; the Discord webhook URL in a file of its own that only the server's user can read).
 
 **Stop and take a closer look**: the patrol pauses, turns toward the spot when its position is known (from the lidar, or given by the agent with its verdict), drives up to about 1.5 m from it when a route there exists, takes three photos with each camera, then drives on. The pause is recorded in the run. Talking to people on site is not part of this: the robot's microphones are not open to the API.
 

@@ -174,7 +174,7 @@ class PatrolLive(Model):
     name: str
     trial: bool  # the route has not had a full trial run yet: this run is one
     trigger: Literal["manual", "schedule"]
-    phase: Literal["driving", "at_stop", "paused", "going_home"]
+    phase: Literal["driving", "at_stop", "paused", "going_home", "looking"]  # looking: a closer look (patrol-v2.md)
     index: int  # current stop (0-based); equals the number of stops while going home
     stops: list[PatrolStopState]
     started: float
@@ -534,13 +534,65 @@ class PatrolFinding(Model):
     normal: bool = False  # someone said this is normal; it joins the baseline
 
 
+Severity = Literal["low", "medium", "high"]
+
+
+class PatrolEventType(Model):
+    """Something patrols watch for, and what happens when it is found (docs/patrol-v2.md)."""
+    id: str = Field(min_length=1, max_length=40)
+    name: str = Field("", max_length=40)  # a built-in event is named by the page in its own language
+    look_for: str = Field("", max_length=200)  # what an agent should look for in the photos
+    live: bool = False  # looked for while the robot drives; otherwise reported when the run ends
+    severity: Severity = "medium"
+    reaction: Literal["notify", "look_closer"] = "notify"
+    discord: bool = False
+    builtin: bool = False
+
+
+class DiscordSettings(Model):
+    webhook_set: bool = False  # the webhook URL itself never leaves the server
+    webhook_hint: str = ""  # its last few characters, to recognise it
+    mention: str = Field("", max_length=100)  # put in front of each message, e.g. @here or <@&role id>
+    link: str = Field("", max_length=200)  # this cockpit's address as people open it, for links in messages
+    summary: bool = True  # a message at the end of every run, also when nothing was found
+    language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
+
+
+class PatrolSettings(Model):
+    events: list[PatrolEventType]
+    discord: DiscordSettings
+
+
+class PatrolSettingsUpdate(Model):
+    events: list[PatrolEventType]
+    mention: str = Field("", max_length=100)
+    link: str = Field("", max_length=200)
+    summary: bool = True
+    language: Literal["en", "zh-TW", "ja"] = "en"
+    webhook: str | None = Field(None, max_length=300)  # None keeps the stored one, "" removes it
+
+
 class AnnotationRequest(Model):
     """An agent's verdict on one stop or finding of a run (experimental)."""
     target: str  # a stop id or a finding id of the run
     verdict: Literal["normal", "abnormal"]
-    severity: Literal["low", "medium", "high"] | None = None  # for abnormal
+    severity: Severity | None = None  # for abnormal
     note: str = Field("", max_length=200)  # one line
     by: str = Field("agent", min_length=1, max_length=40)  # who said it; a new verdict from the same one replaces the old
+    event: str | None = Field(None, max_length=40)  # the patrol event it matched (PatrolEventType.id), if any
+    x: float | None = None  # where it is on the map, when the agent can tell
+    y: float | None = None
+
+
+class PatrolLook(Model):
+    """A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it."""
+    at: float
+    event: str
+    target: str  # the stop or finding that was judged
+    x: float | None = None  # the spot, when known
+    y: float | None = None
+    outcome: Literal["approached", "turned", "here"]  # drove up to it, only turned toward it, or looked from where it was
+    photos: list[str] = []
 
 
 class PatrolAnnotation(AnnotationRequest):
@@ -577,6 +629,7 @@ class PatrolRun(Model):
     findings: list[PatrolFinding] = []
     baseline: bool = False  # this run recorded the corridor baseline instead of comparing with it
     trail_cleared: bool = False  # the trail photos were past their keeping time and are gone
+    looks: list[PatrolLook] = []  # closer looks taken during the run
     annotations: list[PatrolAnnotation] = []  # what agents said about stops and findings (kept in their own file)
 
 
@@ -598,6 +651,7 @@ class PatrolEventMsg(Model):
     run: str
     route: str
     stops: list[PatrolEventStop] = []  # started: the stops in order
+    events: list[PatrolEventType] = []  # started: what to look for (a verdict may name one of them)
     stop: PatrolEventStop | None = None  # arrived, photo
     camera: str | None = None  # photo
     photo: str | None = None  # photo: GET /api/patrol/runs/{run}/photos/{photo}, add ?raw=1 for the unmasked frame
@@ -644,6 +698,8 @@ class Protocol(Model):
     patrol_run: PatrolRun
     patrol_track: PatrolTrack
     annotation_request: AnnotationRequest
+    patrol_settings: PatrolSettings
+    patrol_settings_update: PatrolSettingsUpdate
 
 
 def json_schema() -> dict:

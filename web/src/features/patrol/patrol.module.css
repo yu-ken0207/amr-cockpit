@@ -172,3 +172,14 @@
 .ai.aiBad b { background: rgba(255, 69, 58, .18); color: #ff6961; }
 .aiBadText { color: #ff6961; }
 .found { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 159, 10, .16); color: #ff9f0a; font-size: 12px; }
+
+/* events and reactions */
+.settings { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px; min-height: 0; overflow: auto; }
+.setMain, .setSide { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.events { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.events th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--edge); }
+.events td { padding: 9px 8px; border-bottom: 1px solid rgba(255, 255, 255, .07); vertical-align: middle; }
+.events select { min-width: 96px; font-family: inherit; line-height: 1.3; color: var(--ink); }
+.addEvent { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 8px; }
+.setField { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.setRow { display: flex; align-items: center; gap: 10px; }

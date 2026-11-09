@@ -272,6 +272,57 @@ def test_the_cockpits_own_detector_masks_people_the_robot_missed(fake, tmp_path)
     assert finish(runner).outcome == "completed"
 
 
+def test_a_closer_look_stops_drives_up_photographs_and_carries_on(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(patrol, "LOOK_SHOTS", 2)
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "B"))
+    looked = []
+
+    class Hooks(patrol.PatrolHooks):
+        def look_done(self, run, look):
+            looked.append(look)
+
+    def go_look(x, y, yaw):
+        calls.append(("look", round(x, 2), round(y, 2), round(yaw, 2)))
+        routes.drive("look")
+        return CommandResult(ok=True)
+
+    runner.hooks, runner.go_look = Hooks(), go_look
+    routes.held.add("A")  # still driving to the first stop when the look is asked for
+    runner.start(route)
+    time.sleep(0.2)
+    routes.held.discard("A")
+    assert runner.look("person_down", "f1", 5.0, 0.0)  # 5 m ahead: stop 1.5 m short of it, facing it
+    assert not runner.look("person_down", "f1", 5.0, 0.0)  # once per event and spot
+    run = finish(runner, timeout=10)
+    assert calls == ["A", ("look", 3.5, 0.0, 0.0), "A", "B", "home"]
+    assert run.outcome == "completed" and [s.state for s in run.stops] == ["reached", "reached"]
+    assert [(lk.event, lk.target, lk.outcome) for lk in run.looks] == [("person_down", "f1", "approached")]
+    assert run.looks[0].photos == ["look-1-front-1.jpg", "look-1-front-2.jpg"] and looked == run.looks
+    assert store.photo(run.id, "look-1-front-1.jpg") is not None
+
+
+def test_a_closer_look_without_a_position_goes_back_to_where_the_stop_was_photographed(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(patrol, "LOOK_SHOTS", 1)
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "B"))
+
+    def go_look(x, y, yaw):
+        calls.append(("look", x, y, yaw))
+        routes.drive("look")
+        return CommandResult(ok=True)
+
+    runner.go_look = go_look
+    routes.held.add("B")
+    runner.start(route)
+    deadline = time.time() + 5
+    while "s0" not in runner.shot_from and time.time() < deadline:
+        time.sleep(0.02)
+    r.data["pose"] = (9.0, 9.0, 1.0)  # driving on to B
+    assert runner.look("smoke_fire", "s0")
+    routes.held.discard("B")
+    run = finish(runner, timeout=10)
+    assert ("look", 0.0, 0.0, 0.0) in calls and run.looks[0].outcome == "approached"
+
+
 def test_agents_hear_each_step_and_get_the_unmasked_frame_only_from_memory(fake, tmp_path, monkeypatch):
     events = []
     r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "B"), events=events)

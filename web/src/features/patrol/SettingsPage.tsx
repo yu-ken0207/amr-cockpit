@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import type { PatrolEventType, PatrolSettings } from "../../api/protocol";
+import { api } from "../../api/rest";
+import { useI18n } from "../../i18n";
+import { useToast } from "../../ui/Toast";
+import { newId } from "./patrolState";
+import styles from "./patrol.module.css";
+
+const SEVERITIES = ["low", "medium", "high"] as const;
+const REACTIONS = ["notify", "look_closer"] as const;
+const BUILTIN = {
+  person_down: "patrol.event.person_down", smoke_fire: "patrol.event.smoke_fire", new_object: "patrol.event.new_object",
+  gone: "patrol.event.gone", door_open: "patrol.event.door_open", after_hours: "patrol.event.after_hours",
+} as const;
+
+/** What patrols watch for, how the robot reacts, and where the alerts go (docs/patrol-v2.md). */
+export function SettingsPage() {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const [loaded, setLoaded] = useState<PatrolSettings | null>(null);
+  const [events, setEvents] = useState<PatrolEventType[]>([]);
+  const [mention, setMention] = useState("");
+  const [link, setLink] = useState("");
+  const [summary, setSummary] = useState(true);
+  const [webhook, setWebhook] = useState<string | null>(null); // null keeps the stored one, "" removes it
+  const [draft, setDraft] = useState({ name: "", look_for: "" });
+  const [dirty, setDirty] = useState(false);
+
+  const show = (s: PatrolSettings) => {
+    setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
+    setSummary(s.discord.summary); setWebhook(null); setDirty(false);
+  };
+  useEffect(() => { void api.patrolSettings().then((s) => s && show(s)); }, []);
+
+  const change = (id: string, upd: Partial<PatrolEventType>) => {
+    setEvents((es) => es.map((e) => (e.id === id ? { ...e, ...upd } : e))); setDirty(true);
+  };
+  const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
+  const save = async () => {
+    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, language: lang, webhook });
+    if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
+  };
+  const test = async () => {
+    const r = await api.testDiscord();
+    if (r?.ok) toast(t("patrol.set.testOk")); else toast(t("patrol.set.testFail", { detail: r?.detail ?? "offline" }), true);
+  };
+  const add = () => {
+    if (!draft.name.trim() || !draft.look_for.trim()) return;
+    setEvents((es) => [...es, { id: newId("e"), name: draft.name.trim(), look_for: draft.look_for.trim(), live: false,
+      severity: "medium", reaction: "notify", discord: true, builtin: false }]);
+    setDraft({ name: "", look_for: "" }); setDirty(true);
+  };
+  if (!loaded) return <div className={styles.settings} />;
+  const hookSet = loaded.discord.webhook_set && webhook === null;
+
+  return (
+    <div className={styles.settings}>
+      <section className={styles.setMain}>
+        <table className={styles.events}>
+          <thead>
+            <tr><th>{t("patrol.set.event")}</th><th>{t("patrol.set.live")}</th><th>{t("patrol.set.severity")}</th>
+              <th>{t("patrol.set.reaction")}</th><th>Discord</th><th /></tr>
+          </thead>
+          <tbody>
+            {events.map((e) => (
+              <tr key={e.id}>
+                <td>
+                  <div className={styles.name}>{name(e)}</div>
+                  {!e.builtin && <div className={styles.sub}>{e.look_for}</div>}
+                  {e.id === "gone" && <div className={styles.sub}>{t("patrol.set.gone")}</div>}
+                </td>
+                <td><button className={`${styles.switch} ${e.live ? styles.on : ""}`} aria-pressed={e.live}
+                  aria-label={t("patrol.set.live")} onClick={() => change(e.id, { live: !e.live })} /></td>
+                <td><select className="field" value={e.severity}
+                  onChange={(ev) => change(e.id, { severity: ev.target.value as PatrolEventType["severity"] })}>
+                  {SEVERITIES.map((s) => <option key={s} value={s}>{t(`patrol.ai.sev.${s}`)}</option>)}
+                </select></td>
+                <td><select className="field" value={e.reaction}
+                  onChange={(ev) => change(e.id, { reaction: ev.target.value as PatrolEventType["reaction"] })}>
+                  {REACTIONS.map((r) => <option key={r} value={r}>{t(`patrol.set.react.${r}`)}</option>)}
+                </select></td>
+                <td><button className={`${styles.switch} ${e.discord ? styles.on : ""}`} aria-pressed={e.discord}
+                  aria-label="Discord" onClick={() => change(e.id, { discord: !e.discord })} /></td>
+                <td>{!e.builtin && <button className={styles.icon} title={t("patrol.set.remove")}
+                  onClick={() => { setEvents((es) => es.filter((x) => x.id !== e.id)); setDirty(true); }}>✕</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className={styles.addEvent}>
+          <input className="field" placeholder={t("patrol.set.addName")} value={draft.name} maxLength={40}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          <input className="field" placeholder={t("patrol.set.addLook")} value={draft.look_for} maxLength={200}
+            onChange={(e) => setDraft({ ...draft, look_for: e.target.value })} />
+          <button className="btn" disabled={!draft.name.trim() || !draft.look_for.trim()} onClick={add}>{t("patrol.set.add")}</button>
+        </div>
+        <p className={styles.hint}>{t("patrol.set.liveHint")}</p>
+      </section>
+      <aside className={styles.setSide}>
+        <div className={styles.secHead}><span>Discord</span></div>
+        <label className={styles.setField}>
+          <span>{t("patrol.set.webhook")}</span>
+          {hookSet ? (
+            <span className={styles.setRow}>
+              <span className={styles.main}>{t("patrol.set.webhookSet", { hint: loaded.discord.webhook_hint })}</span>
+              <button className="btn" onClick={() => { setWebhook(""); setDirty(true); }}>{t("patrol.set.change")}</button>
+            </span>
+          ) : (
+            <input className="field" type="password" autoComplete="off" placeholder="https://discord.com/api/webhooks/…"
+              value={webhook ?? ""} onChange={(e) => { setWebhook(e.target.value); setDirty(true); }} />
+          )}
+        </label>
+        <label className={styles.setField}>
+          <span>{t("patrol.set.mention")}</span>
+          <input className="field" placeholder={t("patrol.set.mentionHint")} value={mention} maxLength={100}
+            onChange={(e) => { setMention(e.target.value); setDirty(true); }} />
+        </label>
+        <label className={styles.setField}>
+          <span>{t("patrol.set.link")}</span>
+          <input className="field" placeholder="http://192.0.2.10:8960" value={link} maxLength={200}
+            onChange={(e) => { setLink(e.target.value); setDirty(true); }} />
+        </label>
+        <div className={styles.setRow}>
+          <span className={styles.main}>{t("patrol.set.summary")}</span>
+          <button className={`${styles.switch} ${summary ? styles.on : ""}`} aria-pressed={summary}
+            onClick={() => { setSummary(!summary); setDirty(true); }} />
+        </div>
+        <p className={styles.hint}>{t("patrol.set.discordHint")}</p>
+        <div className={styles.setRow}>
+          <button className="btn" disabled={dirty || !loaded.discord.webhook_set} onClick={test}>{t("patrol.set.test")}</button>
+          <span className={styles.main} />
+          <button className="btn primary" disabled={!dirty} onClick={save}>{t("patrol.set.save")}</button>
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -114,7 +114,7 @@ The cockpit exposes patrols to external agents so a reviewer or decision-maker c
 Stage A:
 
 - **Events**: connect to `/ws` like a page and ignore the `state` messages. Patrol events arrive as `{"t": "patrol_event", "seq", "event", "at", "run", "route", ...}` (`PatrolEventMsg` in `protocol.py`):
-  - `started`: `stops`, each with `id`, `name`, `note` (what to check), `x`, `y`, `cameras`
+  - `started`: `stops`, each with `id`, `name`, `note` (what to check), `x`, `y`, `cameras`; and `events`, what the patrol watches for (see [patrol-v2.md](patrol-v2.md)): `id`, `name` (empty for a built-in one), `look_for`, `live`, `severity`, `reaction`, `discord`, `builtin`
   - `arrived`: `stop`
   - `photo`: `stop`, `camera`, `photo` (file name), `purpose` (`stop`, or `ahead` when the stop was unreachable and this is what blocked it). A stop's photos follow its `arrived`, one per camera; the next `arrived` or `ended` closes the stop.
   - `finding`: `finding` (people, stuck and detours as they happen; corridor obstacles when the run ends, since they are judged against the whole run)
@@ -122,7 +122,7 @@ Stage A:
   - `annotated`: `annotation`, whenever any agent writes a verdict
   Events are live only; `seq` counts from 1 since the server started. To catch up after a disconnect, read `GET /api/patrol/runs`.
 - **Frames**: `GET /api/patrol/runs/{id}/photos/{name}` is the stored (masked) photo; add `?raw=1` for the frame before masking. Unmasked frames exist only in memory, only for stop and finding photos (not the trail), and only for the latest run while it drives and for 10 minutes after; otherwise 404.
-- **Verdicts**: `POST /api/patrol/runs/{id}/annotations` with `{"target": stop or finding id, "verdict": "normal" | "abnormal", "severity": "low" | "medium" | "high" (abnormal only), "note": one line, "by": agent name}`. A new verdict from the same `by` on the same target replaces the earlier one. Verdicts may arrive while the run drives. They are stored beside the run (`annotations.json`), returned in the run's `annotations`, and shown as an **AI** line under the stop or finding in the records. An abnormal verdict lights the dot on the patrol button.
+- **Verdicts**: `POST /api/patrol/runs/{id}/annotations` with `{"target": stop or finding id, "verdict": "normal" | "abnormal", "severity": "low" | "medium" | "high" (abnormal only), "note": one line, "by": agent name, "event": an event id (optional), "x", "y": where it is on the map (optional)}`. An abnormal verdict naming an event gets that event's reaction and Discord message: a live event set to take a closer look makes the run stop, drive up to `x`, `y` (or, without them, go back to where the stop's photos were taken), photograph it with every camera and carry on; the closer looks are kept in the run's `looks`. A new verdict from the same `by` on the same target replaces the earlier one. Verdicts may arrive while the run drives. They are stored beside the run (`annotations.json`), returned in the run's `annotations`, and shown as an **AI** line under the stop or finding in the records. An abnormal verdict lights the dot on the patrol button.
 - Who may call: events need only what the page needs (trusted network or token). Unmasked frames and verdicts additionally need the caller's address in `[agent] allow_networks` (default: this machine only); pages elsewhere get 403. No separate agent credentials in the first version.
 - The API is marked experimental until a second robot adapter has used it.
 

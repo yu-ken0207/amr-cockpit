@@ -22,11 +22,14 @@ from . import people, photos, safety
 from . import protocol as P
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
+from .alerts import Alerts
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
 from .corridor import BaselineStore
+from .discord import Discord
 from .patrol import PatrolRunner, PatrolStore, geometry
+from .patrol_settings import PatrolSettingsStore, SettingsError
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Scheduler
@@ -90,11 +93,14 @@ class Cockpit:
         self.events = Events()
         self.records_rev = 0
         self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
+        self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
+        self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo)
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
                                    baselines=self.baselines, walls=lambda: self.walls, emit=self.events.add,
-                                   people=self.people)
+                                   people=self.people, hooks=self.alerts,
+                                   go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                                    self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
         self.places_version: str | None = None
@@ -335,7 +341,27 @@ class Cockpit:
         self.patrol_store.annotate(run_id, a)
         self.records_rev += 1
         self.events.add(event="annotated", at=a.at, run=run_id, route=run.route, annotation=a)
+        if a.verdict == "abnormal":
+            self._react(run, a)
         return a
+
+    def _react(self, run: P.PatrolRun, a: P.PatrolAnnotation) -> None:
+        """An abnormal verdict naming an event: alert as that event says, and take a closer look if it asks."""
+        live = self.patrol.live is not None and self.patrol.run is not None and self.patrol.run.id == run.id
+        findings = run.findings or self.patrol.live_findings(run.id)
+        view = run.model_copy(update={"findings": findings})
+        ev = self.alerts.verdict(view, a.target, a.event, a.note, live)
+        if ev is None or not (live and ev.live and ev.reaction == "look_closer"):
+            return
+        x, y = a.x, a.y
+        f = next((f for f in findings if f.id == a.target), None)
+        if (x is None or y is None) and f is not None:
+            x, y = f.x, f.y
+        self.patrol.look(ev.id, a.target, x, y)
+
+    def _stored_photo(self, run_id: str, name: str) -> bytes | None:
+        path = self.patrol_store.photo(run_id, name)
+        return path.read_bytes() if path is not None else None
 
     def _light(self, which: str, intensity: int) -> int:
         """Set a light; returns what it was (0 when this server never set it)."""
@@ -674,6 +700,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if ck.agents.authorized(request.client.host if request.client else None, None):
             return None
         return JSONResponse({"detail": "only agent hosts ([agent] allow_networks in the config)"}, status_code=403)
+
+    @app.get("/api/patrol/settings")
+    async def patrol_settings() -> P.PatrolSettings:
+        return await asyncio.to_thread(ck.patrol_settings.get)
+
+    @app.put("/api/patrol/settings")
+    async def put_patrol_settings(body: P.PatrolSettingsUpdate):
+        try:
+            return await asyncio.to_thread(ck.patrol_settings.update, body)
+        except SettingsError as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
+
+    @app.post("/api/patrol/settings/discord/test")
+    async def test_discord():
+        ok, detail = await asyncio.to_thread(ck.alerts.test)
+        return {"ok": ok, "detail": detail}
 
     @app.post("/api/patrol/runs/{run_id}/annotations")
     async def annotate(run_id: str, body: P.AnnotationRequest, request: Request):

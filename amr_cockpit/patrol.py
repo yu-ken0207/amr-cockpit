@@ -15,6 +15,9 @@ photos/, annotations.json). Trail photos are kept TRAIL_KEEP_DAYS, everything el
 Agents can watch a run through `emit` (started, arrived, photo, finding, ended) and fetch the unmasked frame of a
 stop or finding photo from memory while the run is live and for RAW_KEEP_S after it; unmasked frames are never
 written. Their verdicts are kept in annotations.json beside the run, so the run record itself is never rewritten.
+
+A verdict or finding that matches a live event set to "take a closer look" (docs/patrol-v2.md) makes the run stop,
+turn to the spot (and drive up to it when it can), photograph it with every camera and then carry on.
 """
 from __future__ import annotations
 
@@ -37,8 +40,9 @@ from .corridor import BaselineStore, Corridor
 from .onway import OnTheWay
 from pydantic import TypeAdapter
 
-from .protocol import (Note, PatrolAnnotation, PatrolEventStop, PatrolFinding, PatrolLive, PatrolRoute, PatrolRun,
-                       PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial, Zone)
+from .protocol import (Note, PatrolAnnotation, PatrolEventStop, PatrolEventType, PatrolFinding, PatrolLive, PatrolLook,
+                       PatrolRoute, PatrolRun, PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial,
+                       Zone)
 from .route_runner import RouteRunner
 
 POLL_S = 0.2
@@ -51,6 +55,26 @@ RUN_KEEP_DAYS = 365
 ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
+LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
+LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
+LOOK_SHOTS = 3  # photos per camera, a second apart
+LOOK_MAX_PER_RUN = 3
+
+
+class PatrolHooks:
+    """What the cockpit hears from a run (its alerts); nothing by default."""
+
+    def events(self) -> list[PatrolEventType]:
+        return []
+
+    def finding(self, run: PatrolRun, f: PatrolFinding, live_run: bool) -> None:
+        pass
+
+    def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
+        pass
+
+    def ended(self, run: PatrolRun) -> None:
+        pass
 
 
 def _log(msg: str) -> None:
@@ -221,8 +245,15 @@ class PatrolRunner:
                  fingerprint: Callable[[PatrolRoute], str], set_light: Callable[[str, int], int] | None = None,
                  lights: tuple[str, ...] = (), battery_floor: int = 15, baselines: BaselineStore | None = None,
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None,
-                 people: Callable[[bytes], list] | None = None):
+                 people: Callable[[bytes], list] | None = None,
+                 go_look: Callable[[float, float, float], CommandResult] | None = None,
+                 hooks: PatrolHooks | None = None):
         self.robot, self.store, self.route = robot, store, route
+        self.go_look = go_look  # drive to a point and face a heading, for closer looks
+        self.hooks = hooks or PatrolHooks()
+        self.wanted: list[tuple[str, str, float | None, float | None]] = []  # looks asked for: event, target, x, y
+        self.looked: set[tuple[str, str]] = set()
+        self.shot_from: dict[str, tuple[float, float, float]] = {}  # stop id -> where its photos were taken
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
         self.set_light, self.lights, self.battery_floor = set_light, lights, battery_floor
         self.baselines, self.walls, self.emit, self.people = baselines, walls, emit, people
@@ -257,10 +288,11 @@ class PatrolRunner:
                                           for s in route.stops])
             self.flags, self.abort_note, self.last_pose = set(), None, None
             self.raw, self.raw_until = {}, 0.0
+            self.wanted, self.looked, self.shot_from = [], set(), {}
             self.wake.clear()
         self.store.save_run(self.run)
         _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
-        self._event("started", stops=[_event_stop(s) for s in route.stops])
+        self._event("started", stops=[_event_stop(s) for s in route.stops], events=self.hooks.events())
         threading.Thread(target=self._drive, args=(route,), daemon=True, name="patrol").start()
         return CommandResult(ok=True)
 
@@ -282,6 +314,17 @@ class PatrolRunner:
 
     def skip(self) -> None:
         self._flag("skip")
+
+    def look(self, event: str, target: str, x: float | None = None, y: float | None = None) -> bool:
+        """Ask the run for a closer look at a spot (or, without a position, at where a stop's photos were taken).
+        Once per event and spot, at most LOOK_MAX_PER_RUN times a run."""
+        with self.lock:
+            if self.live is None or (event, target) in self.looked or len(self.looked) >= LOOK_MAX_PER_RUN:
+                return False
+            self.looked.add((event, target))
+            self.wanted.append((event, target, x, y))
+        self._flag("look")
+        return True
 
     def end(self) -> None:
         self._flag("end")
@@ -336,7 +379,7 @@ class PatrolRunner:
                     restore[which] = self.set_light(which, LIGHT_ON)
             self._stops(route)
             if not self._has("abort"):
-                self._home(len(route.stops))
+                self._home(len(route.stops), route)
         except Exception:  # noqa: BLE001  a bug must not leave the run marked running
             _log("patrol failed:\n" + traceback.format_exc())
             with self.lock:
@@ -358,6 +401,9 @@ class PatrolRunner:
             if self._has("pause"):
                 self._phase("paused", i)
                 self._wait_paused()
+            if self._take("look") and not (self._has("end") or self._has("abort")):
+                self._looks(route, i)
+                continue  # then on to the same stop
             if self._take("skip"):
                 self._skip(i, Note(code="patrol_skipped"))
                 i += 1
@@ -380,7 +426,9 @@ class PatrolRunner:
                 i += 1
                 continue
             outcome, why = self._follow(self.route.run_id)
-            if self._has("pause") or self._has("skip") or self._has("end") or self._has("abort"):
+            with self.lock:
+                interrupted = bool(self.flags & {"pause", "skip", "end", "abort", "look"})
+            if interrupted:
                 continue  # handled at the top
             if outcome == "cancelled":  # someone else cancelled the robot's command: treat it as taking over
                 self.pause("patrol_driver")
@@ -397,13 +445,16 @@ class PatrolRunner:
             self._reach(i, self._photos(i, stop.cameras, "stop", stop))
             i += 1
 
-    def _home(self, index: int) -> None:
+    def _home(self, index: int, route: PatrolRoute) -> None:
         while True:
             if self._has("pause"):
                 self._phase("paused", index)
                 self._wait_paused()
             if self._has("abort"):
                 return
+            if self._take("look") and not self._has("end"):
+                self._looks(route, index)
+                continue
             self._phase("going_home", index)
             result = self.go_home()
             if not result.ok:
@@ -411,12 +462,96 @@ class PatrolRunner:
                 return
             self.way.leg(self.run.stops[-1].name if self.run.stops else "", "", self.route.planned)
             outcome, _ = self._follow(self.route.run_id)
-            if self._has("pause"):
+            if self._has("pause") or self._has("look"):
                 continue
             if self._has("abort"):
                 return
             self._note_home(outcome == "arrived")
             return
+
+    def _looks(self, route: PatrolRoute, index: int) -> None:
+        """Take the closer looks asked for: drive up to or turn to each spot, photograph it, record it."""
+        with self.lock:
+            wanted, self.wanted = self.wanted, []
+        for event, target, x, y in wanted:
+            if self._has("end") or self._has("abort"):
+                return
+            self._phase("looking", index)
+            outcome = self._look_at(target, x, y)
+            if self._has("end") or self._has("abort"):
+                return
+            back = "back" in {c.id for c in self.robot.cameras}
+            restore = None
+            if back:
+                self.robot.store.watch("back", +1)
+                if route.options.light and self.set_light is not None and "back" in self.lights:
+                    restore = self.set_light("back", LIGHT_ON)
+            try:
+                photos = self._look_photos(len(self.run.looks) + 1, [c.id for c in self.robot.cameras])
+            finally:
+                if back:
+                    self.robot.store.watch("back", -1)
+                if restore is not None:
+                    self.set_light("back", restore)
+            look = PatrolLook(at=time.time(), event=event, target=target, x=x, y=y, outcome=outcome, photos=photos)
+            with self.lock:
+                self.run = self.run.model_copy(update={"looks": self.run.looks + [look]})
+                run = self.run
+            self.store.save_run(run)
+            _log(f"patrol: closer look for {event} at {target} ({outcome}, {len(photos)} photos)")
+            try:
+                self.hooks.look_done(run, look)
+            except Exception:  # noqa: BLE001  an alert that fails must not stop the run
+                _log("patrol look alert failed:\n" + traceback.format_exc())
+
+    def _look_at(self, target: str, x: float | None, y: float | None) -> str:
+        """Drive up to the spot or turn to it; with no position, go back to where the stop's photos were taken."""
+        _, pose = self.robot.get("pose")
+        if self.go_look is None or pose is None:
+            return "here"
+        if x is None or y is None:
+            where = self.shot_from.get(target)
+            if where is None:
+                return "here"
+            return "approached" if self._go_look(*where) else "here"
+        d, yaw = math.hypot(x - pose[0], y - pose[1]), math.atan2(y - pose[1], x - pose[0])
+        if LOOK_APPROACH_M < d <= LOOK_MAX_M and self._go_look(x - LOOK_APPROACH_M * math.cos(yaw),
+                                                               y - LOOK_APPROACH_M * math.sin(yaw), yaw):
+            return "approached"
+        _, pose = self.robot.get("pose")
+        yaw = math.atan2(y - pose[1], x - pose[0])
+        return "turned" if self._go_look(pose[0], pose[1], yaw) else "here"
+
+    def _go_look(self, x: float, y: float, yaw: float) -> bool:
+        result = self.go_look(x, y, yaw)
+        if not result.ok:
+            return False
+        outcome, _ = self._follow(self.route.run_id)
+        return outcome == "arrived"
+
+    def _look_photos(self, n: int, cameras: list[str]) -> list[str]:
+        names = []
+        for k in range(LOOK_SHOTS):
+            if k:
+                time.sleep(1.0)
+            for cam in cameras:
+                jpg = self._frame(cam)
+                if jpg is None:
+                    continue
+                _, det = self.robot.get("detection")
+                boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
+                name = f"look-{n}-{cam}-{k + 1}.jpg"
+                self._save_photo(name, jpg, boxes, True)
+                names.append(name)
+        return names
+
+    def _frame(self, cam: str) -> bytes | None:
+        deadline = time.time() + FRAME_WAIT_S
+        t, jpg = self.robot.get(cam)
+        while (jpg is None or time.time() - t > FRAME_MAX_AGE_S) and time.time() < deadline:
+            time.sleep(0.1)
+            t, jpg = self.robot.get(cam)
+        return None if jpg is None or time.time() - t > FRAME_MAX_AGE_S else jpg
 
     def _follow(self, run: int) -> tuple[str, Note | None]:
         while True:
@@ -432,7 +567,7 @@ class PatrolRunner:
         end = time.time() + seconds
         while time.time() < end:
             with self.lock:
-                if self.flags & {"pause", "skip", "end", "abort"}:
+                if self.flags & {"pause", "skip", "end", "abort", "look"}:
                     return False
             time.sleep(min(POLL_S, max(0.0, end - time.time())))
         return True
@@ -462,15 +597,14 @@ class PatrolRunner:
         """Save each camera's latest frame, people masked. Names say which stop, why and which camera."""
         names = []
         known = {c.id for c in self.robot.cameras}
+        _, pose = self.robot.get("pose")
+        if pose is not None:
+            self.shot_from[stop.id] = (pose[0], pose[1], pose[2])
         for cam in cameras:
             if cam not in known:
                 continue
-            deadline = time.time() + FRAME_WAIT_S
-            t, jpg = self.robot.get(cam)
-            while (jpg is None or time.time() - t > FRAME_MAX_AGE_S) and time.time() < deadline:
-                time.sleep(0.1)
-                t, jpg = self.robot.get(cam)
-            if jpg is None or time.time() - t > FRAME_MAX_AGE_S:
+            jpg = self._frame(cam)
+            if jpg is None:
                 _log(f"patrol: no fresh {cam} frame at stop {i + 1}")
                 continue
             _, det = self.robot.get("detection")
@@ -514,7 +648,15 @@ class PatrolRunner:
         with self.lock:
             if self.live is not None:
                 self.live = self.live.model_copy(update={"findings": self.live.findings + 1})
+            run = self.run
         self._event("finding", finding=f)
+        self._hook("finding", run.model_copy(update={"findings": list(self.way.findings) if self.way else []}), f, True)
+
+    def _hook(self, name: str, *args) -> None:
+        try:
+            getattr(self.hooks, name)(*args)
+        except Exception:  # noqa: BLE001  an alert that fails must not stop the run
+            _log(f"patrol {name} alert failed:\n" + traceback.format_exc())
 
     def _event(self, event: str, **fields) -> None:
         try:
@@ -591,7 +733,9 @@ class PatrolRunner:
         for f in findings:
             if f.kind == "obstacle":  # the others were sent as they happened
                 self._event("finding", finding=f)
+                self._hook("finding", run, f, False)
         self._event("ended", outcome=outcome)
+        self._hook("ended", run)
         _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
              f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
 

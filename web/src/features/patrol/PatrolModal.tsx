@@ -5,13 +5,14 @@ import type { PaintStop } from "../map/paint";
 import { usePatrol } from "./patrolState";
 import { RecordsPage } from "./RecordsPage";
 import { RoutesPage } from "./RoutesPage";
+import { SettingsPage } from "./SettingsPage";
 import styles from "./patrol.module.css";
 
-/** Patrol: routes (stops, options, schedule) and the records of past runs. */
+/** Patrol: routes (stops, options, schedule), the records of past runs, and what patrols watch for. */
 export function PatrolModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const pd = usePatrol();
-  const [tab, setTab] = useState<"routes" | "records">("routes");
+  const [tab, setTab] = useState<"routes" | "records" | "settings">("routes");
   const { reload } = pd;
 
   useEffect(reload, [reload]);
@@ -35,11 +36,13 @@ export function PatrolModal({ onClose }: { onClose: () => void }) {
               onClick={() => setTab("records")}>
               {t("patrol.tab.records")}{pd.unseen && tab !== "records" && <span className={styles.dot} />}
             </button>
+            <button role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? styles.on : ""}
+              onClick={() => setTab("settings")}>{t("patrol.tab.settings")}</button>
           </div>
           <div className={styles.spacer} />
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
-        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : <RecordsPage />}
+        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage /> : <SettingsPage />}
       </div>
     </div>
   );

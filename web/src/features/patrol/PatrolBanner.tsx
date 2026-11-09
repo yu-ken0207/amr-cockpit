@@ -22,6 +22,7 @@ export function PatrolBanner() {
   const paused = p.phase === "paused";
   const line = paused ? t("patrol.banner.paused", { why: note(p.paused) })
     : p.phase === "going_home" ? t("patrol.banner.home")
+      : p.phase === "looking" ? t("patrol.banner.looking")
       : p.phase === "at_stop" ? t("patrol.banner.atStop", { n: p.index + 1, name: cur?.name ?? "" })
         : t("patrol.banner.toStop", { n: p.index + 1, name: cur?.name ?? "" });
   const moving = !paused && (p.phase === "driving" || p.phase === "going_home");

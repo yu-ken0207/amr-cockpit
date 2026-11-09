@@ -26,6 +26,7 @@ DEFAULT_EVENTS = [
     PatrolEventType(id="after_hours", look_for="somebody there after hours", severity="low", builtin=True),
 ]
 BUILTIN = {e.id: e for e in DEFAULT_EVENTS}
+END_ONLY = {"gone"}  # found from the whole run's lidar: reported when the run ends (compare.LiveShape says why)
 WEBHOOK = re.compile(r"^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$")
 
 
@@ -52,7 +53,8 @@ class PatrolSettingsStore:
         out = []
         for d in DEFAULT_EVENTS:
             mine = saved.pop(d.id, {})
-            chosen = {k: mine[k] for k in ("live", "severity", "reaction", "discord") if k in mine}
+            chosen = {k: mine[k] for k in ("live", "severity", "reaction", "discord") if k in mine
+                      and not (k == "live" and d.id in END_ONLY)}
             out.append(d.model_copy(update=chosen))
         for e in saved.values():
             try:
@@ -90,8 +92,8 @@ class PatrolSettingsStore:
         events = []
         for e in u.events:
             if e.id in BUILTIN:  # the user sets how it reacts, not what it is
-                events.append({"id": e.id, "live": e.live, "severity": e.severity, "reaction": e.reaction,
-                               "discord": e.discord})
+                events.append({"id": e.id, "live": e.live and e.id not in END_ONLY, "severity": e.severity,
+                               "reaction": e.reaction, "discord": e.discord})
             elif not e.name.strip() or not e.look_for.strip():
                 raise SettingsError("a new event needs a name and what to look for")
             else:

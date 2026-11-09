@@ -18,11 +18,11 @@ A settings page lists the events the patrol watches for. Each event has:
 | Someone lying on the floor | yes | high | stop and take a closer look |
 | Smoke or flames | yes | high | stop and take a closer look |
 | Something new in the way | no | medium | notify |
-| Something gone | no | low | notify |
+| Something gone | no (reported when the run ends) | low | notify |
 | Door left open | no | medium | notify |
 | Somebody there after hours | no | low | notify |
 
-Any event can be switched to live or back, and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; the Discord webhook URL in a file of its own that only the server's user can read).
+Any event but *something gone* can be switched to live or back (that one is found from the whole run's lidar, see the fast layer), and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; the Discord webhook URL in a file of its own that only the server's user can read).
 
 **Stop and take a closer look**: the patrol pauses, turns toward the spot when its position is known (from the lidar, or given by the agent with its verdict), drives up to about 1.5 m from it when a route there exists, takes three photos with each camera, then drives on. The pause is recorded in the run. Talking to people on site is not part of this: the robot's microphones are not open to the API.
 
@@ -80,7 +80,9 @@ Changes are worked out against the reference, largest first. Each gets this run'
 
 ### Fast layer, while driving (last)
 
-Built for the lidar, behind the setting *compare while driving* (off by default: it can stop the robot on a run nobody watches). When a run starts, the reference runs' lidar is laid over the ground they drove; every two seconds the cells within 4 m of the robot are checked, and a new or gone group that reaches the minimum size goes to agents at once as a `change` event (id `l1`, `l2`...), at most ten a minute and once a place, with the latest photo of it and the reference run's from about the same pose. A verdict naming a live event set to take a closer look stops the robot there; the full layer at the end finds the same change again and keeps its id and verdict. Looks are compared only at the end so far.
+Built for the lidar, behind the setting *compare while driving* (off by default: it can stop the robot on a run nobody watches), for *something new in the way* when that event is live. When a run starts, the reference runs' lidar is laid over the ground they drove; every two seconds the cells within the run's reach (3 m) of the robot are checked, the same cells the full layer compares at the end, and a new group that reaches the minimum size and is not marked normal goes to agents at once as a `change` event (id `l1`, `l2`...), with the latest photo of it and the reference run's from about the same pose. At most ten go out a minute, the ones in the way first, then the largest; the rest go out on the next checks. A verdict naming a live event set to take a closer look stops the robot there; the full layer at the end finds the same change again and keeps its id and verdict.
+
+Something gone is left to the full layer. Seen free from the part of a run driven so far, a cell is often rays passing under furniture or past a dark surface the laser does not come back from, and later scans from elsewhere find it occupied: on a real run (2026-11-09), all 21 gone groups handed out while driving were occupied by the end, while the one gone change the end found, a shelf carried away, was right. Looks are compared only at the end so far.
 
 Each frame and scan is checked against the reference at the spot the robot is passing, with cheap tests only: the lidar against the shape counts, the cockpit's person detector, and the frame against last night's frame from the nearest pose (descriptor distance over a grid of patches). Suspicious spots go to the agent with tonight's and last night's frames; the agent's verdict names the event it matched, and live events get their reaction and their Discord message straight away.
 
@@ -103,7 +105,7 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 3. Comparing runs:
    - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
    - 3b. The look descriptor (optional install) and *changed look*. (Built, on trial. Two simulated runs of the same scene: none. Two real runs seven minutes apart, before masked areas were recorded: six candidates, three of them people who sat down or left and three under the minimum size.) To test with someone there: open a cabinet door or put something on a desk between two runs.
-   - 3c. The fast layer: changes noticed while driving, with live alerts. (Built for the lidar, off by default.) To test with someone there: switch it on, put a box beside the way, and watch the robot stop for it.
+   - 3c. The fast layer: changes noticed while driving, with live alerts. (Built for the lidar, off by default. First real run, 2026-11-09, with a shelf carried onto the first stop: the robot stopped three times to take a closer look, but at small changes, not the shelf. The first ten changes a minute had all been gone groups near the dock, which were wrong, and the shelf came into view while that minute was full and was never handed out. Since then only new groups go out while driving, and those the minute has no room for wait instead of being dropped. The end of that run found the shelf where it was put and where it had been, as its two largest changes.) To test with someone there: switch it on, put a box beside the way, and watch the robot stop for it.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).
 
 ## Open points

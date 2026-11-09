@@ -62,6 +62,16 @@ def test_settings_refuse_what_they_cannot_use(tmp_path):
     assert s.events[-1].id == "c1" and s.events[-1].live and not s.events[-1].builtin
 
 
+def test_something_gone_is_always_reported_when_the_run_ends(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    events = [e.model_copy(update={"live": True}) if e.id in ("gone", "new_object") else e for e in st.events()]
+    s = st.update(PatrolSettingsUpdate(events=events))
+    assert {e.id: e.live for e in s.events}["gone"] is False and {e.id: e.live for e in s.events}["new_object"]
+    raw = (tmp_path / "patrol" / "settings.json").read_text().replace('"live": false', '"live": true')
+    (tmp_path / "patrol" / "settings.json").write_text(raw)  # set by hand, or saved before
+    assert not st.event("gone").live
+
+
 def run_with_a_stop(**over):
     stop = PatrolRunStop(id="s1", name="Printer", x=0, y=0, note="", state="reached", photos=["01-stop-front.jpg"])
     return PatrolRun(**{"id": "r1", "route": "r", "name": "Night round", "trial": False, "trigger": "schedule",

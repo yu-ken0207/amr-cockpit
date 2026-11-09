@@ -76,8 +76,10 @@ export function SettingsPage() {
                   {!e.builtin && <div className={styles.sub}>{e.look_for}</div>}
                   {e.id === "gone" && <div className={styles.sub}>{t("patrol.set.gone")}</div>}
                 </td>
-                <td><button className={`${styles.switch} ${e.live ? styles.on : ""}`} aria-pressed={e.live}
-                  aria-label={t("patrol.set.live")} onClick={() => change(e.id, { live: !e.live })} /></td>
+                <td>{e.id === "gone" ? <span className={styles.sub}>{t("patrol.set.endOnly")}</span> : (
+                  <button className={`${styles.switch} ${e.live ? styles.on : ""}`} aria-pressed={e.live}
+                    aria-label={t("patrol.set.live")} onClick={() => change(e.id, { live: !e.live })} />
+                )}</td>
                 <td><select className="field" value={e.severity}
                   onChange={(ev) => change(e.id, { severity: ev.target.value as PatrolEventType["severity"] })}>
                   {SEVERITIES.map((s) => <option key={s} value={s}>{t(`patrol.ai.sev.${s}`)}</option>)}

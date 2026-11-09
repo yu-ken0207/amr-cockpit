@@ -3,6 +3,7 @@ import io
 import math
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
@@ -10,8 +11,8 @@ from PIL import Image
 from amr_cockpit import compare, coverage, patrol, privacy, recording
 from amr_cockpit.adapters.base import Camera, CommandResult
 from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
-from amr_cockpit.protocol import (CompareSettings, Note, PatrolAnnotation, PatrolFrame, PatrolLookPlan, PatrolLookPoint, PatrolRoute,
-                                  PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone)
+from amr_cockpit.protocol import (CompareSettings, Note, PatrolAnnotation, PatrolEventType, PatrolFrame, PatrolLookPlan,
+                                  PatrolLookPoint, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone)
 
 
 def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
@@ -527,7 +528,19 @@ def test_stop_photos_come_with_that_stops_photo_from_the_last_run_at_this_time(f
     assert len(photos) == 3 and all(e["ref_run"] == first.id and e["ref_photo"] == e["photo"] for e in photos)
 
 
-def test_with_the_fast_layer_on_a_change_goes_to_agents_while_driving_and_keeps_its_id(fake, tmp_path, monkeypatch):
+class LiveHooks(Hooks):
+    """Something new in the way is looked for while driving, or not."""
+
+    def __init__(self, live=True):
+        super().__init__()
+        self.live = live
+
+    def events(self):
+        return [PatrolEventType(id="new_object", live=self.live, reaction="look_closer", builtin=True)]
+
+
+def a_box_appears(fake, tmp_path, monkeypatch, hooks):
+    """A run with the fast layer on, after one without it, and a 25 cm box beside the way that was not there."""
     monkeypatch.setattr(recording, "SCAN_S", 0.0)
     monkeypatch.setattr(compare, "LIVE_EVERY_S", 0.0)
     walls = room_walls()
@@ -535,6 +548,7 @@ def test_with_the_fast_layer_on_a_change_goes_to_agents_while_driving_and_keeps_
                    + [[1.0 + a, 0.5 + b] for a in (0.0, 0.25) for b in np.linspace(0, 0.25, 6)])
     events = []
     r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, events=events)
+    runner.hooks = hooks
     runner.walls = lambda: walls
     world = {"pts": walls}
 
@@ -553,8 +567,53 @@ def test_with_the_fast_layer_on_a_change_goes_to_agents_while_driving_and_keeps_
     r.data["pose"], r.data["scan"] = (0.0, 0.0, 0.0), world["pts"]
     events.clear()
     runner.start(route)
-    run = finish(runner)
+    return finish(runner), events
+
+
+def test_with_the_fast_layer_on_a_change_goes_to_agents_while_driving_and_keeps_its_id(fake, tmp_path, monkeypatch):
+    run, events = a_box_appears(fake, tmp_path, monkeypatch, LiveHooks())
     live = [e for e in events if e["event"] == "change"]
     assert len(live) == 1 and live[0]["change"].id == "l1" and live[0]["change"].live
     assert [e["event"] for e in events].index("change") < [e["event"] for e in events].index("ended")
     assert [(c.id, c.kind, c.live) for c in run.changes] == [("l1", "new", True)]  # the end found it again: one
+
+
+def test_the_fast_layer_waits_for_something_new_in_the_way_to_be_looked_for_while_driving(fake, tmp_path, monkeypatch):
+    run, events = a_box_appears(fake, tmp_path, monkeypatch, LiveHooks(live=False))
+    assert not [e for e in events if e["event"] == "change" and e["change"].live]
+    assert [(c.kind, c.live) for c in run.changes] == [("new", False)]  # the end of the run still finds it
+
+
+def test_changes_the_minute_has_no_room_for_wait_and_the_ones_in_the_way_go_first(fake, tmp_path, monkeypatch):
+    """On a real run (2026-11-09) ten wrong changes near the dock filled the minute, and the shelf that came into
+    view meanwhile was never handed out: what had no room was dropped. Now it waits for room."""
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path)
+    runner.hooks = hooks = LiveHooks()
+    grid = (0, 0, 79, 79)  # 4 m by 4 m; the earlier run saw free floor all over
+    live = compare.LiveShape([compare.Snapshot("r0", np.zeros((80, 80), bool), np.ones((80, 80), bool))], grid,
+                             min_size=0.15, reach=3.0)
+    scans = coverage.Scans(grid)
+    scans.free[:] = coverage.FREE_MIN
+    scans.hits[40:44, 38:42] = coverage.MIN_HITS  # 20 cm on the way ahead (y = 2)
+    scans.hits[20:26, 60:66] = coverage.MIN_HITS  # 30 cm, a metre beside it
+    rec = SimpleNamespace(scans=scans, path=[(0.5, 2.0, 0.0), (1.5, 2.0, 0.0)], mounts={}, frames=[],
+                          lock=threading.Lock())
+    runner.way = SimpleNamespace(recorder=rec, path=[(1.5, 2.0), (3.5, 2.0)])
+    runner.live_cmp = (live, [], "r0")
+    runner.run = PatrolRun(id="run1", route="r1", name="Night round", trial=False, trigger="manual",
+                           started=1000.0, outcome="running")
+    r.data["pose"] = (1.5, 2.0, 0.0)
+    clock = [1000.0]
+    monkeypatch.setattr(patrol, "time", SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr(patrol, "LIVE_PER_MIN", 1)
+    runner._live_check()
+    assert [(c.id, c.in_way) for c in hooks.changes] == [("l1", True)]  # in the way first, though smaller
+    clock[0] += 30
+    runner._live_check()
+    assert len(hooks.changes) == 1  # no room yet this minute
+    clock[0] += 31
+    runner._live_check()
+    assert [(c.id, c.in_way) for c in hooks.changes] == [("l1", True), ("l2", False)]  # it waited, not dropped
+    clock[0] += 61
+    runner._live_check()
+    assert len(hooks.changes) == 2  # each once

@@ -516,7 +516,7 @@ class PatrolRunner:
         self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found, recorder=recorder)
         if recorder is not None:
             try:
-                self.live_cmp = self._live_start(route, self.run)
+                self.live_cmp = self._live_start(route, self.run, recorder.reach)
             except Exception:  # noqa: BLE001  the fast layer is a help, not the run
                 _log("patrol fast layer failed to start:\n" + traceback.format_exc())
         try:
@@ -995,11 +995,17 @@ class PatrolRunner:
                 break
         return refs, moves
 
-    def _live_start(self, route: PatrolRoute, run: PatrolRun):
-        """The fast layer, when it is switched on and there are runs to compare with: the reference lidar over the
-        ground the reference runs drove, and the latest one's frames for photos."""
+    def _live_start(self, route: PatrolRoute, run: PatrolRun, reach: float):
+        """The fast layer, when it is switched on, something new in the way is looked for while driving, and there
+        are runs to compare with: the reference lidar over the ground the reference runs drove (checked within the
+        run's reach of the robot, as the end compares within reach of the path), and the latest one's frames for
+        photos."""
         settings = self.compare_settings()
         if not settings.live:
+            return None
+        if not any(e.id == "new_object" and e.live for e in self.hooks.events()):
+            _log(f"patrol {run.name}: not comparing while driving: something new in the way is not looked for "
+                 "while driving")
             return None
         refs, moves = self._refs(route, run)
         paths = []
@@ -1012,7 +1018,8 @@ class PatrolRunner:
         if not refs or not paths:
             return None
         box = cv.Grid.around(np.vstack(paths), cv.COVER_M + 1.0)
-        live = compare.LiveShape([compare.Snapshot.of(r.id, rows, box) for r, rows in refs], box, settings.min_size)
+        live = compare.LiveShape([compare.Snapshot.of(r.id, rows, box) for r, rows in refs], box, settings.min_size,
+                                 reach, self.store.accepted(route.id)["new"])
         latest = refs[0][0].id
         track = self.store.track(latest)
         frames = list(track.frames) if track else []
@@ -1023,7 +1030,8 @@ class PatrolRunner:
         return live, frames, latest
 
     def _live_check(self) -> None:
-        """Every LIVE_EVERY_S: changes near the robot hand out to agents straight away (at most LIVE_PER_MIN)."""
+        """Every LIVE_EVERY_S: new changes near the robot go to agents straight away, at most LIVE_PER_MIN a minute,
+        the ones in the way first, then the largest; the rest are offered again on the next checks."""
         rec = self.way.recorder if self.way is not None else None
         now = time.time()
         if self.live_cmp is None or rec is None or now - self.live_at < compare.LIVE_EVERY_S:
@@ -1032,19 +1040,26 @@ class PatrolRunner:
         _, pose = self.robot.get("pose")
         if pose is None or rec.scans is None:
             return
+        self.live_times = [t for t in self.live_times if now - t < 60]
+        room = LIVE_PER_MIN - len(self.live_times)
+        if room <= 0:
+            return
         live, ref_frames, ref_run = self.live_cmp
+        found = live.check(rec.scans, pose[0], pose[1])
+        if not found:
+            return
+        ahead = [tuple(p) for p in self.way.path] if self.way.path is not None else []
+        path = np.array([(x, y) for x, y, _ in rec.path] + ahead)
+        offered =[(len(path) > 0 and float(cv.path_distance(c.cells, path).min()) <= BAND, c) for c in found]
+        offered.sort(key=lambda o: (not o[0], -o[1].size))
         fovs = {cam: m.fov for cam, m in rec.mounts.items()}
-        for c in live.check(rec.scans, pose[0], pose[1]):
-            self.live_times = [t for t in self.live_times if now - t < 60]
-            if len(self.live_times) >= LIVE_PER_MIN:
-                break
+        with rec.lock:
+            frames = list(rec.frames)
+        for in_way, c in offered[:room]:
+            live.hand(c)
             self.live_times.append(now)
-            with rec.lock:
-                frames = list(rec.frames)
             mine = compare.best_frame(frames, c.x, c.y, fovs)
             ref = compare.best_frame(ref_frames, c.x, c.y, fovs, near_to=mine) if mine is not None else None
-            path = [(x, y) for x, y, _ in rec.path] + ([tuple(p) for p in self.way.path] if self.way.path is not None else [])
-            in_way = c.kind == "new" and len(path) > 0 and float(cv.path_distance(c.cells, np.array(path)).min()) <= BAND
             ch = PatrolChange(id=f"l{len(self.live_changes) + 1}", kind=c.kind, x=c.x, y=c.y, size=c.size, in_way=in_way,
                               photo=mine.photo if mine else None, ref_run=ref_run if ref else None,
                               ref_photo=ref.photo if ref else None, judged=True, live=True)

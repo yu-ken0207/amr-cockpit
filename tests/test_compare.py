@@ -157,17 +157,50 @@ def test_one_frame_masked_people_and_changes_found_by_shape_are_not_look_changes
                                 {"front": (1280, 720)}, skip=[(2.0, 0.0)]) == []
 
 
-def test_the_fast_layer_hands_a_change_out_once_as_it_grows_past_the_minimum():
-    refs = [snap("r1", WALL)]
-    live = compare.LiveShape(refs, BOX, min_size=0.15)
-    scans = cv.Scans((0, 0, 59, 39))
-    seen = lambda cells: [scans.hits.__setitem__((i, j), cv.MIN_HITS) for i, j in cells]  # noqa: E731
+def live_scans():
+    """The run's lidar so far over the box: the floor seen free, the wall where it was before."""
+    scans = cv.Scans(BOX)
     scans.free[:] = cv.FREE_MIN
-    scans.hits[:, 2] = cv.MIN_HITS  # the wall, as before
-    seen(block(30, 20, 2, 2))  # 10 cm so far: not yet
+    scans.hits[:, 2] = cv.MIN_HITS
+    return scans
+
+
+def seen(scans, cells):
+    for i, j in cells:
+        scans.hits[i, j] = cv.MIN_HITS
+
+
+def test_the_fast_layer_offers_a_change_from_the_minimum_size_until_it_is_handed_out():
+    live = compare.LiveShape([snap("r1", WALL)], BOX, min_size=0.15, reach=3.0)
+    scans = live_scans()
+    seen(scans, block(30, 20, 2, 2))  # 10 cm so far: not yet
     assert live.check(scans, 1.5, 1.0) == []
-    seen(block(30, 20, 4, 4))  # 20 cm
+    seen(scans, block(30, 20, 4, 4))  # 20 cm
     found = live.check(scans, 1.5, 1.0)
     assert len(found) == 1 and found[0].kind == "new"
-    assert live.check(scans, 1.5, 1.0) == []  # once
+    again = live.check(scans, 1.5, 1.0)  # not handed out (no room this minute): offered again
+    assert [(c.x, c.y, c.size) for c in again] == [(c.x, c.y, c.size) for c in found]
+    live.hand(found[0])
+    assert live.check(scans, 1.5, 1.0) == []  # once out, not again
     assert live.check(scans, 40.0, 40.0) == []  # nowhere near the box
+
+
+def test_the_fast_layer_looks_within_the_runs_reach_and_leaves_out_what_is_marked_normal():
+    box = block(50, 30, 4, 4)  # about 2.6 m from (0.1, 1.0)
+    for reach, offered in ((3.0, 1), (2.0, 0)):
+        live = compare.LiveShape([snap("r1", WALL)], BOX, min_size=0.15, reach=reach)
+        scans = live_scans()
+        seen(scans, box)
+        assert len(live.check(scans, 0.1, 1.0)) == offered
+    live = compare.LiveShape([snap("r1", WALL)], BOX, min_size=0.15, reach=3.0, accepted=box)
+    scans = live_scans()
+    seen(scans, box)
+    assert live.check(scans, 2.6, 1.6) == []  # someone said it belongs there
+
+
+def test_the_fast_layer_leaves_something_gone_to_the_end_of_the_run():
+    pillar = block(10, 30, 4, 4)  # there on the earlier run, seen free now
+    live = compare.LiveShape([snap("r1", WALL | pillar)], BOX, min_size=0.15, reach=3.0)
+    scans = live_scans()
+    scans.free[10:14, 30:34] = 10 * cv.FREE_MIN
+    assert live.check(scans, 0.6, 1.6) == []

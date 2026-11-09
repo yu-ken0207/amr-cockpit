@@ -241,8 +241,10 @@ class KachakaAdapter(RobotAdapter):
         return self._start(pb2.Command(speak_command=pb2.SpeakCommand(text=text)))
 
     def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
+        # Without undock_on_destination the robot stops at the place with the shelf still on board (2026-11-09);
+        # the SDK's move_shelf leaves it unset.
         return self._start(pb2.Command(move_shelf_command=pb2.MoveShelfCommand(
-            target_shelf_id=shelf_id, destination_location_id=location_id)))
+            target_shelf_id=shelf_id, destination_location_id=location_id, undock_on_destination=True)))
 
     def return_shelf(self, shelf_id: str) -> CommandResult:
         return self._start(pb2.Command(return_shelf_command=pb2.ReturnShelfCommand(target_shelf_id=shelf_id)))

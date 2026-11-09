@@ -306,6 +306,7 @@ export const enNotes: Record<NoteCode, string> = {
   carrying_shelf: "Carrying a shelf: manual driving is off",
   shelf_other: "Another shelf is on board: set it down or return it first",
   shelf_not_docked: "The robot could not pick up the shelf in front of it",
+  shelf_not_set_down: "The robot did not set the shelf down at the destination",
   scan_stale: "Lidar data is late: not moving",
   obstacle_slow: "Close to an obstacle: slowing down",
   obstacle_stop: "Would hit something: stopped",

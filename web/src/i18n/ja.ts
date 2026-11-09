@@ -303,6 +303,7 @@ export const jaNotes: Record<NoteCode, string> = {
   carrying_shelf: "家具を載せている間は手動運転できません",
   shelf_other: "別の家具を載せています。先に置くか戻してください",
   shelf_not_docked: "目の前の家具を載せられませんでした",
+  shelf_not_set_down: "目的地で家具を置けませんでした",
   scan_stale: "LiDAR のデータが遅れているため動きません",
   obstacle_slow: "障害物に近いため減速しています",
   obstacle_stop: "ぶつかるため止まりました",

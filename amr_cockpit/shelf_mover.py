@@ -3,8 +3,8 @@
 The robot's own shelf commands drive from wherever it is to the shelf and on to the destination by its own
 route, which can cross a zone. So the cockpit splits a move into three steps and plans the long parts itself:
 
-1. approach: a cockpit route to the saved place the shelf stands at (its home, or where it was last set down);
-2. pick up: the robot's own docking at that place, backing under the shelf as its own moves do;
+1. approach: a cockpit route to stand beside the shelf, where the robot stood when it set the shelf down;
+2. pick up: the robot's own docking at the saved place the shelf stands at, backing under it as its own moves do;
 3. carry: a cockpit route planned for the wider footprint, with the robot's own shelf command for the last
    bit, so the shelf is set down where the robot's app expects it (at the place, or at the shelf's home).
 
@@ -26,8 +26,8 @@ from .adapters.base import CommandResult, Place, RobotAdapter, ShelfInfo
 from .protocol import Note
 from .route_runner import Finish, RouteRunner
 
-SHELF_BEHIND_M = 0.4  # a shelf set down at a place stands this far behind it (the robot drives out forwards)
-AT_PLACE_M = 0.25  # how close to that spot a shelf must be to count as standing at the place
+SPACING_M = 0.4  # shelf to robot after the robot set it down and got out from under it
+AT_PLACE_M = 0.25  # how close to its spot a shelf must be to count as standing at the place
 THERE_M = 0.3  # a robot this close to the place needs no drive there (it just set the shelf down, say)
 PICK_UP_START_S = 5.0  # the robot must start docking within this time
 PICK_UP_S = 90.0  # and have the shelf on board within this time
@@ -39,14 +39,19 @@ def _log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
-def standing_at(shelf: ShelfInfo, places: list[Place]) -> Place | None:
-    """The saved place a shelf stands at, if any: the shelf is SHELF_BEHIND_M behind it (seen on 2026-11-09:
-    the office shelf 0.40 m behind its home place, which faces away from it)."""
-    def off(p: Place) -> float:
-        return math.hypot(p.x - SHELF_BEHIND_M * math.cos(p.theta) - shelf.x,
-                          p.y - SHELF_BEHIND_M * math.sin(p.theta) - shelf.y)
-    near = [p for p in places if off(p) < AT_PLACE_M]
-    return min(near, key=off) if near else None
+def standing_at(shelf: ShelfInfo, places: list[Place]) -> tuple[Place, tuple[float, float]] | None:
+    """The saved place a shelf stands at, and where the robot stood after setting it down there. Seen on a
+    Kachaka on 2026-11-09: at its home the shelf stands SPACING_M behind the place, which faces away from it,
+    and the robot drives out forwards onto the place; at any other place the shelf stands on the place and the
+    robot backs out to SPACING_M behind it, still facing the place's way."""
+    best = None
+    for p in places:
+        behind = (p.x - SPACING_M * math.cos(p.theta), p.y - SPACING_M * math.sin(p.theta))
+        for shelf_at, robot_at in ((behind, (p.x, p.y)), ((p.x, p.y), behind)):
+            off = math.hypot(shelf_at[0] - shelf.x, shelf_at[1] - shelf.y)
+            if off < AT_PLACE_M and (best is None or off < best[0]):
+                best = (off, p, robot_at)
+    return None if best is None else (best[1], best[2])
 
 
 class ShelfMover:
@@ -67,9 +72,10 @@ class ShelfMover:
         a = self._alert
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
-    def start(self, shelf: ShelfInfo, to: Place, home: bool, at: Place | None) -> CommandResult:
+    def start(self, shelf: ShelfInfo, to: Place, home: bool,
+              at: tuple[Place, tuple[float, float]] | None) -> CommandResult:
         """Carry `shelf` to `to` (its home when `home`: the robot's own return then sets it down). `at` is the
-        place it stands at (see standing_at); None only when it is already on board."""
+        place it stands at and where to stand beside it (see standing_at); None only when it is on board."""
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
         if aboard and aboard != shelf.id:
@@ -93,15 +99,18 @@ class ShelfMover:
         with self.lock:
             return job == self.job
 
-    def _run(self, job: int, shelf: ShelfInfo, to: Place, finish: Finish, at: Place | None) -> None:
+    def _run(self, job: int, shelf: ShelfInfo, to: Place, finish: Finish,
+             at: tuple[Place, tuple[float, float]] | None) -> None:
         steps = []
         if at is not None:
+            place, (bx, by) = at
             _, pose = self.robot.get("pose")
-            if pose is None or math.hypot(pose[0] - at.x, pose[1] - at.y) > THERE_M:
-                steps.append(lambda: self._drive(job, self.go(at.x, at.y, Finish(kind="place", place=at.id),
-                                                              shelf.name)))
-            steps.append(lambda: self._pick_up(job, shelf, at))
+            if pose is None or math.hypot(pose[0] - bx, pose[1] - by) > THERE_M:
+                beside = Finish(kind="point", yaw=place.theta)
+                steps.append(lambda: self._drive(job, self.go(bx, by, beside, shelf.name, reach=True)))
+            steps.append(lambda: self._pick_up(job, shelf, place))
         steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf))))
+        steps.append(lambda: self._set_down(job))
         why: Note | None = None
         for step in steps:
             ok, why = step()
@@ -127,6 +136,18 @@ class ShelfMover:
                 return True, None
             if outcome != "running":
                 return False, why  # failed says why; cancelled: whoever cancelled it says why
+        return False, None
+
+    def _set_down(self, job: int) -> tuple[bool, Note | None]:
+        """The robot's own command at the end must have left the shelf behind."""
+        t0 = time.time()
+        while self._current(job):
+            _, status = self.robot.get("status")
+            if status and not status["shelf"]:
+                return True, None
+            if time.time() - t0 > SETTLE_S:
+                return False, Note(code="shelf_not_set_down")
+            time.sleep(0.2)
         return False, None
 
     def _pick_up(self, job: int, shelf: ShelfInfo, at: Place) -> tuple[bool, Note | None]:

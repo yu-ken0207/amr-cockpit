@@ -241,6 +241,7 @@ export interface Note {
     | "estop_active"
     | "shelf_other"
     | "shelf_not_docked"
+    | "shelf_not_set_down"
     | "place_missing"
     | "patrol_skipped"
     | "patrol_ended"

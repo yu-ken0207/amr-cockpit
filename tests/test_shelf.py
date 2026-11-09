@@ -11,7 +11,7 @@ from amr_cockpit.adapters.mock import SHELF, MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.protocol import Zone
 from amr_cockpit.server import Cockpit
-from amr_cockpit.shelf_mover import standing_at
+from amr_cockpit.shelf_mover import ShelfMover, standing_at
 
 
 def test_a_shelf_on_board_widens_the_footprint():
@@ -22,13 +22,29 @@ def test_a_shelf_on_board_widens_the_footprint():
 
 
 def test_a_shelf_is_picked_up_at_the_place_it_stands_at():
-    # The office shelf seen on 2026-11-09: 0.40 m behind its home place, which faces away from it.
+    # The office shelf seen on 2026-11-09: 0.40 m behind its home place, which faces away from it, with the robot
+    # out on the place; set down at another place, it stood on the place and the robot backed out 0.4 m.
     shelf = ShelfInfo(id="S01", name="", x=1.694, y=0.151, home="S01_home", size=(0.37, 0.32, 1.5), theta=-3.112)
     home = Place("S01_home", "", 1.298, 0.150, -3.128)
+    test = Place("L02", "", -2.006, -0.771, -3.105)
     dock = Place("home", "", 0.385, 0.252, -0.036)
-    assert standing_at(shelf, [dock, home]) == home
+    assert standing_at(shelf, [dock, home, test]) == (home, (1.298, 0.150))
+    there, beside = standing_at(ShelfInfo(**{**shelf.__dict__, "x": -2.044, "y": -0.756}), [dock, home, test])
+    assert there == test and math.hypot(beside[0] + 1.606, beside[1] + 0.756) < 0.02  # seen: (-1.63, -0.74)
     halfway = ShelfInfo(**{**shelf.__dict__, "x": 0.9})
-    assert standing_at(halfway, [dock, home]) is None
+    assert standing_at(halfway, [dock, home, test]) is None
+
+
+def test_a_shelf_still_on_board_at_the_end_is_reported(fake):
+    # 2026-11-09: the robot's own move ended at the place with the shelf still on board, and nothing said so.
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.data["status"]["shelf"] = "S01"
+    mover = ShelfMover(r, route=None, go=None, carried=None)
+    mover.job = 1
+    ok, why = mover._set_down(1)
+    assert not ok and why.code == "shelf_not_set_down"
+    r.data["status"]["shelf"] = None
+    assert mover._set_down(1) == (True, None)
 
 
 ZONES = [Zone(id="low", x1=3.5, y1=0.0, x2=4.5, y2=2.0),  # across the way from the dock to the shelf
@@ -69,7 +85,7 @@ def test_a_shelf_goes_to_a_place_and_back_home_without_entering_a_zone(tmp_path)
         closest = watch(ck, robot, lambda: ck.shelf_mover.shelf is None and not robot.get("status")[1]["command"])
         assert ck.shelf_mover.alert is None and ck.route.alert is None
         shelf = robot.shelves()[0]
-        assert math.hypot(shelf.x - 3.3, shelf.y - 5.2) < 0.1  # set down 0.4 m behind the desk place
+        assert math.hypot(shelf.x - 3.3, shelf.y - 5.6) < 0.1  # set down on the desk place
         assert robot.get("status")[1]["shelf"] is None
         assert closest > 0, closest
 

@@ -230,9 +230,11 @@ class Cockpit:
             place = next((p for p in self.places if p.id == place_id), None)
         return place
 
-    def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None) -> CommandResult:
+    def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
+           reach: bool | None = None) -> CommandResult:
         """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
-        avoided. Without a map there is nothing to plan on and the robot's own command goes straight there."""
+        avoided. Without a map there is nothing to plan on and the robot's own command goes straight there.
+        `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin)."""
         if self.map is None:
             if finish.kind == "home":
                 return self.robot.return_home()
@@ -244,7 +246,7 @@ class Cockpit:
             return self.robot.move_to_pose(x, y, yaw)
         if self._goal_in_zone(x, y):
             return CommandResult(ok=False, detail="goal_in_zone")
-        route = self.plan(x, y, reach=finish.kind != "point", half_width=half_width)
+        route = self.plan(x, y, reach=finish.kind != "point" if reach is None else reach, half_width=half_width)
         if route is None:
             return CommandResult(ok=False, detail="no_route")
         return self.route.start(route.points, finish, name, half_width)
@@ -266,11 +268,11 @@ class Cockpit:
         at = None if aboard == shelf_id else standing_at(shelf, self.places)
         if aboard != shelf_id and at is None:  # set down halfway: only the robot's own command picks it up there
             return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
-        if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(at.x, at.y)):
+        if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(*at[1])):
             return CommandResult(ok=False, detail="goal_in_zone")
         # both ways planned before anything moves: not a shelf picked up and then no way on with it
         carry_from = None if at is None else (shelf.x, shelf.y)
-        if (at is not None and self.plan(at.x, at.y, reach=True) is None) or \
+        if (at is not None and self.plan(*at[1], reach=True) is None) or \
                 self.plan(to.x, to.y, reach=True, start=carry_from,
                           half_width=safety.half_width(self._carrying(shelf))) is None:
             return CommandResult(ok=False, detail="no_route")

@@ -7,10 +7,10 @@ import time
 import numpy as np
 from PIL import Image
 
-from amr_cockpit import coverage, patrol, privacy, recording
+from amr_cockpit import compare, coverage, patrol, privacy, recording
 from amr_cockpit.adapters.base import Camera, CommandResult
 from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
-from amr_cockpit.protocol import (Note, PatrolAnnotation, PatrolFrame, PatrolLookPlan, PatrolLookPoint, PatrolRoute,
+from amr_cockpit.protocol import (CompareSettings, Note, PatrolAnnotation, PatrolFrame, PatrolLookPlan, PatrolLookPoint, PatrolRoute,
                                   PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone)
 
 
@@ -459,7 +459,7 @@ class Hooks(patrol.PatrolHooks):
     def __init__(self):
         self.changes = []
 
-    def change(self, run, c):
+    def change(self, run, c, live_run=False):
         self.changes.append(c)
 
 
@@ -523,3 +523,36 @@ def test_stop_photos_come_with_that_stops_photo_from_the_last_run_at_this_time(f
     finish(runner)
     photos = [e for e in events if e["event"] == "photo"]
     assert len(photos) == 3 and all(e["ref_run"] == first.id and e["ref_photo"] == e["photo"] for e in photos)
+
+
+def test_with_the_fast_layer_on_a_change_goes_to_agents_while_driving_and_keeps_its_id(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "SCAN_S", 0.0)
+    monkeypatch.setattr(compare, "LIVE_EVERY_S", 0.0)
+    walls = room_walls()
+    box = np.array([[1.0 + a, 0.5 + b] for a in np.linspace(0, 0.25, 6) for b in (0.0, 0.25)]
+                   + [[1.0 + a, 0.5 + b] for a in (0.0, 0.25) for b in np.linspace(0, 0.25, 6)])
+    events = []
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, events=events)
+    runner.walls = lambda: walls
+    world = {"pts": walls}
+
+    def go_stop(stop):
+        r.data["pose"] = (stop.x, stop.y, 0.0)
+        r.data["scan"] = world["pts"] - np.array([stop.x, stop.y])
+        routes.drive(stop.name)
+        return CommandResult(ok=True)
+
+    runner.go_stop = go_stop
+    r.data["scan"] = walls
+    runner.start(route)
+    finish(runner)
+    runner.compare_settings = lambda: CompareSettings(live=True)
+    world["pts"] = np.vstack([walls, box])
+    r.data["pose"], r.data["scan"] = (0.0, 0.0, 0.0), world["pts"]
+    events.clear()
+    runner.start(route)
+    run = finish(runner)
+    live = [e for e in events if e["event"] == "change"]
+    assert len(live) == 1 and live[0]["change"].id == "l1" and live[0]["change"].live
+    assert [e["event"] for e in events].index("change") < [e["event"] for e in events].index("ended")
+    assert [(c.id, c.kind, c.live) for c in run.changes] == [("l1", "new", True)]  # the end found it again: one

@@ -516,6 +516,7 @@ export interface PatrolChange {
   ref_photo: string | null;
   judged: boolean;
   trial: boolean;
+  live: boolean;
   normal: boolean;
 }
 /**
@@ -1137,6 +1138,7 @@ export interface CompareSettings {
   min_size: number;
   judged: number;
   looks: boolean;
+  live: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1161,6 +1163,7 @@ export interface CompareSettings1 {
   min_size: number;
   judged: number;
   looks: boolean;
+  live: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

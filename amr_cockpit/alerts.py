@@ -131,15 +131,16 @@ class Alerts(PatrolHooks):
         if ev is not None:
             self._raise(run, ev, f.id, note, self._between(f.after, f.before), f.photo, live_run)
 
-    def change(self, run: PatrolRun, c: PatrolChange) -> None:
-        """Something new in the way since earlier runs: like a confirmed obstacle. Other changes wait for an agent's
-        verdict, which names their event."""
-        if c.kind != "new" or not c.in_way or c.normal:
+    def change(self, run: PatrolRun, c: PatrolChange, live_run: bool = False) -> None:
+        """Something new in the way since earlier runs: like a confirmed obstacle (at once, when the fast layer
+        saw it while driving and the event is live). Other changes wait for an agent's verdict, which names their
+        event."""
+        if c.kind != "new" or not c.in_way or c.normal or c.trial:
             return
         ev = self.settings.event("new_object")
         if ev is not None:
             t = self._t()
-            self._raise(run, ev, c.id, f"{t['new_here']} ({c.size:.1f} m)", self._where(run, c.id), c.photo, False)
+            self._raise(run, ev, c.id, f"{t['new_here']} ({c.size:.1f} m)", self._where(run, c.id), c.photo, live_run)
 
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
         ev = self.settings.event(look.event)

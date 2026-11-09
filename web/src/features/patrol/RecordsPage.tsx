@@ -329,6 +329,7 @@ export function RecordsPage() {
                           {t(`patrol.change.${c.kind}`)}・{t("patrol.size", { m: c.size.toFixed(1) })}
                           {c.in_way ? `・${t("patrol.change.inWay")}` : ""}
                           {c.trial ? `・${t("patrol.change.trial")}` : ""}
+                          {c.live ? `・${t("patrol.change.live")}` : ""}
                         </div>
                         <div className={styles.sub}>{nearStop(c)}{c.varies ? `・${t("patrol.change.varies")}` : ""}</div>
                         {c.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}

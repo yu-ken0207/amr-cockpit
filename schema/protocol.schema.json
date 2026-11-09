@@ -412,12 +412,18 @@
           "default": false,
           "title": "Looks",
           "type": "boolean"
+        },
+        "live": {
+          "default": false,
+          "title": "Live",
+          "type": "boolean"
         }
       },
       "required": [
         "min_size",
         "judged",
-        "looks"
+        "looks",
+        "live"
       ],
       "title": "CompareSettings",
       "type": "object"
@@ -1438,6 +1444,11 @@
           "title": "Trial",
           "type": "boolean"
         },
+        "live": {
+          "default": false,
+          "title": "Live",
+          "type": "boolean"
+        },
         "normal": {
           "default": false,
           "title": "Normal",
@@ -1457,6 +1468,7 @@
         "ref_photo",
         "judged",
         "trial",
+        "live",
         "normal"
       ],
       "title": "PatrolChange",
@@ -2782,7 +2794,8 @@
           "default": {
             "min_size": 0.15,
             "judged": 10,
-            "looks": false
+            "looks": false,
+            "live": false
           }
         }
       },

@@ -27,12 +27,14 @@ export function SettingsPage() {
   const [minCm, setMinCm] = useState(15);
   const [judged, setJudged] = useState(10);
   const [looks, setLooks] = useState(false);
+  const [liveCmp, setLiveCmp] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   const show = (s: PatrolSettings) => {
     setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
     setSummary(s.discord.summary); setWebhook(null); setDirty(false);
     setMinCm(Math.round(s.compare.min_size * 100)); setJudged(s.compare.judged); setLooks(s.compare.looks);
+    setLiveCmp(s.compare.live);
   };
   useEffect(() => { void api.patrolSettings().then((s) => s && show(s)); }, []);
 
@@ -41,7 +43,7 @@ export function SettingsPage() {
   };
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const save = async () => {
-    const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks };
+    const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp };
     const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, language: lang, webhook, compare });
     if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
   };
@@ -150,7 +152,12 @@ export function SettingsPage() {
           <button className={`${styles.switch} ${looks ? styles.on : ""}`} aria-pressed={looks} aria-label={t("patrol.set.looks")}
             onClick={() => { setLooks(!looks); setDirty(true); }} />
         </div>
-        <p className={styles.hint}>{t("patrol.set.compareHint")} {t("patrol.set.looksHint")}</p>
+        <div className={styles.setRow}>
+          <span className={styles.main}>{t("patrol.set.liveCmp")}</span>
+          <button className={`${styles.switch} ${liveCmp ? styles.on : ""}`} aria-pressed={liveCmp} aria-label={t("patrol.set.liveCmp")}
+            onClick={() => { setLiveCmp(!liveCmp); setDirty(true); }} />
+        </div>
+        <p className={styles.hint}>{t("patrol.set.compareHint")} {t("patrol.set.looksHint")} {t("patrol.set.liveCmpHint")}</p>
         <div className={styles.setRow}>
           <button className="btn" disabled={dirty || !loaded.discord.webhook_set} onClick={test}>{t("patrol.set.test")}</button>
           <span className={styles.main} />

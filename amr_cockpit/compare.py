@@ -291,3 +291,58 @@ def look_changes(now_frames, now_feats: dict, ref_frames, ref_feats: dict, grid:
             same.frames += 1
             same.size = max(same.size, round(size, 2))
     return [c for c in out if c.frames >= LOOK_FRAMES and c.size >= min_size]
+
+
+# ---------- the fast layer (patrol-v2.md, 3c): changes noticed while driving ----------
+
+LIVE_EVERY_S = 2.0
+LIVE_WINDOW_M = 4.0  # cells this close to the robot are checked each time
+LIVE_SAME_M = 0.5  # a change this close to one already handed out is the same one
+
+
+class LiveShape:
+    """While a run drives: cells the lidar now finds occupied where the reference runs saw free floor, and cells
+    it now sees free where they found something; a group that reaches the minimum size is handed out once."""
+
+    def __init__(self, refs: list[Snapshot], box: Box, min_size: float):
+        self.box, self.min_size = box, min_size
+        occ_near = [dilate(r.occ, TOL) for r in refs]
+        self.new_ok = np.sum([r.free & ~o for r, o in zip(refs, occ_near)], axis=0) > np.sum(occ_near, axis=0)
+        ref_occ = np.sum([r.occ for r in refs], axis=0)
+        self.gone_ok = (ref_occ >= 1) & (ref_occ > np.sum([r.free & ~r.occ for r in refs], axis=0))
+        self.handed: list[tuple[str, float, float]] = []
+
+    def check(self, scans: cv.Scans, x: float, y: float) -> list[Change]:
+        """The changes near (x, y) that just grew big enough, from the run's lidar so far."""
+        i0, j0 = self.box[0], self.box[1]
+        h, w = self.new_ok.shape
+        r = round(LIVE_WINDOW_M / cv.CELL)
+        ci, cj = math.floor(x / cv.CELL), math.floor(y / cv.CELL)
+        # the window around the robot, in cells, inside both this box and the scans' own
+        lo_i = max(ci - r, i0, scans.i0)
+        hi_i = min(ci + r, i0 + h - 1, scans.i0 + scans.hits.shape[0] - 1)
+        lo_j = max(cj - r, j0, scans.j0)
+        hi_j = min(cj + r, j0 + w - 1, scans.j0 + scans.hits.shape[1] - 1)
+        if lo_i > hi_i or lo_j > hi_j:
+            return []
+        a0, a1, b0, b1 = lo_i - i0, hi_i - i0 + 1, lo_j - j0, hi_j - j0 + 1
+        si, sj = lo_i - scans.i0, lo_j - scans.j0
+        hits = scans.hits[si:si + a1 - a0, sj:sj + b1 - b0].astype(np.int64)
+        free = scans.free[si:si + a1 - a0, sj:sj + b1 - b0].astype(np.int64)
+        occ = hits >= cv.MIN_HITS
+        seen_free = ~occ & (free >= cv.FREE_MIN) & (free >= 4 * hits)
+        sub = (a0 + i0, b0 + j0, a1 - 1 + i0, b1 - 1 + j0)
+        out = []
+        for kind, mask in (("new", occ & self.new_ok[a0:a1, b0:b1]),
+                           ("gone", seen_free & ~dilate(occ, TOL) & self.gone_ok[a0:a1, b0:b1])):
+            for group in _groups(mask, sub):
+                xs = [(c[0] + 0.5) * cv.CELL for c in group]
+                ys = [(c[1] + 0.5) * cv.CELL for c in group]
+                size = max(max(xs) - min(xs), max(ys) - min(ys)) + cv.CELL
+                cx, cy = float(np.mean(xs)), float(np.mean(ys))
+                if size < self.min_size or any(k == kind and math.hypot(hx - cx, hy - cy) < LIVE_SAME_M
+                                               for k, hx, hy in self.handed):
+                    continue
+                self.handed.append((kind, cx, cy))
+                out.append(Change(kind, group, round(cx, 2), round(cy, 2), round(size, 2), False))
+        return out

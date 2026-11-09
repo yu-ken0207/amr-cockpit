@@ -584,6 +584,7 @@ class CompareSettings(Model):
     min_size: float = Field(0.15, ge=0.05, le=2.0)  # m: smaller changes are left out
     judged: int = Field(10, ge=0, le=50)  # changes a run hands to agents, largest first
     looks: bool = False  # compare photos too (with the look model); off: looks are only listed, on trial
+    live: bool = False  # compare the lidar while driving too, handing changes to agents at once (the fast layer)
 
 
 class PatrolSettings(Model):
@@ -692,6 +693,7 @@ class PatrolChange(Model):
     ref_photo: str | None = None
     judged: bool = False  # handed to agents (the largest few)
     trial: bool = False  # a look change while comparing looks is on trial: listed only, no alert, no agent
+    live: bool = False  # noticed while driving (the fast layer) and handed to agents then
     normal: bool = False  # someone said this is normal: it is not reported again
 
 

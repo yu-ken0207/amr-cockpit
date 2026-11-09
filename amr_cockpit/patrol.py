@@ -67,6 +67,7 @@ LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
 LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
 LOOK_SHOTS = 3  # photos per camera, a second apart
 LOOK_MAX_PER_RUN = 3
+LIVE_PER_MIN = 10  # changes the fast layer hands to agents a minute, at most (an agent takes seconds over each)
 SETTLE_S = 0.6  # at a look point, wait this long after turning so the frames are from after the turn
 
 
@@ -82,7 +83,7 @@ class PatrolHooks:
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
         pass
 
-    def change(self, run: PatrolRun, change: PatrolChange) -> None:
+    def change(self, run: PatrolRun, change: PatrolChange, live_run: bool = False) -> None:
         pass
 
     def ended(self, run: PatrolRun) -> None:
@@ -352,6 +353,11 @@ class PatrolRunner:
         self.robot, self.store, self.route = robot, store, route
         self.map_move = map_move  # maps.Move from an old map to a new one, for records made before a map was redone
         self.look_model = look_model  # look.py, when its weights are installed
+        self.live_cmp = None  # (compare.LiveShape, reference frames, reference run id) while the fast layer is on
+        self.live_changes: list[PatrolChange] = []
+        self.live_cells: dict[str, list] = {}
+        self.live_at = 0.0
+        self.live_times: list[float] = []
         self.zones = zones  # today's keep-out zones, which look points keep away from
         self.compare_settings = compare_settings
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
@@ -400,6 +406,8 @@ class PatrolRunner:
             self.wanted, self.looked, self.shot_from = [], set(), {}
             self.plan = route.look if route.look is not None and route.look.geometry == self.fingerprint(route) else None
             self.legs_done, self.looks_done, self.looks_missed = set(), 0, 0
+            self.live_cmp, self.live_changes, self.live_at, self.live_times = None, [], 0.0, []
+            self.live_cells: dict[str, list] = {}
             self.wake.clear()
         self.store.save_run(self.run)
         self.stop_refs = self._stop_refs(route, now)
@@ -506,6 +514,11 @@ class PatrolRunner:
                             stored=lambda name: (p.read_bytes() if (p := self.store.photo(run_id, name)) else None)) \
             if recording else None
         self.way = OnTheWay(self.robot, self._save_photo, route.options, corridor, on_find=self._found, recorder=recorder)
+        if recorder is not None:
+            try:
+                self.live_cmp = self._live_start(route, self.run)
+            except Exception:  # noqa: BLE001  the fast layer is a help, not the run
+                _log("patrol fast layer failed to start:\n" + traceback.format_exc())
         try:
             if route.options.light and self.set_light is not None:  # the back light only when the back camera works
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
@@ -733,6 +746,7 @@ class PatrolRunner:
             self._odometer()
             if self.way is not None:
                 self.way.observe()
+                self._live_check()
             if outcome != "running":
                 return outcome, why
 
@@ -951,17 +965,18 @@ class PatrolRunner:
                 self._event("finding", finding=f)
                 self._hook("finding", run, f, False)
         for c in changes:
-            if c.judged:
+            if c.judged and not c.live:  # the fast layer's went out as they were seen
                 self._event("change", change=c)
-            self._hook("change", run, c)
+            if not c.live:
+                self._hook("change", run, c, False)
         self._event("ended", outcome=outcome)
         self._hook("ended", run)
         _log(f"patrol {run.name} ({run.id}) {outcome}{f' ({reason.code})' if reason else ''}, "
              f"{sum(s.state == 'reached' for s in run.stops)}/{len(run.stops)} stops, {run.distance:.1f} m")
 
-    def _compare(self, route: PatrolRoute, run: PatrolRun, rec: Recorder) -> tuple[int, list[PatrolChange]]:
-        """This run against the route's earlier runs at the same time of day (compare.py): how many it was compared
-        with, and the changes, largest first, the first few marked for agents to judge."""
+    def _refs(self, route: PatrolRoute, run: PatrolRun) -> tuple[list, dict]:
+        """The route's earlier completed runs at the same time of day with their lidar per cell (moved onto this
+        run's map when it was made again since), latest first; and those moves."""
         refs, moves = [], {}
         for r in self.store.runs(limit=400):
             if r.route != route.id or r.id == run.id or r.outcome != "completed" or r.started >= run.started \
@@ -978,8 +993,80 @@ class PatrolRunner:
             refs.append((r, rows))
             if len(refs) >= compare.REFS:
                 break
+        return refs, moves
+
+    def _live_start(self, route: PatrolRoute, run: PatrolRun):
+        """The fast layer, when it is switched on and there are runs to compare with: the reference lidar over the
+        ground the reference runs drove, and the latest one's frames for photos."""
+        settings = self.compare_settings()
+        if not settings.live:
+            return None
+        refs, moves = self._refs(route, run)
+        paths = []
+        for r, _ in refs:
+            stored = self.store.coverage(r.id)
+            pts = [(x, y) for x, y, _ in (stored[1].get("path", []) if stored else [])]
+            if pts:
+                m = moves.get(r.id)
+                paths.append(m.points(np.array(pts)) if m is not None else np.array(pts))
+        if not refs or not paths:
+            return None
+        box = cv.Grid.around(np.vstack(paths), cv.COVER_M + 1.0)
+        live = compare.LiveShape([compare.Snapshot.of(r.id, rows, box) for r, rows in refs], box, settings.min_size)
+        latest = refs[0][0].id
+        track = self.store.track(latest)
+        frames = list(track.frames) if track else []
+        m = moves.get(latest)
+        if m is not None:
+            frames = [f.model_copy(update=dict(zip(("x", "y"), m.point(f.x, f.y))) | {"yaw": m.yaw(f.yaw)}) for f in frames]
+        _log(f"patrol {run.name}: comparing while driving, with {len(refs)} earlier runs")
+        return live, frames, latest
+
+    def _live_check(self) -> None:
+        """Every LIVE_EVERY_S: changes near the robot hand out to agents straight away (at most LIVE_PER_MIN)."""
+        rec = self.way.recorder if self.way is not None else None
+        now = time.time()
+        if self.live_cmp is None or rec is None or now - self.live_at < compare.LIVE_EVERY_S:
+            return
+        self.live_at = now
+        _, pose = self.robot.get("pose")
+        if pose is None or rec.scans is None:
+            return
+        live, ref_frames, ref_run = self.live_cmp
+        fovs = {cam: m.fov for cam, m in rec.mounts.items()}
+        for c in live.check(rec.scans, pose[0], pose[1]):
+            self.live_times = [t for t in self.live_times if now - t < 60]
+            if len(self.live_times) >= LIVE_PER_MIN:
+                break
+            self.live_times.append(now)
+            with rec.lock:
+                frames = list(rec.frames)
+            mine = compare.best_frame(frames, c.x, c.y, fovs)
+            ref = compare.best_frame(ref_frames, c.x, c.y, fovs, near_to=mine) if mine is not None else None
+            path = [(x, y) for x, y, _ in rec.path] + ([tuple(p) for p in self.way.path] if self.way.path is not None else [])
+            in_way = c.kind == "new" and len(path) > 0 and float(cv.path_distance(c.cells, np.array(path)).min()) <= BAND
+            ch = PatrolChange(id=f"l{len(self.live_changes) + 1}", kind=c.kind, x=c.x, y=c.y, size=c.size, in_way=in_way,
+                              photo=mine.photo if mine else None, ref_run=ref_run if ref else None,
+                              ref_photo=ref.photo if ref else None, judged=True, live=True)
+            with self.lock:
+                self.live_changes.append(ch)
+                run = self.run.model_copy(update={"changes": list(self.live_changes)})
+            self.live_cells[ch.id] = [list(x) for x in c.cells]
+            self._event("change", change=ch)
+            self._hook("change", run, ch, True)
+
+    def live_changes_of(self, run_id: str) -> list[PatrolChange]:
+        with self.lock:
+            live = self.live is not None and self.run is not None and self.run.id == run_id
+            return list(self.live_changes) if live else []
+
+    def _compare(self, route: PatrolRoute, run: PatrolRun, rec: Recorder) -> tuple[int, list[PatrolChange]]:
+        """This run against the route's earlier runs at the same time of day (compare.py): how many it was compared
+        with, and the changes, largest first, the first few marked for agents to judge. Changes the fast layer
+        handed out while driving keep their ids and verdicts."""
+        refs, moves = self._refs(route, run)
         if not refs or len(rec.path) < 2:
-            return 0, []
+            return 0, list(self.live_changes)
         path = np.array([(x, y) for x, y, _ in rec.path])
         box, near = compare.region(np.vstack([path[::3], path[-1:]]), rec.reach)  # every 30 cm is close enough
         now = compare.Snapshot.of(run.id, rec.scan_arrays(), box)
@@ -1009,6 +1096,19 @@ class PatrolRunner:
                                     ref_photo=ref.photo if ref else None, judged=k < settings.judged))
             cells[cid] = [list(x) for x in c.cells]
         out += self._look_changes(route, run, rec, refs, moves, [(c.x, c.y) for c in out], settings, len(out))
+        live = list(self.live_changes)
+        for k, c in enumerate(out):  # seen while driving already: the same change, judged then
+            same = next((l for l in live if l.kind == c.kind and math.hypot(l.x - c.x, l.y - c.y) < compare.LIVE_SAME_M),
+                        None)
+            if same is not None:
+                live.remove(same)
+                cells[same.id] = cells.pop(c.id, self.live_cells.get(same.id, []))
+                out[k] = c.model_copy(update={"id": same.id, "judged": True, "live": True,
+                                               "photo": same.photo or c.photo, "ref_run": same.ref_run or c.ref_run,
+                                               "ref_photo": same.ref_photo or c.ref_photo})
+        for l in live:  # noticed while driving, not there at the end (someone walking by): kept, with its verdict
+            cells[l.id] = self.live_cells.get(l.id, [])
+        out += live
         self.store.save_change_cells(run.id, cells)
         _log(f"patrol {run.name}: compared with {len(snaps)} earlier runs, {sum(c.kind == 'new' for c in out)} new, "
              f"{sum(c.kind == 'gone' for c in out)} gone, {sum(c.kind == 'look' for c in out)} looks")

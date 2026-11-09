@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and of step 3 the shape comparison (3a) and the look comparison (3b, on trial); the fast layer is not yet. It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and step 3: the shape comparison (3a), the look comparison (3b, on trial) and the fast layer (3c, off until tried). It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -80,6 +80,8 @@ Changes are worked out against the reference, largest first. Each gets this run'
 
 ### Fast layer, while driving (last)
 
+Built for the lidar, behind the setting *compare while driving* (off by default: it can stop the robot on a run nobody watches). When a run starts, the reference runs' lidar is laid over the ground they drove; every two seconds the cells within 4 m of the robot are checked, and a new or gone group that reaches the minimum size goes to agents at once as a `change` event (id `l1`, `l2`...), at most ten a minute and once a place, with the latest photo of it and the reference run's from about the same pose. A verdict naming a live event set to take a closer look stops the robot there; the full layer at the end finds the same change again and keeps its id and verdict. Looks are compared only at the end so far.
+
 Each frame and scan is checked against the reference at the spot the robot is passing, with cheap tests only: the lidar against the shape counts, the cockpit's person detector, and the frame against last night's frame from the nearest pose (descriptor distance over a grid of patches). Suspicious spots go to the agent with tonight's and last night's frames; the agent's verdict names the event it matched, and live events get their reaction and their Discord message straight away.
 
 An agent takes about 6 seconds per photo, so only candidates go to it, at most about ten a minute.
@@ -101,7 +103,7 @@ Three views in the patrol tab: **live** (the map filling in as it is covered, al
 3. Comparing runs:
    - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
    - 3b. The look descriptor (optional install) and *changed look*. (Built, on trial. Two simulated runs of the same scene: none. Two real runs seven minutes apart, before masked areas were recorded: six candidates, three of them people who sat down or left and three under the minimum size.) To test with someone there: open a cabinet door or put something on a desk between two runs.
-   - 3c. The fast layer: changes noticed while driving, with live alerts.
+   - 3c. The fast layer: changes noticed while driving, with live alerts. (Built for the lidar, off by default.) To test with someone there: switch it on, put a box beside the way, and watch the robot stop for it.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).
 
 ## Open points

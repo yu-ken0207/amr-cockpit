@@ -503,7 +503,7 @@ class Cockpit:
             return JSONResponse({"detail": "unknown run"}, status_code=404)
         kinds = {s.id: "stop" for s in run.stops}
         kinds |= {f.id: "finding" for f in run.findings + self.patrol.live_findings(run_id)}
-        kinds |= {c.id: "change" for c in run.changes}
+        kinds |= {c.id: "change" for c in run.changes + self.patrol.live_changes_of(run_id)}
         if req.target not in kinds:
             return JSONResponse({"detail": "unknown target"}, status_code=404)
         a = P.PatrolAnnotation(**(req.model_dump() | {"severity": req.severity if req.verdict == "abnormal" else None}),
@@ -519,12 +519,13 @@ class Cockpit:
         """An abnormal verdict naming an event: alert as that event says, and take a closer look if it asks."""
         live = self.patrol.live is not None and self.patrol.run is not None and self.patrol.run.id == run.id
         findings = run.findings or self.patrol.live_findings(run.id)
-        view = run.model_copy(update={"findings": findings})
+        changes = run.changes or self.patrol.live_changes_of(run.id)
+        view = run.model_copy(update={"findings": findings, "changes": changes})
         ev = self.alerts.verdict(view, a.target, a.event, a.note, live)
         if ev is None or not (live and ev.live and ev.reaction == "look_closer"):
             return
         x, y = a.x, a.y
-        f = next((f for f in findings if f.id == a.target), None)
+        f = next((f for f in findings if f.id == a.target), None) or next((c for c in changes if c.id == a.target), None)
         if (x is None or y is None) and f is not None:
             x, y = f.x, f.y
         self.patrol.look(ev.id, a.target, x, y)

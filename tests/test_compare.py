@@ -155,3 +155,19 @@ def test_one_frame_masked_people_and_changes_found_by_shape_are_not_look_changes
     now_frames, now_feats, ref_frames, ref_feats, grid = look_scene()
     assert compare.look_changes(now_frames, now_feats, ref_frames, ref_feats, grid, {"front": FOV},
                                 {"front": (1280, 720)}, skip=[(2.0, 0.0)]) == []
+
+
+def test_the_fast_layer_hands_a_change_out_once_as_it_grows_past_the_minimum():
+    refs = [snap("r1", WALL)]
+    live = compare.LiveShape(refs, BOX, min_size=0.15)
+    scans = cv.Scans((0, 0, 59, 39))
+    seen = lambda cells: [scans.hits.__setitem__((i, j), cv.MIN_HITS) for i, j in cells]  # noqa: E731
+    scans.free[:] = cv.FREE_MIN
+    scans.hits[:, 2] = cv.MIN_HITS  # the wall, as before
+    seen(block(30, 20, 2, 2))  # 10 cm so far: not yet
+    assert live.check(scans, 1.5, 1.0) == []
+    seen(block(30, 20, 4, 4))  # 20 cm
+    found = live.check(scans, 1.5, 1.0)
+    assert len(found) == 1 and found[0].kind == "new"
+    assert live.check(scans, 1.5, 1.0) == []  # once
+    assert live.check(scans, 40.0, 40.0) == []  # nowhere near the box

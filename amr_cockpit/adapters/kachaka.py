@@ -247,8 +247,11 @@ class KachakaAdapter(RobotAdapter):
     def return_shelf(self, shelf_id: str) -> CommandResult:
         return self._start(pb2.Command(return_shelf_command=pb2.ReturnShelfCommand(target_shelf_id=shelf_id)))
 
-    def dock_shelf(self) -> CommandResult:
-        return self._start(pb2.Command(dock_shelf_command=pb2.DockShelfCommand()))
+    def dock_shelf_at(self, location_id: str) -> CommandResult:
+        # Backs under it, as the robot's own shelf moves do. "Pick up the shelf in front" drove in forwards and
+        # never took hold of the office shelf (2026-11-09). Kachaka Pro only, per the API definition.
+        return self._start(pb2.Command(dock_any_shelf_with_registration_command=pb2.DockAnyShelfWithRegistrationCommand(
+            target_location_id=location_id, dock_forward=False)))
 
     def volume(self) -> int:
         return self.stub.GetSpeakerVolume(pb2.GetRequest(), timeout=2).volume
@@ -282,8 +285,6 @@ class KachakaAdapter(RobotAdapter):
                 for l in self.stub.GetLocations(pb2.GetRequest(), timeout=3).locations]
 
     def shelves(self) -> list[ShelfInfo]:
-        # A shelf's heading is that of the robot under it: its home place stands 0.4 m out along it, facing
-        # away, where the robot ends up after setting it down (seen on 2026-11-09).
         return [ShelfInfo(id=s.id, name=s.name, x=s.pose.x, y=s.pose.y, home=s.home_location_id,
                           size=(s.size.width, s.size.depth, s.size.height), theta=s.pose.theta)
                 for s in self.stub.GetShelves(pb2.GetRequest(), timeout=3).shelves]

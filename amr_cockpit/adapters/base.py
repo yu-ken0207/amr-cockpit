@@ -81,7 +81,7 @@ class ShelfInfo:
     y: float
     home: str  # the saved place it returns to
     size: tuple[float, float, float]  # width (across the robot carrying it), depth, height
-    theta: float = 0.0  # the heading of a robot under it: the shelf is picked up and set down from that side
+    theta: float = 0.0
 
 
 @dataclass
@@ -203,8 +203,8 @@ class RobotAdapter(ABC):
         """Carry a shelf to a saved place and set it down there; picks it up first if it is not on board."""
         raise NotSupported
 
-    def dock_shelf(self) -> CommandResult:
-        """Pick up the shelf right in front of the robot."""
+    def dock_shelf_at(self, location_id: str) -> CommandResult:
+        """Go to a saved place and pick up the shelf standing there, backing under it."""
         raise NotSupported
 
     def return_shelf(self, shelf_id: str) -> CommandResult:

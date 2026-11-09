@@ -30,7 +30,7 @@ from .patrol import PatrolRunner, PatrolStore, geometry
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Scheduler
-from .shelf_mover import ShelfMover, approach
+from .shelf_mover import ShelfMover, standing_at
 from .teleop import Teleop
 from .zones import ZoneStore
 
@@ -263,9 +263,12 @@ class Cockpit:
             return CommandResult(ok=False, detail="place_missing")
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
-        if self._goal_in_zone(to.x, to.y) or (aboard != shelf_id and self._goal_in_zone(*approach(shelf)[:2])):
+        at = None if aboard == shelf_id else standing_at(shelf, self.places)
+        if aboard != shelf_id and at is None:  # set down halfway: only the robot's own command picks it up there
+            return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
+        if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(at.x, at.y)):
             return CommandResult(ok=False, detail="goal_in_zone")
-        return self.shelf_mover.start(shelf, to, home=place_id is None)
+        return self.shelf_mover.start(shelf, to, home=place_id is None, at=at)
 
     def go_stop(self, stop: P.PatrolStop) -> CommandResult:
         """A patrol stop: a saved place where the robot keeps it now, or a point with its heading."""

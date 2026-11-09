@@ -5,13 +5,13 @@ import time
 import pytest
 
 from amr_cockpit import safety, zones as zone_ops
-from amr_cockpit.adapters.base import ShelfInfo
+from amr_cockpit.adapters.base import Place, ShelfInfo
 from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.adapters.mock import SHELF, MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.protocol import Zone
 from amr_cockpit.server import Cockpit
-from amr_cockpit.shelf_mover import APPROACH_M, approach
+from amr_cockpit.shelf_mover import standing_at
 
 
 def test_a_shelf_on_board_widens_the_footprint():
@@ -21,13 +21,14 @@ def test_a_shelf_on_board_widens_the_footprint():
     assert safety.carrying(KachakaAdapter.body, width=0.2, depth=0.6).x1 == pytest.approx(0.3435)
 
 
-def test_the_robot_stands_out_along_the_shelfs_heading_facing_it():
-    # The office shelf seen on 2026-11-09: heading -3.112, its home place 0.40 m out along it.
+def test_a_shelf_is_picked_up_at_the_place_it_stands_at():
+    # The office shelf seen on 2026-11-09: 0.40 m behind its home place, which faces away from it.
     shelf = ShelfInfo(id="S01", name="", x=1.694, y=0.151, home="S01_home", size=(0.37, 0.32, 1.5), theta=-3.112)
-    x, y, yaw = approach(shelf)
-    assert math.hypot(x - shelf.x, y - shelf.y) == pytest.approx(APPROACH_M)
-    assert x < shelf.x  # on the side of its home place (1.298, 0.150)
-    assert abs(math.atan2(shelf.y - y, shelf.x - x) - yaw) < 1e-9  # facing the shelf
+    home = Place("S01_home", "", 1.298, 0.150, -3.128)
+    dock = Place("home", "", 0.385, 0.252, -0.036)
+    assert standing_at(shelf, [dock, home]) == home
+    halfway = ShelfInfo(**{**shelf.__dict__, "x": 0.9})
+    assert standing_at(halfway, [dock, home]) is None
 
 
 ZONES = [Zone(id="low", x1=3.5, y1=0.0, x2=4.5, y2=2.0),  # across the way from the dock to the shelf

@@ -206,20 +206,23 @@ class MockAdapter(RobotAdapter):
     def move_to_pose(self, x: float, y: float, yaw: float) -> CommandResult:
         return self._navigate(x, y, yaw, "move_to_pose")
 
-    def dock_shelf(self) -> CommandResult:
-        """Drive under the shelf in front (within 1 m, 35 degrees) and end facing its heading, as if backed in."""
+    def dock_shelf_at(self, location_id: str) -> CommandResult:
+        """Drive to the place, then under the shelf standing behind it, ending with the place's heading."""
+        place = next((p for p in self.locations() if p.id == location_id), None)
         with self.lock:
-            x, y, yaw = self.pose
-            sx, sy, sth = self.shelf
-            dist, bearing = math.hypot(sx - x, sy - y), math.atan2(sy - y, sx - x)
-            if self.aboard or dist > 1.0 or abs(wrap(bearing - yaw)) > math.radians(35):
-                return CommandResult(ok=False, detail="no shelf in front")
-
-            def picked():
-                self.aboard = SHELF.id
-            self.goal = {"path": [(sx, sy)], "yaw": sth, "kind": "dock_shelf", "then": picked}
-            self.manual = False
-        return CommandResult(ok=True)
+            sx, sy, _ = self.shelf
+        if place is None or self.aboard or math.hypot(place.x - SHELF_OUT * math.cos(place.theta) - sx,
+                                                      place.y - SHELF_OUT * math.sin(place.theta) - sy) > 0.25:
+            return CommandResult(ok=False, detail="no shelf at that place")
+        result = self._navigate(place.x, place.y, place.theta, "dock_shelf")
+        if result.ok:
+            def under():
+                def picked():
+                    self.aboard = SHELF.id
+                return {"path": [(sx, sy)], "yaw": place.theta, "kind": "dock_shelf", "then": picked}
+            with self.lock:
+                self.goal["then"] = under
+        return result
 
     def _carry(self, shelf_id: str, place_id: str, kind: str) -> CommandResult:
         """Set the shelf down 0.4 m behind the place and drive out to the place. Only with the shelf on board:

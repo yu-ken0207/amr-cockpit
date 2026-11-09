@@ -22,14 +22,18 @@ export function useZones() {
   }, [rev, mapId]);
 
   const save = useCallback(async (next: Zone[]) => {
+    setZones(next); // shown at once (a zone let go after resizing stays put); the server's copy then replaces it
     const doc = await api.saveZones(next);
     if (doc) setZones(doc.zones);
+    else void api.zones().then((d) => { if (d) setZones(d.zones); });
     return !!doc;
   }, []);
 
   return {
     zones,
     add: (z: Omit<Zone, "id">) => save([...zones, { ...z, id: newId() }]),
+    update: (z: Zone) => save(zones.map((old) => (old.id === z.id ? z : old))),
+    remove: (id: string) => save(zones.filter((z) => z.id !== id)),
     clear: () => save([]),
   };
 }

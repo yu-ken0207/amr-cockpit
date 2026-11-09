@@ -15,6 +15,8 @@ export interface MapCanvasOptions {
   onGrab?: (p: Vec2, view: MapView, canvasPx: Vec2) => boolean;
   onGrabMove?: (p: Vec2) => void;
   onGrabEnd?: (p: Vec2) => void;
+  /** The pointer moving with no button down (to change the cursor over something that can be grabbed). */
+  onHover?: (p: Vec2, view: MapView, canvasPx: Vec2) => void;
 }
 
 /**
@@ -73,6 +75,10 @@ export function useMapCanvas(o: MapCanvasOptions) {
     },
     onPointerMove: (e: PointerEvent<HTMLCanvasElement>) => {
       const gst = gesture.current, v = view.current;
+      if (!gst && v && o.onHover) {
+        const p = worldAt(e), px = canvasPx(e);
+        if (p && px) o.onHover(p, v, px);
+      }
       if (!gst || !v || !cam) return;
       if (gst.grabbed) {
         const p = worldAt(e);

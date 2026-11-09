@@ -49,6 +49,7 @@ button, select, input { font: inherit; color: inherit; }
 .btn.primary { background: var(--accent); }
 .btn.go { background: var(--go); color: #062b12; }
 .btn.on { background: var(--accent); }
+.btn.danger { background: var(--stop); color: #fff; }
 
 .chip {
   display: inline-flex; align-items: center; gap: 8px;

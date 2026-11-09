@@ -1,57 +1,115 @@
-import { useEffect, useState } from "react";
-import type { Zone } from "../../api/protocol";
+import { useEffect, useRef, useState } from "react";
+import type { Vec2, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { liveStops } from "../patrol/PatrolModal";
+import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
 import { useMapCanvas } from "./useMapCanvas";
+import { GRIP_PX, gripAt, gripCursor, normalized, resized, sameZone, zoneAt, type Grip } from "./zoneEdit";
 import styles from "./map.module.css";
 
-/** Full map: scroll to zoom, drag to pan, click to drop a pin, draw keep-out zones. */
+const cm = (v: number) => Math.round(v * 100) / 100;
+
+/** Full map: scroll to zoom, drag to pan, click to drop a pin, draw keep-out zones, click one to resize or delete it. */
 export function MapModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const { state, canAct } = useRobot();
   const { map, locations, shelves } = useStatic();
+  const { routes } = usePatrol();
   const ms = useMapState();
   const summary = useRouteSummary();
   const canNavigate = useFeature("navigation");
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  // a resize under way: the zone as it is now, the grip held, and where on the grip the pointer took it
+  const [edit, setEdit] = useState<{ zone: Zone; grip: Grip; offset: Vec2 } | null>(null);
+  const [hoverCursor, setHoverCursor] = useState<string | null>(null);
+
+  const chosen = ms.zones.find((z) => z.id === selected) ?? null;
+  useEffect(() => { if (selected && !chosen) setSelected(null); }, [selected, chosen]); // deleted elsewhere
+  const zones = edit ? ms.zones.map((z) => (z.id === edit.zone.id ? edit.zone : z)) : ms.zones;
+  const shown = edit ? edit.zone : chosen && normalized(chosen);
+  // A trial run holds for the zones it was driven with: once they change, a route's schedule waits for a new one.
+  const onMap = routes.filter((r) => r.map_id === map?.map_id);
+  const willWait = onMap.filter((r) => r.validated);
+  const waiting = onMap.filter((r) => !r.validated && r.schedule.enabled);
+  const trialNote = willWait.length ? t("map.zone.trialWarn", { names: willWait.map((r) => r.name).join(t("map.zone.sep")) })
+    : waiting.length ? t("map.zone.trialWaiting", { names: waiting.map((r) => r.name).join(t("map.zone.sep")) }) : "";
+
   const mc = useMapCanvas({
     map,
     layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones: ms.zones, draft, trail: ms.trail, route: ms.route, locations, shelves, pin: ms.pin,
-      carrying: state?.status?.shelf,
+      map, image: ms.image, zones, draft, selected: shown, trail: ms.trail, route: ms.route, locations, shelves,
+      pin: ms.pin, carrying: state?.status?.shelf,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, labels: true, dpr,
       font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"), stops: liveStops(state?.patrol),
     } : null,
     onClick: (p) => {
+      const hit = zoneAt(ms.zones, p);
+      if (hit) { setSelected(hit.id); return; } // a pin inside a zone could not be driven to anyway
+      if (selected) { setSelected(null); return; }
       if (!canNavigate) return;
       ms.setPin(p);
       toast(t("toast.pinDropped"));
     },
-    onGrab: (p) => {
-      if (!drawing) return false;
-      setDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+    onGrab: (p, view, px) => {
+      if (drawing) {
+        setDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+        return true;
+      }
+      const hit = chosen && gripAt(chosen, view, px, GRIP_PX * (devicePixelRatio || 1));
+      if (!hit) return false;
+      setEdit({ zone: normalized(chosen), grip: hit.grip, offset: [hit.at[0] - p[0], hit.at[1] - p[1]] });
       return true;
     },
-    onGrabMove: (p) => setDraft((d) => d && { ...d, x2: p[0], y2: p[1] }),
+    onGrabMove: (p) => {
+      setDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
+      setEdit((e) => e && { ...e, zone: resized(e.zone, e.grip, [p[0] + e.offset[0], p[1] + e.offset[1]]) });
+    },
     onGrabEnd: () => {
       if (draft && Math.abs(draft.x2 - draft.x1) > 0.1 && Math.abs(draft.y2 - draft.y1) > 0.1) ms.addZone(draft);
       setDraft(null);
+      if (edit && chosen && !sameZone(edit.zone, chosen)) {
+        const z = edit.zone;
+        ms.updateZone({ id: z.id, x1: cm(z.x1), y1: cm(z.y1), x2: cm(z.x2), y2: cm(z.y2) });
+      }
+      setEdit(null);
+    },
+    onHover: (p, view, px) => {
+      const hit = !drawing && chosen ? gripAt(chosen, view, px, GRIP_PX * (devicePixelRatio || 1)) : null;
+      setHoverCursor(hit ? gripCursor(hit.grip, view.rot) : !drawing && zoneAt(ms.zones, p) ? "pointer" : null);
     },
   });
 
+  const remove = () => {
+    if (!chosen) return;
+    ms.removeZone(chosen.id);
+    setSelected(null);
+  };
+
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e) => {
+    if (e.key === "Escape") {
+      if (selected) setSelected(null);
+      else onClose();
+    } else if (e.key === "Delete" && chosen) {
+      remove();
+    }
+  };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const handle = (e: KeyboardEvent) => onKey.current(e);
+    addEventListener("keydown", handle);
+    return () => removeEventListener("keydown", handle);
+  }, []);
 
   const follow = () => { if (state?.pose) mc.focus([state.pose[0], state.pose[1]], 3); };
+  const cursor = drawing ? "crosshair" : edit ? gripCursor(edit.grip, mc.view.current?.rot ?? 0)
+    : mc.panning ? "grabbing" : hoverCursor ?? "pointer";
 
   return (
     <div className={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -66,13 +124,23 @@ export function MapModal({ onClose }: { onClose: () => void }) {
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>
           )}
-          <button className={`btn ${drawing ? "on" : ""}`} onClick={() => setDrawing(!drawing)}>{t(drawing ? "map.drawing" : "map.drawZone")}</button>
+          <button className={`btn ${drawing ? "on" : ""}`} onClick={() => { setDrawing(!drawing); setSelected(null); }}>
+            {t(drawing ? "map.drawing" : "map.drawZone")}
+          </button>
           <button className="btn" onClick={ms.clearZones}>{t("map.clearZones")}</button>
           <button className="btn" onClick={ms.clearTrail}>{t("map.clearTrail")}</button>
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
         <div className={styles.big}>
-          <canvas ref={mc.canvas} style={{ cursor: drawing ? "crosshair" : mc.panning ? "grabbing" : "pointer" }} {...mc.handlers} />
+          <canvas ref={mc.canvas} style={{ cursor }} {...mc.handlers} />
+          {chosen && (
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.zone.title")}>
+              <span>{t("map.zone.hint")}</span>
+              <button className="btn danger" onClick={remove}>{t("map.zone.delete")}</button>
+              <button className="btn" onClick={() => setSelected(null)}>{t("map.zone.done")}</button>
+            </div>
+          )}
+          {(drawing || chosen) && trialNote && <p className={styles.mapNote} role="note">⚠︎ {trialNote}</p>}
           <div className={styles.zoomBar}>
             <button className={styles.tool} title={t("map.zoomIn")} aria-label={t("map.zoomIn")} onClick={() => mc.zoomBy(1.5)}>+</button>
             <button className={styles.tool} title={t("map.zoomOut")} aria-label={t("map.zoomOut")} onClick={() => mc.zoomBy(1 / 1.5)}>−</button>

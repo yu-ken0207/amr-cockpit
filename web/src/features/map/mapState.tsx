@@ -18,6 +18,8 @@ interface MapState {
   image: HTMLImageElement | null;
   zones: Zone[];
   addZone: (z: Omit<Zone, "id">) => void;
+  updateZone: (z: Zone) => void;
+  removeZone: (id: string) => void;
   clearZones: () => void;
   trail: Vec2[];
   clearTrail: () => void;
@@ -55,7 +57,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { state } = useRobot();
   const { map, locations } = useStatic();
-  const { zones, add, clear } = useZones();
+  const { zones, add, update, remove, clear } = useZones();
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [trail, setTrail] = useState<Vec2[]>([]);
   const [pin, setPin] = useState<Vec2 | null>(null);
@@ -137,6 +139,8 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const value: MapState = {
     image, zones,
     addZone: (z) => { void add(z).then((ok) => toast(t(ok ? "toast.zoneAdded" : "toast.zoneSaveFailed"), !ok)); },
+    updateZone: (z) => { void update(z).then((ok) => toast(t(ok ? "toast.zoneResized" : "toast.zoneSaveFailed"), !ok)); },
+    removeZone: (id) => { void remove(id).then((ok) => toast(t(ok ? "toast.zoneRemoved" : "toast.zoneSaveFailed"), !ok)); },
     clearZones: () => { void clear().then((ok) => toast(t(ok ? "toast.zonesCleared" : "toast.zoneSaveFailed"), !ok)); },
     trail, clearTrail: () => { setTrail([]); toast(t("toast.trailCleared")); },
     pin, setPin: (p) => { setPin(p); if (p) setDest(""); },

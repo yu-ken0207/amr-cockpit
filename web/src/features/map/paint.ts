@@ -1,6 +1,7 @@
 import type { Location, MapInfo, Pose, Shelf, Vec2, Zone } from "../../api/protocol";
 import type { MapView } from "./mapView";
 import type { Route } from "./mapState";
+import { grips, sizeText } from "./zoneEdit";
 
 /** A patrol stop on the map: a numbered disc, optionally with the heading it faces. */
 export interface PaintStop {
@@ -26,6 +27,7 @@ export interface MapLayers {
   image: HTMLImageElement;
   zones: Zone[];
   draft?: Omit<Zone, "id"> | null;
+  selected?: Zone | null; // the zone being edited: drawn with its grips and its size
   trail: Vec2[];
   route: Route | null;
   legs?: PaintLeg[];
@@ -44,6 +46,43 @@ export interface MapLayers {
 function polyline(g: CanvasRenderingContext2D, v: MapView, pts: Vec2[]) {
   g.beginPath();
   pts.forEach(([x, y], i) => { const [a, b] = v.toCanvas(x, y); if (i) g.lineTo(a, b); else g.moveTo(a, b); });
+}
+
+/** A selected zone: a firmer outline, a grip on each corner and edge, and its size above it. */
+function paintSelected(g: CanvasRenderingContext2D, v: MapView, z: Zone, dpr: number, font: string) {
+  polyline(g, v, [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]);
+  g.closePath();
+  g.strokeStyle = "#ff453a";
+  g.lineWidth = 3 * dpr;
+  g.stroke();
+  const s = 10 * dpr;
+  for (const [, [x, y]] of grips(z)) {
+    const [cx, cy] = v.toCanvas(x, y);
+    g.fillStyle = "#fff";
+    g.strokeStyle = "#ff453a";
+    g.lineWidth = 2 * dpr;
+    g.beginPath();
+    g.roundRect(cx - s / 2, cy - s / 2, s, s, 2 * dpr);
+    g.fill();
+    g.stroke();
+  }
+  // the size, centred above the zone's topmost point on screen
+  const corners = grips(z).slice(0, 4).map(([, [x, y]]) => v.toCanvas(x, y));
+  const top = Math.min(...corners.map(([, y]) => y));
+  const mid = corners.reduce((a, [x]) => a + x, 0) / corners.length;
+  const text = sizeText(z);
+  g.font = `600 ${12 * dpr}px ${font}`;
+  const w = g.measureText(text).width + 14 * dpr, h = 20 * dpr, y = Math.max(top - 14 * dpr - h, 4 * dpr);
+  g.fillStyle = "rgba(29,29,31,.86)";
+  g.beginPath();
+  g.roundRect(mid - w / 2, y, w, h, h / 2);
+  g.fill();
+  g.fillStyle = "#fff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, mid, y + h / 2 + 0.5 * dpr);
+  g.textAlign = "start";
+  g.textBaseline = "alphabetic";
 }
 
 export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) {
@@ -65,6 +104,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.fill();
     g.stroke();
   }
+  if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
 
   if (L.trail.length > 1) {
     g.strokeStyle = "rgba(10,132,255,.45)";

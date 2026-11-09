@@ -1019,12 +1019,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         sdp, kind = await ck.webrtc.answer(camera_id, body.sdp, body.type)
         return P.WebRTCAnswer(sdp=sdp, type=kind)
 
-    @app.get("/stream/{camera_id}")
-    async def stream(camera_id: str):
-        cam = next((c for c in robot.cameras if c.id == camera_id), None)
-        if cam is None:
-            return PlainTextResponse("unknown camera", status_code=404)
-
+    def camera_frames(cam):
+        """Each new JPEG of a camera the moment it arrives, as a multipart part. The length lets a page read frame
+        by frame; X-Taken (when the camera took it, on the clock of the state messages' `at`) lets it make up for
+        the robot turning since."""
         async def frames():
             robot.store.watch(cam.id, +1)
             fresh = asyncio.Event()
@@ -1036,8 +1034,6 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     t, jpg = robot.get(cam.id)
                     if jpg is not None and t != last:
                         last = t
-                        # The length lets a page read frame by frame; X-Taken (when the camera took it, on the
-                        # clock of the state messages' `at`) lets it make up for the robot turning since.
                         taken = t - (robot.frame_age(cam.id) or 0.0)
                         yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
                                + b"\r\nX-Taken: " + f"{taken:.3f}".encode() + b"\r\n\r\n" + jpg + b"\r\n")
@@ -1048,9 +1044,26 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             finally:
                 robot.store.unwait(cam.id, fresh)
                 robot.store.watch(cam.id, -1)
+        return frames()
 
-        return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
+    @app.get("/stream/{camera_id}")
+    async def stream(camera_id: str):
+        """MJPEG, for an <img> or a video player."""
+        cam = next((c for c in robot.cameras if c.id == camera_id), None)
+        if cam is None:
+            return PlainTextResponse("unknown camera", status_code=404)
+        return StreamingResponse(camera_frames(cam), media_type="multipart/x-mixed-replace; boundary=frame",
                                  headers={"Cache-Control": "no-store"})
+
+    @app.get("/stream/{camera_id}/frames")
+    async def stream_frames(camera_id: str):
+        """The same parts as plain bytes, for the page to read with fetch: WebKit (every browser on an iPhone)
+        cancels a multipart/x-mixed-replace response that is not loaded as an image."""
+        cam = next((c for c in robot.cameras if c.id == camera_id), None)
+        if cam is None:
+            return PlainTextResponse("unknown camera", status_code=404)
+        return StreamingResponse(camera_frames(cam), media_type="application/octet-stream",
+                                 headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     # ---------- live connection ----------
     @app.websocket("/ws")

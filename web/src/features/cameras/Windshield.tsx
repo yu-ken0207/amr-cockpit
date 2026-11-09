@@ -84,7 +84,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     const stops: (() => void)[] = [];
     for (const id of ids.split(" ")) {
       const keep = (f: Frame) => { got[id]?.bitmap.close(); got[id] = f; };
-      const mjpeg = () => stops.push(openFrames(`/stream/${id}?${streamKey}`, keep));
+      const mjpeg = () => stops.push(openFrames(`/stream/${id}/frames?${streamKey}`, keep));
       if (!webrtc) { mjpeg(); continue; }
       // a video frame does not say when it was taken: when it arrived, less how old frames reach the server
       const takenOf = (arrived: number) => robotTurns.serverTime(arrived) - (link.snapshot.state?.frame_ms[id] ?? 0) / 1000;

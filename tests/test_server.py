@@ -316,6 +316,25 @@ def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_
     assert ck.robot.store.viewers["front"] == 0
 
 
+def test_the_page_reads_frames_as_plain_bytes_which_every_browser_streams(tmp_path):
+    # WebKit (every browser on an iPhone) cancels a multipart/x-mixed-replace fetch: the page gets the same parts
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    jpg = b"\xff\xd8frame\xff\xd9"
+    ck.robot.store.put("front", jpg, taken=time.time())
+    with c.stream("GET", "/stream/front/frames") as r:
+        assert r.headers["content-type"] == "application/octet-stream"
+        chunks, buf = r.iter_bytes(), b""
+        while jpg not in buf:
+            buf += next(chunks)
+        assert f"Content-Length: {len(jpg)}\r\n".encode() in buf and b"X-Taken: " in buf
+    with c.stream("GET", "/stream/front") as r:
+        assert r.headers["content-type"].startswith("multipart/x-mixed-replace")  # for an <img> or a player
+    assert c.get("/stream/nothing/frames").status_code == 404
+    c.cookies.clear()
+    assert c.get("/stream/front/frames").status_code == 401
+
+
 def test_a_patrol_that_finds_the_back_light_on_for_reversing_puts_it_back_off_at_the_end(tmp_path):
     ck, c = make(tmp_path)
     ck.reversing_light.tick(True, 100.0)

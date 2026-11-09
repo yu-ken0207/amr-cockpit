@@ -59,8 +59,10 @@ def _ramp(target: float, current: float, step: float) -> float:
 class Teleop:
     def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: [],
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)),
-                 nav_goal: Callable[[], tuple[float, float] | None] = lambda: None):
+                 nav_goal: Callable[[], tuple[float, float] | None] = lambda: None,
+                 shelf_body: Callable[[str], safety.Body | None] = lambda shelf: None):
         self.robot = robot
+        self.shelf_body = shelf_body  # the footprint with that shelf on board, when known
         self.zones = zones
         self.nav_goal = nav_goal  # where the robot's current command ends, when the cockpit knows
         self.walls = walls  # occupied map cells (map frame), for what the lidar cannot see
@@ -347,17 +349,22 @@ class Teleop:
             poses.append((x, y, th))
         return poses
 
-    def _breaches(self, pose, zones: list[Zone], motion: tuple[float, float] | None) -> set[str]:
+    def _nav_body(self, status) -> safety.Body:
+        """What the robot's own command moves: the body, or the body with the shelf it carries."""
+        shelf = status["shelf"] if status else None
+        return (self.shelf_body(shelf) if shelf else None) or self.body
+
+    def _breaches(self, pose, zones: list[Zone], motion: tuple[float, float] | None, body: safety.Body) -> set[str]:
         """Zones the body is about to enter (or swing deeper than NAV_SWING_M into, when it started next to one)."""
         poses = self._ahead(pose, motion)
         out = set()
         for z in zones:
             if z.id in self.nav_exempt:
                 continue
-            if z.id in self.nav_next_to and zone_ops.clearance(z, pose, self.body) > NAV_NEXT_TO_M:
+            if z.id in self.nav_next_to and zone_ops.clearance(z, pose, body) > NAV_NEXT_TO_M:
                 del self.nav_next_to[z.id]  # clear of it now: strict again
             allowed = min(self.nav_next_to[z.id], 0.0) - NAV_SWING_M if z.id in self.nav_next_to else 0.0
-            if any(zone_ops.clearance(z, p, self.body) <= allowed for p in poses):
+            if any(zone_ops.clearance(z, p, body) <= allowed for p in poses):
                 out.add(z.id)
         return out
 
@@ -365,14 +372,15 @@ class Teleop:
                           motion: tuple[float, float] | None = None) -> None:
         """Cancel the robot's own command before its body reaches a keep-out zone."""
         cmd = status["command"] if status else None
+        body = self._nav_body(status)
         if cmd != self.nav_cmd:
             self.nav_cmd = cmd
             # A zone the robot is really inside may be crossed (to get out); one it is touching may be grazed.
             self.nav_exempt = zone_ops.containing(zones, pose[0], pose[1]) if cmd and pose is not None else set()
-            start = {z.id: zone_ops.clearance(z, pose, self.body) for z in zones} if cmd and pose is not None else {}
+            start = {z.id: zone_ops.clearance(z, pose, body) for z in zones} if cmd and pose is not None else {}
             self.nav_next_to = {k: c for k, c in start.items() if k not in self.nav_exempt and c <= NAV_NEXT_TO_M}
         if cmd and pose is not None and zones:
-            hits = self._breaches(pose, zones, motion)
+            hits = self._breaches(pose, zones, motion, body)
             if hits:
                 self.nav_exempt |= hits
                 try:

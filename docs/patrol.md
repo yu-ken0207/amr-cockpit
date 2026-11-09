@@ -1,6 +1,6 @@
 # Scheduled patrols
 
-The first version's spec, now built apart from shelf moves around keep-out zones (see the last section). The README has the user-facing summary.
+The first version's spec, now built. The README has the user-facing summary.
 
 A patrol is a route of stops the robot visits in order, taking photos at each one and recording what it saw on the way. Patrols run on a schedule or on demand, with nobody at the keyboard. Each run leaves a record you can review afterwards.
 
@@ -98,7 +98,7 @@ Accounts and roles are a later roadmap item.
 
 Robots whose built-in navigation ignores cockpit keep-out zones (the cockpit cannot push zones to them) must not be sent straight across one. Two changes come before patrols:
 
-1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach. Done for going home; shelf moves still follow the robot's own route and are stopped before they reach a zone.
+1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach. Done: a shelf move drives to the shelf, leaves the pick-up to the robot, and carries it along a route planned for the shelf's width (`shelf_mover.py`).
 2. The navigation watchdog cancels **predictively**: it projects the robot about one second ahead at its current speed and cancels before the body reaches a zone, instead of on contact.
 
 ## Agent API

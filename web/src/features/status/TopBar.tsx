@@ -49,7 +49,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     const tp = state.teleop, st = state.status;
     if (tp.retrace.active) return t("mode.retracing");
     if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
-    if (st?.shelf && st.command) return t("mode.movingShelf");
+    if (st?.shelf && (st.command || state.shelf_move)) return t("mode.movingShelf");
+    if (state.shelf_move) return t("mode.fetchingShelf");
     if (st?.command) return t("mode.navigating");
     if (st?.shelf) return t("mode.carrying");
     if (isCharging(st?.power)) return t("mode.charging");

@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from amr_cockpit import retrace, teleop
+from amr_cockpit import retrace, safety, teleop
 from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.protocol import Zone
 
@@ -323,6 +323,19 @@ def test_navigation_cancelled_before_the_body_reaches_a_zone(fake):
     r.data["odom"]["v"] = 0.4
     t._tick()
     assert r.cancelled == 1 and t.state().zone_alert.code == "nav_zone_stop"
+
+
+def test_with_a_shelf_on_board_the_wider_load_counts(fake):
+    # Driving along x past a zone 15 cm to the left: the robot (12 cm half width) clears it, a 37 cm shelf does not.
+    beside = Zone(id="side", x1=0.5, y1=0.15, x2=1.0, y2=1.0)
+    for shelf, cancelled in ((None, 0), ("s1", 1)):
+        r = fake(command="move_to_pose_command", pose=(0.0, 0.0, 0.0))
+        r.data["odom"]["v"] = 0.3
+        r.data["status"]["shelf"] = shelf
+        t = teleop.Teleop(r, zones=lambda: [beside],
+                          shelf_body=lambda sid: safety.carrying(r.body, 0.37, 0.32) if sid == "s1" else None)
+        t._tick()
+        assert r.cancelled == cancelled
 
 
 def test_look_ahead_stops_where_the_command_ends(fake):

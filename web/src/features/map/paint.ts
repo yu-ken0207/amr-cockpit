@@ -32,6 +32,7 @@ export interface MapLayers {
   stops?: PaintStop[];
   locations: Location[];
   shelves: Shelf[];
+  carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
   pin: Vec2 | null;
   pose: Pose | null;
   labels: boolean;
@@ -125,7 +126,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.beginPath(); g.arc(x, y, 4.5 * dpr, 0, Math.PI * 2); g.fill();
     label(l.id === "home" ? L.homeLabel : l.name, x, y);
   }
-  for (const s of L.shelves) {
+  for (const s of L.shelves.filter((s) => s.id !== L.carrying)) {
     const [x, y] = v.toCanvas(s.x, s.y), r = 5 * dpr;
     g.fillStyle = "#8e5cf7";
     g.fillRect(x - r, y - r, 2 * r, 2 * r);

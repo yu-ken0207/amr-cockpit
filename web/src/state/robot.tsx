@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canAct, isOwner, RobotLink, type LinkSnapshot } from "../api/link";
 import type { CameraInfo, Capabilities, Feature, Location, MapInfo, Shelf } from "../api/protocol";
 import { api } from "../api/rest";
@@ -31,6 +31,14 @@ export function RobotProvider({ children }: { children: ReactNode }) {
   const reloadShelves = useCallback(() => {
     void api.shelves().then((s) => setData((d) => ({ ...d, shelves: s ?? [] })));
   }, []);
+
+  // a shelf picked up or set down has moved: where shelves stand now
+  const aboard = snap.state?.status?.shelf ?? null;
+  const wasAboard = useRef(aboard);
+  useEffect(() => {
+    if (wasAboard.current !== aboard && caps?.features.includes("shelves")) reloadShelves();
+    wasAboard.current = aboard;
+  }, [aboard, caps, reloadShelves]);
 
   useEffect(() => {
     if (!caps) return;

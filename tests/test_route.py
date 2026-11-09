@@ -122,6 +122,8 @@ def _recording_robot(fake, goal=(2, 2)):
     r.move_to_pose = lambda x, y, yaw: arrive(("pose", round(x, 2), round(y, 2)), x, y)
     r.move_to_location = lambda place: arrive(("place", place), *goal)
     r.return_home = lambda: arrive(("home",), *goal)
+    r.move_shelf = lambda shelf, place: arrive(("shelf", shelf, place), *goal)
+    r.return_shelf = lambda shelf: arrive(("shelf home", shelf), *goal)
     return r
 
 
@@ -134,6 +136,25 @@ def test_the_last_leg_is_the_robots_own_docking_or_drive_to_a_place(fake):
         assert runner.progress.kind == finish.kind
         _wait(runner)
         assert r.calls == [("pose", 0, 2), last]
+
+
+def test_a_shelf_is_set_down_by_the_robots_own_command_at_the_end(fake):
+    for finish, last in ((Finish(kind="shelf", place="printer", shelf="s1"), ("shelf", "s1", "printer")),
+                         (Finish(kind="shelf", shelf="s1"), ("shelf home", "s1"))):
+        r = _recording_robot(fake)
+        runner = RouteRunner(r, lambda: [ZONE])
+        assert runner.start([(0, 0), (0, 2), (2, 2)], finish, "x", half_width=0.2).ok
+        _wait(runner)
+        assert r.calls == [("pose", 0, 2), last]
+
+
+def test_a_wider_load_keeps_a_corner_a_narrow_robot_could_skip(fake):
+    # From (0, 0.2) to (2, 0.2) past a zone whose edge is 0.3 m off that line: the robot alone has room, a
+    # 37 cm wide shelf does not, so the route keeps the corner that steers it away.
+    zone = Zone(id="z", x1=0.8, y1=0.5, x2=1.2, y2=1.0)
+    points = [(0.0, 0.2), (1.0, 0.0), (2.0, 0.2)]
+    assert legs(points, None, [zone], 0.12 + route_runner.ROOM_M) == [(2.0, 0.2, 0.0)]
+    assert len(legs(points, None, [zone], 0.185 + route_runner.ROOM_M)) == 2
 
 
 def test_tells_the_watchdog_where_each_leg_ends(fake):

@@ -36,7 +36,7 @@ NoteCode = Literal[
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
     "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
-    "no_route", "estop_active",
+    "no_route", "estop_active", "shelf_other", "shelf_not_docked",
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
@@ -151,7 +151,7 @@ class Odom(Model):
 class RouteProgress(Model):
     """A route the cockpit is driving the robot along, one leg at a time."""
     name: str
-    kind: Literal["point", "place", "home"]  # how it ends: at a point, at a saved place, docked
+    kind: Literal["point", "place", "home", "shelf"]  # how it ends: at a point, at a saved place, docked, shelf set down
     leg: int  # 1-based
     legs: int
     goal: Vec2
@@ -230,6 +230,7 @@ class StateMsg(Model):
     route_alert: Note | None
     estop: EStop | None
     patrol: PatrolLive | None
+    shelf_move: str | None  # the shelf the cockpit is moving, from going for it until it is set down
 
 
 CommandKind = Literal[

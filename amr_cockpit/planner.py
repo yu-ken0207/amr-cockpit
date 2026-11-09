@@ -219,12 +219,15 @@ class Planner:
                 grid = self.cache[key] = Grid(self.map, zones, wall_inflate, zone_inflate)
             return grid
 
-    def plan(self, start: Point, goal: Point, zones: list[Zone], reach: bool = False) -> Route | None:
+    def plan(self, start: Point, goal: Point, zones: list[Zone], reach: bool = False,
+             half_width: float | None = None) -> Route | None:
         """Route from start to goal, or None. With `reach` the goal may sit close to walls (the robot's own
-        command does the last bit, e.g. docking); a goal inside a zone is never reached."""
-        zone_inflate = self.half_width + MARGIN + EXTRA_ROOM
+        command does the last bit, e.g. docking); a goal inside a zone is never reached. `half_width` replaces
+        the robot's own, for a wider load such as a shelf."""
+        half = self.half_width if half_width is None else half_width
+        zone_inflate = half + MARGIN + EXTRA_ROOM
         for room in WALL_ROOM:
-            wall_inflate = 0.0 if room is None else self.half_width + room
+            wall_inflate = 0.0 if room is None else half + room
             grid = self._grid(zones, wall_inflate, zone_inflate)
             if grid is None:
                 return None

@@ -901,6 +901,8 @@
             "route_stuck",
             "no_route",
             "estop_active",
+            "shelf_other",
+            "shelf_not_docked",
             "place_missing",
             "patrol_skipped",
             "patrol_ended",
@@ -2296,7 +2298,8 @@
           "enum": [
             "point",
             "place",
-            "home"
+            "home",
+            "shelf"
           ],
           "title": "Kind",
           "type": "string"
@@ -2720,6 +2723,17 @@
               "type": "null"
             }
           ]
+        },
+        "shelf_move": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shelf Move"
         }
       },
       "required": [
@@ -2744,7 +2758,8 @@
         "route",
         "route_alert",
         "estop",
-        "patrol"
+        "patrol",
+        "shelf_move"
       ],
       "title": "StateMsg",
       "type": "object"

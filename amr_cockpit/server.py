@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from . import people, photos, safety
 from . import protocol as P
 from . import zones as zone_ops
-from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter
+from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
@@ -30,6 +30,7 @@ from .patrol import PatrolRunner, PatrolStore, geometry
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Scheduler
+from .shelf_mover import ShelfMover, approach
 from .teleop import Teleop
 from .zones import ZoneStore
 
@@ -74,9 +75,13 @@ class Cockpit:
         self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
         self.map_lock = threading.Lock()
         self.route = RouteRunner(robot, self.current_zones)
+        self.shelves: dict[str, ShelfInfo] = {}  # as last read from the robot
         self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls,
-                             nav_goal=lambda: self.route.leg_target)
-        self.planner = Planner(max(abs(robot.body.y0), abs(robot.body.y1)))
+                             nav_goal=lambda: self.route.leg_target,
+                             shelf_body=lambda sid: self._carrying(self.shelves[sid]) if sid in self.shelves else None)
+        self.planner = Planner(safety.half_width(robot.body))
+        self.shelf_mover = ShelfMover(robot, self.route, self.go,
+                                      carried=lambda shelf: safety.half_width(self._carrying(shelf)))
         self.lights = P.Lights()
         self.places: list = []
         self.patrol_store = PatrolStore(cfg.data_dir)
@@ -95,7 +100,8 @@ class Cockpit:
         self.places_version: str | None = None
         self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
-                                      busy=lambda: self.route.progress is not None or self.patrol.live is not None,
+                                      busy=lambda: self.route.progress is not None or self.patrol.live is not None
+                                      or self.shelf_mover.shelf is not None,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
@@ -126,6 +132,8 @@ class Cockpit:
             self.map, self.walls = m, walls
         self.planner.set_map(m)
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
+        if "shelves" in self.robot.features:  # their sizes, for the footprint while one is on board
+            self.shelves = {s.id: s for s in self.robot.shelves()}
 
     def _watch_map(self) -> None:
         while True:
@@ -194,20 +202,26 @@ class Cockpit:
             autohome=self.autohome.state,
             lights=self.lights,
             route=self.route.progress,
-            route_alert=self.route.alert,
+            route_alert=self.route.alert or self.shelf_mover.alert,
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
             patrol=self.patrol.live,
+            shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
     # ---------- routes ----------
-    def plan(self, x: float, y: float, reach: bool, start: tuple[float, float] | None = None):
-        """Route from `start` (or where the robot is now), around walls and keep-out zones; None if there is none."""
+    def plan(self, x: float, y: float, reach: bool, start: tuple[float, float] | None = None,
+             half_width: float | None = None):
+        """Route from `start` (or where the robot is now), around walls and keep-out zones; None if there is none.
+        `half_width` when something wider than the robot drives (a shelf on board)."""
         if start is None:
             _, pose = self.robot.get("pose")
             if pose is None:
                 return None
             start = (pose[0], pose[1])
-        return self.planner.plan(start, (x, y), self.current_zones(), reach)
+        return self.planner.plan(start, (x, y), self.current_zones(), reach, half_width)
+
+    def _carrying(self, shelf: ShelfInfo) -> safety.Body:
+        return safety.carrying(self.robot.body, shelf.size[0], shelf.size[1])
 
     def _place(self, place_id: str):
         place = next((p for p in self.places if p.id == place_id), None)
@@ -216,7 +230,7 @@ class Cockpit:
             place = next((p for p in self.places if p.id == place_id), None)
         return place
 
-    def go(self, x: float, y: float, finish: Finish, name: str) -> CommandResult:
+    def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None) -> CommandResult:
         """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
         avoided. Without a map there is nothing to plan on and the robot's own command goes straight there."""
         if self.map is None:
@@ -230,10 +244,28 @@ class Cockpit:
             return self.robot.move_to_pose(x, y, yaw)
         if self._goal_in_zone(x, y):
             return CommandResult(ok=False, detail="goal_in_zone")
-        route = self.plan(x, y, reach=finish.kind != "point")
+        route = self.plan(x, y, reach=finish.kind != "point", half_width=half_width)
         if route is None:
             return CommandResult(ok=False, detail="no_route")
-        return self.route.start(route.points, finish, name)
+        return self.route.start(route.points, finish, name, half_width)
+
+    def move_shelf(self, shelf_id: str, place_id: str | None) -> CommandResult:
+        """Carry a shelf to a saved place, or home when `place_id` is None, around keep-out zones (see
+        shelf_mover.py). Without a map the robot's own command does it all."""
+        self.shelves = {s.id: s for s in self.robot.shelves()}  # shelves move: where they are now
+        shelf = self.shelves.get(shelf_id)
+        if shelf is None:
+            return CommandResult(ok=False, detail=f"unknown shelf {shelf_id}")
+        if self.map is None:
+            return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
+        to = self._place(place_id or shelf.home)
+        if to is None:
+            return CommandResult(ok=False, detail="place_missing")
+        _, status = self.robot.get("status")
+        aboard = status["shelf"] if status else None
+        if self._goal_in_zone(to.x, to.y) or (aboard != shelf_id and self._goal_in_zone(*approach(shelf)[:2])):
+            return CommandResult(ok=False, detail="goal_in_zone")
+        return self.shelf_mover.start(shelf, to, home=place_id is None)
 
     def go_stop(self, stop: P.PatrolStop) -> CommandResult:
         """A patrol stop: a saved place where the robot keeps it now, or a point with its heading."""
@@ -328,7 +360,8 @@ class Cockpit:
             return "patrol_running", False
         if t.estop is not None:
             return "estop_active", False
-        if self.route.progress is not None or time.time() - t.drove_at < QUIET_S or t.sent != (0.0, 0.0):
+        if self.route.progress is not None or self.shelf_mover.shelf is not None or time.time() - t.drove_at < QUIET_S \
+                or t.sent != (0.0, 0.0):
             return "someone_driving", False
         if status and status["shelf"]:
             return "carrying_shelf", False
@@ -379,8 +412,9 @@ class Cockpit:
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
                 if self.patrol.live is not None:
                     self.patrol.pause("patrol_driver")  # a drive key takes over: the patrol waits
-                elif self.route.progress:
-                    self.route.cancel()  # a drive key takes over from route following
+                elif self.route.progress or self.shelf_mover.shelf is not None:
+                    self.shelf_mover.cancel()  # a drive key takes over from route following and shelf moves
+                    self.route.cancel()
                     r.cancel()
         elif kind == "speed":
             t.set_speed(me, msg.v, msg.w)
@@ -407,6 +441,7 @@ class Cockpit:
         """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
         _log(f"EMERGENCY STOP by {me}")
         self.patrol.abort("estop_active")
+        self.shelf_mover.cancel()
         self.route.cancel()
         self.teleop.emergency_stop(me)
         try:
@@ -445,6 +480,7 @@ class Cockpit:
                 self.patrol.end()
             return None
         if kind == "patrol_start":
+            self.shelf_mover.cancel()
             self.route.cancel()
             t.hand_over(me)
             result = self.start_patrol(msg.route)
@@ -452,9 +488,15 @@ class Cockpit:
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
         if kind in ("depart", "home", "cancel", "goto", "goto_pose", "move_shelf", "return_shelf"):
+            self.shelf_mover.cancel()
             self.route.cancel()
         if kind in ("home", "goto", "goto_pose", "move_shelf", "return_shelf"):
             t.hand_over(me)
+        if kind in ("move_shelf", "return_shelf"):
+            result = self.move_shelf(msg.shelf, msg.location if kind == "move_shelf" else None)
+            if result.detail in ("goal_in_zone", "place_missing", "shelf_other"):
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if kind in ("home", "goto", "goto_pose"):
             if kind == "home":
                 result = self.go_home()
@@ -474,10 +516,6 @@ class Cockpit:
             result = r.cancel()
         elif kind == "speak":
             result = r.speak(msg.text)
-        elif kind == "move_shelf":
-            result = r.move_shelf(msg.shelf, msg.location)
-        elif kind == "return_shelf":
-            result = r.return_shelf(msg.shelf)
         else:
             return None
         return self._result(kind, result)
@@ -650,6 +688,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.get("/api/shelves")
     async def shelves() -> list[P.Shelf]:
         items = await asyncio.to_thread(robot.shelves)
+        ck.shelves = {s.id: s for s in items}
         return [P.Shelf(id=s.id, name=s.name, x=s.x, y=s.y, home=s.home, size=s.size) for s in items]
 
     @app.get("/api/camera_info/{camera_id}")

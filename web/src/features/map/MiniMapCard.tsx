@@ -69,7 +69,7 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
       const view = makeView(c.width, c.height, ppm.value * dpr, [pose[0], pose[1]], rot.value);
       paintMap(g, view, {
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
-        pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
+        carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
       });
     };
     frame = requestAnimationFrame(tick);

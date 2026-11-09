@@ -31,6 +31,18 @@ class Body:
     y1: float
 
 
+def carrying(body: Body, width: float, depth: float) -> Body:
+    """The footprint with a shelf on board: the shelf (width across the robot, depth along it) sits centred
+    over the body, and whichever sticks out further counts."""
+    cx = (body.x0 + body.x1) / 2
+    return Body(x0=min(body.x0, cx - depth / 2), x1=max(body.x1, cx + depth / 2),
+                y0=min(body.y0, -width / 2), y1=max(body.y1, width / 2))
+
+
+def half_width(body: Body) -> float:
+    return max(abs(body.y0), abs(body.y1))
+
+
 @dataclass(frozen=True)
 class LidarSpec:
     x: float = 0.0  # position along base_link x

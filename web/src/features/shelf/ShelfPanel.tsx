@@ -6,7 +6,8 @@ import { useToast } from "../../ui/Toast";
 import styles from "./shelf.module.css";
 
 /**
- * Move a shelf to a place, or return it home, with the robot's own command.
+ * Move a shelf to a place, or return it home. The server drives to it and carries it around keep-out zones;
+ * picking it up and setting it down are the robot's own.
  * While a shelf is on board the server refuses manual driving: the safety box covers only the robot.
  */
 export function ShelfPanel() {

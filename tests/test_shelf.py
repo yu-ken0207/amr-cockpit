@@ -1,0 +1,103 @@
+"""Moving shelves around keep-out zones: approach, the robot's own pick-up, carry with the wider load."""
+import math
+import time
+
+import pytest
+
+from amr_cockpit import safety, zones as zone_ops
+from amr_cockpit.adapters.base import ShelfInfo
+from amr_cockpit.adapters.kachaka import KachakaAdapter
+from amr_cockpit.adapters.mock import SHELF, MockAdapter
+from amr_cockpit.config import Config
+from amr_cockpit.protocol import Zone
+from amr_cockpit.server import Cockpit
+from amr_cockpit.shelf_mover import APPROACH_M, approach
+
+
+def test_a_shelf_on_board_widens_the_footprint():
+    body = safety.carrying(KachakaAdapter.body, width=0.37, depth=0.32)
+    assert (body.y0, body.y1) == (-0.185, 0.185)
+    assert (body.x0, body.x1) == (KachakaAdapter.body.x0, KachakaAdapter.body.x1)  # shorter than the robot
+    assert safety.carrying(KachakaAdapter.body, width=0.2, depth=0.6).x1 == pytest.approx(0.3435)
+
+
+def test_the_robot_stands_out_along_the_shelfs_heading_facing_it():
+    # The office shelf seen on 2026-11-09: heading -3.112, its home place 0.40 m out along it.
+    shelf = ShelfInfo(id="S01", name="", x=1.694, y=0.151, home="S01_home", size=(0.37, 0.32, 1.5), theta=-3.112)
+    x, y, yaw = approach(shelf)
+    assert math.hypot(x - shelf.x, y - shelf.y) == pytest.approx(APPROACH_M)
+    assert x < shelf.x  # on the side of its home place (1.298, 0.150)
+    assert abs(math.atan2(shelf.y - y, shelf.x - x) - yaw) < 1e-9  # facing the shelf
+
+
+ZONES = [Zone(id="low", x1=3.5, y1=0.0, x2=4.5, y2=2.0),  # across the way from the dock to the shelf
+         Zone(id="mid", x1=2.5, y1=3.6, x2=4.5, y2=4.4)]  # across the way from the shelf to the desks
+
+
+def cockpit(tmp_path):
+    robot = MockAdapter()
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
+    ck.start()
+    deadline = time.time() + 5
+    while ck.map is None and time.time() < deadline:
+        time.sleep(0.1)
+    ck.zone_store.save("mock-office", ZONES)
+    return ck, robot
+
+
+def watch(ck, robot, until, timeout=150):
+    """Poll until `until()` holds; returns the closest the body (with the shelf when on board) came to a zone."""
+    closest, deadline = math.inf, time.time() + timeout
+    while time.time() < deadline:
+        _, pose = robot.get("pose")
+        _, status = robot.get("status")
+        body = ck._carrying(SHELF) if status["shelf"] else robot.body
+        closest = min([closest] + [zone_ops.clearance(z, pose, body) for z in ZONES])
+        if until():
+            return closest
+        time.sleep(0.05)
+    raise AssertionError("timed out")
+
+
+def test_a_shelf_goes_to_a_place_and_back_home_without_entering_a_zone(tmp_path):
+    ck, robot = cockpit(tmp_path)
+    try:
+        robot.depart_dock()
+        time.sleep(2)
+        assert ck.move_shelf("cart", "desk").ok
+        closest = watch(ck, robot, lambda: ck.shelf_mover.shelf is None and not robot.get("status")[1]["command"])
+        assert ck.shelf_mover.alert is None and ck.route.alert is None
+        shelf = robot.shelves()[0]
+        assert math.hypot(shelf.x - 3.3, shelf.y - 5.2) < 0.1  # set down 0.4 m behind the desk place
+        assert robot.get("status")[1]["shelf"] is None
+        assert closest > 0, closest
+
+        assert ck.move_shelf("cart", None).ok  # back home: picked up again, returned by the robot's own command
+        closest = watch(ck, robot, lambda: ck.shelf_mover.shelf is None and not robot.get("status")[1]["command"])
+        shelf = robot.shelves()[0]
+        assert ck.shelf_mover.alert is None and math.hypot(shelf.x - SHELF.x, shelf.y - SHELF.y) < 0.1
+        assert closest > 0, closest
+    finally:
+        ck.shelf_mover.cancel()
+        ck.route.cancel()
+        robot.cancel()
+
+
+def test_refused_up_front_and_stopped_by_whoever_takes_over(tmp_path):
+    ck, robot = cockpit(tmp_path)
+    try:
+        ck.zone_store.save("mock-office", ZONES + [Zone(id="desk", x1=3.0, y1=5.3, x2=3.6, y2=5.9)])
+        assert ck.move_shelf("cart", "desk").detail == "goal_in_zone"
+        assert ck.move_shelf("cart", "nowhere").detail == "place_missing"
+        robot.depart_dock()
+        time.sleep(2)
+        assert ck.move_shelf("cart", "printer").ok
+        time.sleep(1.5)
+        assert ck.route.progress is not None and ck.route.progress.name == "Cart"
+        ck.emergency_stop("me")
+        time.sleep(0.5)
+        assert ck.shelf_mover.shelf is None and ck.route.progress is None and robot.goal is None
+        assert ck.shelf_mover.alert is None  # a stop somebody pressed is not a failure
+    finally:
+        ck.teleop.release_estop()
+        robot.cancel()

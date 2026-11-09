@@ -31,10 +31,12 @@ ALERT_SEC = 8.0
 
 @dataclass(frozen=True)
 class Finish:
-    """How the last leg ends: stopping at a point, the robot's own drive to a saved place, or docking."""
-    kind: Literal["point", "place", "home"]
+    """How the last leg ends: stopping at a point, the robot's own drive to a saved place, docking, or the
+    robot's own command setting down the shelf it carries (at a saved place, or at the shelf's home)."""
+    kind: Literal["point", "place", "home", "shelf"]
     yaw: float | None = None  # point only; None faces the way it came
-    place: str | None = None  # place only
+    place: str | None = None  # place; shelf: where it goes, None for the shelf's home
+    shelf: str | None = None  # shelf only
 
 
 def _log(msg: str) -> None:
@@ -112,12 +114,15 @@ class RouteRunner:
         a = self._alert
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
-    def start(self, points: list[tuple[float, float]], finish: Finish, name: str) -> CommandResult:
+    def start(self, points: list[tuple[float, float]], finish: Finish, name: str,
+              half_width: float | None = None) -> CommandResult:
+        """`half_width`: of what drives, when wider than the robot (a shelf on board)."""
         self._alert = None
         self.planned = [tuple(p) for p in points]
         zones: list[Zone] = self.zones()
         body = self.robot.body
-        steps = legs(points, finish.yaw, zones, max(abs(body.y0), abs(body.y1)) + ROOM_M)
+        half = max(abs(body.y0), abs(body.y1)) if half_width is None else half_width
+        steps = legs(points, finish.yaw, zones, half + ROOM_M)
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
             return CommandResult(ok=False, detail="goal_in_zone")
         with self.lock:
@@ -172,13 +177,17 @@ class RouteRunner:
                 result = self.robot.return_home()
             elif last and finish.kind == "place":
                 result = self.robot.move_to_location(finish.place)
+            elif last and finish.kind == "shelf" and finish.place:
+                result = self.robot.move_shelf(finish.shelf, finish.place)
+            elif last and finish.kind == "shelf":
+                result = self.robot.return_shelf(finish.shelf)
             else:
                 result = self.robot.move_to_pose(x, y, yaw)
             if not result.ok:
                 _log(f"route leg {i + 1}/{len(steps)} refused: code={result.code} {result.detail}")
                 failed = self._stopped(run, i + 1, len(steps))
                 break
-            own_finish = last and finish.kind in ("home", "place")
+            own_finish = last and finish.kind in ("home", "place", "shelf")
             done, why = self._wait_leg(run, (x, y), None if last else ARRIVE_M, FINAL_APPROACH_M if own_finish else 0.0)
             if why is not None:
                 _log(f"route given up on leg {i + 1}/{len(steps)}: {why.code} {why.params}")

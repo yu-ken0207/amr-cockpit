@@ -156,6 +156,7 @@ export interface StateMsg {
   route_alert: Note | null;
   estop: EStop | null;
   patrol: PatrolLive | null;
+  shelf_move: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -238,6 +239,8 @@ export interface Note {
     | "route_stuck"
     | "no_route"
     | "estop_active"
+    | "shelf_other"
+    | "shelf_not_docked"
     | "place_missing"
     | "patrol_skipped"
     | "patrol_ended"
@@ -312,7 +315,7 @@ export interface Lights {
  */
 export interface RouteProgress {
   name: string;
-  kind: "point" | "place" | "home";
+  kind: "point" | "place" | "home" | "shelf";
   leg: number;
   legs: number;
   /**

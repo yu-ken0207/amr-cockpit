@@ -13,14 +13,17 @@ import numpy as np
 
 from ..geometry import rect_perimeter, to_world, wrap
 from ..safety import Body, DockSpec, LidarSpec
-from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter
+from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
 from .mock_world import ORIGIN, RES, World, map_png
 
 HZ = 50
 CAM_W, CAM_H, CAM_FOV = 480, 270, 100.0
 DOCK_POSE = (1.0, 1.2, 0.0)
 PLACES = [("desk", "Desk area", 3.3, 5.6, math.pi / 2), ("meeting", "Meeting room", 12.0, 9.4, 0.0),
-          ("printer", "Printer", 13.5, 2.0, 0.0)]
+          ("printer", "Printer", 13.5, 2.0, 0.0), ("cart_home", "Cart's home", 6.5, 0.9, math.pi / 2)]
+# A shelf against the bottom wall, picked up from above; its home place stands 0.4 m out from it, as on a Kachaka.
+SHELF = ShelfInfo(id="cart", name="Cart", x=6.5, y=0.5, home="cart_home", size=(0.37, 0.32, 1.0), theta=math.pi / 2)
+SHELF_OUT = 0.4  # how far the robot drives out from under a shelf it set down
 
 
 class MockAdapter(RobotAdapter):
@@ -33,7 +36,7 @@ class MockAdapter(RobotAdapter):
     cameras = (Camera("front", "front", x=0.20, z=0.09),
                Camera("back", "back", x=-0.14, z=0.09, yaw=math.pi, on_demand=True))
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
-    features = frozenset({"map", "navigation", "docking", "retrace_dock", "speech", "volume",
+    features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "lights_front", "lights_back", "battery"})
 
     def __init__(self, battery: float = 80.0):
@@ -46,6 +49,8 @@ class MockAdapter(RobotAdapter):
         self.battery = battery
         self.goal = None  # {"path": [...], "yaw": float|None, "kind": str}
         self.light = {"front": 0, "back": 0}
+        self.shelf = [SHELF.x, SHELF.y, SHELF.theta]  # where the one shelf stands (or rides)
+        self.aboard: str | None = None
         self._volume = 3
         self.lock = threading.Lock()
         self.png = map_png(self.world.grid)
@@ -103,7 +108,7 @@ class MockAdapter(RobotAdapter):
                 if goal["kind"] == "dock":
                     goal["phase"] = "back"
                 else:
-                    self.goal = None
+                    self.goal = goal["then"]() if "then" in goal else None
                 return 0.0, 0.0
             return 0.0, float(np.clip(2.0 * wrap(goal["yaw"] - yaw), -0.8, 0.8))
         err = 0.0 if goal["kind"] == "depart" else wrap(math.atan2(gy - y, gx - x) - yaw)
@@ -118,7 +123,9 @@ class MockAdapter(RobotAdapter):
                 x, y, yaw = self.pose
                 v, w, docked = self.v, self.w, self._docked()
                 command = self.goal["kind"] if self.goal else None
-                manual, battery = self.manual, self.battery
+                manual, battery, aboard = self.manual, self.battery, self.aboard
+                if aboard:
+                    self.shelf = [x, y, yaw]
             d = self.world.raycast(x, y, yaw + angles)
             ok = np.isfinite(d)
             pts = np.column_stack((d[ok] * np.cos(angles[ok]), d[ok] * np.sin(angles[ok])))
@@ -127,7 +134,7 @@ class MockAdapter(RobotAdapter):
             self.store.put("pose", (x, y, yaw))
             power = ("full" if battery >= 99.5 else "charging") if docked and abs(v) < 1e-3 else "discharging"
             self.store.put("status", {"battery": int(round(battery)), "power": power, "command": command,
-                                      "manual": manual, "shelf": None, "errors": []})
+                                      "manual": manual, "shelf": aboard, "errors": []})
             time.sleep(0.1)
 
     def _cameras(self) -> None:
@@ -198,6 +205,48 @@ class MockAdapter(RobotAdapter):
 
     def move_to_pose(self, x: float, y: float, yaw: float) -> CommandResult:
         return self._navigate(x, y, yaw, "move_to_pose")
+
+    def dock_shelf(self) -> CommandResult:
+        """Drive under the shelf in front (within 1 m, 35 degrees) and end facing its heading, as if backed in."""
+        with self.lock:
+            x, y, yaw = self.pose
+            sx, sy, sth = self.shelf
+            dist, bearing = math.hypot(sx - x, sy - y), math.atan2(sy - y, sx - x)
+            if self.aboard or dist > 1.0 or abs(wrap(bearing - yaw)) > math.radians(35):
+                return CommandResult(ok=False, detail="no shelf in front")
+
+            def picked():
+                self.aboard = SHELF.id
+            self.goal = {"path": [(sx, sy)], "yaw": sth, "kind": "dock_shelf", "then": picked}
+            self.manual = False
+        return CommandResult(ok=True)
+
+    def _carry(self, shelf_id: str, place_id: str, kind: str) -> CommandResult:
+        """Set the shelf down 0.4 m behind the place and drive out to the place. Only with the shelf on board:
+        the cockpit picks it up first (see shelf_mover.py)."""
+        place = next((p for p in self.locations() if p.id == place_id), None)
+        if place is None or self.aboard != shelf_id:
+            return CommandResult(ok=False, detail="pick the shelf up first" if place else "unknown location")
+        c, s = math.cos(place.theta), math.sin(place.theta)
+        result = self._navigate(place.x - SHELF_OUT * c, place.y - SHELF_OUT * s, place.theta, kind)
+        if result.ok:
+            def set_down():
+                self.aboard = None
+                return {"path": [(place.x, place.y)], "yaw": place.theta, "kind": kind}
+            with self.lock:
+                self.goal["then"] = set_down
+        return result
+
+    def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
+        return self._carry(shelf_id, location_id, "move_shelf")
+
+    def return_shelf(self, shelf_id: str) -> CommandResult:
+        return self._carry(shelf_id, SHELF.home, "return_shelf")
+
+    def shelves(self) -> list[ShelfInfo]:
+        with self.lock:
+            x, y, th = self.shelf
+        return [ShelfInfo(id=SHELF.id, name=SHELF.name, x=x, y=y, home=SHELF.home, size=SHELF.size, theta=th)]
 
     def speak(self, text: str) -> CommandResult:
         print(f"{time.strftime('%H:%M:%S')} [mock] says: {text}", flush=True)

@@ -1,6 +1,8 @@
 """HTTP and WebSocket behaviour with the simulated robot (not started: no threads)."""
 import json
 import math
+import re
+import threading
 import time
 
 import pytest
@@ -290,3 +292,25 @@ def test_comparison_settings_are_kept_when_a_page_sends_none(tmp_path):
     assert c.put("/api/patrol/settings", json=body).json()["compare"] == body["compare"]
     assert c.put("/api/patrol/settings", json={"events": s["events"]}).json()["compare"]["judged"] == 4
     assert c.put("/api/patrol/settings", json={**body, "compare": {"min_size": 9, "judged": 4}}).status_code == 422
+
+
+def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_and_when_it_was_taken(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    first = b"\xff\xd8one\r\n\r\nstill the same image\xff\xd9"
+    ck.robot.store.put("front", first, taken=time.time() - 0.2)
+    with c.stream("GET", "/stream/front") as r:
+        chunks, buf = r.iter_bytes(), b""
+        while first not in buf:
+            buf += next(chunks)
+        head = buf[:buf.index(first)].decode()
+        assert f"Content-Length: {len(first)}\r\n" in head
+        taken = float(re.search(r"X-Taken: ([\d.]+)", head).group(1))
+        assert abs(taken - (time.time() - 0.2)) < 0.1  # the state messages' clock, less how old the frame was
+        second = b"\xff\xd8two\xff\xd9"
+        threading.Timer(0.05, ck.robot.store.put, ("front", second)).start()
+        t0 = time.time()
+        while second not in buf:
+            buf += next(chunks)
+        assert time.time() - t0 < 0.5  # sent when it came, not at the next check a second later
+    assert ck.robot.store.viewers["front"] == 0

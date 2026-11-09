@@ -3615,6 +3615,10 @@
           "title": "T",
           "type": "string"
         },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
         "status": {
           "anyOf": [
             {
@@ -3818,6 +3822,7 @@
       },
       "required": [
         "t",
+        "at",
         "status",
         "teleop",
         "scan",

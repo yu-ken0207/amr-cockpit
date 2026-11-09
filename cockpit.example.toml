@@ -26,6 +26,9 @@ adapter = "mock"           # mock | kachaka | ros2
 [robot.kachaka]
 host = "192.0.2.10"      # the robot's IP address
 
+[robot.mock]
+# camera_delay = 0.2       # s: the simulated cameras show frames this old, as real ones do
+
 [autohome]
 battery = 15               # go home below this battery percentage when nobody drives; 0 turns it off
 idle_sec = 60

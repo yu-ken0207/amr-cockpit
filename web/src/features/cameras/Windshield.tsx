@@ -6,6 +6,7 @@ import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/r
 import { useToast } from "../../ui/Toast";
 import { settled, springStep, type Spring } from "../../ui/spring";
 import { useMapState, useRouteSummary, type Route } from "../map/mapState";
+import { clear, drawFrame, openFrames, robotTurns, type Frame } from "./frames";
 import { drawOverlay } from "./overlay";
 import {
   coverTransform, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, type Px,
@@ -52,6 +53,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const hasNavigation = useFeature("navigation");
   const canPin = hasMap && hasNavigation;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<HTMLCanvasElement>(null), inset = useRef<HTMLCanvasElement>(null);
+  const frames = useRef<Record<string, Frame>>({});
   const [streamKey, setStreamKey] = useState(Date.now());
   const latest = useRef({ state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin });
   latest.current = { state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin };
@@ -62,8 +65,76 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const mirror = main === front ? back : front;
   const mainInfo = main ? camInfo[main.id] : undefined;
   const mirrored = main?.role === "back";
+  const shown = useRef({ main, mirror, mainInfo });
+  shown.current = { main, mirror, mainInfo };
 
   useEffect(() => link.onOpen(() => setStreamKey(Date.now())), [link]);
+
+  // Both cameras stream all the time, so reversing swaps them at once; each keeps its latest frame.
+  const ids = [front?.id, back?.id].filter((id): id is string => !!id).join(" ");
+  useEffect(() => {
+    if (!ids) return;
+    const got = frames.current;
+    const stops = ids.split(" ").map((id) => openFrames(`/stream/${id}?${streamKey}`, (f) => {
+      got[id]?.bitmap.close();
+      got[id] = f;
+    }));
+    return () => {
+      stops.forEach((stop) => stop());
+      for (const id of Object.keys(got)) { got[id]!.bitmap.close(); delete got[id]; }
+    };
+  }, [ids, streamKey]);
+
+  // The robot's turn, from every state message (renders can skip one).
+  useEffect(() => {
+    let last: unknown = null;
+    return link.subscribe(() => {
+      const s = link.snapshot.state;
+      if (s && s !== last) {
+        last = s;
+        robotTurns.add(s.at, s.odom?.w ?? 0, performance.now());
+      }
+    });
+  }, [link]);
+
+  // Each frame drawn the moment it arrives, and while the robot turns, turned a little more every screen refresh.
+  useEffect(() => {
+    let frame = 0, turned = 0;
+    let drawnMain: Frame | undefined, drawnMirror: Frame | undefined;
+    const fit = (c: HTMLCanvasElement) => {
+      const dpr = devicePixelRatio || 1, W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+      if (c.width === W && c.height === H) return false;
+      c.width = W;
+      c.height = H;
+      return true;
+    };
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      const { main: m, mirror: r, mainInfo: info } = shown.current;
+      const c = view.current, g = c?.getContext("2d", { alpha: false });
+      if (c && g) {
+        const f = m ? frames.current[m.id] : undefined;
+        const turn = f ? robotTurns.since(f.taken, now, (link.snapshot.rtt ?? 0) / 2000) : 0;
+        if (fit(c) || f !== drawnMain || Math.abs(turn - turned) > 2e-4) {
+          drawnMain = f;
+          turned = turn;
+          if (f) drawFrame(g, f.bitmap, info, c.width, c.height, turn);
+          else clear(g, c.width, c.height);
+        }
+      }
+      const ci = inset.current, gi = ci?.getContext("2d", { alpha: false });
+      if (ci && gi) {
+        const f = r ? frames.current[r.id] : undefined;
+        if (fit(ci) || f !== drawnMirror) {
+          drawnMirror = f;
+          if (f) drawFrame(gi, f.bitmap, undefined, ci.width, ci.height, 0);
+          else clear(gi, ci.width, ci.height);
+        }
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [link]);
 
   useEffect(() => {
     if (!caps || !main || !mainInfo) return;
@@ -132,8 +203,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     [styles.cam, isMain ? styles.main : styles.mirror, cam?.role === "back" && styles.flipped].filter(Boolean).join(" ");
   return (
     <>
-      {front && <img className={cls(front, main === front)} src={`/stream/${front.id}?${streamKey}`} alt="" />}
-      {back && <img className={cls(back, main === back)} src={`/stream/${back.id}?${streamKey}`} alt="" />}
+      {main && <canvas ref={view} className={cls(main, true)} />}
+      {mirror && <canvas ref={inset} className={cls(mirror, false)} />}
       <canvas ref={canvas} className={`${styles.overlay} ${canPin ? styles.clickable : ""}`} onClick={dropPin} />
       {chip && (
         <div className={styles.pinActions} style={{ left: chip[0], top: chip[1] }}>

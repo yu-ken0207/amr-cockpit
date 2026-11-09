@@ -202,6 +202,7 @@ class Cockpit:
         blind = self.teleop.blind_points()
         streams = [c.id for c in r.cameras] + ["scan", "odom", "tof"]
         return P.StateMsg(
+            at=round(now, 3),
             status=P.Status(**status) if status else None,
             teleop=self.teleop.state(),
             scan=np.round(near, 3).tolist(),
@@ -984,15 +985,26 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
         async def frames():
             robot.store.watch(cam.id, +1)
+            fresh = asyncio.Event()
+            robot.store.waiter(cam.id, asyncio.get_running_loop(), fresh)
             last = 0.0
             try:
                 while True:
+                    fresh.clear()  # before reading: a frame that arrives meanwhile sets it again
                     t, jpg = robot.get(cam.id)
                     if jpg is not None and t != last:
                         last = t
-                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-                    await asyncio.sleep(0.02)
+                        # The length lets a page read frame by frame; X-Taken (when the camera took it, on the
+                        # clock of the state messages' `at`) lets it make up for the robot turning since.
+                        taken = t - (robot.frame_age(cam.id) or 0.0)
+                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
+                               + b"\r\nX-Taken: " + f"{taken:.3f}".encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                    try:
+                        await asyncio.wait_for(fresh.wait(), timeout=1.0)  # the next frame, the moment it arrives
+                    except asyncio.TimeoutError:
+                        pass
             finally:
+                robot.store.unwait(cam.id, fresh)
                 robot.store.watch(cam.id, -1)
 
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",

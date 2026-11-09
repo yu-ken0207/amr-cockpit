@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -39,8 +40,12 @@ class MockAdapter(RobotAdapter):
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "lights_front", "lights_back", "battery"})
 
-    def __init__(self, battery: float = 80.0):
+    def __init__(self, battery: float = 80.0, camera_delay: float = 0.0):
+        """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
+        its frames are encoded and sent; the page makes up for it while turning."""
         super().__init__()
+        self.camera_delay = max(0.0, float(camera_delay))
+        self.poses: deque = deque(maxlen=HZ * 3)  # (time, x, y, yaw)
         self.world = World()
         self.pose = list(DOCK_POSE)
         self.v = self.w = 0.0
@@ -81,6 +86,7 @@ class MockAdapter(RobotAdapter):
                     self.v = self.w = 0.0  # bumped into something
                 else:
                     self.pose = [nx, ny, wrap(nyaw)]
+                self.poses.append((t0, *self.pose))
                 charging = self._docked() and abs(self.v) < 1e-3
                 self.battery = min(100.0, self.battery + dt * 2 / 60) if charging else max(0.0, self.battery - dt * 0.5 / 60)
             time.sleep(max(0.0, dt - (time.time() - t0)))
@@ -137,11 +143,19 @@ class MockAdapter(RobotAdapter):
                                       "manual": manual, "shelf": aboard, "errors": []})
             time.sleep(0.1)
 
+    def _pose_at(self, t: float) -> tuple[float, float, float]:
+        """Where the robot was at time t (the latest pose recorded by then); call with the lock held."""
+        for at, x, y, yaw in reversed(self.poses):
+            if at <= t:
+                return x, y, yaw
+        return tuple(self.pose)
+
     def _cameras(self) -> None:
         while True:
             t0 = time.time()
+            taken = t0 - self.camera_delay
             with self.lock:
-                x, y, yaw = self.pose
+                x, y, yaw = self._pose_at(taken) if self.camera_delay else self.pose
                 light = dict(self.light)
             for cam in self.cameras:
                 if cam.on_demand and self.store.viewers[cam.id] <= 0 and cam.id != "front":
@@ -149,7 +163,7 @@ class MockAdapter(RobotAdapter):
                 c, s = math.cos(yaw), math.sin(yaw)
                 jpg = self.world.render(x + c * cam.x - s * cam.y, y + s * cam.x + c * cam.y, yaw + cam.yaw,
                                         cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV)
-                self.store.put(cam.id, jpg, taken=t0)
+                self.store.put(cam.id, jpg, taken=taken)
             time.sleep(max(0.02, 0.125 - (time.time() - t0)))
 
     # ---------- manual control ----------

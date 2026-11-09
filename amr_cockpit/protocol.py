@@ -210,6 +210,7 @@ class HelloMsg(Model):
 
 class StateMsg(Model):
     t: Literal["state"] = "state"
+    at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
     status: Status | None
     teleop: TeleopState
     scan: list[Vec2]  # base_link, meters

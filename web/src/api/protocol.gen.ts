@@ -135,6 +135,7 @@ export interface CameraSpec {
  */
 export interface StateMsg {
   t: "state";
+  at: number;
   status: Status | null;
   teleop: TeleopState;
   scan: [number, number][];

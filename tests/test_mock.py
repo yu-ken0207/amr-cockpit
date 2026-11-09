@@ -54,3 +54,11 @@ def test_frame_age_is_known_only_when_it_makes_sense():
     assert st.age("back") is None
     st.put("scan", [1, 2])  # nothing says when it was taken
     assert st.age("scan") is None
+
+
+def test_the_simulated_cameras_can_show_the_office_late_as_real_ones_do():
+    robot = MockAdapter(camera_delay=0.3)
+    now = time.time()
+    robot.poses.extend([(now - 0.5, 1.0, 1.0, 0.0), (now - 0.3, 1.0, 1.0, 0.2), (now - 0.1, 1.0, 1.0, 0.4)])
+    assert robot._pose_at(now - 0.25) == (1.0, 1.0, 0.2)  # the latest pose by then
+    assert robot._pose_at(now - 9) == tuple(robot.pose)  # nothing that old: where it is

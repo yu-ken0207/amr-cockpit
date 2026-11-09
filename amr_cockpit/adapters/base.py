@@ -101,6 +101,7 @@ class StreamStore:
     _ages: dict = field(default_factory=dict, repr=False)
     errors: dict = field(default_factory=dict)
     viewers: Counter = field(default_factory=Counter)
+    _waiting: dict = field(default_factory=dict, repr=False)  # name -> [(event loop, asyncio.Event)]
 
     def put(self, name: str, value, taken: float | None = None) -> None:
         """`taken`: when the source captured it (unix seconds), if known."""
@@ -111,6 +112,18 @@ class StreamStore:
             if taken is not None:
                 self._ages.setdefault(name, deque(maxlen=20)).append(now - taken)
             self.errors.pop(name, None)
+            waiting = list(self._waiting.get(name, ()))
+        for loop, event in waiting:  # a camera stream sends the frame the moment it arrives
+            loop.call_soon_threadsafe(event.set)
+
+    def waiter(self, name: str, loop, event) -> None:
+        """Have `event` set (on `loop`) whenever a new value for `name` arrives; `unwait` stops it."""
+        with self._lock:
+            self._waiting.setdefault(name, []).append((loop, event))
+
+    def unwait(self, name: str, event) -> None:
+        with self._lock:
+            self._waiting[name] = [w for w in self._waiting.get(name, []) if w[1] is not event]
 
     def get(self, name: str) -> tuple[float, object]:
         with self._lock:

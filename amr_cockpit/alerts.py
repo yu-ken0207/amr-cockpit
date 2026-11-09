@@ -2,18 +2,26 @@
 
 A verdict from an agent names the event it matched; the cockpit's own findings map to events here (a person met
 on the way: somebody there after hours; a confirmed new obstacle in the corridor: something new in the way).
-Live events are posted the moment they come in; the rest go into one summary when the run ends. Each event is
-posted once per run and spot. Messages are written in the language the settings page last used.
+Live events are posted the moment they come in; the rest go into one summary when the run ends, which also lists
+the live ones. Each event is posted once per run and spot. When agents judge a run's photos, the summary waits for
+their verdicts on the last stops (up to SUMMARY_WAIT_S); a verdict that comes in even later is posted on its own.
+Messages are written in the language the settings page last used.
 """
 from __future__ import annotations
 
+import collections
 import threading
 import time
+from typing import Callable
 
 from .discord import Discord
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
 from .protocol import PatrolEventType, PatrolFinding, PatrolLook, PatrolRun
+
+SUMMARY_WAIT_S = 60.0  # the longest a summary waits for agents' verdicts on the last stops
+SETTLE_POLL_S = 1.0
+KEEP_RUNS = 20  # runs whose sent alerts are remembered (to post nothing twice)
 
 COLOR = {"high": 0xFF453A, "medium": 0xFF9F0A, "low": 0xFFD60A, "ok": 0x30D158}
 TEXT = {
@@ -29,6 +37,8 @@ TEXT = {
         "summary": "{name}: {outcome}", "stats": "{reached}/{stops} stops, {m:.0f} m, {start} to {end}",
         "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
+        "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
+        "late": "Judged after the run ended.",
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -41,6 +51,8 @@ TEXT = {
         "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 站、{m:.0f} 公尺、{start} 到 {end}",
         "nothing": "沒有發現異常。", "found": "發現：", "obstacle": "光達發現走道上多了東西",
         "person": "路上遇到人", "test": "AMR Cockpit 測試通知：巡檢的通知會發到這裡。",
+        "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
+        "late": "巡檢結束後才判讀完。",
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -53,6 +65,8 @@ TEXT = {
         "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 地点、{m:.0f} m、{start}〜{end}",
         "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
+        "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
+        "late": "巡回の終了後に判定されました。",
     },
 }
 
@@ -62,13 +76,17 @@ def _hhmm(t: float | None) -> str:
 
 
 class Alerts(PatrolHooks):
-    """`photo(run_id, name)` reads a stored (masked) photo of a run, or None."""
+    """`photo(run_id, name)` reads a stored (masked) photo of a run, or None. `settled(run_id)` says whether the
+    verdicts still expected for an ended run are in; without it the summary goes out as soon as the run ends."""
 
-    def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo):
+    def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo,
+                 settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S):
         self.settings, self.discord, self.photo = settings, discord, photo
+        self.settled, self.wait_s = settled, wait_s
         self.lock = threading.Lock()
-        self.sent: dict[str, set] = {}  # run id -> (event, target) already handled
-        self.later: dict[str, list] = {}  # run id -> items for the summary
+        self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
+        self.later: dict[str, list] = {}  # run id -> items for the summary: event, where, note, photo, posted live
+        self.summed: collections.OrderedDict[str, None] = collections.OrderedDict()  # runs whose summary went out
 
     def _t(self) -> dict:
         return TEXT.get(self.settings.get().discord.language, TEXT["en"])
@@ -111,9 +129,28 @@ class Alerts(PatrolHooks):
                                "color": COLOR[ev.severity], **self._link()}, image)
 
     def ended(self, run: PatrolRun) -> None:
+        if self.settled is None:
+            self._summary(run)
+        else:  # the run's own thread must not wait for agents
+            threading.Thread(target=self._summary_when_settled, args=(run,), daemon=True, name="summary").start()
+
+    def _summary_when_settled(self, run: PatrolRun) -> None:
+        deadline = time.monotonic() + self.wait_s
+        while time.monotonic() < deadline:
+            try:
+                if self.settled(run.id):
+                    break
+            except Exception:  # noqa: BLE001  a check that fails must not keep the summary back
+                break
+            time.sleep(SETTLE_POLL_S)
+        self._summary(run)
+
+    def _summary(self, run: PatrolRun) -> None:
         with self.lock:
             items = self.later.pop(run.id, [])
-            self.sent.pop(run.id, None)
+            self.summed[run.id] = None
+            while len(self.summed) > KEEP_RUNS:
+                self.summed.popitem(last=False)
         s = self.settings.get().discord
         if not items and not s.summary:
             return
@@ -123,12 +160,14 @@ class Alerts(PatrolHooks):
                                    end=_hhmm(run.ended))]
         if items:
             lines.append(t["found"])
-            lines += [f"[{t['sev'][ev.severity]}] {self.name(ev)}：{where}" + (f"（{note}）" if note else "")
-                      for ev, where, note, _ in items]
+            lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")
+                      + (t["note"].format(note=note) if note else "") + (t["notified"] if live else "")
+                      for ev, where, note, _, live in items]
         else:
             lines.append(t["nothing"])
         worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity), default=None)
-        image = next((self.photo(run.id, p) for *_, p in items if p), None)
+        # a photo the channel has not seen yet: live alerts already came with theirs
+        image = next((self.photo(run.id, p) for _, _, _, p, live in items if p and not live), None)
         title = t["summary"].format(name=run.name, outcome=t["outcome"].get(run.outcome, run.outcome))
         color = COLOR[worst.severity] if worst else COLOR["ok"]
         self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
@@ -142,17 +181,22 @@ class Alerts(PatrolHooks):
                live_run: bool) -> bool:
         with self.lock:
             done = self.sent.setdefault(run.id, set())
+            while len(self.sent) > KEEP_RUNS:
+                self.sent.popitem(last=False)
             if (ev.id, target) in done:
                 return False
             done.add((ev.id, target))
-            if ev.discord and not (ev.live and live_run):
-                self.later.setdefault(run.id, []).append((ev, where, note, photo))
-        if ev.discord and ev.live and live_run:
+            now = ev.discord and ev.live and live_run
+            late = ev.discord and run.id in self.summed  # the summary has gone out: this one goes on its own
+            if ev.discord and not late:
+                self.later.setdefault(run.id, []).append((ev, where, note, photo, now))
+        if now or late:
             t = self._t()
             fields = [{"name": t["route"], "value": run.name, "inline": True},
                       {"name": t["where"], "value": where or "-", "inline": True},
                       {"name": t["time"], "value": _hhmm(time.time()), "inline": True}]
-            desc = "\n".join(x for x in (note, t["looking"] if ev.reaction == "look_closer" else "") if x)
+            extra = t["late"] if late else t["looking"] if ev.reaction == "look_closer" and live_run else ""
+            desc = "\n".join(x for x in (note, extra) if x)
             mention = self.settings.get().discord.mention
             self.discord.post(mention, {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
                                         "color": COLOR[ev.severity], "fields": fields, **self._link()},

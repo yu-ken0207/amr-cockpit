@@ -94,7 +94,8 @@ class Cockpit:
         self.records_rev = 0
         self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
-        self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo)
+        self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
+                             settled=self._verdicts_in)
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
@@ -358,6 +359,16 @@ class Cockpit:
         if (x is None or y is None) and f is not None:
             x, y = f.x, f.y
         self.patrol.look(ev.id, a.target, x, y)
+
+    def _verdicts_in(self, run_id: str) -> bool:
+        """Whether an ended run still waits for agents' verdicts: not when none came for it at all (no agent judges
+        this run), nor once every stop that took photos has one."""
+        run = self.patrol_store.run(run_id)
+        notes = self.patrol_store.annotations(run_id)
+        if run is None or not notes:
+            return True
+        judged = {a.target for a in notes}
+        return all(s.id in judged for s in run.stops if s.photos)
 
     def _stored_photo(self, run_id: str, name: str) -> bytes | None:
         path = self.patrol_store.photo(run_id, name)

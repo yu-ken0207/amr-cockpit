@@ -1,17 +1,20 @@
 """Patrol events and reactions: the settings, which alert goes out when, and the Discord messages themselves."""
 import io
+import time
 import urllib.error
 
 import pytest
 from fastapi.testclient import TestClient
 
+from amr_cockpit import alerts as alerts_mod
 from amr_cockpit import discord as discord_mod
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.discord import Discord
 from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError
-from amr_cockpit.protocol import PatrolEventType, PatrolFinding, PatrolLook, PatrolRun, PatrolRunStop, PatrolSettingsUpdate
+from amr_cockpit.protocol import (PatrolAnnotation, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun,
+                                  PatrolRunStop, PatrolSettingsUpdate)
 from amr_cockpit.server import Cockpit, create_app
 
 HOOK = "https://discord.com/api/webhooks/0/example-token"
@@ -98,6 +101,64 @@ def test_a_quiet_run_gets_a_short_summary_unless_switched_off(tmp_path):
     update(st, summary=False, language="zh-TW")
     al.ended(run_with_a_stop(outcome="completed", ended=60))
     assert len(d.posts) == 1
+
+
+def test_the_summary_lists_the_live_alerts_too_without_their_photo_again(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    d = FakeDiscord()
+    al = Alerts(st, d, lambda run, name: name.encode())
+    run = run_with_a_stop()
+    al.verdict(run, "s1", "person_down", "someone on the floor", live_run=True)
+    al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
+    _, embed, image = d.posts[-1]
+    assert "Someone lying on the floor: Printer (someone on the floor) (alerted at the time)" in embed["description"]
+    assert embed["color"] == 0xFF453A and image is None  # the live alert already showed the photo
+
+
+def waited_for(posts, n):
+    deadline = time.monotonic() + 2
+    while len(posts) < n and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return len(posts) >= n
+
+
+def test_the_summary_waits_for_the_last_verdicts_and_a_later_one_goes_on_its_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "SETTLE_POLL_S", 0.01)
+    st = PatrolSettingsStore(tmp_path)
+    d, settled = FakeDiscord(), {"in": False}
+    al = Alerts(st, d, lambda run, name: None, settled=lambda run_id: settled["in"], wait_s=5)
+    run = run_with_a_stop(outcome="completed", ended=60)
+    al.ended(run)
+    time.sleep(0.05)
+    assert d.posts == []  # an agent is still judging the last stop
+    al.verdict(run, "s1", "new_object", "a box", live_run=False)
+    settled["in"] = True
+    assert waited_for(d.posts, 1) and "a box" in d.posts[0][1]["description"]
+    al.verdict(run, "s1", "smoke_fire", "smoke by the printer", live_run=False)  # after the summary
+    assert waited_for(d.posts, 2)
+    _, embed, _ = d.posts[1]
+    assert embed["title"] == "[High] Smoke or flames" and "Judged after the run ended." in embed["description"]
+    assert al.verdict(run, "s1", "smoke_fire", "again", live_run=False) is None and len(d.posts) == 2
+
+
+def test_the_summary_does_not_wait_forever(tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "SETTLE_POLL_S", 0.01)
+    d = FakeDiscord()
+    al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None, settled=lambda run_id: False, wait_s=0.1)
+    al.ended(run_with_a_stop(outcome="completed", ended=60))
+    assert waited_for(d.posts, 1) and "Nothing found" in d.posts[0][1]["description"]
+
+
+def test_a_run_waits_for_verdicts_only_while_an_agent_judges_it(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())
+    stops = [PatrolRunStop(id=i, name=i, x=0, y=0, note="", state="reached", photos=[f"{i}.jpg"]) for i in ("s1", "s2")]
+    ck.patrol_store.save_run(run_with_a_stop(stops=stops + [PatrolRunStop(id="s3", name="s3", x=0, y=0, note="",
+                                                                          state="skipped")]))
+    assert ck._verdicts_in("r1")  # nobody judged anything: no agent, nothing to wait for
+    ck.patrol_store.annotate("r1", PatrolAnnotation(target="s1", verdict="normal", kind="stop", at=1))
+    assert not ck._verdicts_in("r1")  # an agent judges this run and s2 is still out
+    ck.patrol_store.annotate("r1", PatrolAnnotation(target="s2", verdict="normal", kind="stop", at=2))
+    assert ck._verdicts_in("r1")  # s3 took no photo: nothing to judge
 
 
 def test_a_closer_look_is_posted_with_its_photo(tmp_path):

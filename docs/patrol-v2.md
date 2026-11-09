@@ -30,7 +30,8 @@ Any event can be switched to live or back, and new events can be added: a name a
 
 - A webhook URL entered on the settings page, stored on the server and never shown again in full; a button sends a test message.
 - A message per event: what, severity, where (stop or map position), time, the masked photo, and a link to the run's record.
-- Live events are posted when they are confirmed; the others in one summary when the run ends. One message per event per run, so a person standing in view for a minute is one message.
+- Live events are posted when they are confirmed; the others in one summary when the run ends, which lists the live ones too. One message per event per run, so a person standing in view for a minute is one message.
+- When an agent judges a run, the summary waits for its verdicts on the stops that took photos, up to a minute after the run ends; a verdict that comes in later still is posted on its own.
 
 ## Recording everything on the way
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { api } from "../../api/rest";
 import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
@@ -27,6 +27,12 @@ interface Props {
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, openHealth, drive, compact }: Props) {
   const [menu, setMenu] = useState(false);
   const transport = useTransport();
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [menu]);
   const { t, lang, setLang } = useI18n();
   const link = useLink();
   const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
@@ -125,7 +131,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   );
   const more = (inside: ReactNode) => (
     <>
-      <button className={`chip glass ${menu ? "on" : ""}`} aria-expanded={menu} aria-label={t("menu.more")}
+      <button className={`chip glass ${styles.moreButton} ${menu ? "on" : ""}`} aria-expanded={menu} aria-label={t("menu.more")}
         onClick={() => setMenu(!menu)}>⋯{compact && unseen && <span className={styles.alertDot} />}</button>
       {menu && (
         <>

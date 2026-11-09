@@ -13,6 +13,7 @@
 .compact .status { max-width: 34vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .raised { z-index: 30; } /* the open menu comes over the banners */
 .menuShade { position: fixed; inset: 0; z-index: 9; }
+.moreButton { position: relative; z-index: 11; } /* above the shade: it closes the menu too */
 .menu {
   position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 20px));
   max-height: calc(100vh - 140px); overflow-y: auto; padding: 12px; border-radius: 16px;

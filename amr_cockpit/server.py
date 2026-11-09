@@ -1016,7 +1016,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "WebRTC needs aiortc: pip install 'amr-cockpit[webrtc]'"}, status_code=501)
         if not any(c.id == camera_id for c in robot.cameras):
             return PlainTextResponse("unknown camera", status_code=404)
-        sdp, kind = await ck.webrtc.answer(camera_id, body.sdp, body.type)
+        try:
+            sdp, kind = await ck.webrtc.answer(camera_id, body.sdp, body.type)
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)  # the page falls back to MJPEG
         return P.WebRTCAnswer(sdp=sdp, type=kind)
 
     def camera_frames(cam):

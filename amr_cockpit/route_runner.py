@@ -26,6 +26,7 @@ STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this
 # ...except within this distance of a dock or saved place: the robot's own final approach (turning, backing onto
 # the dock) gains little distance for a while. On 2026-11-08 the rule cut a docking short 27 cm from the dock.
 FINAL_APPROACH_M = 1.0
+DOCK_WAIT_S = 8.0  # after going home, charging must start within this; the dock is tried once more if not
 # A planned corner this close to a zone (beyond the room kept from it) is always driven to. Between two corners
 # the robot picks its own way, and near a zone it must not: on 2026-11-09 a robot carrying a shelf, sent to a
 # corner beyond a zone, took its own way along the open corridor and into the zone.
@@ -234,11 +235,38 @@ class RouteRunner:
                 _log(f"route stopped on leg {i + 1}/{len(steps)}")
                 failed = self._stopped(run, i + 1, len(steps))
                 break
+            if last and finish.kind == "home" and "docking" in self.robot.features and not self._docked(run):
+                failed = self._stopped(run, i + 1, len(steps), Note(code="dock_failed"))
         with self.lock:
             if run == self.run_id:
                 self.progress = None
                 self.leg_target = None
             self._end(run, "failed" if failed else "arrived", failed)
+
+    def _charging(self, run: int, wait: float) -> bool:
+        deadline = time.time() + wait
+        while self._current(run):
+            _, status = self.robot.get("status")
+            if status and status.get("power") in ("charging", "full"):
+                return True
+            if time.time() >= deadline:
+                return False
+            time.sleep(0.2)
+        return False
+
+    def _docked(self, run: int) -> bool:
+        """Back on the dock means charging. A Kachaka sometimes ends its own docking beside the dock (11802,
+        "failed to charge", 2026-11-09 after a patrol): it is asked to dock once more before the route fails."""
+        if self._charging(run, DOCK_WAIT_S):
+            return True
+        if not self._current(run):
+            return False
+        _log("route: home, but not charging; trying the dock once more")
+        result = self.robot.return_home()
+        if not result.ok:
+            return False
+        self._wait_leg(run, self.leg_target or (0.0, 0.0), None, FINAL_APPROACH_M)
+        return self._charging(run, DOCK_WAIT_S)
 
     def _stopped(self, run: int, leg: int, total: int, why: Note | None = None) -> Note:
         note = (why or Note(code="route_failed"))

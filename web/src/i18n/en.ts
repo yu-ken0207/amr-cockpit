@@ -468,6 +468,7 @@ export const enNotes: Record<NoteCode, string> = {
   estop_active: "Emergency stop: nothing moves until it is released",
   route_failed: "The robot refused leg {leg} of {legs}, so it stopped there",
   route_blocked: "The robot could not get through on leg {leg} of {legs} (error {codes}), so the route stopped",
+  dock_failed: "The robot got back to the dock but is not charging, also after trying once more",
   route_stuck: "The robot got no closer for 30 s on leg {leg} of {legs}, so the route stopped",
   no_route: "No way there that keeps clear of walls and keep-out zones",
   place_missing: "The saved place is gone from the robot",

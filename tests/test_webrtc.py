@@ -61,3 +61,14 @@ def test_a_page_gets_the_camera_as_video(tmp_path):
         assert robot.store.viewers["front"] == 0 and not ck.webrtc.peers  # the page gone: nobody watching
     finally:
         server.should_exit = True
+
+
+def test_a_bad_offer_lets_go_of_the_camera(tmp_path):
+    from fastapi.testclient import TestClient
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
+    ck = Cockpit(cfg, MockAdapter())
+    c = TestClient(create_app(ck))
+    c.post("/api/login", json={"token": "tok"})
+    r = c.post("/api/webrtc/back", json={"sdp": "not an offer", "type": "offer"})
+    assert r.status_code == 400
+    assert ck.robot.store.viewers["back"] == 0 and not ck.webrtc.peers  # nobody keeps the camera on

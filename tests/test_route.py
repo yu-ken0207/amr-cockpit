@@ -143,7 +143,10 @@ def _recording_robot(fake, goal=(2, 2)):
         return CommandResult(ok=True)
     r.move_to_pose = lambda x, y, yaw: arrive(("pose", round(x, 2), round(y, 2)), x, y)
     r.move_to_location = lambda place: arrive(("place", place), *goal)
-    r.return_home = lambda: arrive(("home",), *goal)
+    def dock():  # a robot on its dock charges
+        threading.Timer(0.35, lambda: r.data["status"].update(power="charging")).start()
+        return arrive(("home",), *goal)
+    r.return_home = dock
     r.move_shelf = lambda shelf, place: arrive(("shelf", shelf, place), *goal)
     r.return_shelf = lambda shelf: arrive(("shelf home", shelf), *goal)
     return r
@@ -234,10 +237,43 @@ def test_docking_is_not_taken_for_being_stuck(fake, monkeypatch):
         r.calls.append(("home",))
         r.data["status"]["command"] = "return_home"
         r.data["pose"] = (1.8, 2.0, 0.0)  # close, and staying there while it docks
-        threading.Timer(1.2, lambda: (r.data.update(pose=(2.0, 2.0, 0.0)), r.data["status"].update(command=None))).start()
+        threading.Timer(1.2, lambda: (r.data.update(pose=(2.0, 2.0, 0.0)),
+                                      r.data["status"].update(command=None, power="charging"))).start()
         return CommandResult(ok=True)
     r.return_home = dock
     runner = RouteRunner(r, lambda: [])
     runner.start([(0, 0), (2, 2)], Finish(kind="home"), "x")
     run = runner.run_id
     assert runner.wait(run, 5) == ("arrived", None)
+
+
+def _missing_the_dock(fake, monkeypatch, misses):
+    """A robot whose own docking ends beside the dock the first `misses` times (11802, "failed to charge")."""
+    monkeypatch.setattr(route_runner, "DOCK_WAIT_S", 0.5)
+    r = _recording_robot(fake)
+    tries = []
+
+    def dock():
+        tries.append(1)
+        r.data["status"]["command"] = "return_home"
+        r.data["pose"] = (2.0, 2.3, 0.0)  # beside the dock
+        charged = len(tries) > misses
+        threading.Timer(0.3, lambda: r.data["status"].update(command=None, power="charging" if charged else "discharging")).start()
+        return CommandResult(ok=True)
+    r.return_home = dock
+    return r, tries
+
+
+def test_going_home_tries_the_dock_once_more_when_the_robot_is_not_charging(fake, monkeypatch):
+    r, tries = _missing_the_dock(fake, monkeypatch, misses=1)
+    runner = RouteRunner(r, lambda: [])
+    runner.start([(0, 0), (2, 2)], Finish(kind="home"), "x")
+    assert runner.wait(runner.run_id, 10) == ("arrived", None) and len(tries) == 2
+
+
+def test_going_home_fails_when_the_robot_still_does_not_charge(fake, monkeypatch):
+    r, tries = _missing_the_dock(fake, monkeypatch, misses=5)
+    runner = RouteRunner(r, lambda: [])
+    runner.start([(0, 0), (2, 2)], Finish(kind="home"), "x")
+    outcome, note = runner.wait(runner.run_id, 10)
+    assert outcome == "failed" and note.code == "dock_failed" and len(tries) == 2  # once more, not again and again

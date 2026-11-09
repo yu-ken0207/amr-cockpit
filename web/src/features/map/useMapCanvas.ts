@@ -27,7 +27,13 @@ export interface MapCanvasOptions {
 export function useMapCanvas(o: MapCanvasOptions) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<MapView | null>(null);
-  const [cam, setCam] = useState<{ center: Vec2; scale: number } | null>(null); // scale: x the fitted size
+  const [cam, setCamState] = useState<{ center: Vec2; scale: number } | null>(null); // scale: x the fitted size
+  const camNow = useRef(cam); // the newest, before React has drawn it: a gesture that changes hands goes on from it
+  const setCam = (c: { center: Vec2; scale: number } | null | ((c: { center: Vec2; scale: number } | null) => { center: Vec2; scale: number } | null)) => {
+    const next = typeof c === "function" ? c(camNow.current) : c;
+    camNow.current = next;
+    setCamState(next);
+  };
   const gesture = useRef<{ id: number; x: number; y: number; center: Vec2; moved: boolean; grabbed: boolean } | null>(null);
   const fingers = useRef(new Map<number, Vec2>()); // every pointer down on the map, where it is (client px)
   const pinch = useRef<{ d0: number; scale0: number; world: Vec2 } | null>(null);
@@ -86,7 +92,8 @@ export function useMapCanvas(o: MapCanvasOptions) {
       if (fingers.current.size < 2) { // a finger left: the other one pans on from where it is
         pinch.current = null;
         const [id, at] = [...fingers.current.entries()][0] ?? [];
-        gesture.current = id != null && at && cam ? { id, x: at[0], y: at[1], center: cam.center, moved: true, grabbed: false } : null;
+        const now = camNow.current;
+        gesture.current = id != null && at && now ? { id, x: at[0], y: at[1], center: now.center, moved: true, grabbed: false } : null;
         if (!gesture.current) setPanning(false);
       }
       return;
@@ -141,7 +148,7 @@ export function useMapCanvas(o: MapCanvasOptions) {
       gst.moved = true;
       setPanning(true);
       const dpr = devicePixelRatio || 1;
-      setCam({ ...cam, center: [gst.center[0] - (dx * dpr) / v.ppm, gst.center[1] + (dy * dpr) / v.ppm] });
+      setCam({ scale: (camNow.current ?? cam).scale, center: [gst.center[0] - (dx * dpr) / v.ppm, gst.center[1] + (dy * dpr) / v.ppm] });
     },
     onPointerUp: (e: PointerEvent<HTMLCanvasElement>) => lift(e, true),
     onPointerCancel: (e: PointerEvent<HTMLCanvasElement>) => lift(e, false),

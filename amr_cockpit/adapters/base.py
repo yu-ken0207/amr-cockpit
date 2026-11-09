@@ -115,7 +115,10 @@ class StreamStore:
             self.errors.pop(name, None)
             waiting = list(self._waiting.get(name, ()))
         for loop, event in waiting:  # a camera stream sends the frame the moment it arrives
-            loop.call_soon_threadsafe(event.set)
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:  # its loop is closed (a stream that never got to say goodbye): forget it
+                self.unwait(name, event)
 
     def waiter(self, name: str, loop, event) -> None:
         """Have `event` set (on `loop`) whenever a new value for `name` arrives; `unwait` stops it."""

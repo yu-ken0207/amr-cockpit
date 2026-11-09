@@ -248,6 +248,7 @@ export interface Note {
     | "route_failed"
     | "route_blocked"
     | "route_stuck"
+    | "dock_failed"
     | "no_route"
     | "estop_active"
     | "shelf_other"

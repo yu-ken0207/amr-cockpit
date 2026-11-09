@@ -13,6 +13,7 @@ import fractions
 import time
 
 CLOCK = 90000  # the video clock of RTP
+MAX_PEERS = 8  # pages watching over WebRTC at once (each one decodes and encodes every frame)
 
 
 def available() -> bool:
@@ -35,6 +36,9 @@ class WebRTC:
         self.peers: set = set()
 
     async def answer(self, camera_id: str, sdp: str, kind: str) -> tuple[str, str]:
+        """The answer to a page's offer. Raises ValueError for an offer it cannot take, or too many pages."""
+        if len(self.peers) >= MAX_PEERS:
+            raise ValueError(f"already {MAX_PEERS} pages watching over WebRTC")
         pc = self._pc_class(configuration=self._config)
         self.peers.add(pc)
         track = camera_track(self.robot, camera_id)
@@ -44,9 +48,13 @@ class WebRTC:
             if pc.connectionState in ("failed", "closed"):
                 await self._drop(pc, track)
 
-        pc.addTrack(track)
-        await pc.setRemoteDescription(self._sdp(sdp=sdp, type=kind))
-        await pc.setLocalDescription(await pc.createAnswer())  # gathers every candidate: no trickle needed
+        try:
+            pc.addTrack(track)
+            await pc.setRemoteDescription(self._sdp(sdp=sdp, type=kind))
+            await pc.setLocalDescription(await pc.createAnswer())  # gathers every candidate: no trickle needed
+        except Exception as e:  # noqa: BLE001  a bad offer: let go of the camera and the connection
+            await self._drop(pc, track)
+            raise ValueError(f"could not answer the offer: {type(e).__name__}: {e}") from e
         return pc.localDescription.sdp, pc.localDescription.type
 
     async def _drop(self, pc, track) -> None:

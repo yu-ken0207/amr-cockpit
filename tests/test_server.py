@@ -371,3 +371,15 @@ def test_behind_a_proxy_on_this_machine_the_address_it_forwards_for_counts(tmp_p
     page = {**signed_in, "Origin": "https://cockpit.example.ts.net", "X-Forwarded-Host": "cockpit.example.ts.net"}
     with local.websocket_connect("/ws", headers=page) as ws:
         assert json.loads(ws.receive_text())["t"] == "hello"
+
+
+def test_a_stream_whose_loop_closed_does_not_stop_the_camera(tmp_path):
+    import asyncio
+    from amr_cockpit.adapters.base import StreamStore
+    store = StreamStore()
+    loop = asyncio.new_event_loop()
+    store.waiter("front", loop, asyncio.Event())
+    loop.close()
+    store.put("front", b"jpg")  # the camera thread goes on
+    store.put("front", b"jpg2")
+    assert store.get("front")[1] == b"jpg2" and store._waiting["front"] == []

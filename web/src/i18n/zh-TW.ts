@@ -465,6 +465,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   estop_active: "緊急停止中,解除前不會動",
   route_failed: "路線第 {leg}/{legs} 段被機器人拒絕,已經停下",
   route_blocked: "路線第 {leg}/{legs} 段機器人過不去（錯誤 {codes}），已經停下",
+  dock_failed: "機器人回到充電座旁但沒有在充電，再試一次也一樣",
   route_stuck: "路線第 {leg}/{legs} 段機器人 30 秒都沒有更接近，已經停下",
   no_route: "找不到不碰牆、不穿過禁行區的路",
   place_missing: "機器人上找不到這個地點了",

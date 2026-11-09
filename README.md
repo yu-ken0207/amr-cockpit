@@ -84,6 +84,8 @@ An agent that reviews patrols needs one more setting: the addresses that may fet
 allow_networks = ["127.0.0.0/8", "::1/128"]   # this machine only; add the machine that runs your agent
 ```
 
+For HTTPS, put a proxy on the same machine in front of the cockpit, for example `tailscale serve --bg 8960` (use `serve`, not `funnel`, which would put the cockpit on the internet). Requests through a proxy on this machine are judged by the address it forwards them for (`X-Forwarded-For`), so someone coming through it is not taken for this machine: the networks above and the agent calls still apply to them.
+
 ### Masking people in patrol photos
 
 Patrol photos are stored with every person masked by a coarse mosaic: who it is cannot be read, but posture can, so a person lying on the floor still shows as lying. The robot's own person detection is always used. For a second check on the very frame being saved, install the optional detector (YOLOX-nano, Apache-2.0, about 4 MB):

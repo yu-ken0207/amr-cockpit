@@ -17,6 +17,7 @@ import numpy as np
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
 from . import look, people, photos, safety
@@ -47,6 +48,9 @@ MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
+
+
+TRUSTED_PROXIES = ("127.0.0.1", "::1")  # whose X-Forwarded-For and X-Forwarded-Proto are believed
 
 
 def _log(msg: str) -> None:
@@ -1037,7 +1041,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         # and the page needs the code to know it should show the sign-in screen.
         await sock.accept()
         origin = sock.headers.get("origin")
-        if origin and urlparse(origin).netloc != sock.headers.get("host"):
+        # Through a proxy (tailscale serve, say) the page's own host may come as X-Forwarded-Host: a browser cannot
+        # set that header, so a page on another site still cannot pass.
+        if origin and urlparse(origin).netloc not in {sock.headers.get("host"), sock.headers.get("x-forwarded-host")}:
             await sock.close(code=4403)
             return
         if not client_ok(sock.client.host if sock.client else None, sock.cookies):
@@ -1095,4 +1101,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                 robot.store.watch("tof", -1)
             await asyncio.to_thread(ck.teleop.drop, me)
 
+    # Behind a proxy on this machine (tailscale serve, for HTTPS), who is asking is the address it forwards for, not
+    # the proxy's own: trusted networks, signing in and the agent calls all go by that. Added last, so it runs first.
+    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(TRUSTED_PROXIES))
     return app

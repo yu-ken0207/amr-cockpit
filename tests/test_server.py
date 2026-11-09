@@ -333,3 +333,22 @@ def test_a_patrol_that_finds_the_back_light_on_for_reversing_puts_it_back_off_at
             time.sleep(0.02)
     assert ck.lights.back == 0
 
+
+def test_behind_a_proxy_on_this_machine_the_address_it_forwards_for_counts(tmp_path):
+    ck, _ = make(tmp_path, networks=["127.0.0.0/8"])
+    app = create_app(ck)
+    local = TestClient(app, client=("127.0.0.1", 50000))  # tailscale serve passes requests on from here
+    assert local.get("/api/robot").status_code == 200
+    tailnet = {"X-Forwarded-For": "203.0.113.7", "X-Forwarded-Proto": "https"}
+    assert local.get("/api/robot", headers=tailnet).status_code == 401  # judged as that address: not trusted here
+    far = TestClient(app, client=("203.0.113.7", 50000))
+    assert far.get("/api/robot", headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 401  # nobody else can
+    login = local.post("/api/login", json={"token": "tok"}, headers=tailnet)
+    assert login.status_code == 200 and "secure" in login.headers["set-cookie"].lower()  # the page was on https
+    signed_in = {**tailnet, "Cookie": login.headers["set-cookie"].split(";")[0]}  # as the browser sends it on https
+    assert local.get("/api/patrol/settings", headers=signed_in).status_code == 200
+    raw = local.get("/api/patrol/runs/r/photos/p.jpg?raw=1", headers=signed_in)
+    assert raw.status_code == 403  # unmasked frames stay with agents on this machine
+    page = {**signed_in, "Origin": "https://cockpit.example.ts.net", "X-Forwarded-Host": "cockpit.example.ts.net"}
+    with local.websocket_connect("/ws", headers=page) as ws:
+        assert json.loads(ws.receive_text())["t"] == "hello"

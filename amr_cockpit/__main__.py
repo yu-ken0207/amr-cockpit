@@ -46,7 +46,9 @@ def main() -> None:
           f"(no login from {who}; token login {'on' if cfg.token else 'off'}); "
           f"people in patrol photos masked from {cockpit.masking}; {cockpit.looks_line}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
-    uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2)
+    # proxy_headers off: the app reads forwarded addresses itself (server.TRUSTED_PROXIES).
+    uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2,
+                proxy_headers=False)
 
 
 if __name__ == "__main__":

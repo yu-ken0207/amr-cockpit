@@ -1,0 +1,43 @@
+/* History: the same stops over time. */
+.page { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; min-height: 0; overflow-y: auto; }
+.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.controls select { max-width: 260px; }
+.seg { display: flex; background: rgba(255, 255, 255, .1); border-radius: 9px; padding: 3px; }
+.seg button { padding: 5px 14px; border-radius: 7px; border: none; background: none; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.on { background: rgba(255, 255, 255, .2); color: var(--ink); font-weight: 600; }
+.hint { font-size: 12px; color: var(--ink-3, var(--ink-2)); }
+.empty { color: var(--ink-2); font-size: 14px; padding: 20px 0; }
+
+.scroller { flex: none; overflow-x: auto; border: 1px solid var(--edge); border-radius: 12px; } /* the page scrolls, the table keeps its rows */
+.grid { border-collapse: separate; border-spacing: 0; }
+.grid th, .grid td { padding: 6px; vertical-align: top; }
+.stopHead, .stopName { position: sticky; left: 0; z-index: 1; background: var(--glass-strong); }
+.stopName { font-size: 13px; font-weight: 600; text-align: left; max-width: 130px; min-width: 100px; white-space: normal; border-right: 1px solid var(--edge); }
+.runHead { font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: left; white-space: nowrap; }
+.runHead small { display: block; font-weight: 400; color: var(--ink-3, var(--ink-2)); }
+
+.cell { position: relative; display: block; width: 168px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #000; cursor: zoom-in; }
+.cell img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.cellOpen { border-color: var(--accent); }
+.marks { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.mark { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(20, 20, 24, .82); border: 1px solid var(--edge); }
+.mark::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: #8e8e93; }
+.markSkip::before { background: #8e8e93; }
+.markBad::before { background: var(--stop); }
+.markChange::before { background: var(--warn); }
+.markOk::before { background: var(--go); }
+.noPhoto { display: grid; place-items: center; width: 168px; aspect-ratio: 16 / 9; color: var(--ink-3, var(--ink-2)); font-size: 12px; border: 1px dashed var(--edge); border-radius: 10px; }
+
+.viewer { flex: none; border: 1px solid var(--edge); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: rgba(255, 255, 255, .03); }
+.viewer header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pair img { width: 100%; border-radius: 10px; background: #000; }
+.pair figcaption { font-size: 12px; color: var(--ink-2); }
+.verdict { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.5; }
+.verdict .mark { flex: none; }
+
+@media (max-width: 700px) {
+  .pair { grid-template-columns: 1fr; }
+  .cell, .noPhoto { width: 132px; }
+}

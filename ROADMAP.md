@@ -4,12 +4,11 @@ What comes next, roughly in order. Each item is something people operating robot
 
 | | Feature | Why |
 |---|---|---|
-| 1 | **Inspection history.** Photos of the same spot over time, side by side, with changes flagged. | Turns evidence photos into something you can compare. |
-| 2 | **Video across the internet without a VPN** (WebRTC through STUN and TURN). | Reaching a robot from anywhere without setting up a VPN. |
-| 3 | **Several robots on one map.** | One site often has more than one robot. |
-| 4 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
-| 5 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
-| 6 | **Accounts, roles and notifications** (for example webhooks to chat tools). | Needed once teams and companies use it. |
+| 1 | **Video across the internet without a VPN** (WebRTC through STUN and TURN). | Reaching a robot from anywhere without setting up a VPN. |
+| 2 | **Several robots on one map.** | One site often has more than one robot. |
+| 3 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
+| 4 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
+| 5 | **Accounts, roles and notifications** (for example webhooks to chat tools). | Needed once teams and companies use it. |
 
 Also planned:
 
@@ -24,5 +23,6 @@ Done since the first version:
 - A phone and tablet layout, with a touch stick: the further it is pushed, the faster the robot goes.
 - Health history: availability, battery, errors that come back, charging and patrols, over a day, a week or a month.
 - WebRTC video (optional, `amr-cockpit[webrtc]`): far less bandwidth than MJPEG, on the same network or through a VPN.
+- Inspection history: each stop over the runs, side by side, with skipped, abnormal and changed stops flagged.
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

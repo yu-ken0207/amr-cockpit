@@ -3,6 +3,7 @@ import type { PatrolLive } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import type { PaintStop } from "../map/paint";
 import { usePatrol } from "./patrolState";
+import { HistoryPage } from "./HistoryPage";
 import { RecordsPage } from "./RecordsPage";
 import { RoutesPage } from "./RoutesPage";
 import { SettingsPage } from "./SettingsPage";
@@ -12,7 +13,7 @@ import styles from "./patrol.module.css";
 export function PatrolModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const pd = usePatrol();
-  const [tab, setTab] = useState<"routes" | "records" | "settings">("routes");
+  const [tab, setTab] = useState<"routes" | "records" | "history" | "settings">("routes");
   const { reload } = pd;
 
   useEffect(reload, [reload]);
@@ -36,13 +37,16 @@ export function PatrolModal({ onClose }: { onClose: () => void }) {
               onClick={() => setTab("records")}>
               {t("patrol.tab.records")}{pd.unseen && tab !== "records" && <span className={styles.dot} />}
             </button>
+            <button role="tab" aria-selected={tab === "history"} className={tab === "history" ? styles.on : ""}
+              onClick={() => setTab("history")}>{t("patrol.tab.history")}</button>
             <button role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? styles.on : ""}
               onClick={() => setTab("settings")}>{t("patrol.tab.settings")}</button>
           </div>
           <div className={styles.spacer} />
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
-        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage /> : <SettingsPage />}
+        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage />
+          : tab === "history" ? <HistoryPage /> : <SettingsPage />}
       </div>
     </div>
   );

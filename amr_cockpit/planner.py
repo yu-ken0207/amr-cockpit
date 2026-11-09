@@ -9,9 +9,10 @@ straight line can skip are dropped.
 
 Walls and zones are treated differently. The robot avoids walls by itself, and maps carry clutter that was
 there when they were made (chair legs next to a dock once closed its only way out), so the room kept from walls
-is relaxed step by step until a route exists, but tighter than the normal room only near the start and the goal.
-Further on, a route squeezed past a wall is one the robot will not drive: on 2026-11-09 a route led a robot
-carrying a shelf through such a gap beside a zone, the robot took the open way instead, straight into the zone.
+is relaxed step by step until a route exists, but never tighter than the normal room beside a zone (unless right
+by the start or the goal): on 2026-11-09 a route led a robot carrying a shelf through a squeeze between a wall and a
+zone, the robot would not drive it and took the open way instead, straight into the zone. Away from zones a squeeze
+is fine: at worst the robot finds its own way round, or reports it cannot pass and the route stops.
 Zones are only known to the cockpit: the robot's own driving between corners drifts toward open space and does
 not know a zone is there, so zones always keep the generous room, and cells near a zone cost extra, so a wide
 way round wins over a gap between a zone and a wall.
@@ -34,7 +35,10 @@ MARGIN = 0.05  # m beyond the body's half width
 EXTRA_ROOM = 0.12  # m: plan with this much more room first so corners stay off walls and zones
 # Room kept from walls, beyond the half width, tried in turn: generous, normal, then tighter for map clutter.
 WALL_ROOM = (MARGIN + EXTRA_ROOM, MARGIN, -0.05, None)  # None: only the walls themselves
-CLUTTER_NEAR_M = 1.0  # room tighter than MARGIN only this close to the start and the goal
+# Room tighter than MARGIN is allowed away from zones (beyond a zone's room plus this), and anywhere this close
+# to the start or the goal (clutter by a dock or a saved place).
+ZONE_SQUEEZE_M = 1.0
+ENDS_SQUEEZE_M = 1.0
 ZONE_NEAR = 0.3  # m beyond a zone's room: cells this close cost extra...
 NEAR_COST = 2.0  # ...per cell, so a route squeezing past a zone needs to save this much to be chosen
 ESCAPE_CELLS = 6  # a start inside grown space (next to a wall, on the dock) may cross this many grown cells
@@ -82,13 +86,13 @@ class Grid:
         self.hard = (solid | fenced).ravel().tolist()  # walls and zones: nothing goes through them to a goal
         self.blocked = (walls | fenced).ravel().tolist()
 
-    def tight_near(self, base: Grid, points: list[Point], radius: float) -> Grid:
-        """`base` (the same map and zones with more room from walls), but as tight as this grid within
-        `radius` of the given points."""
-        out = copy.copy(base)
-        out.blocked = list(base.blocked)
+    def tight_away_from_zones(self, base: Grid, near_zone: list[bool], ends: list[Point], radius: float) -> Grid:
+        """This grid, but as `base` (more room from walls) where `near_zone` is set, except within `radius` of
+        the given ends."""
+        out = copy.copy(self)
+        out.blocked = [b if z else t for t, b, z in zip(self.blocked, base.blocked, near_zone)]
         rad = math.ceil(radius / self.cell)
-        for p in points:
+        for p in ends:
             r0, c0 = self.to_cell(p)
             for dr in range(-rad, rad + 1):
                 for dc in range(-rad, rad + 1):
@@ -251,11 +255,12 @@ class Planner:
             grid = self._grid(zones, wall_inflate, zone_inflate)
             if grid is None:
                 return None
-            if room is None or room < MARGIN:  # tight for clutter by the start or the goal, normal elsewhere
+            if room is None or room < MARGIN:  # tight for map clutter, but not beside a zone
                 normal = self._grid(zones, half + MARGIN, zone_inflate)
-                if normal is None:
+                beside = self._grid(zones, half + MARGIN, zone_inflate + ZONE_SQUEEZE_M)
+                if normal is None or beside is None:
                     return None
-                grid = grid.tight_near(normal, [start, goal], CLUTTER_NEAR_M)
+                grid = grid.tight_away_from_zones(normal, beside.fenced, [start, goal], ENDS_SQUEEZE_M)
             route = grid.route(start, goal, reach)
             if route is not None:
                 return route

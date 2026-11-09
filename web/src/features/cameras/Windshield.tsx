@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Detection, Pose, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
@@ -9,7 +9,8 @@ import { useMapState, useRouteSummary, type Route } from "../map/mapState";
 import { clear, drawFrame, openFrames, robotTurns, type Frame } from "./frames";
 import { drawOverlay } from "./overlay";
 import {
-  coverTransform, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, type Px,
+  coverTransform, decodeGrid, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, wallBetween,
+  type Px,
 } from "./projection";
 import styles from "./windshield.module.css";
 
@@ -45,7 +46,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const toast = useToast();
   const { state, canAct } = useRobot();
   const caps = useCaps();
-  const { camInfo } = useStatic();
+  const { camInfo, map } = useStatic();
+  const grid = useMemo(() => (map ? decodeGrid(map) : null), [map]);
   const { t } = useI18n();
   const ms = useMapState();
   const summary = useRouteSummary();
@@ -56,8 +58,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const view = useRef<HTMLCanvasElement>(null), inset = useRef<HTMLCanvasElement>(null);
   const frames = useRef<Record<string, Frame>>({});
   const [streamKey, setStreamKey] = useState(Date.now());
-  const latest = useRef({ state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin });
-  latest.current = { state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin };
+  const latest = useRef({ state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid });
+  latest.current = { state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid };
 
   const front = caps?.cameras.find((c) => c.role === "front");
   const back = caps?.cameras.find((c) => c.role === "back");
@@ -149,7 +151,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
       const c = canvas.current, g = c?.getContext("2d");
-      const { state: s, reversing: rev, zones: zs, route, pin } = latest.current;
+      const { state: s, reversing: rev, zones: zs, route, pin, grid: walls } = latest.current;
       if (!c || !g || !s) return;
       const dt = (now - last) / 1000;
       last = now;
@@ -161,7 +163,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
       w = springStep(w, tw, dt, LINE_RESPONSE);
       const dpr = devicePixelRatio || 1, W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
       const resized = c.width !== W || c.height !== H;
-      const inputs = [s, zs, route, pin];
+      const inputs = [s, zs, route, pin, walls];
       if (calm && !resized && inputs.every((x, i) => x === drawn[i])) return; // nothing changed on screen
       drawn = inputs;
       if (resized) { c.width = W; c.height = H; }
@@ -173,7 +175,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
         route: routeInRobotFrame(route, pose),
         pin: pin && pose ? toRobotFrame(pose, pin) : null,
         scan: s.scan,
-        hidden: occluder(s.scan, main),
+        // what the lidar sees and remembers in its blind spot; past that, the map's walls
+        hidden: occluder(s.scan.concat(s.blind), main, 0.05, walls && pose ? wallBetween(walls, pose, main) : undefined),
         detection: s.detection, labels, font,
       });
     };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
 import {
-  bodyEdges, coverTransform, densify, displayPath, inside, occluder, pathPoints, project, stopIndex, toMapFrame, toRobotFrame,
-  uncoverTransform, unproject,
+  bodyEdges, coverTransform, decodeGrid, densify, displayPath, inside, occluder, pathPoints, project, stopIndex, toMapFrame,
+  toRobotFrame, uncoverTransform, unproject, wallBetween, type Grid,
 } from "./projection";
 
 const PINHOLE: CameraInfo = { width: 1280, height: 720, K: [500, 0, 640, 0, 500, 360, 0, 0, 1], D: [0, 0, 0, 0, 0] };
@@ -196,5 +196,33 @@ describe("occluder", () => {
   it("leaves directions with nothing in the way alone", () => {
     expect(hidden([FRONT.x + 1.5, 1.5])).toBe(false);
     expect(occluder([], FRONT)([FRONT.x + 3, 0])).toBe(false);
+  });
+  it("asks the map only where the lidar has nothing", () => {
+    const everywhere = () => true;
+    expect(occluder(cabinet, FRONT, 0.05, everywhere)([FRONT.x + 0.9, 0.1])).toBe(false); // the lidar sees there
+    expect(occluder(cabinet, FRONT, 0.05, everywhere)([FRONT.x - 2, 0])).toBe(true);
+  });
+});
+
+describe("walls on the map in the way", () => {
+  // a 4 x 4 m map, 5 cm cells, with a cabinet (a wall of cells) across x = 2.5 m from y = 1 m to 3 m
+  const n = 80, cells = new Uint8Array(n * n);
+  const cell = (x: number, y: number) => (n - 1 - Math.floor(y / 0.05)) * n + Math.floor(x / 0.05);
+  for (let y = 1.0; y < 3.0; y += 0.05) cells[cell(2.5, y)] = 1;
+  const grid: Grid = { width: n, height: n, resolution: 0.05, origin_x: 0, origin_y: 0, cells };
+  const facingAway = wallBetween(grid, [3.5, 2.0, 0], BACK); // its rear camera looks towards the cabinet
+  it("hides what is behind a wall", () => {
+    expect(facingAway(toRobotFrame([3.5, 2.0, 0], [1.5, 2.0]))).toBe(true);
+    expect(facingAway(toRobotFrame([3.5, 2.0, 0], [3.0, 2.0]))).toBe(false); // in front of the cabinet
+    expect(facingAway(toRobotFrame([3.5, 2.0, 0], [2.0, 0.2]))).toBe(false); // past its end
+  });
+  it("still shows a point against the wall, and knows nothing off the map", () => {
+    expect(facingAway(toRobotFrame([3.5, 2.0, 0], [2.6, 2.0]))).toBe(false);
+    expect(facingAway(toRobotFrame([3.5, 2.0, 0], [-1.0, 2.0]))).toBe(true); // the cabinet comes first
+    expect(wallBetween(grid, [3.5, 0.5, 0], BACK)(toRobotFrame([3.5, 0.5, 0], [-1.0, 0.5]))).toBe(false);
+  });
+  it("reads the map the server sends", () => {
+    const m = { map_id: "m", width: 2, height: 1, resolution: 0.05, origin_x: 0, origin_y: 0, image: "", occupancy: btoa("\x00\x01") };
+    expect([...decodeGrid(m).cells]).toEqual([0, 1]);
   });
 });

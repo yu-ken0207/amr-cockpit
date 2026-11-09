@@ -1,4 +1,4 @@
-import type { CameraInfo, CameraSpec, Footprint } from "../../api/protocol";
+import type { CameraInfo, CameraSpec, Footprint, MapInfo, Pose } from "../../api/protocol";
 
 export type Px = [number, number];
 export type PathPoint = [number, number, number]; // x, y, heading
@@ -62,18 +62,58 @@ export function unproject(cam: CameraSpec, info: CameraInfo, u: number, v: numbe
 /**
  * Floor points (base_link) the camera cannot see because something the lidar sees stands in front of them,
  * so floor markings stop at the foot of a cabinet instead of being painted over it. Bearings are taken from
- * the camera in 1° bins, each widened to its neighbours to cover the gaps between lidar beams.
+ * the camera in 1° bins, each widened to its neighbours to cover the gaps between lidar beams. Where the lidar
+ * has nothing at a bearing (behind a robot whose lidar cannot see there, say), `wall` stands in for it: whether
+ * a wall on the map is in the way (see wallBetween()).
  */
-export function occluder(scan: Px[], cam: CameraSpec, tolerance = 0.05): (p: Px) => boolean {
+export function occluder(scan: Px[], cam: CameraSpec, tolerance = 0.05, wall?: (p: Px) => boolean): (p: Px) => boolean {
   const bin = (dx: number, dy: number) => Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
   const nearest = new Map<number, number>();
   for (const [x, y] of scan) {
     const dx = x - cam.x, dy = y - cam.y, r = Math.hypot(dx, dy), b = bin(dx, dy);
     for (const k of [b - 1, b, b + 1]) nearest.set(k, Math.min(nearest.get(k) ?? Infinity, r));
   }
-  return ([x, y]) => {
-    const dx = x - cam.x, dy = y - cam.y, r = nearest.get(bin(dx, dy));
-    return r !== undefined && Math.hypot(dx, dy) > r + tolerance;
+  return (p) => {
+    const dx = p[0] - cam.x, dy = p[1] - cam.y, r = nearest.get(bin(dx, dy));
+    if (r !== undefined) return Math.hypot(dx, dy) > r + tolerance;
+    return !!wall && wall(p);
+  };
+}
+
+/** The map's cells: row 0 is the top row of the map image; 1 is occupied. */
+export interface Grid {
+  width: number;
+  height: number;
+  resolution: number;
+  origin_x: number; // map coordinates of the bottom-left corner
+  origin_y: number;
+  cells: Uint8Array;
+}
+
+export function decodeGrid(m: MapInfo): Grid {
+  const raw = atob(m.occupancy), cells = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) cells[i] = raw.charCodeAt(i);
+  return { width: m.width, height: m.height, resolution: m.resolution, origin_x: m.origin_x, origin_y: m.origin_y, cells };
+}
+
+/**
+ * Whether a wall on the map stands between the camera and a floor point (base_link), for a robot at `pose`. The
+ * last `margin` before the point does not count, so a zone drawn against a wall still shows along it.
+ */
+export function wallBetween(grid: Grid, pose: Pose, cam: CameraSpec, margin = 0.1): (p: Px) => boolean {
+  const [cx, cy] = toMapFrame(pose, [cam.x, cam.y]);
+  const step = grid.resolution / 2;
+  return (p) => {
+    const [px, py] = toMapFrame(pose, p);
+    const d = Math.hypot(px - cx, py - cy);
+    for (let t = step; t < d - margin; t += step) {
+      const x = cx + ((px - cx) * t) / d, y = cy + ((py - cy) * t) / d;
+      const col = Math.floor((x - grid.origin_x) / grid.resolution);
+      const row = grid.height - 1 - Math.floor((y - grid.origin_y) / grid.resolution);
+      if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) return false; // off the map: nothing known
+      if (grid.cells[row * grid.width + col] === 1) return true;
+    }
+    return false;
   };
 }
 

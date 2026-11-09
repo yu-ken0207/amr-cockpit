@@ -314,3 +314,22 @@ def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_
             buf += next(chunks)
         assert time.time() - t0 < 0.5  # sent when it came, not at the next check a second later
     assert ck.robot.store.viewers["front"] == 0
+
+
+def test_a_patrol_that_finds_the_back_light_on_for_reversing_puts_it_back_off_at_the_end(tmp_path):
+    ck, c = make(tmp_path)
+    ck.reversing_light.tick(True, 100.0)
+    assert ck.lights.back == 255 and ck.robot.light["back"] == 255
+    assert ck._light("back", 200) == 0  # what the patrol goes back to
+    ck.reversing_light.tick(False, 200.0)
+    assert ck.lights.back == 200  # the patrol's light now: not turned off under it
+    c.post("/api/login", json={"token": "tok"})
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_text()
+        ws.send_text(json.dumps({"t": "take"}))
+        ws.send_text(json.dumps({"t": "lights", "which": "back", "intensity": 0}))
+        deadline = time.time() + 2
+        while ck.lights.back != 0 and time.time() < deadline:
+            time.sleep(0.02)
+    assert ck.lights.back == 0
+

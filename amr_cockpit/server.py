@@ -28,6 +28,7 @@ from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from .config import Config
 from .corridor import BaselineStore
+from .lights import ReversingLight
 from .discord import Discord
 from . import maps as map_ops
 from .maps import MapArchive, Move
@@ -91,6 +92,7 @@ class Cockpit:
         self.shelf_mover = ShelfMover(robot, self.route, self.go,
                                       carried=lambda shelf: safety.half_width(self._carrying(shelf)))
         self.lights = P.Lights()
+        self.reversing_light = ReversingLight(self._set_light, lambda: self.lights.back)
         self.places: list = []
         self.patrol_store = PatrolStore(cfg.data_dir)
         self.patrol_store.close_unfinished()
@@ -128,6 +130,8 @@ class Cockpit:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
         if {"map", "navigation"} <= set(self.robot.features):
             self.scheduler.start()
+        if "lights_back" in self.robot.features:
+            threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
 
     # ---------- map and zones ----------
     @property
@@ -545,12 +549,27 @@ class Cockpit:
         path = self.patrol_store.photo(run_id, name)
         return path.read_bytes() if path is not None else None
 
-    def _light(self, which: str, intensity: int) -> int:
-        """Set a light; returns what it was (0 when this server never set it)."""
-        before = getattr(self.lights, which) or 0
+    def _set_light(self, which: str, intensity: int) -> None:
         self.robot.set_light(which, intensity)
         setattr(self.lights, which, intensity)
+
+    def _light(self, which: str, intensity: int) -> int:
+        """Set a light for a patrol; returns what it was (0 when this server never set it, or it was on only
+        for reversing)."""
+        before = getattr(self.lights, which) or 0
+        if which == "back" and self.reversing_light.taken():
+            before = 0
+        self._set_light(which, intensity)
         return before
+
+    def _reversing_light_loop(self) -> None:
+        while True:
+            try:
+                backing = self.teleop.sent[0] < -0.005 and self.patrol.live is None  # a patrol sets its own lights
+                self.reversing_light.tick(backing, time.time())
+            except Exception as e:  # noqa: BLE001  the robot did not answer: try again on the next round
+                _log(f"reversing light: {type(e).__name__}")
+            time.sleep(0.2)
 
     def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
         route = self.patrol_store.route(route_id)
@@ -678,8 +697,9 @@ class Cockpit:
             r.set_volume(msg.v)
             return None
         if kind == "lights":
-            r.set_light(msg.which, msg.intensity)
-            setattr(self.lights, msg.which, msg.intensity)
+            if msg.which == "back":
+                self.reversing_light.taken()  # the driver's choice from now on
+            self._set_light(msg.which, msg.intensity)
             return None
         if self.patrol.live is not None:
             if kind == "cancel":  # Stop (or Space) during a patrol pauses it

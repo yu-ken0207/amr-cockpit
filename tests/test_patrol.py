@@ -396,7 +396,9 @@ def test_a_run_records_both_cameras_works_out_its_coverage_and_the_routes_look_p
     assert len(store.coverage(run.id)[0].target) == cov.target
     plan = store.route("r1").look
     assert plan is not None and plan.run == run.id and plan.geometry == "geo" and plan.points
-    assert plan.expected > plan.before and all(p.leg == 0 for p in plan.points)
+    # The fake robot never moves, so every leg passes the same spot: which leg a look point falls on depends on
+    # which legs happened to record a pose (under load the first one may record none). It is one of them.
+    assert plan.expected > plan.before and all(0 <= p.leg <= len(route.stops) for p in plan.points)
     assert ("back", 255) in lights  # the back camera records the whole run: its light is on too
 
 

@@ -1,6 +1,6 @@
 # Scheduled patrols
 
-The first version's spec, now built. The README has the user-facing summary.
+The first version's spec, now built. The README has the user-facing summary. The second version is designed in [patrol-v2.md](patrol-v2.md).
 
 A patrol is a route of stops the robot visits in order, taking photos at each one and recording what it saw on the way. Patrols run on a schedule or on demand, with nobody at the keyboard. Each run leaves a record you can review afterwards.
 

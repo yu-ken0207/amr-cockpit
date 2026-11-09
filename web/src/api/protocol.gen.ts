@@ -180,6 +180,7 @@ export interface Status {
   manual: boolean;
   shelf: string | null;
   errors: RobotError[];
+  remaining: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

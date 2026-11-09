@@ -113,6 +113,7 @@ class Status(Model):
     manual: bool
     shelf: str | None  # shelf being carried
     errors: list[RobotError]
+    remaining: float | None = None  # m the robot's own navigation still has to drive, when it says (Nav2 does)
 
 
 class Retrace(Model):

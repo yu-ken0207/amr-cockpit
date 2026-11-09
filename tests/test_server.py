@@ -72,6 +72,27 @@ def test_websocket_hello_state_and_goal_in_zone(tmp_path):
         assert msg["what"] == "goto" and not msg["ok"] and msg["error"]["note"]["code"] == "goal_in_zone"
 
 
+def test_the_page_gets_the_robots_remaining_way_and_its_states_go_on_after_one_does_not_fit(tmp_path, capsys):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    status = {"battery": 80, "power": "discharging", "command": "navigate", "manual": False, "shelf": None,
+              "errors": [], "remaining": 2.5}  # a ROS 2 robot while Nav2 drives (it sent the page nothing at all)
+    ck.robot.store.put("status", status)
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_text()  # hello
+        assert P.StateMsg.model_validate_json(ws.receive_text()).status.remaining == 2.5
+        ck.robot.store.put("status", {**status, "power": "flying"})  # a reading the page's model cannot take
+        time.sleep(0.35)
+        ck.robot.store.put("status", {**status, "battery": 42})
+        for _ in range(30):
+            msg = json.loads(ws.receive_text())
+            if msg["t"] == "state" and (msg["status"] or {}).get("battery") == 42:
+                break
+        else:
+            pytest.fail("no state after the bad reading")
+    assert capsys.readouterr().out.count("state for the page failed") == 1  # once, not ten times a second
+
+
 def test_route_preview_goes_around_a_zone(tmp_path):
     ck, c = make(tmp_path)
     c.post("/api/login", json={"token": "tok"})

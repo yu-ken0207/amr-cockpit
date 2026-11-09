@@ -4152,6 +4152,18 @@
           },
           "title": "Errors",
           "type": "array"
+        },
+        "remaining": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remaining"
         }
       },
       "required": [
@@ -4160,7 +4172,8 @@
         "command",
         "manual",
         "shelf",
-        "errors"
+        "errors",
+        "remaining"
       ],
       "title": "Status",
       "type": "object"

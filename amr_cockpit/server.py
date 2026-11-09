@@ -9,6 +9,7 @@ import typing
 import gzip
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -1090,9 +1091,17 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                                         webrtc=ck.webrtc is not None).model_dump_json())
 
         async def push():
-            last_tof, last_event = 0.0, ck.events.seq
+            last_tof, last_event, failing = 0.0, ck.events.seq, False
             while True:
-                await sock.send_text(ck.state().model_dump_json())
+                try:
+                    state = ck.state()
+                except Exception:  # noqa: BLE001  a reading that does not fit must not stop the page's feed for good
+                    if not failing:
+                        _log("state for the page failed (logged once until it works again):\n" + traceback.format_exc())
+                    failing = True
+                else:
+                    failing = False
+                    await sock.send_text(state.model_dump_json())
                 for e in ck.events.since(last_event):
                     await sock.send_text(e.model_dump_json())
                     last_event = e.seq

@@ -90,6 +90,12 @@ def test_refused_up_front_and_stopped_by_whoever_takes_over(tmp_path):
         ck.zone_store.save("mock-office", ZONES + [Zone(id="desk", x1=3.0, y1=5.3, x2=3.6, y2=5.9)])
         assert ck.move_shelf("cart", "desk").detail == "goal_in_zone"
         assert ck.move_shelf("cart", "nowhere").detail == "place_missing"
+        # the east half shut off (its door, and the way through the meeting room): refused before anything moves
+        ck.zone_store.save("mock-office", ZONES + [Zone(id="door", x1=7.5, y1=2.8, x2=8.6, y2=4.4),
+                                                   Zone(id="north", x1=7.5, y1=7.0, x2=8.6, y2=11.0)])
+        assert ck.move_shelf("cart", "printer").detail == "no_route"
+        assert ck.shelf_mover.shelf is None and robot.goal is None
+        ck.zone_store.save("mock-office", ZONES)
         robot.depart_dock()
         time.sleep(2)
         assert ck.move_shelf("cart", "printer").ok

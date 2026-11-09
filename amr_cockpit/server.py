@@ -268,6 +268,12 @@ class Cockpit:
             return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
         if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(at.x, at.y)):
             return CommandResult(ok=False, detail="goal_in_zone")
+        # both ways planned before anything moves: not a shelf picked up and then no way on with it
+        carry_from = None if at is None else (shelf.x, shelf.y)
+        if (at is not None and self.plan(at.x, at.y, reach=True) is None) or \
+                self.plan(to.x, to.y, reach=True, start=carry_from,
+                          half_width=safety.half_width(self._carrying(shelf))) is None:
+            return CommandResult(ok=False, detail="no_route")
         return self.shelf_mover.start(shelf, to, home=place_id is None, at=at)
 
     def go_stop(self, stop: P.PatrolStop) -> CommandResult:
@@ -497,7 +503,7 @@ class Cockpit:
             t.hand_over(me)
         if kind in ("move_shelf", "return_shelf"):
             result = self.move_shelf(msg.shelf, msg.location if kind == "move_shelf" else None)
-            if result.detail in ("goal_in_zone", "place_missing", "shelf_other"):
+            if result.detail in ("goal_in_zone", "no_route", "place_missing", "shelf_other"):
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
         if kind in ("home", "goto", "goto_pose"):

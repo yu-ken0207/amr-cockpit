@@ -9,12 +9,16 @@ straight line can skip are dropped.
 
 Walls and zones are treated differently. The robot avoids walls by itself, and maps carry clutter that was
 there when they were made (chair legs next to a dock once closed its only way out), so the room kept from walls
-is relaxed step by step until a route exists. Zones are only known to the cockpit: the robot's own driving
-between corners drifts toward open space and does not know a zone is there, so zones always keep the generous
-room, and cells near a zone cost extra, so a wide way round wins over a gap between a zone and a wall.
+is relaxed step by step until a route exists, but tighter than the normal room only near the start and the goal.
+Further on, a route squeezed past a wall is one the robot will not drive: on 2026-11-09 a route led a robot
+carrying a shelf through such a gap beside a zone, the robot took the open way instead, straight into the zone.
+Zones are only known to the cockpit: the robot's own driving between corners drifts toward open space and does
+not know a zone is there, so zones always keep the generous room, and cells near a zone cost extra, so a wide
+way round wins over a gap between a zone and a wall.
 """
 from __future__ import annotations
 
+import copy
 import heapq
 import math
 import threading
@@ -30,6 +34,7 @@ MARGIN = 0.05  # m beyond the body's half width
 EXTRA_ROOM = 0.12  # m: plan with this much more room first so corners stay off walls and zones
 # Room kept from walls, beyond the half width, tried in turn: generous, normal, then tighter for map clutter.
 WALL_ROOM = (MARGIN + EXTRA_ROOM, MARGIN, -0.05, None)  # None: only the walls themselves
+CLUTTER_NEAR_M = 1.0  # room tighter than MARGIN only this close to the start and the goal
 ZONE_NEAR = 0.3  # m beyond a zone's room: cells this close cost extra...
 NEAR_COST = 2.0  # ...per cell, so a route squeezing past a zone needs to save this much to be chosen
 ESCAPE_CELLS = 6  # a start inside grown space (next to a wall, on the dock) may cross this many grown cells
@@ -76,6 +81,21 @@ class Grid:
         self.fenced = fenced.ravel().tolist()  # zones: never crossed, never a goal
         self.hard = (solid | fenced).ravel().tolist()  # walls and zones: nothing goes through them to a goal
         self.blocked = (walls | fenced).ravel().tolist()
+
+    def tight_near(self, base: Grid, points: list[Point], radius: float) -> Grid:
+        """`base` (the same map and zones with more room from walls), but as tight as this grid within
+        `radius` of the given points."""
+        out = copy.copy(base)
+        out.blocked = list(base.blocked)
+        rad = math.ceil(radius / self.cell)
+        for p in points:
+            r0, c0 = self.to_cell(p)
+            for dr in range(-rad, rad + 1):
+                for dc in range(-rad, rad + 1):
+                    r, c = r0 + dr, c0 + dc
+                    if dr * dr + dc * dc <= rad * rad and self.inside(r, c):
+                        out.blocked[r * self.w + c] = self.blocked[r * self.w + c]
+        return out
 
     def to_cell(self, p: Point) -> tuple[int, int]:
         return math.floor((self.top - (p[1] - self.origin_y)) / self.cell), math.floor((p[0] - self.origin_x) / self.cell)
@@ -231,6 +251,11 @@ class Planner:
             grid = self._grid(zones, wall_inflate, zone_inflate)
             if grid is None:
                 return None
+            if room is None or room < MARGIN:  # tight for clutter by the start or the goal, normal elsewhere
+                normal = self._grid(zones, half + MARGIN, zone_inflate)
+                if normal is None:
+                    return None
+                grid = grid.tight_near(normal, [start, goal], CLUTTER_NEAR_M)
             route = grid.route(start, goal, reach)
             if route is not None:
                 return route

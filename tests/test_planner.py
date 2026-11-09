@@ -79,13 +79,22 @@ def test_reaches_a_goal_next_to_a_wall_when_the_robot_does_the_last_bit():
     assert route is not None and route.points[-1] == (9.9, 1)
 
 
-def test_squeezes_past_map_clutter_rather_than_giving_up():
+# Clutter fills the 1 m door except for a 30 cm gap the robot (24 cm wide) does fit through.
+DOOR_CLUTTER = [(x, 4.0 + i * RES) for x in (5.0, 5.05) for i in range(21) if not 4.6 < 4.0 + i * RES < 4.9]
+
+
+def test_squeezes_past_map_clutter_by_the_start_or_the_goal():
     # 2026-11-08: chair legs on the map left 30 cm gaps by the dock; with the usual room there was no way out.
-    # Clutter fills the 1 m door except for a 30 cm gap the robot (24 cm wide) does fit through.
-    clutter = [(x, 4.0 + i * RES) for x in (5.0, 5.05) for i in range(21) if not 4.6 < 4.0 + i * RES < 4.9]
-    route = planner(room(clutter)).plan((2, 1), (8, 1), [])
-    assert route is not None
-    assert any(4.6 < y < 4.9 for x, y in route.points if 4.5 < x < 5.6)
+    p = planner(room(DOOR_CLUTTER))
+    for start, goal in (((4.4, 4.75), (8, 1)), ((2, 1), (5.6, 4.75))):  # the gap just after the start, before the goal
+        assert p.plan(start, goal, []) is not None, (start, goal)  # the gap is the only way through the wall
+
+
+def test_does_not_squeeze_through_a_gap_further_on():
+    # 2026-11-09: a route squeezed past a wall half way led a robot carrying a shelf to a gap it would not take;
+    # it drove its own way instead, into a zone. Better no route than one the robot will not drive.
+    assert planner(room(DOOR_CLUTTER)).plan((2, 1), (8, 1), []) is None
+    assert planner().plan((2, 1), (8, 1), []) is not None  # the open door is fine
 
 
 def test_zones_keep_their_room_even_when_walls_are_tight():

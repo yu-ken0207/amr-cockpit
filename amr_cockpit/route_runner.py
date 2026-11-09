@@ -26,6 +26,14 @@ STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this
 # ...except within this distance of a dock or saved place: the robot's own final approach (turning, backing onto
 # the dock) gains little distance for a while. On 2026-11-08 the rule cut a docking short 27 cm from the dock.
 FINAL_APPROACH_M = 1.0
+# A planned corner this close to a zone (beyond the room kept from it) is always driven to. Between two corners
+# the robot picks its own way, and near a zone it must not: on 2026-11-09 a robot carrying a shelf, sent to a
+# corner beyond a zone, took its own way along the open corridor and into the zone.
+CORNER_KEEP_M = 1.0
+# Routes that end with the robot's own command (docking, a saved place, setting a shelf down) get a corner this far
+# before the goal on the planned way; near a zone it is kept like any corner, so the robot's own command covers
+# only the last metre there.
+OWN_LEG_M = 1.0
 ALERT_SEC = 8.0
 
 
@@ -65,19 +73,42 @@ def _hits(a: tuple[float, float], b: tuple[float, float], zones: list[Zone], roo
     return False
 
 
+def _from_zones(p: tuple[float, float], zones: list[Zone]) -> float:
+    """Distance from a point to the nearest zone (0 inside one)."""
+    best = math.inf
+    for z in zones:
+        z = zone_ops.normalized(z)
+        best = min(best, math.hypot(max(z.x1 - p[0], 0.0, p[0] - z.x2), max(z.y1 - p[1], 0.0, p[1] - z.y2)))
+    return best
+
+
+def before_goal(points: list[tuple[float, float]], d: float) -> list[tuple[float, float]]:
+    """The route with an extra point `d` before its goal along the way (unchanged if it is shorter than that)."""
+    left = d
+    for i in range(len(points) - 1, 0, -1):
+        (ax, ay), (bx, by) = points[i - 1], points[i]
+        seg = math.hypot(bx - ax, by - ay)
+        if seg > left:
+            f = left / seg
+            return [*points[:i], (bx + (ax - bx) * f, by + (ay - by) * f), *points[i:]]
+        left -= seg
+    return list(points)
+
+
 def legs(points: list[tuple[float, float]], final_yaw: float | None, zones: list[Zone] = (),
          room: float = 0.0) -> list[tuple[float, float, float]]:
     """Corners to visit after the start, each facing the next one; the last uses final_yaw if given.
-    A corner stays only if going straight past it would come within `room` of a keep-out zone."""
+    A corner stays if going straight past it would come within `room` of a keep-out zone, or if it lies within
+    CORNER_KEEP_M of that room."""
     merged = [points[0]]
     for p in points[1:]:
         if math.hypot(p[0] - merged[-1][0], p[1] - merged[-1][1]) >= MERGE_M or p is points[-1]:
             merged.append(p)
     if len(merged) > 2 and math.hypot(merged[-1][0] - merged[-2][0], merged[-1][1] - merged[-2][1]) < MERGE_M:
         del merged[-2]
-    pts, i = [merged[0]], 0
-    while i < len(merged) - 1:
-        j = len(merged) - 1
+    pts, i, last = [merged[0]], 0, len(merged) - 1
+    while i < last:
+        j = next((k for k in range(i + 1, last) if _from_zones(merged[k], zones) < room + CORNER_KEEP_M), last)
         while j > i + 1 and _hits(pts[-1], merged[j], zones, room):
             j -= 1
         pts.append(merged[j])
@@ -122,6 +153,8 @@ class RouteRunner:
         zones: list[Zone] = self.zones()
         body = self.robot.body
         half = max(abs(body.y0), abs(body.y1)) if half_width is None else half_width
+        if finish.kind != "point":
+            points = before_goal(points, OWN_LEG_M)
         steps = legs(points, finish.yaw, zones, half + ROOM_M)
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
             return CommandResult(ok=False, detail="goal_in_zone")

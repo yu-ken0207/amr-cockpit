@@ -7,7 +7,7 @@ from amr_cockpit import route_runner
 from amr_cockpit.adapters.base import CommandResult
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.protocol import Zone
-from amr_cockpit.route_runner import Finish, RouteRunner, legs
+from amr_cockpit.route_runner import Finish, RouteRunner, before_goal, legs
 
 ZONE = Zone(id="z", x1=0.5, y1=0.5, x2=1.5, y2=1.5)
 
@@ -128,14 +128,15 @@ def _recording_robot(fake, goal=(2, 2)):
 
 
 def test_the_last_leg_is_the_robots_own_docking_or_drive_to_a_place(fake):
-    # Going home: legs around the zone with "go to pose", then the robot's own docking for the last bit.
+    # Going home: legs around the zone with "go to pose", then the robot's own docking for the last metre (the
+    # zone is near the way in).
     for finish, last in ((Finish(kind="home"), ("home",)), (Finish(kind="place", place="printer"), ("place", "printer"))):
         r = _recording_robot(fake)
         runner = RouteRunner(r, lambda: [ZONE])
         assert runner.start([(0, 0), (0, 2), (2, 2)], finish, "x").ok
         assert runner.progress.kind == finish.kind
         _wait(runner)
-        assert r.calls == [("pose", 0, 2), last]
+        assert r.calls == [("pose", 0, 2), ("pose", 1.0, 2.0), last]
 
 
 def test_a_shelf_is_set_down_by_the_robots_own_command_at_the_end(fake):
@@ -145,16 +146,37 @@ def test_a_shelf_is_set_down_by_the_robots_own_command_at_the_end(fake):
         runner = RouteRunner(r, lambda: [ZONE])
         assert runner.start([(0, 0), (0, 2), (2, 2)], finish, "x", half_width=0.2).ok
         _wait(runner)
-        assert r.calls == [("pose", 0, 2), last]
+        assert r.calls == [("pose", 0, 2), ("pose", 1.0, 2.0), last]
 
 
 def test_a_wider_load_keeps_a_corner_a_narrow_robot_could_skip(fake):
     # From (0, 0.2) to (2, 0.2) past a zone whose edge is 0.3 m off that line: the robot alone has room, a
-    # 37 cm wide shelf does not, so the route keeps the corner that steers it away.
+    # 37 cm wide shelf does not, so the route keeps the corner (2 m from the zone) that steers it away.
     zone = Zone(id="z", x1=0.8, y1=0.5, x2=1.2, y2=1.0)
-    points = [(0.0, 0.2), (1.0, 0.0), (2.0, 0.2)]
+    points = [(0.0, 0.2), (1.0, -1.5), (2.0, 0.2)]
     assert legs(points, None, [zone], 0.12 + route_runner.ROOM_M) == [(2.0, 0.2, 0.0)]
     assert len(legs(points, None, [zone], 0.185 + route_runner.ROOM_M)) == 2
+
+
+def test_corners_near_a_zone_are_always_driven_to():
+    # The straight line from (0, 0) to (6, 0) clears the zone by 1 m, but the robot drives its own way between
+    # corners: within a metre of a zone's room, it is sent to the planned corners instead.
+    zone = Zone(id="z", x1=1.5, y1=1.0, x2=2.5, y2=2.0)
+    points = [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0), (6.0, 0.0)]
+    assert [(x, y) for x, y, _ in legs(points, None, [zone], 0.27)] == [(2.0, 0.0), (6.0, 0.0)]
+    assert [(x, y) for x, y, _ in legs(points, None, [], 0.27)] == [(6.0, 0.0)]
+
+
+def test_near_a_zone_the_robots_own_command_drives_only_the_last_metre(fake):
+    assert before_goal([(0.0, 0.0), (3.0, 0.0), (3.0, 0.5)], 1.0) == [(0.0, 0.0), (2.5, 0.0), (3.0, 0.0), (3.0, 0.5)]
+    assert before_goal([(0.0, 0.0), (0.6, 0.0)], 1.0) == [(0.0, 0.0), (0.6, 0.0)]
+    for zones, calls in (([Zone(id="z", x1=2.0, y1=0.5, x2=2.5, y2=1.0)], [("pose", 2.0, 0), ("home",)]),
+                         ([], [("home",)])):
+        r = _recording_robot(fake, goal=(3, 0))
+        runner = RouteRunner(r, lambda: zones)
+        assert runner.start([(0, 0), (3, 0)], Finish(kind="home"), "x").ok
+        _wait(runner)
+        assert r.calls == calls
 
 
 def test_tells_the_watchdog_where_each_leg_ends(fake):

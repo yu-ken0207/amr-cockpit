@@ -9,9 +9,8 @@ What comes next, roughly in order. Each item is something people operating robot
 | 3 | **Several robots on one map.** | One site often has more than one robot. |
 | 4 | **Health history.** Battery, errors and uptime over time. | Finding recurring problems, measuring availability. |
 | 5 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
-| 6 | **Phone and tablet layout** with touch driving. | Staff on site use what they carry. |
-| 7 | **Gamepad driving.** | Finer speed and steering than keys. |
-| 8 | **Accounts, roles and notifications** (for example webhooks to chat tools). | Needed once teams and companies use it. |
+| 6 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
+| 7 | **Accounts, roles and notifications** (for example webhooks to chat tools). | Needed once teams and companies use it. |
 
 Also planned:
 
@@ -23,5 +22,6 @@ Done since the first version:
 - Click a spot on the floor in the camera view to drive there along a route that avoids keep-out zones.
 - Kachaka manual driving moves at the speed you ask for (measured within 5%).
 - A ROS 2 / Nav2 adapter, the second robot type after Kachaka (tested on Isaac Sim's Nova Carter).
+- A phone and tablet layout, with a touch stick: the further it is pushed, the faster the robot goes.
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

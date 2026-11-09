@@ -218,3 +218,16 @@
   border: 1px solid rgba(255, 159, 10, .55); color: var(--ink);
 }
 .moveBar b { font-size: 14px; }
+
+/* A phone or a narrow tablet: the three panes one under the other, the whole dialog scrolling. */
+@media (max-width: 900px) {
+  .panel { width: 100vw; height: 100%; border-radius: 0; grid-template-rows: auto 1fr; }
+  .head { flex-wrap: wrap; padding: max(10px, env(safe-area-inset-top)) 12px 10px; gap: 10px; }
+  .seg button { padding: 5px 12px; }
+  .body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; overflow-y: auto; }
+  .left { border-right: none; border-bottom: 1px solid var(--edge); max-height: 34vh; }
+  .center { min-height: 56vh; }
+  .right { border-left: none; border-top: 1px solid var(--edge); overflow: visible; }
+  .settings { grid-template-columns: minmax(0, 1fr); }
+  .addEvent { grid-template-columns: minmax(0, 1fr); }
+}

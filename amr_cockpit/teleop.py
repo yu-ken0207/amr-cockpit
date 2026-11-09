@@ -76,6 +76,7 @@ class Teleop:
         self.owner: str | None = None
         self.keys = dict.fromkeys(KEYS, False)
         self.keys_at = 0.0
+        self.amount = (1.0, 1.0)  # how far a touch stick pushes speed and steering (keys: all the way)
         # Last time a drive key was actually held. Counted from startup: after a restart nobody knows when the
         # robot was last driven, so whoever was driving still gets the full idle time before it goes home.
         self.drove_at = time.time()
@@ -116,9 +117,11 @@ class Teleop:
         self._release_robot()
 
     def set_keys(self, client: str, keys: dict) -> None:
+        """Held keys, and how far (0 to 1) a touch stick pushes speed (`v`) and steering (`w`); keys push all the way."""
         with self.lock:
             if self.owner == client:
                 self.keys = {k: bool(keys.get(k)) for k in KEYS}
+                self.amount = (min(max(float(keys.get("v", 1.0)), 0.0), 1.0), min(max(float(keys.get("w", 1.0)), 0.0), 1.0))
                 self.keys_at = time.time()
                 if any(self.keys.values()):
                     self.drove_at = self.keys_at
@@ -250,6 +253,7 @@ class Teleop:
         with self.lock:
             owner = self.owner
             keys = self.keys if now - self.keys_at < KEY_TIMEOUT else dict.fromkeys(KEYS, False)
+            amount_v, amount_w = self.amount
             max_v, max_w = self.max_v, self.max_w
             if self.robot.dock is not None:
                 self.retrace_ready, self.retrace_reason = retrace.ready(self.dock_pose, odom["pose"] if odom else None)
@@ -267,8 +271,8 @@ class Teleop:
             return
 
         reverse_speed = min(max_v / 2, BLIND_REVERSE_MAX) if self.rear_blind else max_v / 2
-        target_v = max_v if keys["up"] else (-reverse_speed if keys["down"] else 0.0)
-        target_w = (max_w if keys["left"] else 0.0) - (max_w if keys["right"] else 0.0)
+        target_v = amount_v * (max_v if keys["up"] else (-reverse_speed if keys["down"] else 0.0))
+        target_w = amount_w * ((max_w if keys["left"] else 0.0) - (max_w if keys["right"] else 0.0))
         if target_v < 0:
             target_w = -target_w  # reverse like a car: left swings the rear to the left
         note = None

@@ -4,6 +4,24 @@
   pointer-events: none;
 }
 .group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+/* A phone: room for the notch, the status and stop buttons on one line, the rest in a menu. */
+.compact {
+  top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right)); gap: 8px;
+}
+.compact .group { flex-wrap: nowrap; gap: 6px; }
+.compact .status { max-width: 34vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.raised { z-index: 30; } /* the open menu comes over the banners */
+.menuShade { position: fixed; inset: 0; z-index: 9; }
+.menu {
+  position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 20px));
+  max-height: calc(100vh - 140px); overflow-y: auto; padding: 12px; border-radius: 16px;
+  display: flex; flex-direction: column; gap: 10px; background: var(--glass-strong);
+  transform-origin: top right; animation: menuIn .16s ease-out;
+}
+.menuChips { display: flex; flex-wrap: wrap; gap: 8px; }
+@keyframes menuIn { from { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stop); transition: background .3s; }
 .ok { background: var(--go); box-shadow: 0 0 8px var(--go); }
 .bad { color: var(--warn); }

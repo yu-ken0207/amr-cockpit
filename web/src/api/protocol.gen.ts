@@ -584,6 +584,8 @@ export interface KeysMsg {
   down: boolean;
   left: boolean;
   right: boolean;
+  v: number;
+  w: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

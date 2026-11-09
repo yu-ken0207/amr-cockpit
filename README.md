@@ -17,6 +17,7 @@ Drive an autonomous mobile robot from your browser as if you were sitting in it:
 - **What changed since earlier runs.** Each run is compared with the earlier runs of its route at the same time of day: things that appeared and things that are gone, from 15 cm across (adjustable), each with a before and after photo to wipe between. An agent looks at the largest few and says what they are and whether they matter; something new in the way alerts at once. Places that usually vary, like chairs at desks, are learned and left out, and "this is normal" teaches the rest. With the optional look model (DINOv2 small, `amr-cockpit --get-look-model`), photos are compared too, for changes the lidar cannot see, such as a cabinet door left open; that part starts on trial, listed in the record only.
 - **Alerts.** Choose what patrols watch for (someone lying on the floor, smoke, something new in the way, events of your own), whether the robot then stops to take a closer look, and which go to a Discord channel: at once, or in a summary after the run.
 - **The rest of the dashboard.** Battery, lights, robot errors in the robot's own words, video delay and frame rate, low-battery return to the dock, evidence photos (all cameras plus position), talking through the robot's speaker, moving shelves, and a depth camera view, each shown only when the robot has it.
+- **Phones and tablets.** A layout for small screens, and a touch stick to drive with: the further you push, the faster.
 - **Three languages.** English, 日本語, 繁體中文.
 - **Sign-in.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an access token.
 
@@ -76,6 +77,8 @@ Set the topics, the body's footprint, how far round the lidar sees and the camer
 | P / T / M / L | Photo / depth camera / full map / lights |
 
 One person drives at a time. Opening the page only watches; when nobody has control, a drive key or any command takes it. Any drive key takes over from navigation.
+
+On a phone or tablet there is a stick instead of keys: push it the way to go, further for faster, and let go to stop. Pulling it back reverses and steers like the keys do. On a phone the other buttons, and the top speed and steering, are in the ⋯ menu.
 
 ## Configuration
 

@@ -3,7 +3,9 @@ import { api } from "./api/rest";
 import { Login } from "./features/auth/Login";
 import { Windshield } from "./features/cameras/Windshield";
 import { KeyPad } from "./features/drive/KeyPad";
+import { TouchStick } from "./features/drive/TouchStick";
 import { useDriveKeys } from "./features/drive/useDriveKeys";
+import { useLayout } from "./ui/useLayout";
 import { Gauges } from "./features/gauges/Gauges";
 import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
@@ -51,6 +53,7 @@ function Cockpit() {
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const drive = useDriveKeys(!mapOpen && !patrolOpen);
+  const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
   const features = caps?.features ?? [];
 
@@ -106,14 +109,15 @@ function Cockpit() {
     tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
       : reversing && caps?.rear_blind_spot ? { text: t("keys.hint.reverse"), tone: "warn" }
         : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
-          : { text: t(canAct ? "keys.hint" : "keys.hint.notOwner"), tone: "" };
+          : { text: t(!canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
   return (
     <>
       <Windshield reversing={reversing} />
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)} />
+        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)}
+        drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
         {state?.patrol ? <PatrolBanner /> : <NavBanner />}
@@ -122,11 +126,19 @@ function Cockpit() {
       {panel === "talk" && <TalkPanel />}
       {panel === "shelf" && <ShelfPanel />}
       {tofOn && <TofCard />}
-      <div className={styles.cluster}>
-        {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} /> : <div />}
-        <KeyPad drive={drive} note={keyNote} />
-        <Gauges drive={drive} />
-      </div>
+      {compact ? (
+        <div className={`${styles.cluster} ${styles.compactCluster}`}>
+          {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} compact /> : <div />}
+          <Gauges drive={drive} compact />
+          <TouchStick drive={drive} note={keyNote} />
+        </div>
+      ) : (
+        <div className={styles.cluster}>
+          {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} /> : <div />}
+          {touch ? <TouchStick drive={drive} note={keyNote} /> : <KeyPad drive={drive} note={keyNote} />}
+          <Gauges drive={drive} />
+        </div>
+      )}
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
       {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
     </>

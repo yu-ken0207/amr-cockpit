@@ -25,7 +25,8 @@ function loadPrefs(): { zoom: number; headingUp: boolean } {
 }
 
 /** Bottom-left map that follows the robot like car navigation, plus destinations and dock buttons. */
-export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
+/** The mini map, and going to a saved place; `compact` (a phone): the map alone, plus leaving the dock. */
+export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const { t } = useI18n();
   const link = useLink();
   const toast = useToast();
@@ -79,12 +80,12 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
   const tp = state?.teleop;
   const charging = isCharging(state?.status?.power);
   return (
-    <div className={`glass ${styles.card}`}>
+    <div className={`glass ${styles.card} ${compact ? styles.compact : ""}`}>
       <div className={styles.miniWrap}>
         <button className={styles.mini} onClick={onOpen} title={t("map.open")} aria-label={t("map.open")}>
           <canvas ref={canvas} />
         </button>
-        <div className={styles.tools}>
+        {!compact && <div className={styles.tools}>
           <button className={styles.tool} title={t("map.zoomIn")} aria-label={t("map.zoomIn")}
             onClick={() => savePrefs({ ...prefs, zoom: Math.min(4, prefs.zoom * 1.4) })}>+</button>
           <button className={styles.tool} title={t("map.zoomOut")} aria-label={t("map.zoomOut")}
@@ -92,9 +93,9 @@ export function MiniMapCard({ onOpen }: { onOpen: () => void }) {
           <button className={styles.tool} title={t(prefs.headingUp ? "map.headingUp" : "map.northUp")}
             aria-label={t(prefs.headingUp ? "map.headingUp" : "map.northUp")}
             onClick={() => savePrefs({ ...prefs, headingUp: !prefs.headingUp })}>{prefs.headingUp ? "▲" : "N"}</button>
-        </div>
+        </div>}
       </div>
-      {canNavigate && (
+      {canNavigate && !compact && (
         <>
           <div className="row">
             <select className="field" value={ms.dest} onChange={(e) => ms.setDest(e.target.value)} aria-label={t("map.choose")}>

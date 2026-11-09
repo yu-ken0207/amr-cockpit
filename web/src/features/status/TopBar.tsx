@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { api } from "../../api/rest";
 import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
+import type { DriveControls } from "../drive/useDriveKeys";
+import { DriveSliders } from "../gauges/Gauges";
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
@@ -15,9 +18,12 @@ interface Props {
   toggleLights: () => void;
   signedIn: boolean;
   openPatrol: () => void;
+  drive: DriveControls;
+  compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
 }
 
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol }: Props) {
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, drive, compact }: Props) {
+  const [menu, setMenu] = useState(false);
   const { t, lang, setLang } = useI18n();
   const link = useLink();
   const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
@@ -42,7 +48,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     (connected && !!hello?.robot.capabilities.cameras.length && fps < 5);
   const battery = state?.status?.battery;
   const lightsOn = !!(state?.lights.front || state?.lights.back);
-  const toggle = (p: Exclude<PanelName, null>) => setPanel(panel === p ? null : p);
+  const toggle = (p: Exclude<PanelName, null>) => { setPanel(panel === p ? null : p); setMenu(false); };
 
   const mode = (() => {
     if (!state) return t("link.connecting");
@@ -57,12 +63,55 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     return t("mode.idle");
   })();
 
-  return (
-    <div className={styles.topbar}>
-      <div className={styles.group}>
+  const net = (
+    <div className={`chip glass num ${slowNet ? styles.bad : ""}`} title={t("net.hint", { rtt: rtt == null ? "--" : `${rtt} ms` })}>
+      {t("net.label", { delay: delay == null ? "--" : `${delay} ms`, fps })}
+    </div>
+  );
+  const actions = (
+    <>
+      {hasLights && (
+        <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}
+          disabled={!canAct} onClick={toggleLights}>{t("chip.lights")}</button>
+      )}
+      {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} onClick={toggleTof}>{t("chip.tof")}</button>}
+      {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
+      {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
+      <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
+      {canPatrol && (
+        <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")}
+          onClick={() => { setMenu(false); openPatrol(); }}>
+          {t(state?.patrol ? "chip.patrol.live" : "chip.patrol")}{unseen && <span className={styles.alertDot} />}
+        </button>
+      )}
+      {hasBattery && (
         <div className="chip glass">
+          <span className={styles.battShell}>
+            <span className={styles.battFill} style={{
+              width: `${battery ?? 0}%`,
+              background: battery == null || battery > 40 ? "var(--go)" : battery > 20 ? "var(--warn)" : "var(--stop)",
+            }} />
+          </span>
+          <span className="num">{battery == null ? "--" : battery}%</span>
+          {isCharging(state?.status?.power) && <span className="dim">{t("battery.charging")}</span>}
+        </div>
+      )}
+      <select className={`chip glass ${styles.lang}`} value={lang} aria-label={t("lang.label")}
+        onChange={(e) => setLang(e.target.value as Lang)}>
+        {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+      </select>
+      {signedIn && (
+        <button className="chip glass" onClick={() => { void api.logout().then(() => location.reload()); }}>{t("logout")}</button>
+      )}
+    </>
+  );
+
+  return (
+    <div className={[styles.topbar, compact && styles.compact, menu && styles.raised].filter(Boolean).join(" ")}>
+      <div className={styles.group}>
+        <div className={`chip glass ${styles.status}`}>
           <span className={`${styles.dot} ${connected ? styles.ok : ""}`} />
-          {hello?.robot.name ?? t("app.title")} <span className="dim">{connected ? mode : t("link.lost")}</span>
+          {!compact && (hello?.robot.name ?? t("app.title"))} <span className="dim">{connected ? mode : t("link.lost")}</span>
         </div>
         {connected && !state?.estop && (
           <button className={`chip ${styles.estopButton}`} title={t("estop.buttonHint")} onClick={() => link.send({ t: "estop" })}>
@@ -74,43 +123,25 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           {t(isOwner ? "owner.you" : owner ? "owner.other" : "owner.take")}
         </button>
       </div>
-      <div className={styles.group}>
-        <div className={`chip glass num ${slowNet ? styles.bad : ""}`} title={t("net.hint", { rtt: rtt == null ? "--" : `${rtt} ms` })}>
-          {t("net.label", { delay: delay == null ? "--" : `${delay} ms`, fps })}
+      {compact ? (
+        <div className={styles.group}>
+          {slowNet && net}
+          <button className={`chip glass ${menu ? "on" : ""}`} aria-expanded={menu} aria-label={t("menu.more")}
+            onClick={() => setMenu(!menu)}>⋯{unseen && <span className={styles.alertDot} />}</button>
+          {menu && (
+            <>
+              <div className={styles.menuShade} onPointerDown={() => setMenu(false)} />
+              <div className={`glass ${styles.menu}`}>
+                {net}
+                <div className={styles.menuChips}>{actions}</div>
+                <DriveSliders drive={drive} />
+              </div>
+            </>
+          )}
         </div>
-        {hasLights && (
-          <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}
-            disabled={!canAct} onClick={toggleLights}>{t("chip.lights")}</button>
-        )}
-        {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} onClick={toggleTof}>{t("chip.tof")}</button>}
-        {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
-        {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
-        <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
-        {canPatrol && (
-          <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")} onClick={openPatrol}>
-            {t(state?.patrol ? "chip.patrol.live" : "chip.patrol")}{unseen && <span className={styles.alertDot} />}
-          </button>
-        )}
-        {hasBattery && (
-          <div className="chip glass">
-            <span className={styles.battShell}>
-              <span className={styles.battFill} style={{
-                width: `${battery ?? 0}%`,
-                background: battery == null || battery > 40 ? "var(--go)" : battery > 20 ? "var(--warn)" : "var(--stop)",
-              }} />
-            </span>
-            <span className="num">{battery == null ? "--" : battery}%</span>
-            {isCharging(state?.status?.power) && <span className="dim">{t("battery.charging")}</span>}
-          </div>
-        )}
-        <select className={`chip glass ${styles.lang}`} value={lang} aria-label={t("lang.label")}
-          onChange={(e) => setLang(e.target.value as Lang)}>
-          {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-        </select>
-        {signedIn && (
-          <button className="chip glass" onClick={() => { void api.logout().then(() => location.reload()); }}>{t("logout")}</button>
-        )}
-      </div>
+      ) : (
+        <div className={styles.group}>{net}{actions}</div>
+      )}
     </div>
   );
 }

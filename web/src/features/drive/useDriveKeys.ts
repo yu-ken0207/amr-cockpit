@@ -3,18 +3,26 @@ import type { DriveKeys } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
+import { DEAD, pushed } from "./stick";
 
 const KEYMAP: Record<string, keyof DriveKeys> = {
   w: "up", arrowup: "up", s: "down", arrowdown: "down",
   a: "left", arrowleft: "left", d: "right", arrowright: "right",
 };
 const NONE: DriveKeys = { up: false, down: false, left: false, right: false };
+const FULL = { v: 1, w: 1 }; // keys push all the way
 const SLOW_V = 0.07;
 const SLOW_W = 0.3;
 const PREFS_KEY = "amr_cockpit_drive";
 
 export interface DriveControls {
   keys: DriveKeys;
+  /** Take control (or say who has it) and stop navigation: what any drive input does first. */
+  startDriving: () => boolean;
+  /** A touch stick at (x, y), each -1..1 with y forward; null when let go. */
+  setStick: (p: [number, number] | null) => void;
+  /** Stop: what Space does. */
+  stop: () => void;
   slow: boolean;
   braking: boolean;
   maxV: number;
@@ -43,6 +51,7 @@ export function useDriveKeys(enabled: boolean): DriveControls {
   const caps = useCaps();
   const { isOwner } = useRobot();
   const [keys, setKeys] = useState<DriveKeys>(NONE);
+  const amount = useRef(FULL);
   const [slow, setSlow] = useState(false);
   const [braking, setBraking] = useState(false);
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -67,11 +76,34 @@ export function useDriveKeys(enabled: boolean): DriveControls {
   // A new controller starts with the server's defaults: push our own settings when we get control.
   useEffect(() => { if (isOwner) sendSpeed(prefs, slow); }, [isOwner]); // only when control changes hands
 
-  const pushKeys = useCallback((next: DriveKeys) => {
+  const pushKeys = useCallback((next: DriveKeys, how = FULL) => {
     setKeys(next);
     keysRef.current = next;
-    if (link.isOwner) link.send({ t: "keys", ...next });
+    amount.current = how;
+    if (link.isOwner) link.send({ t: "keys", ...next, ...how });
   }, [link]);
+
+  const startDriving = useCallback(() => {
+    const s = link.snapshot.state;
+    if (s && !s.teleop.owner) link.send({ t: "take" });
+    else if (s && !link.isOwner) { toast(t("toast.someoneElse"), true); return false; }
+    if (s?.status?.command || s?.route) link.send({ t: "cancel" }); // a drive input takes over from navigation
+    return true;
+  }, [link, toast, t]);
+
+  const setStick = useCallback((p: [number, number] | null) => {
+    if (!p) { pushKeys(NONE); return; }
+    const [x, y] = p;
+    pushKeys({ up: y > DEAD, down: y < -DEAD, left: x < -DEAD, right: x > DEAD }, { v: pushed(y), w: pushed(x) });
+  }, [pushKeys]);
+
+  const stop = useCallback(() => {
+    pushKeys(NONE);
+    const s = link.snapshot.state;
+    if (!link.isOwner || !s) return;
+    if (s.teleop.retrace.active) link.send({ t: "cancel_retrace" });
+    if (s.status?.command) link.send({ t: "cancel" });
+  }, [link, pushKeys]);
 
   const releaseAll = useCallback(() => {
     pushKeys(NONE);
@@ -79,26 +111,19 @@ export function useDriveKeys(enabled: boolean): DriveControls {
   }, [pushKeys, sendSpeed, prefs]);
 
   useEffect(() => {
-    const id = setInterval(() => { if (link.isOwner) link.send({ t: "keys", ...keysRef.current }); }, 100);
+    const id = setInterval(() => { if (link.isOwner) link.send({ t: "keys", ...keysRef.current, ...amount.current }); }, 100);
     return () => clearInterval(id);
   }, [link]);
 
   useEffect(() => {
     if (!enabled) { releaseAll(); return; }
-    const stopAll = () => {
-      pushKeys(NONE);
-      const s = link.snapshot.state;
-      if (!link.isOwner || !s) return;
-      if (s.teleop.retrace.active) link.send({ t: "cancel_retrace" });
-      if (s.status?.command) link.send({ t: "cancel" });
-    };
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea")) return;
       const key = e.key.toLowerCase();
       if (e.code === "Space") {
         e.preventDefault();
         setBraking(true);
-        if (link.isOwner) stopAll();
+        if (link.isOwner) stop();
         else if (!link.snapshot.state?.estop) { link.send({ t: "estop" }); toast(t("estop.pressed"), true); }
         return;
       }
@@ -106,11 +131,7 @@ export function useDriveKeys(enabled: boolean): DriveControls {
       const k = KEYMAP[key];
       if (!k) return;
       e.preventDefault();
-      if (e.repeat) return;
-      const s = link.snapshot.state;
-      if (s && !s.teleop.owner) link.send({ t: "take" });
-      else if (s && !link.isOwner) { toast(t("toast.someoneElse"), true); return; }
-      if (s?.status?.command || s?.route) link.send({ t: "cancel" }); // a drive key takes over from navigation
+      if (e.repeat || !startDriving()) return;
       pushKeys({ ...keysRef.current, [k]: true });
     };
     const up = (e: KeyboardEvent) => {
@@ -131,10 +152,10 @@ export function useDriveKeys(enabled: boolean): DriveControls {
       removeEventListener("blur", releaseAll);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [enabled, link, toast, t, pushKeys, releaseAll, sendSpeed, prefs]);
+  }, [enabled, link, toast, t, pushKeys, releaseAll, sendSpeed, prefs, startDriving, stop]);
 
   return {
-    keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW,
+    keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW, startDriving, setStick, stop,
     setMaxV: (v) => update({ ...prefs, maxV: v }),
     setMaxW: (w) => update({ ...prefs, maxW: w }),
   };

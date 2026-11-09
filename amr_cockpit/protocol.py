@@ -292,6 +292,9 @@ class KeysMsg(Model):
     down: bool = False
     left: bool = False
     right: bool = False
+    # How far a touch stick is pushed: the share of top speed (and of steering) to drive at. Keys go all the way.
+    v: float = Field(default=1.0, ge=0, le=1)
+    w: float = Field(default=1.0, ge=0, le=1)
 
 
 class SpeedMsg(Model):

@@ -787,6 +787,20 @@
           "default": false,
           "title": "Right",
           "type": "boolean"
+        },
+        "v": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "V",
+          "type": "number"
+        },
+        "w": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "W",
+          "type": "number"
         }
       },
       "required": [
@@ -794,7 +808,9 @@
         "up",
         "down",
         "left",
-        "right"
+        "right",
+        "v",
+        "w"
       ],
       "title": "KeysMsg",
       "type": "object"

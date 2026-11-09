@@ -24,7 +24,9 @@ body {
   background: #000; color: var(--ink);
   font: 15px/1.4 var(--font);
   -webkit-font-smoothing: antialiased;
-  overflow: hidden; user-select: none;
+  overflow: hidden; user-select: none; -webkit-user-select: none;
+  touch-action: manipulation; /* no double-tap zoom: taps act at once */
+  -webkit-tap-highlight-color: transparent;
 }
 button, select, input { font: inherit; color: inherit; }
 .num { font-variant-numeric: tabular-nums; }

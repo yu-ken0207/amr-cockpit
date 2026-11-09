@@ -7,8 +7,31 @@ import styles from "./gauges.module.css";
 
 const DIRS: Record<Sector, number> = { front: -Math.PI / 2, right: 0, back: Math.PI / 2, left: Math.PI };
 
-/** Bottom right: actual speed, throttle, obstacle radar, top speed and steering sliders. */
-export function Gauges({ drive }: { drive: DriveControls }) {
+/** Top speed and steering, as sliders. */
+export function DriveSliders({ drive }: { drive: DriveControls }) {
+  const { t } = useI18n();
+  const caps = useCaps();
+  return (
+    <>
+      <label className={styles.line}>
+        <span>{t("gauge.maxSpeed")}</span>
+        <input type="range" min={0.05} max={caps?.max_linear ?? 0.3} step={0.05} value={drive.maxV}
+          onChange={(e) => drive.setMaxV(+e.target.value)} />
+        <b className="num">{drive.maxV.toFixed(2)} m/s</b>
+      </label>
+      <label className={styles.line}>
+        <span>{t("gauge.turn")}</span>
+        <input type="range" min={0.1} max={Math.min(1.2, caps?.max_angular ?? 1.2)} step={0.05} value={drive.maxW}
+          onChange={(e) => drive.setMaxW(+e.target.value)} />
+        <b className="num">{drive.maxW.toFixed(2)} rad/s</b>
+      </label>
+    </>
+  );
+}
+
+/** Bottom right: actual speed, throttle, obstacle radar, top speed and steering sliders; `compact` (a phone):
+ *  speed and the nearest obstacle only (the sliders are in the top bar's menu). */
+export function Gauges({ drive, compact = false }: { drive: DriveControls; compact?: boolean }) {
   const { t } = useI18n();
   const { state } = useRobot();
   const caps = useCaps();
@@ -36,6 +59,18 @@ export function Gauges({ drive }: { drive: DriveControls }) {
   const speed = Math.round(Math.abs(state?.odom?.v ?? 0) * 100);
   const pct = tp && tp.max_v ? tp.sent[0] / tp.max_v : 0;
   const cl = state?.clearance ?? null;
+  if (compact) {
+    return (
+      <div className={`glass ${styles.pill}`}>
+        <div className={`num ${styles.speed}`}>{speed}</div>
+        <div className={styles.unit}>cm/s</div>
+        {caps?.lidar && (
+          <div className={`num ${styles.near}`} style={{ color: cl != null && cl < 0.1 ? "var(--stop)" : undefined }}
+            title={t("gauge.nearest")}>{cl == null ? "--" : `${Math.round(cl * 100)} cm`}</div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={`glass ${styles.card}`}>
       <div>
@@ -58,18 +93,7 @@ export function Gauges({ drive }: { drive: DriveControls }) {
           </b>
         </div>
       )}
-      <label className={styles.line}>
-        <span>{t("gauge.maxSpeed")}</span>
-        <input type="range" min={0.05} max={caps?.max_linear ?? 0.3} step={0.05} value={drive.maxV}
-          onChange={(e) => drive.setMaxV(+e.target.value)} />
-        <b className="num">{drive.maxV.toFixed(2)} m/s</b>
-      </label>
-      <label className={styles.line}>
-        <span>{t("gauge.turn")}</span>
-        <input type="range" min={0.1} max={Math.min(1.2, caps?.max_angular ?? 1.2)} step={0.05} value={drive.maxW}
-          onChange={(e) => drive.setMaxW(+e.target.value)} />
-        <b className="num">{drive.maxW.toFixed(2)} rad/s</b>
-      </label>
+      <DriveSliders drive={drive} />
     </div>
   );
 }

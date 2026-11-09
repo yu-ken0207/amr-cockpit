@@ -50,6 +50,21 @@ def test_turn_rate_is_adjustable(fake):
     assert math.isclose(r.sent[-1][1], 0.25)
 
 
+def test_a_touch_stick_pushed_halfway_drives_at_half_speed(fake):
+    r = fake()
+    t = teleop.Teleop(r)
+    t.take("me")
+    t.set_speed("me", 0.2, 0.8)
+    for _ in range(40):
+        t.set_keys("me", {"up": True, "left": True, "v": 0.5, "w": 0.25})
+        t._tick()
+    v, w = r.sent[-1]
+    assert math.isclose(v, 0.1, rel_tol=1e-6) and math.isclose(w, 0.2, rel_tol=1e-6)
+    t.set_keys("me", {"up": True, "v": 7})  # never past full
+    t._tick()
+    assert r.sent[-1][0] <= 0.2
+
+
 def test_no_driving_on_charger(fake):
     r = fake(power="charging")
     t = drive(r, {"up": True})

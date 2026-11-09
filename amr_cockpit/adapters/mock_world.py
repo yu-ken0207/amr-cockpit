@@ -165,6 +165,24 @@ class World:
         cells = [g]
         while cells[-1] != s:
             cells.append(prev[cells[-1]])
-        path = [to_xy(c) for c in reversed(cells)]
+        cells.reverse()
+
+        def clear(a, b):  # no grown cell on the straight line between two cells (the start may sit in one)
+            n = max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 2
+            for i in range(1, n):
+                rc = (round(a[0] + (b[0] - a[0]) * i / n), round(a[1] + (b[1] - a[1]) * i / n))
+                if coarse[rc] and rc != s:
+                    return False
+            return True
+
+        # Straight lines between corners, as a real robot's planner drives: following the grid's staircase made the
+        # simulated robot weave, and a weaving robot keeps turning toward whatever is beside its way.
+        corners, anchor = [cells[0]], 0
+        for i in range(2, len(cells)):
+            if not clear(cells[anchor], cells[i]):
+                corners.append(cells[i - 1])
+                anchor = i - 1
+        corners.append(cells[-1])
+        path = [to_xy(c) for c in corners[1:]] or [to_xy(cells[-1])]
         path[-1] = (goal[0], goal[1])
         return path

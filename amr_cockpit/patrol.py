@@ -62,6 +62,7 @@ RUN_KEEP_DAYS = 365
 ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
+STOP_PHOTO = re.compile(r"^\d+-stop-(\w+)\.jpg$")
 LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
 LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
 LOOK_SHOTS = 3  # photos per camera, a second apart
@@ -330,6 +331,7 @@ class PatrolRunner:
         self.looked: set[tuple[str, str]] = set()
         self.shot_from: dict[str, tuple[float, float, float]] = {}  # stop id -> where its photos were taken
         self.plan: PatrolLookPlan | None = None  # the route's look points, while they match it
+        self.stop_refs: dict[str, tuple[str, dict[str, str]]] = {}  # stop id -> earlier run and its photo per camera
         self.legs_done: set[int] = set()
         self.looks_done = self.looks_missed = 0
         self.go_stop, self.go_home, self.fingerprint = go_stop, go_home, fingerprint
@@ -371,10 +373,26 @@ class PatrolRunner:
             self.legs_done, self.looks_done, self.looks_missed = set(), 0, 0
             self.wake.clear()
         self.store.save_run(self.run)
+        self.stop_refs = self._stop_refs(route, now)
         _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
         self._event("started", stops=[_event_stop(s) for s in route.stops], events=self.hooks.events())
         threading.Thread(target=self._drive, args=(route,), daemon=True, name="patrol").start()
         return CommandResult(ok=True)
+
+    def _stop_refs(self, route: PatrolRoute, started: float) -> dict[str, tuple[str, dict[str, str]]]:
+        """For each stop, the latest earlier run of the route at the same time of day that photographed it: agents
+        compare this run's photos with those (patrol-v2.md)."""
+        want, out = {s.id for s in route.stops}, {}
+        for r in self.store.runs(limit=200):
+            if r.route != route.id or r.started >= started or not compare.same_time(r.started, started):
+                continue
+            for s in r.stops:
+                cams = {m.group(1): p for p in s.photos if (m := STOP_PHOTO.match(p))}
+                if s.id in want and s.id not in out and s.state == "reached" and cams:
+                    out[s.id] = (r.id, cams)
+            if len(out) == len(want):
+                break
+        return out
 
     def pause(self, why: str = "patrol_driver") -> bool:
         with self.lock:
@@ -738,7 +756,10 @@ class PatrolRunner:
             self._save_photo(name, jpg, boxes, True)
             self._covers(cam, name)
             names.append(name)
-            self._event("photo", stop=_event_stop(stop), camera=cam, photo=name, purpose=what)
+            ref_run, ref_cams = self.stop_refs.get(stop.id, (None, {}))
+            ref = ref_cams.get(cam) if what == "stop" else None
+            self._event("photo", stop=_event_stop(stop), camera=cam, photo=name, purpose=what,
+                        ref_run=ref_run if ref else None, ref_photo=ref)
         return names
 
     def _covers(self, cam: str, name: str) -> None:

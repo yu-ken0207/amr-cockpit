@@ -745,6 +745,8 @@ class PatrolEventMsg(Model):
     camera: str | None = None  # photo
     photo: str | None = None  # photo: GET /api/patrol/runs/{run}/photos/{photo}, add ?raw=1 for the unmasked frame
     purpose: Literal["stop", "ahead"] | None = None  # photo: at the stop, or what was ahead when it was unreachable
+    ref_run: str | None = None  # photo at a stop: the latest earlier run at the same time of day that photographed it
+    ref_photo: str | None = None  # ...and that photo, same camera (fetch it masked, without ?raw=1)
     finding: PatrolFinding | None = None  # finding
     change: PatrolChange | None = None  # change: before ended; photos are masked (GET without ?raw=1)
     outcome: Literal["completed", "incomplete", "aborted"] | None = None  # ended

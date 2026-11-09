@@ -437,6 +437,8 @@ export interface PatrolEventMsg {
   camera: string | null;
   photo: string | null;
   purpose: ("stop" | "ahead") | null;
+  ref_run: string | null;
+  ref_photo: string | null;
   finding: PatrolFinding | null;
   change: PatrolChange | null;
   outcome: ("completed" | "incomplete" | "aborted") | null;

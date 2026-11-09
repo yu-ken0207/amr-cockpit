@@ -510,3 +510,16 @@ def test_changes_only_compare_with_runs_at_the_same_time_of_day(tmp_path):
     from amr_cockpit import compare
     refs = [r for r in store.runs() if compare.same_time(r.started, day)]
     assert [time.localtime(r.started).tm_hour for r in refs] == [22]
+
+
+def test_stop_photos_come_with_that_stops_photo_from_the_last_run_at_this_time(fake, tmp_path):
+    events = []
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, events=events)
+    runner.start(route)
+    first = finish(runner)
+    assert all(e["ref_photo"] is None for e in events if e["event"] == "photo")  # nothing to compare with yet
+    events.clear()
+    runner.start(route)
+    finish(runner)
+    photos = [e for e in events if e["event"] == "photo"]
+    assert len(photos) == 3 and all(e["ref_run"] == first.id and e["ref_photo"] == e["photo"] for e in photos)

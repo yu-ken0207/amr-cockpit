@@ -1562,6 +1562,30 @@
           "default": null,
           "title": "Purpose"
         },
+        "ref_run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref Run"
+        },
+        "ref_photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref Photo"
+        },
         "finding": {
           "anyOf": [
             {
@@ -1626,6 +1650,8 @@
         "camera",
         "photo",
         "purpose",
+        "ref_run",
+        "ref_photo",
         "finding",
         "change",
         "outcome",

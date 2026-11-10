@@ -29,6 +29,7 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, S
 from .alerts import Alerts
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
+from .capture import PHOTO_BYTES, CaptureRunner, CaptureStore
 from .config import Config
 from .corridor import BaselineStore
 from .health import HEALTH_DAYS, HealthLog
@@ -47,7 +48,9 @@ from .teleop import Teleop
 from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
-MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume"}
+MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
+          "capture_start"}
+CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
@@ -120,6 +123,16 @@ class Cockpit:
                                    map_move=lambda old, new: self.map_archive.move_between(old, new),
                                    look_model=self.look_model,
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
+        self.capture_store = CaptureStore(cfg.data_dir)
+        self.capture_store.close_unfinished()
+        self.capture = CaptureRunner(robot, self.capture_store, self.route, self.teleop,
+                                     go_point=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "",
+                                                                        reach=True),
+                                     go_stop=self.go_stop, go_home=self.go_home, plan=self.plan,
+                                     walls=lambda: self.walls, zones=self.current_zones, people=self.people,
+                                     set_light=self._light,
+                                     lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
+                                     battery_floor=cfg.autohome_battery, home=self._dock_xy)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
@@ -128,10 +141,11 @@ class Cockpit:
         self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.patrol.live is not None
-                                      or self.shelf_mover.shelf is not None,
+                                      or self.shelf_mover.shelf is not None or self.capture.live is not None,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
+        self.capture_store.prune()
         self.robot.start()
         self.teleop.start()
         self.autohome.start()
@@ -238,6 +252,7 @@ class Cockpit:
             route_alert=self.route.alert or self.shelf_mover.alert,
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
             patrol=self.patrol.live,
+            capture=self.capture.live,
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
@@ -586,6 +601,8 @@ class Cockpit:
             time.sleep(0.2)
 
     def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
+        if self.capture.live is not None:
+            return CommandResult(ok=False, detail="capture_running")
         route = self.patrol_store.route(route_id)
         if route is None:
             return CommandResult(ok=False, detail=f"unknown patrol route {route_id}")
@@ -610,6 +627,8 @@ class Cockpit:
         _, status = self.robot.get("status")
         if self.patrol.live is not None:
             return "patrol_running", False
+        if self.capture.live is not None:
+            return "capture_running", False
         if t.estop is not None:
             return "estop_active", False
         if self.route.progress is not None or self.shelf_mover.shelf is not None or time.time() - t.drove_at < QUIET_S \
@@ -622,6 +641,72 @@ class Cockpit:
         if status and status["battery"] is not None and status["battery"] < BATTERY_MIN:
             return "battery_low", True
         return None
+
+    # ---------- capture runs (capture.py) ----------
+    def _dock_xy(self) -> tuple[float, float] | None:
+        dock = self._place(DOCK) if self.map is not None else None
+        return (dock.x, dock.y) if dock is not None else None
+
+    def _capture_plan(self, settings: P.CaptureSettings, points=()):
+        """The route's stops where the robot keeps them now, and the dock: (route, stops, home, error note)."""
+        route = self.patrol_store.route(settings.route) if settings.route else None
+        if route is None and not points:
+            return None, [], None, "unknown_route"
+        if route is not None and (self.map is None or route.map_id != self.map_id):
+            return None, [], None, "other_map"
+        stops = []
+        if route is not None and not points:
+            if any(s.place for s in route.stops) and "navigation" in self.robot.features:
+                self.places = self.robot.locations()
+            where = {p.id: p for p in self.places}
+            stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
+                     for s in route.stops]
+        dock = self._place(DOCK) if self.map is not None else None
+        return route, stops, ((dock.x, dock.y) if dock is not None else None), None
+
+    def _patrol_photos(self, route_id: str) -> tuple[int | None, float]:
+        """Photos the route's last full patrol kept, and how big they were (median)."""
+        for r in self.patrol_store.runs(limit=50):
+            if r.route != route_id or r.outcome != "completed" or r.trial:
+                continue
+            track = self.patrol_store.track(r.id)
+            if not track or not track.frames:
+                continue
+            sizes = [p.stat().st_size for f in track.frames[:60] if f.photo
+                     and (p := self.patrol_store.photo(r.id, f.photo)) is not None]
+            return len(track.frames), (float(np.median(sizes)) if sizes else PHOTO_BYTES)
+        return None, PHOTO_BYTES
+
+    def capture_estimate(self, settings: P.CaptureSettings, points=()) -> P.CaptureEstimate | P.Note:
+        route, stops, home, err = self._capture_plan(settings, points)
+        if err:
+            return P.Note(code=err)
+        photos, size = self._patrol_photos(route.id) if route is not None else (None, PHOTO_BYTES)
+        return self.capture.estimate(settings, stops, home, points, photos, size)
+
+    def start_capture(self, settings: P.CaptureSettings, points=(), parent: str | None = None) -> CommandResult:
+        _, status = self.robot.get("status")
+        if status and status["shelf"]:
+            return CommandResult(ok=False, detail="carrying_shelf")
+        route, stops, home, err = self._capture_plan(settings, points)
+        if err:
+            return CommandResult(ok=False, detail=err)
+        est = self.capture_estimate(settings, points)
+        name = route.name if route is not None else (self.capture_store.run(parent).name if parent
+                                                     and self.capture_store.run(parent) else "")
+        return self.capture.start(settings, name, self.map_id, stops, home, points, parent,
+                                  eta_s=est.seconds if isinstance(est, P.CaptureEstimate) else None)
+
+    def capture_requality(self, run_id: str, settings: P.CaptureSettings) -> P.CaptureRun | None:
+        """Work out again what a run photographed clearly, with other thresholds (the drive's own settings stay)."""
+        run = self.capture_store.run(run_id)
+        if run is None or run.outcome == "running":
+            return run
+        keep = {"clear_views", "clear_within_m", "sharp_min"}
+        run = run.model_copy(update={"settings": run.settings.model_copy(update={k: getattr(settings, k) for k in keep})})
+        run = self.capture.work_out(run)
+        self.capture_store.save_run(run)
+        return run
 
     def go_home(self) -> CommandResult:
         """Back to the dock around keep-out zones; the robot's own docking does the last bit."""
@@ -662,7 +747,9 @@ class Cockpit:
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
-                if self.patrol.live is not None:
+                if self.capture.live is not None:
+                    self.capture.stop("capture_taken_over", home=False)  # a drive key takes over: the capture ends
+                elif self.patrol.live is not None:
                     self.patrol.pause("patrol_driver")  # a drive key takes over: the patrol waits
                 elif self.route.progress or self.shelf_mover.shelf is not None:
                     self.shelf_mover.cancel()  # a drive key takes over from route following and shelf moves
@@ -693,6 +780,7 @@ class Cockpit:
         """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
         _log(f"EMERGENCY STOP by {me}")
         self.patrol.abort("estop_active")
+        self.capture.stop("estop_active", home=False)
         self.shelf_mover.cancel()
         self.route.cancel()
         self.teleop.emergency_stop(me)
@@ -715,6 +803,24 @@ class Cockpit:
                 self.reversing_light.taken()  # the driver's choice from now on
             self._set_light(msg.which, msg.intensity)
             return None
+        if self.capture.live is not None:
+            if kind in ("cancel", "capture_stop"):  # Stop (or Space) stops it where it is; the page's end goes home
+                self.capture.stop("capture_stopped", home=kind == "capture_stop")
+                return None
+            if kind in MOTION:
+                return self._fail(kind, note="capture_running")
+        if kind == "capture_stop":
+            return None
+        if kind == "capture_start":
+            if self.patrol.live is not None:
+                return self._fail(kind, note="patrol_running")
+            self.shelf_mover.cancel()
+            self.route.cancel()
+            t.hand_over(me)
+            result = self.start_capture(msg.settings, msg.points, msg.parent)
+            if result.detail in CAPTURE_NOTES:
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if self.patrol.live is not None:
             if kind == "cancel":  # Stop (or Space) during a patrol pauses it
                 self.patrol.pause("patrol_driver")
@@ -737,7 +843,7 @@ class Cockpit:
             self.route.cancel()
             t.hand_over(me)
             result = self.start_patrol(msg.route)
-            if result.detail in ("patrol_running", "carrying_shelf"):
+            if result.detail in ("patrol_running", "carrying_shelf", "capture_running"):
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
         if kind in ("depart", "home", "cancel", "goto", "goto_pose", "move_shelf", "return_shelf"):
@@ -902,6 +1008,51 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def patrol_track(run_id: str):
         track = await asyncio.to_thread(ck.patrol_store.track, run_id)
         return track if track is not None else P.PatrolTrack()
+
+    @app.get("/api/capture")
+    async def capture_info() -> P.CaptureInfo:
+        routes = await asyncio.to_thread(ck.patrol_store.routes)
+        here = [r for r in routes if r.map_id == ck.map_id] or routes
+        runs = await asyncio.to_thread(ck.capture_store.runs)
+        return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs)
+
+    @app.post("/api/capture/estimate")
+    async def capture_estimate(body: P.CapturePlan):
+        est = await asyncio.to_thread(ck.capture_estimate, body.settings, body.points)
+        return est if isinstance(est, P.CaptureEstimate) else JSONResponse({"detail": est.code}, status_code=409)
+
+    @app.get("/api/capture/runs/{run_id}")
+    async def capture_run(run_id: str):
+        try:
+            run = await asyncio.to_thread(ck.capture_store.run, run_id)
+        except ValueError:
+            run = None
+        return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
+
+    @app.get("/api/capture/runs/{run_id}/track")
+    async def capture_track(run_id: str) -> P.PatrolTrack:
+        """The way a run drove (its frames stay on disk: tens of thousands)."""
+        try:
+            track = await asyncio.to_thread(ck.capture_store.load_json, run_id, "track.json")
+        except ValueError:
+            track = None
+        return P.PatrolTrack(points=[P.TrailPoint(**p) for p in (track or {}).get("points", [])])
+
+    @app.get("/api/capture/runs/{run_id}/cells")
+    async def capture_cells(run_id: str):
+        try:
+            cells = await asyncio.to_thread(ck.capture_store.load_json, run_id, "cells.json")
+        except ValueError:
+            cells = None
+        return cells if cells is not None else P.PatrolCoverageCells(cell=0.05)
+
+    @app.post("/api/capture/runs/{run_id}/quality")
+    async def capture_quality(run_id: str, body: P.CaptureSettings):
+        try:
+            run = await asyncio.to_thread(ck.capture_requality, run_id, body)
+        except ValueError:
+            run = None
+        return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
 
     @app.post("/api/patrol/runs/{run_id}/changes/{change_id}/normal")
     async def patrol_change_normal(run_id: str, change_id: str):

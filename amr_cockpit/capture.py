@@ -1,0 +1,792 @@
+"""Capture runs: drive a patrol route only to photograph it, for a 3D reconstruction of what the robot sees (docs/capture.md).
+
+- Every frame of the chosen cameras, up to `frame_hz` each, none twice from the same spot and heading when
+  `skip_still`; people masked like every patrol photo, each frame with where its camera stood and looked and how
+  sharp it is. A frame masking cannot keep up with is left out, never saved unmasked.
+- A turn on the spot every `spin_every_m` along the way and at each stop. The camera's height is fixed: turning is
+  the only way to see each place from more directions. No turn within `spin_every_m` of an earlier one (the way
+  back does not turn where the way out did), and none where there is no room or a keep-out zone is near.
+- Nothing a patrol does with its photos: no comparing, alerts, agents or trial. Keep-out zones and collision checks
+  as always (turns go through teleop's checks).
+- Afterwards: which surfaces the lidar saw near the way are photographed clearly enough (seen from `clear_views`
+  directions DIR_STEP apart, no farther than `clear_within_m`, by frames at least `sharp_min` as sharp as the run's
+  median), and where a re-shoot should turn for the rest.
+"""
+from __future__ import annotations
+
+import json
+import math
+import queue
+import re
+import shutil
+import threading
+import time
+import traceback
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from . import coverage as cv
+from . import privacy
+from . import protocol as P
+from .adapters.base import CommandResult, RobotAdapter
+from .geometry import to_world
+
+CAMERA_FPS = 8.8  # frames a second a Kachaka camera delivers (2026-11-08); a camera seen running says otherwise
+PHOTO_BYTES = 135_000  # a 1280 x 720 trail photo (median of 2026-11-09), until the route's own runs say otherwise
+LEG_EXTRA_S = 3.0  # slowing down, stopping and facing the way on, at each place it turns
+SPIN_EXTRA_S = 2.0  # starting a turn and easing out of it
+STOP_EXTRA_S = 3.0
+POLL_S = 0.02  # how often the cameras are looked at for a new frame (they send about 9 a second)
+STILL_M, STILL_RAD = 0.01, math.radians(1.0)  # skip_still: a new frame needs the camera to have moved this much
+QUEUE_MAX = 64  # frames waiting to be masked; beyond, the new one is dropped
+SCAN_S = 0.5
+PATH_M = 0.1
+KEEP_DAYS = 30  # like trail photos
+DIR_STEP = math.radians(30)  # directions a surface is seen from are told apart in these steps
+DIR_BINS = 12
+ROOM_M = cv.LOOK_TURN_M  # free room a turn needs (no map wall nearer)
+ZONE_M = cv.LOOK_ZONE_M  # and its distance from keep-out zones
+DOCK_M = ROOM_M + 0.3  # and from the dock, which may sit below the lidar
+RESPIN_STEP_M = 0.5
+RESPIN_MIN_GAIN = 10  # cells (half a metre of surface)
+RESPIN_MAX = 12
+RESPIN_MERGE_M = 0.6
+QUALITY_FRAMES = 8000  # at most this many frames work out what is clear (every n-th when there are more)
+LEG_TIMEOUT_S = 180.0
+HOME_TIMEOUT_S = 900.0
+IDLE_WAIT_S = 3.0  # after arriving, how long the robot may still report its command (status comes once a second)
+RUN_ID = re.compile(r"^\d{8}-\d{6}$")
+POPCOUNT = np.array([bin(k).count("1") for k in range(1 << DIR_BINS)], dtype=np.int8)
+
+
+def _log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} capture: {msg}", flush=True)
+
+
+# ---------- where it turns ----------
+def dense(path, step: float = 0.05) -> np.ndarray:
+    path = np.asarray(path, dtype=float).reshape(-1, 2)
+    if len(path) < 2:
+        return path
+    out = [path[0]]
+    for a, b in zip(path[:-1], path[1:]):
+        n = max(1, math.ceil(float(np.hypot(*(b - a))) / step))
+        out.extend(a + (b - a) * (k / n) for k in range(1, n + 1))
+    return np.asarray(out)
+
+
+def length(path) -> float:
+    path = np.asarray(path, dtype=float).reshape(-1, 2)
+    return float(np.hypot(*np.diff(path, axis=0).T).sum()) if len(path) > 1 else 0.0
+
+
+def spin_points(path, every: float, taken: list[tuple[float, float]]) -> list[tuple[float, float, float]]:
+    """Places every `every` m along `path`, each facing the way the path goes there, none within `every` of a place
+    in `taken` (which they join). Spaced along the way, not counted from the stops."""
+    pts = dense(path)
+    if every <= 0 or len(pts) < 2:
+        return []
+    arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+    out, due = [], every
+    for k in range(1, len(pts)):
+        if arc[k] + 1e-9 < due:
+            continue
+        due = arc[k] + every
+        x, y = float(pts[k][0]), float(pts[k][1])
+        if any(math.hypot(x - tx, y - ty) < every - 1e-6 for tx, ty in taken):
+            continue
+        a, b = pts[max(0, k - 2)], pts[min(len(pts) - 1, k + 2)]
+        out.append((x, y, math.atan2(b[1] - a[1], b[0] - a[0])))
+        taken.append((x, y))
+    return out
+
+
+@dataclass
+class Action:
+    kind: str  # "spin" (drive to x, y, then turn), "stop" (a route stop, `stop` its index), "home"
+    x: float = 0.0
+    y: float = 0.0
+    yaw: float | None = None
+    stop: int = -1
+    turn: bool = False  # turn once there (stops)
+
+
+def layout(settings: P.CaptureSettings, stops: list[P.PatrolStop], start: tuple[float, float],
+           home: tuple[float, float] | None, plan: Callable, room: Callable[[float, float], bool],
+           points: list[tuple[float, float]] = ()) -> tuple[list[Action], float]:
+    """The run as a list of actions, and how far it drives. `plan(x, y, start)` gives the way as points, or None;
+    `room(x, y)` says a turn fits there. With `points` (a re-shoot) it only turns at those, in order."""
+    actions, total, prev = [], 0.0, start
+
+    def way(x, y):
+        nonlocal total, prev
+        pts = plan(x, y, prev) or [prev, (x, y)]
+        total += length(pts)
+        prev = (x, y)
+        return pts
+
+    if points:
+        for x, y in points:
+            if home is not None and math.hypot(x - home[0], y - home[1]) <= DOCK_M:
+                continue
+            way(x, y)
+            actions.append(Action("spin", x, y))
+    else:
+        taken = [(s.x, s.y) for s in stops] if settings.spin_at_stops else []
+        for i, s in enumerate(stops):
+            for x, y, yaw in spin_points(way(s.x, s.y), settings.spin_every_m, taken):
+                if room(x, y):
+                    actions.append(Action("spin", x, y, yaw))
+            actions.append(Action("stop", s.x, s.y, stop=i, turn=settings.spin_at_stops))
+        if home is not None:
+            for x, y, yaw in spin_points(way(*home), settings.spin_every_m, taken):
+                if room(x, y) and math.hypot(x - home[0], y - home[1]) > DOCK_M:
+                    actions.append(Action("spin", x, y, yaw))
+    if home is not None:
+        if points:
+            way(*home)
+        actions.append(Action("home", *home))
+    return actions, total
+
+
+def every(path, step: float) -> list[tuple[float, float]]:
+    """Points `step` m apart along `path`, from its start."""
+    pts = dense(path)
+    if len(pts) < 2:
+        return [tuple(map(float, p)) for p in pts]
+    arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+    return [(float(pts[k][0]), float(pts[k][1])) for k in np.searchsorted(arc, np.arange(0.0, arc[-1] + 1e-9, step))]
+
+
+def spins_in(actions: list[Action]) -> int:
+    return sum(1 for a in actions if a.kind == "spin" or a.turn)
+
+
+def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, robot: RobotAdapter,
+             patrol_photos: int | None, photo_bytes: float) -> P.CaptureEstimate:
+    cams = [c.id for c in robot.cameras if c.id in settings.cameras]
+    seen = [robot.fps(c) for c in cams]
+    fps = min(settings.frame_hz, max([f for f in seen if f > 1.0] or [CAMERA_FPS]))
+    spins = spins_in(actions)
+    turn_s = math.tau / settings.spin_speed
+    places = sum(1 for a in actions if a.kind == "spin")
+    stops = sum(1 for a in actions if a.kind == "stop")
+    drive_s = path_m / max(robot.nav_speed, 0.05) + LEG_EXTRA_S * places
+    seconds = drive_s + spins * (turn_s + SPIN_EXTRA_S) + STOP_EXTRA_S * stops
+    still_s = 0.0 if settings.skip_still else spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops + LEG_EXTRA_S * places
+    photos = int(len(cams) * fps * (path_m / max(robot.nav_speed, 0.05) + spins * turn_s + still_s))
+    return P.CaptureEstimate(path_m=round(path_m, 1), spins=spins, seconds=round(seconds), photos=photos,
+                             bytes=int(photos * photo_bytes), patrol_photos=patrol_photos, fps=round(fps, 1),
+                             places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn])
+
+
+def clear_of_zones(x: float, y: float, zones: list[P.Zone], margin: float = ZONE_M) -> bool:
+    return all(math.hypot(max(z.x1 - x, 0.0, x - z.x2), max(z.y1 - y, 0.0, y - z.y2)) > margin for z in zones)
+
+
+# ---------- what is photographed clearly ----------
+def sharpness(jpg: bytes) -> float | None:
+    """How sharp a frame is: the variance of its Laplacian at 320 pixels wide (higher is sharper); None without OpenCV."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None
+    h, w = img.shape
+    small = cv2.resize(img, (320, max(1, round(h * 320 / w))), interpolation=cv2.INTER_AREA)
+    return round(float(cv2.Laplacian(small, cv2.CV_64F).var()), 1)
+
+
+def _bins(cells: np.ndarray, x: float, y: float) -> np.ndarray:
+    """For cells (K x 2), the direction each is seen from (a camera at x, y) as a bit of DIR_BINS."""
+    c = (cells.astype(float) + 0.5) * cv.CELL
+    ang = np.arctan2(y - c[:, 1], x - c[:, 0]) % math.tau
+    return (1 << (np.floor(ang / DIR_STEP).astype(np.int64) % DIR_BINS)).astype(np.uint16)
+
+
+def _dilate(a: np.ndarray, r: int = cv.SLACK) -> np.ndarray:
+    out = a.copy()
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            if di or dj:
+                out[max(0, di):a.shape[0] + min(0, di), max(0, dj):a.shape[1] + min(0, dj)] |= \
+                    a[max(0, -di):a.shape[0] + min(0, -di), max(0, -dj):a.shape[1] + min(0, -dj)]
+    return out
+
+
+def quality(frames: list[dict], fovs: dict[str, float], scans: cv.Scans, walls: set, path: np.ndarray,
+            mounts: list[cv.Mount], settings: P.CaptureSettings, clear: Callable[[float, float], bool]
+            ) -> tuple[P.CaptureQuality, P.PatrolCoverageCells]:
+    """`clear(x, y)`: a re-shoot may turn there (keep-out zones, the dock)."""
+    solid = scans.solid()
+    targets = cv.targets(solid, path) if len(path) else set()
+    if not targets:
+        return P.CaptureQuality(targets=0, clear=0), P.PatrolCoverageCells(cell=cv.CELL)
+    grid = cv.Grid((scans.i0, scans.j0, scans.i0 + scans.hits.shape[0] - 1, scans.j0 + scans.hits.shape[1] - 1),
+                   set(walls) | solid)
+    sharp = [f["sharp"] for f in frames if f.get("sharp") is not None]
+    floor = settings.sharp_min * float(np.median(sharp)) if sharp else 0.0
+    kept = [f for f in frames if f.get("sharp") is None or f["sharp"] >= floor]
+    if len(kept) > QUALITY_FRAMES:
+        kept = kept[::math.ceil(len(kept) / QUALITY_FRAMES)]
+    seen = np.zeros(grid.occ.shape, dtype=np.uint16)
+    for f in kept:
+        hits = grid.first_hits(cv.View(f["x"], f["y"], f["yaw"], fovs.get(f["camera"], math.radians(100))),
+                               reach=settings.clear_within_m)
+        if len(hits):
+            np.bitwise_or.at(seen, (hits[:, 0] - grid.i0, hits[:, 1] - grid.j0), _bins(hits, f["x"], f["y"]))
+    seen = _dilate(seen)
+
+    def bits(c):
+        i, j = c[0] - grid.i0, c[1] - grid.j0
+        return int(seen[i, j]) if 0 <= i < seen.shape[0] and 0 <= j < seen.shape[1] else 0
+
+    masks = {c: bits(c) for c in targets}
+    clear_cells = {c for c, m in masks.items() if POPCOUNT[m] >= settings.clear_views}
+    unclear = targets - clear_cells
+    respins = plan_respins(grid, unclear, masks, path, mounts, settings, clear)
+    blind = [P.PatrolBlindSpot(**b) for b in cv.blind_spots(unclear)]
+    return (P.CaptureQuality(targets=len(targets), clear=len(clear_cells), blind=blind, respins=respins),
+            P.PatrolCoverageCells(cell=cv.CELL, target=sorted(targets), covered=sorted(clear_cells)))
+
+
+def plan_respins(grid: cv.Grid, unclear: set, masks: dict, path: np.ndarray, mounts: list[cv.Mount],
+                 settings: P.CaptureSettings, clear: Callable[[float, float], bool]) -> list[tuple[float, float]]:
+    """Places along the way to turn at again, picked greedily by how many unclear cells each would show from a
+    direction not seen yet, until none adds RESPIN_MIN_GAIN."""
+    if not unclear or not len(path) or not mounts:
+        return []
+    cands = []
+    for x, y in every(path, RESPIN_STEP_M):
+        if not grid.free(x, y, ROOM_M) or not clear(x, y):
+            continue
+        views = [cv.camera_view(x, y, k * DIR_STEP, m.x, m.y, m.yaw, m.fov) for k in range(DIR_BINS) for m in mounts]
+        hits = [grid.first_hits(v, reach=settings.clear_within_m) for v in views]
+        hits = np.unique(np.vstack([h for h in hits if len(h)]), axis=0) if any(len(h) for h in hits) else None
+        if hits is None:
+            continue
+        near = {}
+        for c, b in zip(map(tuple, hits.tolist()), _bins(hits, x, y).tolist()):
+            for g in cv.grow([c]):
+                if g in unclear:
+                    near[g] = near.get(g, 0) | b
+        if len(near) >= RESPIN_MIN_GAIN:
+            cands.append((x, y, near))
+    have, picked = dict(masks), []
+    while cands and len(picked) < RESPIN_MAX:
+        def gain(c):
+            return sum(1 for g, b in c[2].items() if POPCOUNT[have[g]] < settings.clear_views and have[g] | b != have[g])
+        best = max(cands, key=gain)
+        if gain(best) < RESPIN_MIN_GAIN:
+            break
+        cands.remove(best)
+        x, y, near = best
+        for g, b in near.items():
+            have[g] |= b
+        picked.append((round(x, 2), round(y, 2)))
+        cands = [c for c in cands if math.hypot(c[0] - x, c[1] - y) >= RESPIN_MERGE_M]
+    return picked
+
+
+# ---------- on disk ----------
+class CaptureStore:
+    """data/capture/runs/<id>/: run.json, track.json (the way and every frame), cells.json (what is clear),
+    scans.npz (the lidar, to work it out again with other settings), photos/."""
+
+    def __init__(self, data_dir: Path):
+        self.root = Path(data_dir) / "capture" / "runs"
+        self.lock = threading.Lock()
+
+    def dir(self, run_id: str) -> Path:
+        if not RUN_ID.match(run_id):
+            raise ValueError(f"bad capture run id {run_id!r}")
+        return self.root / run_id
+
+    def new_id(self) -> str:
+        while True:
+            run_id = time.strftime("%Y%m%d-%H%M%S")
+            if not (self.root / run_id).exists():
+                return run_id
+            time.sleep(1.0)
+
+    def _write(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+
+    def save_run(self, run: P.CaptureRun) -> None:
+        with self.lock:
+            self._write(self.dir(run.id) / "run.json", run.model_dump_json(indent=1))
+
+    def run(self, run_id: str) -> P.CaptureRun | None:
+        try:
+            return P.CaptureRun.model_validate_json((self.dir(run_id) / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def runs(self, limit: int = 50) -> list[P.CaptureRun]:
+        if not self.root.exists():
+            return []
+        out = []
+        for d in sorted((p for p in self.root.iterdir() if RUN_ID.match(p.name)), reverse=True)[:limit]:
+            r = self.run(d.name)
+            if r is not None:
+                out.append(r)
+        return out
+
+    def save_photo(self, run_id: str, name: str, jpg: bytes) -> None:
+        path = self.dir(run_id) / "photos" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(jpg)
+
+    def save_json(self, run_id: str, name: str, doc) -> None:
+        with self.lock:
+            self._write(self.dir(run_id) / name, json.dumps(doc, separators=(",", ":")))
+
+    def load_json(self, run_id: str, name: str):
+        try:
+            return json.loads((self.dir(run_id) / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def save_scans(self, run_id: str, scans: cv.Scans) -> None:
+        sparse = scans.sparse()
+        np.savez_compressed(self.dir(run_id) / "scans.npz", box=np.array(
+            [scans.i0, scans.j0, scans.i0 + scans.hits.shape[0] - 1, scans.j0 + scans.hits.shape[1] - 1]), **sparse)
+
+    def scans(self, run_id: str) -> cv.Scans | None:
+        try:
+            d = np.load(self.dir(run_id) / "scans.npz")
+        except (OSError, ValueError):
+            return None
+        s = cv.Scans(tuple(int(v) for v in d["box"]))
+        for name, arr in (("hits", s.hits), ("free", s.free)):
+            rows = d[name]
+            if len(rows):
+                arr[rows[:, 0] - s.i0, rows[:, 1] - s.j0] = rows[:, 2]
+        return s
+
+    def close_unfinished(self) -> None:
+        """Runs the server was driving when it stopped: they ended then."""
+        for r in self.runs(limit=200):
+            if r.outcome == "running":
+                self.save_run(r.model_copy(update={"outcome": "aborted", "ended": r.ended or time.time(),
+                                                   "note": P.Note(code="server_restart")}))
+
+    def prune(self, now: float | None = None) -> None:
+        if not self.root.exists():
+            return
+        cutoff = (now or time.time()) - KEEP_DAYS * 86400
+        for d in self.root.iterdir():
+            r = self.run(d.name) if RUN_ID.match(d.name) else None
+            if r is not None and r.outcome != "running" and (r.ended or r.started) < cutoff:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+# ---------- recording ----------
+class Frames:
+    """Every new frame of the cameras, masked and saved with where its camera was; the lidar for what is clear.
+    A thread looks for new frames and poses; another masks and saves, so a slow detector only drops frames."""
+
+    def __init__(self, robot: RobotAdapter, cams: list[str], settings: P.CaptureSettings,
+                 save: Callable[[str, bytes], None], mask: Callable[[bytes, str], tuple[bytes, list]],
+                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None):
+        self.robot, self.cams, self.settings, self.save, self.mask, self.mounts = robot, cams, settings, save, mask, mounts
+        self.frames: list[dict] = []
+        self.path: list[tuple[float, float, float]] = []
+        self.scans = cv.Scans(box) if box else None
+        self.poses: deque = deque(maxlen=200)
+        self.last: dict[str, tuple[float, float, float, float]] = {}  # camera -> taken, camera x, y, yaw
+        self.seen_t: dict[str, float] = {}
+        self.queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
+        self.n = 0
+        self.bytes = 0
+        self.dropped = 0
+        self.lock = threading.Lock()
+        self.stopping = threading.Event()
+        self.threads: list[threading.Thread] = []
+
+    def start(self) -> None:
+        self.threads = [threading.Thread(target=self._look, daemon=True, name="capture-look"),
+                        threading.Thread(target=self._work, daemon=True, name="capture-save")]
+        for t in self.threads:
+            t.start()
+
+    def stop(self, timeout: float = 30.0) -> None:
+        """Stop taking frames; those already queued are still saved."""
+        self.stopping.set()
+        self.threads[0].join(timeout)
+        self.queue.put(None)
+        self.threads[1].join(timeout)
+
+    @property
+    def count(self) -> int:
+        with self.lock:
+            return len(self.frames)
+
+    def _pose_at(self, t: float):
+        poses = list(self.poses)
+        if not poses:
+            return None
+        if t <= poses[0][0]:
+            return poses[0][1:]
+        for (t0, x0, y0, a0), (t1, x1, y1, a1) in zip(poses, poses[1:]):
+            if t0 <= t <= t1:
+                k = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+                return x0 + k * (x1 - x0), y0 + k * (y1 - y0), a0 + k * math.remainder(a1 - a0, math.tau)
+        return poses[-1][1:]
+
+    def _look(self) -> None:
+        last_pose_t = last_scan_t = scan_at = 0.0
+        while not self.stopping.is_set():
+            now = time.time()
+            pose_t, pose = self.robot.get("pose")
+            if pose is not None and pose_t != last_pose_t:
+                last_pose_t = pose_t
+                self.poses.append((pose_t, *pose))
+                if not self.path or math.hypot(pose[0] - self.path[-1][0], pose[1] - self.path[-1][1]) >= PATH_M:
+                    with self.lock:
+                        self.path.append((round(pose[0], 3), round(pose[1], 3), round(pose_t, 2)))
+            if self.scans is not None and pose is not None and now - scan_at >= SCAN_S:
+                scan_t, pts = self.robot.get("scan")
+                if pts is not None and scan_t != last_scan_t and now - scan_t < 1.0:
+                    last_scan_t, scan_at = scan_t, now
+                    lidar_x = float(getattr(self.robot.lidar, "x", 0.0) or 0.0)
+                    world = to_world(np.asarray(pts, dtype=float).reshape(-1, 2), *pose)
+                    c, s = math.cos(pose[2]), math.sin(pose[2])
+                    self.scans.add(world, (pose[0] + c * lidar_x, pose[1] + s * lidar_x))
+            for cam in self.cams:
+                t, jpg = self.robot.get(cam)
+                if jpg is None or t == self.seen_t.get(cam) or now - t > 1.0:
+                    continue
+                self.seen_t[cam] = t
+                taken = t - (self.robot.frame_age(cam) or 0.0)
+                at = self._pose_at(taken)
+                if at is None:
+                    continue
+                m = self.mounts[cam]
+                v = cv.camera_view(*at, m.x, m.y, m.yaw, m.fov)
+                last = self.last.get(cam)
+                if last is not None and taken - last[0] < 1.0 / self.settings.frame_hz - 0.01:
+                    continue
+                if last is not None and self.settings.skip_still and math.hypot(v.x - last[1], v.y - last[2]) < STILL_M \
+                        and abs(math.remainder(v.yaw - last[3], math.tau)) < STILL_RAD:
+                    continue
+                try:
+                    self.queue.put_nowait((cam, taken, jpg, v))
+                    self.last[cam] = (taken, v.x, v.y, v.yaw)
+                except queue.Full:
+                    with self.lock:
+                        self.dropped += 1
+            time.sleep(POLL_S)
+
+    def _work(self) -> None:
+        while True:
+            item = self.queue.get()
+            if item is None:
+                return
+            cam, taken, jpg, v = item
+            try:
+                sharp = sharpness(jpg)  # of the frame as taken: masked areas would add edges of their own
+                masked, regions = self.mask(jpg, cam)
+                with self.lock:
+                    self.n += 1
+                    name = f"{cam}-{self.n:05d}.jpg"
+                self.save(name, masked)
+                with self.lock:
+                    self.bytes += len(masked)
+                    self.frames.append({"t": round(taken, 3), "camera": cam, "x": round(v.x, 3), "y": round(v.y, 3),
+                                        "yaw": round(math.remainder(v.yaw, math.tau), 4), "photo": name,
+                                        "masked": [list(r) for r in regions], "sharp": sharp})
+            except Exception:  # noqa: BLE001  one frame that fails is only one frame missing
+                _log("a frame failed:\n" + traceback.format_exc())
+                with self.lock:
+                    self.dropped += 1
+
+    def track(self) -> dict:
+        with self.lock:
+            return {"points": [{"t": t, "x": x, "y": y, "yaw": 0.0} for x, y, t in self.path],
+                    "frames": list(self.frames)}
+
+
+# ---------- the run ----------
+class CaptureRunner:
+    def __init__(self, robot: RobotAdapter, store: CaptureStore, route, teleop, *,
+                 go_point: Callable[[float, float, float | None], CommandResult],
+                 go_stop: Callable[[P.PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
+                 plan: Callable, walls: Callable[[], np.ndarray], zones: Callable[[], list[P.Zone]],
+                 people=None, set_light: Callable[[str, int], int] | None = None, lights: tuple[str, ...] = (),
+                 battery_floor: float = 0.0, home: Callable[[], tuple[float, float] | None] = lambda: None):
+        self.robot, self.store, self.route, self.teleop = robot, store, route, teleop
+        self.go_point, self.go_stop, self.go_home, self.plan = go_point, go_stop, go_home, plan
+        self.walls, self.zones, self.people = walls, zones, people
+        self.set_light, self.lights, self.battery_floor, self.home = set_light, lights, battery_floor, home
+        self.lock = threading.Lock()
+        self._live: P.CaptureLive | None = None
+        self.flags: set[str] = set()
+        self.note: P.Note | None = None
+        self.frames: Frames | None = None
+
+    @property
+    def live(self) -> P.CaptureLive | None:
+        with self.lock:
+            live, f = self._live, self.frames
+        if live is not None and f is not None:
+            live = live.model_copy(update={"photos": f.count, "bytes": f.bytes, "dropped": f.dropped})
+        return live
+
+    # ---------- planning ----------
+    def mounts(self) -> dict[str, cv.Mount]:
+        out = {}
+        for c in self.robot.cameras:
+            try:
+                info = self.robot.camera_info(c.id)
+            except Exception:  # noqa: BLE001  a typical field of view without intrinsics
+                info = None
+            fov = 2 * math.atan(info.width / (2 * info.K[0])) if info and info.K and info.K[0] > 0 else math.radians(100)
+            out[c.id] = cv.Mount(c.x, c.y, c.yaw, fov)
+        return out
+
+    def _room(self) -> Callable[[float, float], bool]:
+        walls = self.walls()
+        zones = self.zones()
+        if len(walls):
+            grid = cv.Grid(cv.Grid.around(walls, 1.0), {cv.cell_of(x, y) for x, y in walls})
+            return lambda x, y: grid.free(x, y, ROOM_M) and clear_of_zones(x, y, zones)
+        return lambda x, y: clear_of_zones(x, y, zones)
+
+    def _plan(self, x, y, start):
+        r = self.plan(x, y, True, start)
+        return [tuple(p) for p in r.points] if r is not None else None
+
+    def layout(self, settings, stops, home, points=()) -> tuple[list[Action], float]:
+        _, pose = self.robot.get("pose")
+        start = (pose[0], pose[1]) if pose is not None else (home or (0.0, 0.0))
+        return layout(settings, stops, start, home, self._plan, self._room(), list(points))
+
+    def estimate(self, settings, stops, home, points=(), patrol_photos=None, photo_bytes=PHOTO_BYTES) -> P.CaptureEstimate:
+        actions, path_m = self.layout(settings, stops, home, points)
+        return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes)
+
+    # ---------- running ----------
+    def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
+              home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None
+              ) -> CommandResult:
+        with self.lock:
+            if self._live is not None:
+                return CommandResult(ok=False, detail="capture_running")
+        actions, path_m = self.layout(settings, stops, home, points)
+        if not any(a.kind == "spin" or a.turn for a in actions):
+            return CommandResult(ok=False, detail="capture_nothing")
+        run_id, now = self.store.new_id(), time.time()
+        run = P.CaptureRun(id=run_id, route=settings.route, name=name, map_id=map_id, settings=settings,
+                           points=list(points), parent=parent, started=now, outcome="running",
+                           spins_planned=spins_in(actions), path_m=round(path_m, 1))
+        with self.lock:
+            self.flags, self.note = set(), None
+            self._live = P.CaptureLive(run=run_id, name=name, phase="starting", started=now, photos=0, bytes=0,
+                                       dropped=0, spins_done=0, spins_planned=run.spins_planned,
+                                       eta=now + eta_s if eta_s else None)
+        self.store.save_run(run)
+        _log(f"{name} ({run_id}) started: {run.spins_planned} turns, {path_m:.1f} m")
+        threading.Thread(target=self._drive, args=(run, actions, stops), daemon=True, name="capture").start()
+        return CommandResult(ok=True)
+
+    def stop(self, why: str = "capture_stopped", home: bool = True) -> None:
+        """End the run: `home` drives back to the dock (as for a page's stop); otherwise the robot stays (a driver
+        took over, an emergency stop)."""
+        with self.lock:
+            if self._live is None:
+                return
+            self.flags.add("stop" if home else "halt")
+            self.note = self.note or P.Note(code=why)
+        self.route.cancel()
+        self.teleop.stop_spin()
+
+    def _has(self, *flags) -> bool:
+        with self.lock:
+            return bool(self.flags & set(flags))
+
+    def _phase(self, phase: str, spins: int | None = None) -> None:
+        with self.lock:
+            if self._live is not None:
+                update = {"phase": phase} | ({"spins_done": spins} if spins is not None else {})
+                self._live = self._live.model_copy(update=update)
+
+    def _end_early(self, code: str, home: bool) -> None:
+        with self.lock:
+            self.flags.add("stop" if home else "halt")
+            self.note = self.note or P.Note(code=code)
+
+    def _follow(self, timeout: float = LEG_TIMEOUT_S) -> str:
+        """Wait for the route the cockpit just started; how it ended."""
+        outcome, _ = self.route.wait(self.route.run_id, timeout)
+        if outcome == "running":
+            self.route.cancel()
+            return "failed"
+        return outcome
+
+    def _turn(self, settings: P.CaptureSettings) -> str:
+        until = time.time() + IDLE_WAIT_S
+        while time.time() < until:  # the robot reports its command over until the next status
+            _, status = self.robot.get("status")
+            if not (status and status["command"]):
+                break
+            time.sleep(0.2)
+        if not self.teleop.start_spin(settings.spin_speed, math.tau):
+            return "spin_refused"
+        limit = time.time() + math.tau / settings.spin_speed * 3 + 15
+        while time.time() < limit:
+            active, _, result = self.teleop.spin_status()
+            if not active:
+                return result or "spin_done"
+            if self._has("stop", "halt"):
+                self.teleop.stop_spin()
+                return "spin_cancelled"
+            time.sleep(0.1)
+        self.teleop.stop_spin()
+        return "spin_timeout"
+
+    def _checks(self) -> bool:
+        """Before each step: may the run go on."""
+        if self._has("stop", "halt"):
+            return False
+        _, status = self.robot.get("status")
+        if status and status["errors"]:
+            self._end_early("robot_error", home=False)
+            return False
+        if status and status["battery"] is not None and status["battery"] < self.battery_floor:
+            self._end_early("battery_low", home=True)
+            return False
+        return True
+
+    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop]) -> None:
+        settings = run.settings
+        cams = [c.id for c in self.robot.cameras if c.id in settings.cameras]
+        mounts = self.mounts()
+        watching = {"page"} | {c.id for c in self.robot.cameras if c.id in cams and c.on_demand}
+        for w in watching:  # the sensors stay awake and the on-demand cameras send frames
+            self.robot.store.watch(w, +1)
+        restore: dict[str, int] = {}
+        done = missed = 0
+        walls = self.walls()
+        box = cv.Grid.around(walls, 3.0) if len(walls) else None
+        frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
+                        self._mask, mounts, box)
+        try:
+            if settings.lights_off and self.set_light is not None:
+                for which in self.lights:
+                    restore[which] = self.set_light(which, 0)
+            with self.lock:
+                self.frames = frames
+            frames.start()
+            for a in actions:
+                if a.kind == "home" or not self._checks():
+                    break
+                self._phase("driving", done)
+                result = self.go_stop(stops[a.stop]) if a.kind == "stop" else self.go_point(a.x, a.y, a.yaw)
+                outcome = self._follow() if result.ok else "failed"
+                if outcome == "cancelled" and not self._has("stop", "halt"):
+                    self._end_early("capture_taken_over", home=False)  # someone else moved the robot
+                    break
+                if outcome != "arrived":
+                    if not self._has("stop", "halt"):
+                        _log(f"could not get to ({a.x:.2f}, {a.y:.2f}): {result.detail or outcome}")
+                        missed += 1 if (a.kind == "spin" or a.turn) else 0
+                    continue
+                if a.kind == "spin" or a.turn:
+                    if not self._checks():
+                        break
+                    self._phase("turning", done)
+                    how = self._turn(settings)
+                    if how == "spin_done":
+                        done += 1
+                    elif how in ("spin_cancelled", "spin_estop"):
+                        if not self._has("stop", "halt"):
+                            self._end_early("capture_taken_over" if how == "spin_cancelled" else "estop_active",
+                                            home=False)
+                        break
+                    else:
+                        _log(f"turn at ({a.x:.2f}, {a.y:.2f}) did not finish: {how}")
+                        missed += 1
+                self._phase("driving", done)
+            if not self._has("halt"):
+                self._phase("returning", done)
+                if self.go_home().ok:
+                    self._follow(HOME_TIMEOUT_S)
+        except Exception:  # noqa: BLE001  a bug must not leave the run marked running
+            _log("failed:\n" + traceback.format_exc())
+            self._end_early("capture_failed", home=False)
+        finally:
+            frames.stop()
+            for which, before in restore.items():
+                try:
+                    self.set_light(which, before)
+                except Exception:  # noqa: BLE001
+                    pass
+            for w in watching:
+                self.robot.store.watch(w, -1)
+        self._phase("working_out", done)
+        track = frames.track()
+        self.store.save_json(run.id, "track.json", track)
+        if frames.scans is not None:
+            self.store.save_scans(run.id, frames.scans)
+        with self.lock:
+            note, flags = self.note, set(self.flags)
+        outcome = "completed" if not flags else ("aborted" if note and note.code in ("robot_error", "capture_failed")
+                                                 else "stopped")
+        run = run.model_copy(update={"ended": time.time(), "outcome": outcome, "note": note, "photos": len(track["frames"]),
+                                     "bytes": frames.bytes, "dropped": frames.dropped, "spins_done": done,
+                                     "spins_missed": missed})
+        try:
+            run = self.work_out(run, track, frames.scans, mounts)
+        except Exception:  # noqa: BLE001  the photos are kept whatever this says
+            _log("working out what is clear failed:\n" + traceback.format_exc())
+        self.store.save_run(run)
+        with self.lock:
+            self._live, self.frames = None, None
+        _log(f"{run.name} ({run.id}) {outcome}: {run.photos} photos, {run.bytes / 1e9:.2f} GB, {done} turns"
+             + (f", {missed} missed" if missed else "") + (f", {run.dropped} frames dropped" if run.dropped else ""))
+
+    def _mask(self, jpg: bytes, cam: str) -> tuple[bytes, list]:
+        """People masked, as in every patrol photo: those the robot saw in this camera, and those the cockpit's own
+        detector finds in this very frame."""
+        _, det = self.robot.get("detection")
+        boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
+        if self.people is not None:
+            try:
+                boxes += list(self.people(jpg))
+            except Exception:  # noqa: BLE001  the robot's own boxes still apply
+                _log("people detector failed:\n" + traceback.format_exc())
+        if not boxes:
+            return jpg, []
+        return privacy.mask(jpg, boxes), privacy.regions(boxes, *privacy.size(jpg))
+
+    def work_out(self, run: P.CaptureRun, track: dict | None = None, scans: cv.Scans | None = None,
+                 mounts: dict[str, cv.Mount] | None = None) -> P.CaptureRun:
+        """What a run photographed clearly, with its settings' thresholds; stored beside it."""
+        track = track if track is not None else self.store.load_json(run.id, "track.json")
+        scans = scans if scans is not None else self.store.scans(run.id)
+        if not track or scans is None:
+            return run
+        mounts = mounts or self.mounts()
+        walls = self.walls()
+        wall_cells = {cv.cell_of(x, y) for x, y in walls} if len(walls) else set()
+        path = np.array([[p["x"], p["y"]] for p in track["points"]], dtype=float).reshape(-1, 2)
+        cams = sorted({f["camera"] for f in track["frames"]})
+        zones, home = self.zones(), self.home()
+
+        def clear(x, y):
+            return clear_of_zones(x, y, zones) and (home is None or math.hypot(x - home[0], y - home[1]) > DOCK_M)
+
+        q, cells = quality(track["frames"], {c: m.fov for c, m in mounts.items()}, scans, wall_cells, path,
+                           [mounts[c] for c in cams if c in mounts], run.settings, clear)
+        self.store.save_json(run.id, "cells.json", cells.model_dump())
+        return run.model_copy(update={"quality": q})

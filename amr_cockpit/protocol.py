@@ -41,6 +41,9 @@ NoteCode = Literal[
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
+    "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
+    "spin_stale", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
+    "unknown_route", "other_map",
 ]
 
 
@@ -236,12 +239,14 @@ class StateMsg(Model):
     estop: EStop | None
     patrol: PatrolLive | None
     shelf_move: str | None  # the shelf the cockpit is moving, from going for it until it is set down
+    capture: CaptureLive | None = None  # a capture run being driven
 
 
 CommandKind = Literal[
     "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
+    "capture_start", "capture_stop",
 ]
 
 
@@ -386,10 +391,37 @@ class LightsMsg(Model):
     intensity: int = Field(ge=0, le=255)
 
 
+class CaptureSettings(Model):
+    """How a capture run drives and what it keeps (capture.py); the defaults are what the page starts from."""
+    route: str = Field(default="", max_length=64)
+    spin_every_m: float = Field(default=1.0, ge=0.3, le=10.0)  # a turn on the spot this often along the way
+    spin_at_stops: bool = True  # and one at each stop
+    spin_speed: float = Field(default=0.3, ge=0.1, le=0.8)  # rad/s
+    frame_hz: float = Field(default=9.0, ge=0.5, le=15.0)  # at most this many frames per camera and second
+    cameras: list[str] = Field(default=["front", "back"], min_length=1, max_length=8)
+    skip_still: bool = True  # standing still and not turning: no new frames
+    lights_off: bool = True  # the robot's own lights off while it records
+    clear_views: int = Field(default=3, ge=1, le=12)  # a surface is clear once seen from this many directions...
+    clear_within_m: float = Field(default=2.5, ge=0.5, le=3.0)  # ...no farther than this...
+    sharp_min: float = Field(default=0.5, ge=0.0, le=1.0)  # ...by frames this sharp at least (share of the median)
+
+
+class CaptureStartMsg(Model):
+    """Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run)."""
+    t: Literal["capture_start"]
+    settings: CaptureSettings
+    points: list[tuple[float, float]] = Field(default=[], max_length=50)
+    parent: str | None = Field(default=None, max_length=64)
+
+
+class CaptureStopMsg(Model):
+    t: Literal["capture_stop"]
+
+
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
-    LightsMsg, PatrolStartMsg, PatrolControlMsg,
+    LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -817,6 +849,72 @@ class PatrolEventMsg(Model):
 ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg, PatrolEventMsg], Field(discriminator="t")]
 
 
+class CaptureEstimate(Model):
+    """What a capture run with these settings should come to, before it starts."""
+    path_m: float  # the way round, to every stop and home
+    spins: int  # turns on the spot
+    seconds: float
+    photos: int
+    bytes: int
+    patrol_photos: int | None = None  # photos the route's last full patrol kept, to compare with
+    fps: float  # frames per second a camera is taken to deliver
+    places: list[tuple[float, float]] = []  # where it will turn (map frame)
+
+
+class CaptureLive(Model):
+    run: str
+    name: str
+    phase: Literal["starting", "driving", "turning", "returning", "working_out"]
+    started: float
+    photos: int
+    bytes: int
+    dropped: int  # frames left out because masking fell behind (never saved unmasked)
+    spins_done: int
+    spins_planned: int
+    eta: float | None = None  # when it should be done (unix s)
+
+
+class CaptureQuality(Model):
+    """Which surfaces the lidar saw near the way are photographed clearly enough, and where to turn for the rest."""
+    targets: int
+    clear: int
+    blind: list[PatrolBlindSpot] = []  # unclear places, largest first
+    respins: list[tuple[float, float]] = []  # where a re-shoot should turn (map frame)
+
+
+class CaptureRun(Model):
+    id: str
+    route: str
+    name: str
+    map_id: str | None = None
+    settings: CaptureSettings
+    points: list[tuple[float, float]] = []  # a re-shoot: only these places, no stops
+    parent: str | None = None  # the run it re-shoots
+    started: float
+    ended: float | None = None
+    outcome: Literal["running", "completed", "stopped", "aborted"]
+    note: Note | None = None  # why it stopped early
+    photos: int = 0
+    bytes: int = 0
+    dropped: int = 0
+    spins_done: int = 0
+    spins_planned: int = 0
+    spins_missed: int = 0  # places it could not turn at (something in the way, no route there)
+    path_m: float = 0.0
+    quality: CaptureQuality | None = None
+
+
+class CapturePlan(Model):
+    """What to estimate: the settings, and for a re-shoot the places to turn at."""
+    settings: CaptureSettings
+    points: list[tuple[float, float]] = Field(default=[], max_length=50)
+
+
+class CaptureInfo(Model):
+    defaults: CaptureSettings
+    runs: list[CaptureRun]
+
+
 class RouteRequest(Model):
     """Plan a route for a preview: from `start`, or from where the robot is now."""
     x: float
@@ -875,6 +973,10 @@ class Protocol(Model):
     patrol_run: PatrolRun
     patrol_track: PatrolTrack
     patrol_coverage_cells: PatrolCoverageCells
+    capture_info: CaptureInfo
+    capture_run: CaptureRun
+    capture_estimate: CaptureEstimate
+    capture_plan: CapturePlan
     map_moving: MapMoving
     map_alignment: MapAlignment
     map_move_request: MapMoveRequest

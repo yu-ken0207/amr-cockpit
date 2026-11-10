@@ -341,6 +341,589 @@
       "title": "Capabilities",
       "type": "object"
     },
+    "CaptureEstimate": {
+      "additionalProperties": false,
+      "description": "What a capture run with these settings should come to, before it starts.",
+      "properties": {
+        "path_m": {
+          "title": "Path M",
+          "type": "number"
+        },
+        "spins": {
+          "title": "Spins",
+          "type": "integer"
+        },
+        "seconds": {
+          "title": "Seconds",
+          "type": "number"
+        },
+        "photos": {
+          "title": "Photos",
+          "type": "integer"
+        },
+        "bytes": {
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "patrol_photos": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patrol Photos"
+        },
+        "fps": {
+          "title": "Fps",
+          "type": "number"
+        },
+        "places": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Places",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path_m",
+        "spins",
+        "seconds",
+        "photos",
+        "bytes",
+        "patrol_photos",
+        "fps",
+        "places"
+      ],
+      "title": "CaptureEstimate",
+      "type": "object"
+    },
+    "CaptureInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "defaults": {
+          "$ref": "#/$defs/CaptureSettings"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/CaptureRun"
+          },
+          "title": "Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "defaults",
+        "runs"
+      ],
+      "title": "CaptureInfo",
+      "type": "object"
+    },
+    "CaptureLive": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "starting",
+            "driving",
+            "turning",
+            "returning",
+            "working_out"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "photos": {
+          "title": "Photos",
+          "type": "integer"
+        },
+        "bytes": {
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "dropped": {
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "spins_done": {
+          "title": "Spins Done",
+          "type": "integer"
+        },
+        "spins_planned": {
+          "title": "Spins Planned",
+          "type": "integer"
+        },
+        "eta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta"
+        }
+      },
+      "required": [
+        "run",
+        "name",
+        "phase",
+        "started",
+        "photos",
+        "bytes",
+        "dropped",
+        "spins_done",
+        "spins_planned",
+        "eta"
+      ],
+      "title": "CaptureLive",
+      "type": "object"
+    },
+    "CapturePlan": {
+      "additionalProperties": false,
+      "description": "What to estimate: the settings, and for a re-shoot the places to turn at.",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/CaptureSettings"
+        },
+        "points": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "settings",
+        "points"
+      ],
+      "title": "CapturePlan",
+      "type": "object"
+    },
+    "CaptureQuality": {
+      "additionalProperties": false,
+      "description": "Which surfaces the lidar saw near the way are photographed clearly enough, and where to turn for the rest.",
+      "properties": {
+        "targets": {
+          "title": "Targets",
+          "type": "integer"
+        },
+        "clear": {
+          "title": "Clear",
+          "type": "integer"
+        },
+        "blind": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolBlindSpot"
+          },
+          "title": "Blind",
+          "type": "array"
+        },
+        "respins": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Respins",
+          "type": "array"
+        }
+      },
+      "required": [
+        "targets",
+        "clear",
+        "blind",
+        "respins"
+      ],
+      "title": "CaptureQuality",
+      "type": "object"
+    },
+    "CaptureRun": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
+        "settings": {
+          "$ref": "#/$defs/CaptureSettings"
+        },
+        "points": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "outcome": {
+          "enum": [
+            "running",
+            "completed",
+            "stopped",
+            "aborted"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "photos": {
+          "default": 0,
+          "title": "Photos",
+          "type": "integer"
+        },
+        "bytes": {
+          "default": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "dropped": {
+          "default": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "spins_done": {
+          "default": 0,
+          "title": "Spins Done",
+          "type": "integer"
+        },
+        "spins_planned": {
+          "default": 0,
+          "title": "Spins Planned",
+          "type": "integer"
+        },
+        "spins_missed": {
+          "default": 0,
+          "title": "Spins Missed",
+          "type": "integer"
+        },
+        "path_m": {
+          "default": 0.0,
+          "title": "Path M",
+          "type": "number"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureQuality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "route",
+        "name",
+        "map_id",
+        "settings",
+        "points",
+        "parent",
+        "started",
+        "ended",
+        "outcome",
+        "note",
+        "photos",
+        "bytes",
+        "dropped",
+        "spins_done",
+        "spins_planned",
+        "spins_missed",
+        "path_m",
+        "quality"
+      ],
+      "title": "CaptureRun",
+      "type": "object"
+    },
+    "CaptureSettings": {
+      "additionalProperties": false,
+      "description": "How a capture run drives and what it keeps (capture.py); the defaults are what the page starts from.",
+      "properties": {
+        "route": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Route",
+          "type": "string"
+        },
+        "spin_every_m": {
+          "default": 1.0,
+          "maximum": 10.0,
+          "minimum": 0.3,
+          "title": "Spin Every M",
+          "type": "number"
+        },
+        "spin_at_stops": {
+          "default": true,
+          "title": "Spin At Stops",
+          "type": "boolean"
+        },
+        "spin_speed": {
+          "default": 0.3,
+          "maximum": 0.8,
+          "minimum": 0.1,
+          "title": "Spin Speed",
+          "type": "number"
+        },
+        "frame_hz": {
+          "default": 9.0,
+          "maximum": 15.0,
+          "minimum": 0.5,
+          "title": "Frame Hz",
+          "type": "number"
+        },
+        "cameras": {
+          "default": [
+            "front",
+            "back"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Cameras",
+          "type": "array"
+        },
+        "skip_still": {
+          "default": true,
+          "title": "Skip Still",
+          "type": "boolean"
+        },
+        "lights_off": {
+          "default": true,
+          "title": "Lights Off",
+          "type": "boolean"
+        },
+        "clear_views": {
+          "default": 3,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Clear Views",
+          "type": "integer"
+        },
+        "clear_within_m": {
+          "default": 2.5,
+          "maximum": 3.0,
+          "minimum": 0.5,
+          "title": "Clear Within M",
+          "type": "number"
+        },
+        "sharp_min": {
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Sharp Min",
+          "type": "number"
+        }
+      },
+      "required": [
+        "route",
+        "spin_every_m",
+        "spin_at_stops",
+        "spin_speed",
+        "frame_hz",
+        "cameras",
+        "skip_still",
+        "lights_off",
+        "clear_views",
+        "clear_within_m",
+        "sharp_min"
+      ],
+      "title": "CaptureSettings",
+      "type": "object"
+    },
+    "CaptureStartMsg": {
+      "additionalProperties": false,
+      "description": "Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run).",
+      "properties": {
+        "t": {
+          "const": "capture_start",
+          "title": "T",
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/CaptureSettings"
+        },
+        "points": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Points",
+          "type": "array"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        }
+      },
+      "required": [
+        "t",
+        "settings",
+        "points",
+        "parent"
+      ],
+      "title": "CaptureStartMsg",
+      "type": "object"
+    },
+    "CaptureStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "capture_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "CaptureStopMsg",
+      "type": "object"
+    },
     "CommandError": {
       "additionalProperties": false,
       "properties": {
@@ -1416,7 +1999,22 @@
             "trial_needed",
             "someone_driving",
             "server_down",
-            "wrong_map"
+            "wrong_map",
+            "spin_running",
+            "spin_done",
+            "spin_blocked",
+            "spin_cancelled",
+            "spin_estop",
+            "spin_busy",
+            "spin_robot_error",
+            "spin_stale",
+            "capture_running",
+            "capture_stopped",
+            "capture_taken_over",
+            "capture_failed",
+            "capture_nothing",
+            "unknown_route",
+            "other_map"
           ],
           "title": "Code",
           "type": "string"
@@ -3426,7 +4024,9 @@
             "patrol_pause",
             "patrol_resume",
             "patrol_skip",
-            "patrol_end"
+            "patrol_end",
+            "capture_start",
+            "capture_stop"
           ],
           "title": "What",
           "type": "string"
@@ -4065,6 +4665,17 @@
             }
           ],
           "title": "Shelf Move"
+        },
+        "capture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -4091,7 +4702,8 @@
         "route_alert",
         "estop",
         "patrol",
-        "shelf_move"
+        "shelf_move",
+        "capture"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -4560,6 +5172,8 @@
         "mapping": {
           "cancel": "#/$defs/CancelMsg",
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
+          "capture_start": "#/$defs/CaptureStartMsg",
+          "capture_stop": "#/$defs/CaptureStopMsg",
           "depart": "#/$defs/DepartMsg",
           "drop": "#/$defs/DropMsg",
           "estop": "#/$defs/EStopMsg",
@@ -4656,6 +5270,12 @@
         },
         {
           "$ref": "#/$defs/PatrolControlMsg"
+        },
+        {
+          "$ref": "#/$defs/CaptureStartMsg"
+        },
+        {
+          "$ref": "#/$defs/CaptureStopMsg"
         }
       ],
       "title": "Client"
@@ -4708,6 +5328,18 @@
     "patrol_coverage_cells": {
       "$ref": "#/$defs/PatrolCoverageCells"
     },
+    "capture_info": {
+      "$ref": "#/$defs/CaptureInfo"
+    },
+    "capture_run": {
+      "$ref": "#/$defs/CaptureRun"
+    },
+    "capture_estimate": {
+      "$ref": "#/$defs/CaptureEstimate"
+    },
+    "capture_plan": {
+      "$ref": "#/$defs/CapturePlan"
+    },
     "map_moving": {
       "$ref": "#/$defs/MapMoving"
     },
@@ -4756,6 +5388,10 @@
     "patrol_run",
     "patrol_track",
     "patrol_coverage_cells",
+    "capture_info",
+    "capture_run",
+    "capture_estimate",
+    "capture_plan",
     "map_moving",
     "map_alignment",
     "map_move_request",

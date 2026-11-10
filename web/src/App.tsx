@@ -11,6 +11,7 @@ import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
+import { CaptureBanner } from "./features/patrol/CaptureBanner";
 import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
 import { PatrolModal } from "./features/patrol/PatrolModal";
@@ -123,7 +124,7 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.patrol ? <PatrolBanner /> : <NavBanner />}
+        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : <NavBanner />}
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}

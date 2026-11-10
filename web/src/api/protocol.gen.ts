@@ -29,7 +29,9 @@ export interface Protocol {
     | ReturnShelfMsg
     | LightsMsg
     | PatrolStartMsg
-    | PatrolControlMsg;
+    | PatrolControlMsg
+    | CaptureStartMsg
+    | CaptureStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -46,6 +48,10 @@ export interface Protocol {
   patrol_run: PatrolRun;
   patrol_track: PatrolTrack;
   patrol_coverage_cells: PatrolCoverageCells;
+  capture_info: CaptureInfo;
+  capture_run: CaptureRun;
+  capture_estimate: CaptureEstimate;
+  capture_plan: CapturePlan;
   map_moving: MapMoving;
   map_alignment: MapAlignment;
   map_move_request: MapMoveRequest;
@@ -168,6 +174,7 @@ export interface StateMsg {
   estop: EStop | null;
   patrol: PatrolLive | null;
   shelf_move: string | null;
+  capture: CaptureLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -267,7 +274,22 @@ export interface Note {
     | "trial_needed"
     | "someone_driving"
     | "server_down"
-    | "wrong_map";
+    | "wrong_map"
+    | "spin_running"
+    | "spin_done"
+    | "spin_blocked"
+    | "spin_cancelled"
+    | "spin_estop"
+    | "spin_busy"
+    | "spin_robot_error"
+    | "spin_stale"
+    | "capture_running"
+    | "capture_stopped"
+    | "capture_taken_over"
+    | "capture_failed"
+    | "capture_nothing"
+    | "unknown_route"
+    | "other_map";
   params: {
     [k: string]: number | string;
   };
@@ -382,6 +404,22 @@ export interface PatrolStopState {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureLive".
+ */
+export interface CaptureLive {
+  run: string;
+  name: string;
+  phase: "starting" | "driving" | "turning" | "returning" | "working_out";
+  started: number;
+  photos: number;
+  bytes: number;
+  dropped: number;
+  spins_done: number;
+  spins_planned: number;
+  eta: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -403,7 +441,9 @@ export interface ResultMsg {
     | "patrol_pause"
     | "patrol_resume"
     | "patrol_skip"
-    | "patrol_end";
+    | "patrol_end"
+    | "capture_start"
+    | "capture_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -731,6 +771,44 @@ export interface PatrolStartMsg {
  */
 export interface PatrolControlMsg {
   t: "patrol_pause" | "patrol_resume" | "patrol_skip" | "patrol_end";
+}
+/**
+ * Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureStartMsg".
+ */
+export interface CaptureStartMsg {
+  t: "capture_start";
+  settings: CaptureSettings;
+  points: [number, number][];
+  parent: string | null;
+}
+/**
+ * How a capture run drives and what it keeps (capture.py); the defaults are what the page starts from.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureSettings".
+ */
+export interface CaptureSettings {
+  route: string;
+  spin_every_m: number;
+  spin_at_stops: boolean;
+  spin_speed: number;
+  frame_hz: number;
+  cameras: string[];
+  skip_still: boolean;
+  lights_off: boolean;
+  clear_views: number;
+  clear_within_m: number;
+  sharp_min: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureStopMsg".
+ */
+export interface CaptureStopMsg {
+  t: "capture_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1067,6 +1145,77 @@ export interface PatrolCoverageCells {
   cell: number;
   target: [number, number][];
   covered: [number, number][];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureInfo".
+ */
+export interface CaptureInfo {
+  defaults: CaptureSettings;
+  runs: CaptureRun[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureRun".
+ */
+export interface CaptureRun {
+  id: string;
+  route: string;
+  name: string;
+  map_id: string | null;
+  settings: CaptureSettings;
+  points: [number, number][];
+  parent: string | null;
+  started: number;
+  ended: number | null;
+  outcome: "running" | "completed" | "stopped" | "aborted";
+  note: Note | null;
+  photos: number;
+  bytes: number;
+  dropped: number;
+  spins_done: number;
+  spins_planned: number;
+  spins_missed: number;
+  path_m: number;
+  quality: CaptureQuality | null;
+}
+/**
+ * Which surfaces the lidar saw near the way are photographed clearly enough, and where to turn for the rest.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureQuality".
+ */
+export interface CaptureQuality {
+  targets: number;
+  clear: number;
+  blind: PatrolBlindSpot[];
+  respins: [number, number][];
+}
+/**
+ * What a capture run with these settings should come to, before it starts.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureEstimate".
+ */
+export interface CaptureEstimate {
+  path_m: number;
+  spins: number;
+  seconds: number;
+  photos: number;
+  bytes: number;
+  patrol_photos: number | null;
+  fps: number;
+  places: [number, number][];
+}
+/**
+ * What to estimate: the settings, and for a re-shoot the places to turn at.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CapturePlan".
+ */
+export interface CapturePlan {
+  settings: CaptureSettings;
+  points: [number, number][];
 }
 /**
  * Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).

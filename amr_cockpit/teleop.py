@@ -23,7 +23,7 @@ import numpy as np
 from . import retrace, safety
 from . import zones as zone_ops
 from .adapters.base import RobotAdapter
-from .geometry import to_robot, to_world
+from .geometry import to_robot, to_world, wrap
 from .protocol import Note, Retrace, TeleopState, Zone
 
 TICK = 0.05
@@ -35,6 +35,8 @@ DEFAULT_V, DEFAULT_W = 0.2, 0.4
 # the walls on the map and what it saw in the last seconds, and the driver watches the rear camera.
 BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
+SPIN_BLOCKED_S = 2.0  # a turn on the spot held up this long by something in the way ends
+SPIN_MIN_W = 0.12  # rad/s: the slowest a turn gets as it nears its end
 ZONE_ALERT_SEC = 8.0
 # How far ahead the navigation watchdog looks: one second at the speed the robot is actually doing, then
 # NAV_MARGIN_M further on. On 2026-11-08 a Kachaka going home at 0.40 m/s was cancelled the moment its body touched
@@ -99,6 +101,9 @@ class Teleop:
         self.nav_next_to: dict[str, float] = {}  # zones the body was touching when it started, and how deep
         self.zone_alert, self.zone_alert_at = None, 0.0
         self.estop: dict | None = None  # {"by": client id, "since": unix time}
+        self.spinning: dict | None = None  # a turn on the spot the server asked for (start_spin)
+        self.spin_result: str | None = None  # how the last one ended
+        self.spin_turned = 0.0  # and how far it had turned (rad)
         self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
 
     # ---------- called by the server ----------
@@ -163,6 +168,9 @@ class Teleop:
                 self.estop = {"by": client, "since": time.time()}
             self.keys = dict.fromkeys(KEYS, False)
             self.retracing = None
+            if self.spinning is not None:
+                self.spin_turned = self.spinning["turned"]
+                self.spinning, self.spin_result = None, "spin_estop"
             self.cmd = self.sent = (0.0, 0.0)
         self.manual_active = False
         try:
@@ -205,6 +213,37 @@ class Teleop:
                 self.retracing = None
                 self.note = Note(code="retrace_cancelled")
                 _log("retrace cancelled")
+
+    def start_spin(self, w: float, angle: float = math.tau) -> bool:
+        """Turn on the spot by `angle` (rad) at `w` (rad/s; its sign is the way round), checked like driving by keys:
+        it slows or waits for anything in the way. A drive key from whoever drives, an emergency stop, the robot
+        busy with a command of its own, or something in the way for SPIN_BLOCKED_S ends it; `spin_status()` then
+        says how. Refused while another turn, a retrace or an emergency stop is on, or on the dock."""
+        _, status = self.robot.get("status")
+        if status and (status["power"] in ("charging", "full") or status["command"]):
+            return False
+        with self.lock:
+            if self.spinning is not None or self.retracing is not None or self.estop is not None:
+                return False
+            w = math.copysign(min(abs(w), self.robot.max_angular), w)
+            self.spinning = {"w": w, "angle": abs(angle), "turned": 0.0, "yaw": None, "blocked_since": None,
+                             "stale_since": None}
+            self.spin_result, self.spin_turned = None, 0.0
+        return True
+
+    def stop_spin(self) -> None:
+        with self.lock:
+            if self.spinning is None:
+                return
+            self.spin_turned = self.spinning["turned"]
+            self.spinning, self.spin_result = None, "spin_cancelled"
+        self._release_robot()
+
+    def spin_status(self) -> tuple[bool, float, str | None]:
+        """(turning now, how far this turn or the last one turned in rad, how the last one ended)."""
+        with self.lock:
+            s = self.spinning
+            return s is not None, s["turned"] if s else self.spin_turned, self.spin_result
 
     def state(self) -> TeleopState:
         with self.lock:
@@ -258,9 +297,13 @@ class Teleop:
             if self.robot.dock is not None:
                 self.retrace_ready, self.retrace_reason = retrace.ready(self.dock_pose, odom["pose"] if odom else None)
             retracing = self.retracing
+            spinning = self.spinning
             estop = self.estop
         if estop is not None:
             self._hold_still(status)
+            return
+        if spinning is not None:  # before the owner check: the server turns the robot, nobody need be driving
+            self._tick_spin(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
             return
         if owner is None:
             with self.lock:
@@ -445,6 +488,67 @@ class Teleop:
             _log(f"retrace finished: {note.code}")
             if status and status["power"] == "charging":
                 self._release_robot()  # hand back to the robot so it keeps charging
+
+    def _tick_spin(self, now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock) -> None:
+        s = self.spinning
+        done = None
+        if any(keys.values()):
+            done = "spin_cancelled"  # whoever drives takes over
+        elif status and status["errors"]:
+            done = "spin_robot_error"
+        elif status and status["command"]:
+            done = "spin_busy"
+        elif odom is None or now - odom_t > SCAN_MAX_AGE:
+            s["stale_since"] = s["stale_since"] or now
+            if now - s["stale_since"] > SPIN_BLOCKED_S:
+                done = "spin_stale"
+        else:
+            s["stale_since"] = None
+            yaw = odom["pose"][2]
+            if s["yaw"] is not None:
+                s["turned"] += abs(wrap(yaw - s["yaw"]))
+            s["yaw"] = yaw
+            if s["turned"] >= s["angle"]:
+                done = "spin_done"
+        w = cw = 0.0
+        if done is None and s["stale_since"] is None:
+            left = s["angle"] - s["turned"]
+            target = math.copysign(min(abs(s["w"]), max(SPIN_MIN_W, 1.5 * left)), s["w"])  # ease into the end
+            cw = _ramp(target, self.cmd[1], ACCEL_W * TICK)
+            scale = 0.0
+            if self.robot.lidar is None or (pts is not None and now - scan_t <= SCAN_MAX_AGE):
+                parts = [dock, self.memory.blind_points(odom["pose"]) if self.memory else np.empty((0, 2)),
+                         self._walls_behind(pose)]
+                if pts is not None:
+                    parts.append(pts)
+                actual = (odom["v"], odom["w"])
+                _, w, scale = safety.limit(0.0, cw, np.vstack(parts), self.body, actual)
+                if zones and pose is not None:
+                    zpts = zone_ops.boundary_points(zones, pose)
+                    if len(zpts):
+                        _, w, zone_scale = safety.limit(0.0, w, zpts, self.body, actual)
+                        scale *= zone_scale
+            if scale <= 0.0:
+                w = 0.0
+                s["blocked_since"] = s["blocked_since"] or now
+                if now - s["blocked_since"] > SPIN_BLOCKED_S:
+                    done = "spin_blocked"
+            else:
+                s["blocked_since"] = None
+        if done is not None:
+            w = cw = 0.0
+        if w or self.sent != (0.0, 0.0):
+            self.robot.set_velocity(0.0, w)
+            self.manual_active = True
+        with self.lock:
+            self.cmd, self.sent, self.scale = (0.0, cw), (0.0, w), 1.0
+            self.note = Note(code="spin_running" if done is None else done)
+            if done is not None:
+                self.spin_turned = s["turned"]
+                self.spinning, self.spin_result = None, done
+        if done is not None:
+            _log(f"turn on the spot ended: {done} after {math.degrees(s['turned']):.0f} deg")
+            self._release_robot()
 
     def _update_dock(self, odom, status) -> np.ndarray:
         """Move the recorded dock into the current body frame. Forget it once the robot is back on the

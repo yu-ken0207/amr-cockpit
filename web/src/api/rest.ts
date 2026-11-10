@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureEstimate, CaptureInfo, CaptureRun, CaptureSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -57,5 +57,12 @@ export const api = {
   markNormal: (run: string, finding: string) =>
     request<PatrolRun>(`/api/patrol/runs/${encodeURIComponent(run)}/findings/${encodeURIComponent(finding)}/normal`, { method: "POST" }),
   resetBaseline: (route: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(route)}/baseline`, { method: "DELETE" }),
+  captureInfo: () => request<CaptureInfo>("/api/capture"),
+  captureEstimate: (settings: CaptureSettings, points: [number, number][] = []) =>
+    request<CaptureEstimate>("/api/capture/estimate", json("POST", { settings, points })),
+  captureTrack: (run: string) => request<PatrolTrack>(`/api/capture/runs/${encodeURIComponent(run)}/track`),
+  captureCells: (run: string) => request<PatrolCoverageCells>(`/api/capture/runs/${encodeURIComponent(run)}/cells`),
+  captureQuality: (run: string, settings: CaptureSettings) =>
+    request<CaptureRun>(`/api/capture/runs/${encodeURIComponent(run)}/quality`, json("POST", settings)),
   patrolPhoto: (run: string, name: string) => `/api/patrol/runs/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
 };

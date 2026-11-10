@@ -30,6 +30,7 @@ LABELS = {1: "person", 2: "shelf", 3: "charger", 4: "door"}
 # 2026-11-08 for pose and lidar while docked), or our own timeout runs out. Neither is a link problem.
 NOTHING_NEW = {grpc.StatusCode.CANCELLED, grpc.StatusCode.DEADLINE_EXCEEDED}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
+ON_DOCK = {"charging", "full"}
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
 # The body hides the scan between these angles of the lidar's own frame (behind the robot; measured).
@@ -180,12 +181,12 @@ class KachakaAdapter(RobotAdapter):
             time.sleep(1)
 
     def _keep_laser_on(self) -> None:
-        # The lidar stops on the dock by design. Off the dock, while a page is open, keep it on.
+        # The robot may stop the lidar on the dock. Off the dock, while a page is open, keep it on.
         # Never force it on the dock: on 2026-11-06 doing so for ~15 min ended in error 21004 (lidar fault).
         last = 0.0
         while True:
             _, status = self.get("status")
-            on_dock = status is None or status["power"] == "charging"
+            on_dock = status is None or status["power"] in ON_DOCK
             scan_t, _ = self.get("scan")
             now = time.time()
             if self.store.viewers["page"] > 0 and not on_dock and (now - last > 4 or now - scan_t > 1):

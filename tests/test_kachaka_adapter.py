@@ -171,3 +171,30 @@ def test_a_wait_that_ends_with_nothing_new_is_not_a_link_error():
 def test_a_real_link_problem_is_reported():
     store = _stream_with([_RpcError(grpc.StatusCode.UNAVAILABLE)])
     assert store.errors == {"pose": "UNAVAILABLE"}
+
+
+def test_the_lidar_is_never_forced_on_at_the_charger():
+    # 2026-11-06: forcing it on at the charger for about 15 min ended in error 21004. A full battery is there too.
+    import threading
+    import time
+
+    from amr_cockpit.adapters.base import StreamStore
+    asked = []
+
+    class Stub:
+        def ActivateLaserScan(self, req, timeout):  # noqa: N802
+            asked.append(r.get("status")[1]["power"])
+            return pb2.ActivateLaserScanResponse()
+
+    r = bare()
+    r.stub, r.store = Stub(), StreamStore()
+    r.store.put("status", {"power": "full", "command": None})
+    r.store.watch("page", +1)
+    threading.Thread(target=r._keep_laser_on, daemon=True).start()
+    time.sleep(0.7)
+    assert asked == []
+    r.store.put("status", {"power": "discharging", "command": None})
+    time.sleep(0.7)
+    seen = list(asked)
+    r.store.put("status", {"power": "charging", "command": None})  # and the loop calls nothing more
+    assert seen and set(seen) == {"discharging"}

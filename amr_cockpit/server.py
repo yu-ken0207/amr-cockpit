@@ -1090,7 +1090,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return
         me = uuid.uuid4().hex[:8]
         tof = {"on": False}
-        robot.store.watch("page", +1)
+        # ?listen=events (an agent taking patrol events): no state messages, and it is not a page watching the robot
+        page = sock.query_params.get("listen") != "events"
+        if page:
+            robot.store.watch("page", +1)
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None).model_dump_json())
 
@@ -1098,14 +1101,15 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             last_tof, last_event, failing = 0.0, ck.events.seq, False
             while True:
                 try:
-                    state = ck.state()
+                    state = ck.state() if page else None
                 except Exception:  # noqa: BLE001  a reading that does not fit must not stop the page's feed for good
                     if not failing:
                         _log("state for the page failed (logged once until it works again):\n" + traceback.format_exc())
                     failing = True
                 else:
                     failing = False
-                    await sock.send_text(state.model_dump_json())
+                    if state is not None:
+                        await sock.send_text(state.model_dump_json())
                 for e in ck.events.since(last_event):
                     await sock.send_text(e.model_dump_json())
                     last_event = e.seq
@@ -1144,7 +1148,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             pass
         finally:
             pusher.cancel()
-            robot.store.watch("page", -1)
+            if page:
+                robot.store.watch("page", -1)
             if tof["on"]:
                 robot.store.watch("tof", -1)
             await asyncio.to_thread(ck.teleop.drop, me)

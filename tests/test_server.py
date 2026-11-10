@@ -41,6 +41,28 @@ def test_allowed_network_skips_login(tmp_path):
     assert c.get("/api/robot").status_code == 401
 
 
+def test_a_page_counts_as_watching_the_robot_and_an_events_listener_does_not(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+
+    def pages_after_a_moment():
+        deadline = time.time() + 2
+        while ck.robot.store.viewers["page"] and time.time() < deadline:
+            time.sleep(0.05)
+        return ck.robot.store.viewers["page"]
+
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_text()
+        assert ck.robot.store.viewers["page"] == 1
+    assert pages_after_a_moment() == 0
+    with c.websocket_connect("/ws?listen=events") as ws:
+        assert json.loads(ws.receive_text())["t"] == "hello"
+        assert ck.robot.store.viewers["page"] == 0
+        ws.send_text(json.dumps({"t": "ping", "ts": 1.0}))
+        assert json.loads(ws.receive_text())["t"] == "pong"  # and no state messages in between
+    assert pages_after_a_moment() == 0
+
+
 def test_map_and_zones(tmp_path):
     ck, c = make(tmp_path)
     c.post("/api/login", json={"token": "tok"})
@@ -211,13 +233,14 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         c = TestClient(app)  # a page, signed in from elsewhere
         c.post("/api/login", json={"token": "tok"})
         agent = TestClient(app, client=("127.0.0.1", 50000))  # on an agent host
-        with agent.websocket_connect("/ws") as ws:  # an agent watches like a page
+        with agent.websocket_connect("/ws?listen=events") as ws:  # events only: not a page watching the robot
+            assert json.loads(ws.receive_text())["t"] == "hello"
+            assert robot.store.viewers["page"] == 0
             assert ck.start_patrol("r").ok
             events, raw, deadline = [], None, time.time() + 120
             while time.time() < deadline:
                 msg = json.loads(ws.receive_text())
-                if msg["t"] != "patrol_event":
-                    continue
+                assert msg["t"] == "patrol_event", msg["t"]
                 e = P.PatrolEventMsg.model_validate(msg)
                 events.append(e.event)
                 if e.event == "photo" and raw is None:
@@ -239,8 +262,7 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
             post = lambda body: agent.post(f"/api/patrol/runs/{run.id}/annotations", json=body).status_code  # noqa: E731
             assert post(verdict) == 200
             assert post(verdict | {"target": "zz"}) == 404 and post(verdict | {"verdict": "maybe"}) == 422
-            while (msg := json.loads(ws.receive_text()))["t"] != "patrol_event":
-                pass
+            msg = json.loads(ws.receive_text())
             assert msg["event"] == "annotated" and msg["annotation"]["kind"] == "stop"
         got = c.get(f"/api/patrol/runs/{run.id}").json()["annotations"]
         assert [(a["target"], a["verdict"], a["severity"]) for a in got] == [("a", "abnormal", "high")]

@@ -121,7 +121,7 @@ The cockpit exposes patrols to external agents so a reviewer or decision-maker c
 
 Stage A:
 
-- **Events**: connect to `/ws` like a page and ignore the `state` messages. Patrol events arrive as `{"t": "patrol_event", "seq", "event", "at", "run", "route", ...}` (`PatrolEventMsg` in `protocol.py`):
+- **Events**: connect to `/ws?listen=events`. Such a connection gets no `state` messages and does not count as a page watching the robot, so a Kachaka left alone on its charger can rest its lidar (`rest_on_dock`). A plain `/ws` works too, as a page. Patrol events arrive as `{"t": "patrol_event", "seq", "event", "at", "run", "route", ...}` (`PatrolEventMsg` in `protocol.py`):
   - `started`: `stops`, each with `id`, `name`, `note` (what to check), `x`, `y`, `cameras`; and `events`, what the patrol watches for (see [patrol-v2.md](patrol-v2.md)): `id`, `name` (empty for a built-in one), `look_for`, `live`, `severity`, `reaction`, `discord`, `builtin`
   - `arrived`: `stop`
   - `photo`: `stop`, `camera`, `photo` (file name), `purpose` (`stop`, or `ahead` when the stop was unreachable and this is what blocked it). A stop's photos follow its `arrived`, one per camera; the next `arrived` or `ended` closes the stop.

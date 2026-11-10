@@ -50,6 +50,8 @@ Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D.
 
 The Kachaka API has no password. Anyone on the same network can drive the robot, so turn the API off in the app when you are not using it.
 
+While the cockpit reads the lidar, it keeps spinning, even on the charger. With `rest_on_dock = true` under `[robot.kachaka]`, the cockpit stops reading the lidar, the front camera and object detection while the robot sits on its charger with nothing to do and nothing open: no page, camera stream or patrol. Opening a page or starting a patrol wakes them within 0.2 s. It is off by default.
+
 ### Start at boot
 
 Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.

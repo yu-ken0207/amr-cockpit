@@ -198,3 +198,57 @@ def test_the_lidar_is_never_forced_on_at_the_charger():
     seen = list(asked)
     r.store.put("status", {"power": "charging", "command": None})  # and the loop calls nothing more
     assert seen and set(seen) == {"discharging"}
+
+
+def _left_alone(**status):
+    from amr_cockpit.adapters.base import StreamStore
+    r = bare()
+    r.store, r.rest_on_dock = StreamStore(), True
+    r.store.put("status", {"power": "charging", "command": None, **status})
+    return r
+
+
+def test_sensors_rest_only_when_the_robot_is_left_alone_on_its_charger():
+    assert _left_alone()._resting() and _left_alone(power="full")._resting()
+    assert not _left_alone(power="discharging")._resting()
+    assert not _left_alone(power="unknown")._resting()
+    assert not _left_alone(command="move_to_location_command")._resting()
+    for watcher in ("page", "front", "back"):  # a page, a camera stream without a page, a patrol (it adds "page")
+        r = _left_alone()
+        r.store.watch(watcher, +1)
+        assert not r._resting()
+    r = _left_alone()
+    r.rest_on_dock = False
+    assert not r._resting()
+    r = _left_alone()
+    r.store.drop("status")  # not heard from the robot yet
+    assert not r._resting()
+
+
+def test_a_resting_stream_stops_reading_forgets_its_last_value_and_wakes_when_watched():
+    import threading
+    import time
+    r = _left_alone()
+    r.store.put("scan", "old")
+    calls = []
+
+    def rpc(req, timeout):
+        calls.append(1)
+        time.sleep(0.02)
+        return pb2.GetRosLaserScanResponse()
+
+    threading.Thread(target=r._stream, args=("scan", rpc, lambda resp: "new", None, None), daemon=True).start()
+    time.sleep(0.3)
+    assert calls == [] and r.store.get("scan") == (0.0, None)
+    r.store.watch("page", +1)
+    time.sleep(0.4)
+    assert calls and r.store.get("scan")[1] == "new"
+    r.store.watch("page", -1)
+    time.sleep(0.3)
+    n = len(calls)
+    time.sleep(0.3)
+    assert len(calls) == n and r.store.get("scan")[1] is None
+
+
+def test_odometry_and_pose_keep_being_read_on_the_charger():
+    assert not {"odom", "pose", "status"} & kachaka.RESTING

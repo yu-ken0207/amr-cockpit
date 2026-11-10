@@ -2,6 +2,11 @@
 
 Every data stream runs in its own thread using the API's cursor to wait for new data and keeps only
 the latest value. All calls have timeouts: some SDK calls have none and hang when the robot drops off.
+
+With rest_on_dock, the lidar, the front camera and object detection are not read while the robot is left alone on
+its charger: running no command, and nothing in the cockpit watching (no page, camera stream or patrol). Anything that
+starts watching wakes them within 0.2 s. On 2026-11-10 the lidar kept spinning on the charger day and night while the
+cockpit read it, and stopped when the cockpit was stopped.
 """
 from __future__ import annotations
 
@@ -31,6 +36,7 @@ LABELS = {1: "person", 2: "shelf", 3: "charger", 4: "door"}
 NOTHING_NEW = {grpc.StatusCode.CANCELLED, grpc.StatusCode.DEADLINE_EXCEEDED}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 ON_DOCK = {"charging", "full"}
+RESTING = {"front", "scan", "detection"}  # the streams rest_on_dock stops reading
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
 # The body hides the scan between these angles of the lidar's own frame (behind the robot; measured).
@@ -61,8 +67,11 @@ class KachakaAdapter(RobotAdapter):
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "depth_camera", "object_detection", "lights_front", "lights_back", "battery"})
 
-    def __init__(self, host: str, port: int = 26400):
+    rest_on_dock = False
+
+    def __init__(self, host: str, port: int = 26400, rest_on_dock: bool = False):
         super().__init__()
+        self.rest_on_dock = rest_on_dock
         self.stub = kachaka_api.KachakaApiClient(f"{host}:{port}").stub
         self.error_catalog: dict[int, dict[str, str]] = {}
         self._read_mounting()
@@ -113,11 +122,18 @@ class KachakaAdapter(RobotAdapter):
         threading.Thread(target=self._keep_laser_on, daemon=True, name="laser").start()
 
     def _stream(self, name, rpc, pick, gate, stamp) -> None:
-        cursor = 0
+        cursor, resting = 0, False
         while True:
             if gate and self.store.viewers[gate] <= 0:
                 time.sleep(0.2)
                 continue
+            if name in RESTING and self._resting():
+                if not resting:  # what it showed last is no longer what is there
+                    self.store.drop(name)
+                    resting = True
+                time.sleep(0.2)
+                continue
+            resting = False
             try:
                 resp = rpc(pb2.GetRequest(metadata=pb2.Metadata(cursor=cursor)), timeout=3)
             except grpc.RpcError as e:
@@ -149,8 +165,16 @@ class KachakaAdapter(RobotAdapter):
             return None
         return {"w": r.image.width, "h": r.image.height, "data": r.image.data}
 
+    def _resting(self) -> bool:
+        """rest_on_dock, and the robot is left alone on its charger (see the top of this module)."""
+        if not self.rest_on_dock or self.store.watched():
+            return False
+        _, status = self.get("status")
+        return status is not None and status["power"] in ON_DOCK and status["command"] is None
+
     def _poll_status(self) -> None:
         last_codes = last_power = None
+        last_rest = False
         while True:
             try:
                 g = pb2.GetRequest()
@@ -176,6 +200,10 @@ class KachakaAdapter(RobotAdapter):
                     "shelf": shelf or None,
                     "errors": [{"code": c, "texts": self.error_texts(c)} for c in codes],
                 })
+                if (rest := self._resting()) != last_rest:
+                    print(f"{time.strftime('%H:%M:%S')} lidar and front camera "
+                          f"{'rest on the charger' if rest else 'read again'}", flush=True)
+                    last_rest = rest
             except grpc.RpcError as e:
                 self.store.set_error("status", e.code().name)
             time.sleep(1)

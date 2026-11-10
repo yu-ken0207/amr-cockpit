@@ -158,6 +158,18 @@ class StreamStore:
         with self._lock:
             self.viewers[name] += delta
 
+    def watched(self) -> bool:
+        """Whether anything is watching: a page, a camera stream, a patrol."""
+        with self._lock:
+            return any(n > 0 for n in self.viewers.values())
+
+    def drop(self, name: str) -> None:
+        """Forget the latest value of `name`, as if none had come: for a source that stops sending on purpose."""
+        with self._lock:
+            self._latest.pop(name, None)
+            self._times.pop(name, None)
+            self._ages.pop(name, None)
+
 
 class RobotAdapter(ABC):
     kind: str = "robot"  # adapter id, e.g. "kachaka"

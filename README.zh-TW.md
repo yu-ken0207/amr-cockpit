@@ -50,6 +50,8 @@ python3 -m venv .venv
 
 Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。不用的時候請在 App 把 API 關掉。
 
+駕駛台在讀光達時，光達會一直轉，停在充電座上也一樣。在 `[robot.kachaka]` 加上 `rest_on_dock = true`，機器人停在充電座上、沒事做、也沒人在看（沒開網頁、沒開影像串流、沒在巡檢）時，駕駛台就不讀光達、前鏡頭和物體辨識。打開網頁或開始巡檢，0.2 秒內就會恢復。預設關閉。
+
 ### 開機自動啟動
 
 排程巡檢和低電量自動回家，都只在伺服器開著時才有效。要讓它跟著電腦開機啟動，請裝成 systemd 使用者服務：[deploy/amr-cockpit.service](deploy/amr-cockpit.service) 裡有設定檔和四個步驟。

@@ -162,6 +162,28 @@ def test_turning_on_the_spot_goes_round_once_and_hands_back(fake):
     assert max(w for _, w in r.sent) <= 0.5 and r.sent[-1] == (0.0, 0.0) and r.released >= 1
 
 
+def test_a_turn_is_over_only_once_the_robot_is_released(fake):
+    # 2026-11-10: a command started the moment a turn looked over was cut off by the release that came after it
+    r = fake()
+    t = teleop.Teleop(r)
+    turning_at_release = []
+    release = r.release
+    r.release = lambda: (turning_at_release.append(t.spin_status()[0]), release())
+    assert t.start_spin(0.5, math.tau)
+    turn(t, r)
+    assert turning_at_release == [True] and not t.spin_status()[0]
+
+
+def test_stopping_a_turn_from_elsewhere_leaves_it_to_the_control_loop(fake):
+    r = fake()
+    t = teleop.Teleop(r)
+    t.start()
+    assert t.start_spin(0.5)
+    time.sleep(0.2)
+    t.stop_spin()
+    assert t.spin_status()[0::2] == (False, "spin_cancelled") and r.released >= 1
+
+
 def test_a_turn_waits_for_what_is_in_the_way_then_gives_up(fake, monkeypatch):
     monkeypatch.setattr(teleop, "SPIN_BLOCKED_S", 0.05)
     r = fake(pts=np.array([[0.22, 0.13]]))  # by the front corner, which sweeps past it
@@ -224,3 +246,34 @@ def test_a_capture_run_with_the_simulated_robot(tmp_path):
     assert not ck.route_view(ck.patrol_store.route("r")).validated
     again = ck.capture_requality(run.id, run.settings.model_copy(update={"clear_views": 12}))
     assert again.quality.clear <= run.quality.clear and again.settings.clear_views == 12
+
+
+
+def test_the_frame_ceiling_keeps_every_frame_of_a_camera_that_jitters():
+    s = P.CaptureSettings(route="r", frame_hz=9.0, skip_still=False)
+    times = np.cumsum([0.0] + [0.1136 + (0.012 if k % 2 else -0.012) for k in range(60)])  # 8.8 a second, jittery
+    last, kept = None, 0
+    for k, t in enumerate(times):
+        v = cv.View(0.01 * k, 0.0, 0.0, 1.0)
+        if cap.keep_frame(last, t, v, s):
+            last, kept = (t, v.x, v.y, v.yaw), kept + 1
+    assert kept == len(times)  # though half of them come 102 ms after the one before
+
+
+def test_the_frame_ceiling_holds_a_lower_rate():
+    s = P.CaptureSettings(route="r", frame_hz=2.0, skip_still=False)
+    last, kept = None, 0
+    for t in np.arange(0.0, 10.0, 0.1136):
+        v = cv.View(t, 0.0, 0.0, 1.0)
+        if cap.keep_frame(last, t, v, s):
+            last, kept = (t, v.x, v.y, v.yaw), kept + 1
+    assert 18 <= kept <= 25  # about 2 a second over 10 s
+
+
+def test_standing_still_keeps_no_new_frames_but_turning_does():
+    s = P.CaptureSettings(route="r")
+    last = (0.0, 1.0, 2.0, 0.5)
+    assert not cap.keep_frame(last, 1.0, cv.View(1.0, 2.0, 0.5, 1.0), s)
+    assert cap.keep_frame(last, 1.0, cv.View(1.0, 2.0, 0.5 + math.radians(3), 1.0), s)
+    assert cap.keep_frame(last, 1.0, cv.View(1.05, 2.0, 0.5, 1.0), s)
+    assert cap.keep_frame(last, 1.0, cv.View(1.0, 2.0, 0.5, 1.0), s.model_copy(update={"skip_still": False}))

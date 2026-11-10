@@ -43,6 +43,7 @@ STOP_EXTRA_S = 3.0
 POLL_S = 0.02  # how often the cameras are looked at for a new frame (they send about 9 a second)
 STILL_M, STILL_RAD = 0.01, math.radians(1.0)  # skip_still: a new frame needs the camera to have moved this much
 QUEUE_MAX = 64  # frames waiting to be masked; beyond, the new one is dropped
+RATE_SLACK = 0.8  # a frame comes at least this share of 1 / frame_hz after the last one kept
 SCAN_S = 0.5
 PATH_M = 0.1
 KEEP_DAYS = 30  # like trail photos
@@ -59,6 +60,7 @@ QUALITY_FRAMES = 8000  # at most this many frames work out what is clear (every 
 LEG_TIMEOUT_S = 180.0
 HOME_TIMEOUT_S = 900.0
 IDLE_WAIT_S = 3.0  # after arriving, how long the robot may still report its command (status comes once a second)
+HOME_TRIES, HOME_RETRY_S = 3, 5.0
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
 POPCOUNT = np.array([bin(k).count("1") for k in range(1 << DIR_BINS)], dtype=np.int8)
 
@@ -391,6 +393,19 @@ class CaptureStore:
 
 
 # ---------- recording ----------
+def keep_frame(last: tuple[float, float, float, float] | None, taken: float, v: cv.View,
+               settings: P.CaptureSettings) -> bool:
+    """Whether a camera's new frame is kept, after `last` (when the last one kept was taken, and where its camera
+    stood and looked). frame_hz is a ceiling, with slack: frames come with some jitter (8.8 a second, 2026-11-10),
+    and a gap just short of 1 / frame_hz must not drop every other one."""
+    if last is None:
+        return True
+    if taken - last[0] < RATE_SLACK / settings.frame_hz:
+        return False
+    return not (settings.skip_still and math.hypot(v.x - last[1], v.y - last[2]) < STILL_M
+                and abs(math.remainder(v.yaw - last[3], math.tau)) < STILL_RAD)
+
+
 class Frames:
     """Every new frame of the cameras, masked and saved with where its camera was; the lidar for what is clear.
     A thread looks for new frames and poses; another masks and saves, so a slow detector only drops frames."""
@@ -473,11 +488,7 @@ class Frames:
                     continue
                 m = self.mounts[cam]
                 v = cv.camera_view(*at, m.x, m.y, m.yaw, m.fov)
-                last = self.last.get(cam)
-                if last is not None and taken - last[0] < 1.0 / self.settings.frame_hz - 0.01:
-                    continue
-                if last is not None and self.settings.skip_still and math.hypot(v.x - last[1], v.y - last[2]) < STILL_M \
-                        and abs(math.remainder(v.yaw - last[3], math.tau)) < STILL_RAD:
+                if not keep_frame(self.last.get(cam), taken, v, self.settings):
                     continue
                 try:
                     self.queue.put_nowait((cam, taken, jpg, v))
@@ -633,6 +644,15 @@ class CaptureRunner:
             return "failed"
         return outcome
 
+    def _released(self) -> None:
+        """After a turn: until the robot no longer reports manual control, so the next command is not refused."""
+        until = time.time() + IDLE_WAIT_S
+        while time.time() < until:
+            _, status = self.robot.get("status")
+            if not (status and status.get("manual")):
+                return
+            time.sleep(0.2)
+
     def _turn(self, settings: P.CaptureSettings) -> str:
         until = time.time() + IDLE_WAIT_S
         while time.time() < until:  # the robot reports its command over until the next status
@@ -706,6 +726,7 @@ class CaptureRunner:
                         break
                     self._phase("turning", done)
                     how = self._turn(settings)
+                    self._released()
                     if how == "spin_done":
                         done += 1
                     elif how in ("spin_cancelled", "spin_estop"):
@@ -719,8 +740,11 @@ class CaptureRunner:
                 self._phase("driving", done)
             if not self._has("halt"):
                 self._phase("returning", done)
-                if self.go_home().ok:
-                    self._follow(HOME_TIMEOUT_S)
+                for attempt in range(HOME_TRIES):  # as a patrol does: home again after a hold-up
+                    if self._has("halt") or (self.go_home().ok and self._follow(HOME_TIMEOUT_S) == "arrived"):
+                        break
+                    _log(f"going home did not work (try {attempt + 1} of {HOME_TRIES})")
+                    time.sleep(HOME_RETRY_S)
         except Exception:  # noqa: BLE001  a bug must not leave the run marked running
             _log("failed:\n" + traceback.format_exc())
             self._end_early("capture_failed", home=False)

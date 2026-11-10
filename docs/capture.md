@@ -5,7 +5,7 @@ A capture run drives a patrol route only to photograph it, for a 3D reconstructi
 ## Driving one
 
 - Pick a route, adjust the settings and check the estimate, then **Start capture**. Only whoever drives can start one, and not during a patrol. A scheduled patrol waits until it is over.
-- **End capture** stops recording and drives home. Stop (or Space) stops it where it is. A drive key or the emergency stop ends it, and the robot stays where it is.
+- **End capture** stops recording and drives home. Stop (or Space) stops it where it is. A drive key or the emergency stop ends it, and the robot stays where it is. Going home is tried three times, 5 s apart, before the robot is left where it is.
 - It drives to every stop and back to the dock along the cockpit's routes (around keep-out zones), and turns on the spot on the way and at each stop. Turns go through the same checks as driving by keys: the robot slows or waits for anything in the way, and a turn held up for 2 s is given up and counted as missed. There is no turn where the map leaves no room (35 cm) or near a keep-out zone (50 cm) or the dock (65 cm).
 - Nothing a patrol does with its photos happens here: no comparing, no alerts, no agents, and it is not a trial run. People are masked in every frame, as in every patrol photo. A frame that masking cannot keep up with is left out, never saved unmasked.
 
@@ -16,7 +16,7 @@ A capture run drives a patrol route only to photograph it, for a 3D reconstructi
 | `spin_every_m` | 1.0 m | a turn on the spot this often along the way; none within this distance of an earlier one, so the way back does not turn where the way out did |
 | `spin_at_stops` | on | and one at each stop |
 | `spin_speed` | 0.3 rad/s | about 21 s a turn; faster turns blur |
-| `frame_hz` | 9 | at most this many frames per camera and second (a Kachaka's cameras send about 8.8) |
+| `frame_hz` | 9 | at most this many frames per camera and second (a Kachaka's cameras send about 8.8, with some jitter: a frame counts once 0.8 / `frame_hz` has passed) |
 | `cameras` | front, back | |
 | `skip_still` | on | standing still and not turning: no new frames (1 cm, 1°) |
 | `lights_off` | on | the robot's own lights off while it records, so its lamp does not light each frame differently |
@@ -28,7 +28,7 @@ The last three only decide what the run's map calls clear. They can be changed a
 
 ## The estimate
 
-The way is planned as the run will drive it, and so are the turns. Driving takes the way's length at the robot's navigation speed, plus 3 s at each place it turns. A turn takes 2π divided by the turning speed, plus 2 s. Photos are the cameras times the frame rate (the camera's live rate when it runs) times the time spent moving and turning. Size uses the median photo of the route's last full patrol (135 kB otherwise). On a 33 m office route with four stops, the defaults come to 12 turns, about 8 minutes and 7 thousand photos, 29 times a patrol's: the route drives up and back the same aisles, and no place gets a second turn. A turn every 0.5 m: 29 turns, 15 minutes, 13 thousand photos (54 times); every 0.3 m: 50 turns, 24 minutes, 21 thousand (86 times).
+The way is planned as the run will drive it, and so are the turns. Driving takes the way's length at the robot's navigation speed, plus 3 s at each place it turns. A turn takes 2π divided by the turning speed, plus 2 s. Photos are the cameras times the frame rate (the camera's live rate when it runs) times the time spent moving and turning. Size uses the median photo of the route's last full patrol (135 kB otherwise). On a 33 m office route with four stops, the defaults come to 12 turns, about 8 minutes and 7 thousand photos, 29 times a patrol's: the route drives up and back the same aisles, and no place gets a second turn. A turn every 0.5 m: 29 turns, 15 minutes, 13 thousand photos (54 times); every 0.3 m: 50 turns, 24 minutes, 21 thousand (86 times). The first capture there (2026-11-10, 4:17 pm) kept 4,706: the frame ceiling then dropped frames that came a little early (fixed since), and two turns by the desks were cut short by chairs.
 
 ## What counts as photographed clearly
 

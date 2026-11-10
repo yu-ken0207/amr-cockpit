@@ -227,11 +227,23 @@ class Teleop:
                 return False
             w = math.copysign(min(abs(w), self.robot.max_angular), w)
             self.spinning = {"w": w, "angle": abs(angle), "turned": 0.0, "yaw": None, "blocked_since": None,
-                             "stale_since": None}
+                             "stale_since": None, "stop": False}
             self.spin_result, self.spin_turned = None, 0.0
         return True
 
-    def stop_spin(self) -> None:
+    def stop_spin(self, wait: float = 1.0) -> None:
+        """End a turn. The control loop does it, so nothing else sends the robot a speed meanwhile; it is over (the
+        robot released) when this returns, or after `wait` s if the loop does not run."""
+        with self.lock:
+            if self.spinning is None:
+                return
+            self.spinning["stop"] = True
+        deadline = time.time() + wait
+        while time.time() < deadline:
+            with self.lock:
+                if self.spinning is None:
+                    return
+            time.sleep(TICK / 2)
         with self.lock:
             if self.spinning is None:
                 return
@@ -492,8 +504,8 @@ class Teleop:
     def _tick_spin(self, now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock) -> None:
         s = self.spinning
         done = None
-        if any(keys.values()):
-            done = "spin_cancelled"  # whoever drives takes over
+        if s["stop"] or any(keys.values()):
+            done = "spin_cancelled"  # asked to stop, or whoever drives takes over
         elif status and status["errors"]:
             done = "spin_robot_error"
         elif status and status["command"]:
@@ -543,12 +555,14 @@ class Teleop:
         with self.lock:
             self.cmd, self.sent, self.scale = (0.0, cw), (0.0, w), 1.0
             self.note = Note(code="spin_running" if done is None else done)
-            if done is not None:
-                self.spin_turned = s["turned"]
-                self.spinning, self.spin_result = None, done
         if done is not None:
             _log(f"turn on the spot ended: {done} after {math.degrees(s['turned']):.0f} deg")
+            # released before the turn counts as over: a command started once it is over must not be cut off by
+            # the release (2026-11-10, a Kachaka's return home that followed was interrupted, error 10001)
             self._release_robot()
+            with self.lock:
+                self.spin_turned = s["turned"]
+                self.spinning, self.spin_result = None, done
 
     def _update_dock(self, odom, status) -> np.ndarray:
         """Move the recorded dock into the current body frame. Forget it once the robot is back on the

@@ -6,7 +6,8 @@ the latest value. All calls have timeouts: some SDK calls have none and hang whe
 With rest_on_dock, the lidar, the front camera and object detection are not read while the robot is left alone on
 its charger: running no command, and nothing in the cockpit watching (no page, camera stream or patrol). Anything that
 starts watching wakes them within 0.2 s. On 2026-11-10 the lidar kept spinning on the charger day and night while the
-cockpit read it, and stopped when the cockpit was stopped.
+cockpit read it, and stopped when the cockpit was stopped. The same day, with rest_on_dock on, it went quiet within
+seconds of the last page closing and spun up again when a page opened (heard on the robot).
 """
 from __future__ import annotations
 

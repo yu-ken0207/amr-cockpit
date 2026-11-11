@@ -580,4 +580,5 @@ export const zhTWNotes: Record<NoteCode, string> = {
   other_map: "它在別的地圖上",
   unknown_plan: "找不到這個拍攝計畫",
   no_map: "還沒有地圖",
+  not_docked: "機器人不在充電座上",
 };

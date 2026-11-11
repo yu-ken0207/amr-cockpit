@@ -650,7 +650,7 @@ class CaptureRunner:
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
               home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None,
-              plan: P.CapturePlan | None = None) -> CommandResult:
+              plan: P.CapturePlan | None = None, trigger: str = "manual") -> CommandResult:
         """A route's run (its stops), a re-shoot (`points`), or a prepared plan's (then `settings` are the plan's)."""
         with self.lock:
             if self._live is not None:
@@ -661,7 +661,7 @@ class CaptureRunner:
         run_id, now = self.store.new_id(), time.time()
         run = P.CaptureRun(id=run_id, route="" if plan else settings.route, name=name, map_id=map_id,
                            plan=plan.id if plan else None, plan_version=plan.version if plan else None,
-                           settings=settings, points=list(points), parent=parent, started=now, outcome="running",
+                           trigger=trigger, settings=settings, points=list(points), parent=parent, started=now, outcome="running",
                            spins_planned=spins_in(actions), path_m=round(path_m, 1))
         with self.lock:
             self.flags, self.note = set(), None

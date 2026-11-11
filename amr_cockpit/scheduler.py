@@ -1,12 +1,15 @@
-"""Scheduled patrols: each route starts at its times, on its days, except the dates it skips.
+"""Scheduled patrols and capture plans: each starts at its times, on its days, except the dates it skips; a capture
+plan also at the single date-times it lists (docs/capture-plans.md, Start times).
 
 Every scheduled time ("slot") is handled once and leaves a record: the run itself, or why it did not run.
-- To leave, the robot needs: no other patrol running, nobody driving (a minute of quiet), no emergency stop,
-  nothing docked to it, no robot error, and at least 30 % battery. Battery waits up to 30 minutes for
-  charging; the rest wait up to 5 minutes. After that the slot is recorded as skipped, with the reason.
+- To leave, the robot needs what its kind asks for (`blocker`): for a patrol no other patrol or capture running,
+  nobody driving (a minute of quiet), no emergency stop, nothing docked to it, no robot error, and at least 30 %
+  battery; a capture plan also wants the robot on the dock, enough battery for its estimated time and the way back,
+  and its map the current one. Charging, and for a capture plan a patrol still out, wait up to 30 minutes; the rest
+  wait up to 5 minutes. After that the slot is recorded as skipped, with the reason.
 - A slot that passed while the server was down is recorded as missed, never run late.
-- A route whose trial run no longer matches (its stops, the keep-out zones or the robot's saved places changed)
-  has its schedule switched off, with a record saying a new trial run is needed.
+- A patrol route whose trial run no longer matches (its stops, the keep-out zones or the robot's saved places
+  changed) has its schedule switched off, with a record saying a new trial run is needed.
 
 Times are the server's local time.
 """
@@ -16,7 +19,7 @@ import json
 import threading
 import time
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
@@ -41,36 +44,55 @@ def _log(msg: str) -> None:
 
 
 @dataclass
+class Jobs:
+    """One kind of thing that runs on a schedule. `items()`: the things with a schedule switched on and able to
+    run (each with id, name and schedule); `blocker(id)`: why one may not leave now, as (note code, waits long), or
+    None; `record(item, slot, outcome, code)`: a slot missed or skipped; `check()`: each tick, first."""
+    name: str  # in the log; and the state file's keys: a patrol's as it always was (its route id), else name:id
+    items: Callable[[], list]
+    start: Callable[[str], CommandResult]
+    blocker: Callable[[str], tuple[str, bool] | None]
+    record: Callable[[object, datetime, str, str], None]
+    check: Callable[[], None] = field(default=lambda: None)
+
+    def key(self, item_id: str) -> str:
+        return item_id if self.name == "patrol" else f"{self.name}:{item_id}"
+
+
+@dataclass
 class Pending:
-    route: str
+    jobs: Jobs
+    item: str
     slot: datetime
     since: float  # when it came due
     reason: str | None = None  # what it is waiting for
 
 
-def slots_between(route: PatrolRoute, after: datetime, until: datetime) -> list[datetime]:
-    """The route's scheduled times in (after, until], on its days and not on dates it skips."""
+def slots_between(schedule, after: datetime, until: datetime) -> list[datetime]:
+    """A schedule's times in (after, until], on its days and not on dates it skips, and its single date-times."""
     out = []
     day = after.date()
     while day <= until.date():
-        if day.weekday() in route.schedule.days and day.isoformat() not in route.schedule.skip:
-            for hm in route.schedule.times:
+        if day.weekday() in schedule.days and day.isoformat() not in schedule.skip:
+            for hm in schedule.times:
                 h, m = (int(x) for x in hm.split(":"))
                 at = datetime(day.year, day.month, day.day, h, m)
                 if after < at <= until:
                     out.append(at)
         day += timedelta(days=1)
-    return sorted(out)
+    for once in getattr(schedule, "once", []):
+        at = datetime.fromisoformat(once)
+        if after < at <= until:
+            out.append(at)
+    return sorted(set(out))
 
 
 class Scheduler:
-    """`routes()` gives the routes as the page sees them (with `validated`); `start(route_id)` starts a run;
-    `blocker()` says why the robot may not leave now: (note code, waits long) or None."""
+    """Runs every kind of job in `jobs` on its schedule; `prune` is done once an hour (old photos and records)."""
 
-    def __init__(self, store: PatrolStore, routes: Callable[[], list[PatrolRoute]],
-                 start: Callable[[str], CommandResult], blocker: Callable[[], tuple[str, bool] | None],
-                 state_path: Path, now: Callable[[], datetime] = datetime.now):
-        self.store, self.routes, self.start_run, self.blocker, self.now = store, routes, start, blocker, now
+    def __init__(self, state_path: Path, jobs: list[Jobs], prune: list[Callable[[], None]] = (),
+                 now: Callable[[], datetime] = datetime.now):
+        self.jobs, self.prune, self.now = list(jobs), list(prune), now
         self.path = Path(state_path)
         self.pending: list[Pending] = []
         self.lock = threading.Lock()
@@ -92,11 +114,11 @@ class Scheduler:
         tmp.write_text(json.dumps({"alive": now.timestamp(), "done": self.done}), encoding="utf-8")
         tmp.replace(self.path)
 
-    def _handled(self, route: str, slot: datetime) -> bool:
-        return slot.isoformat(timespec="minutes") in self.done.get(route, [])
+    def _handled(self, key: str, slot: datetime) -> bool:
+        return slot.isoformat(timespec="minutes") in self.done.get(key, [])
 
-    def _mark(self, route: str, slot: datetime) -> None:
-        keys = self.done.setdefault(route, [])
+    def _mark(self, key: str, slot: datetime) -> None:
+        keys = self.done.setdefault(key, [])
         keys.append(slot.isoformat(timespec="minutes"))
         del keys[:-KEEP_DONE]
 
@@ -111,7 +133,8 @@ class Scheduler:
                 self.tick()
                 if time.time() - pruned >= PRUNE_S:  # old photos and records go, once an hour
                     pruned = time.time()
-                    self.store.prune()
+                    for prune in self.prune:
+                        prune()
             except Exception:  # noqa: BLE001  a bad tick must not stop the schedule
                 _log("scheduler tick failed:\n" + traceback.format_exc())
             time.sleep(TICK_S)
@@ -119,66 +142,80 @@ class Scheduler:
     def tick(self) -> None:
         now = self.now()
         with self.lock:
-            routes = self.routes()
-            self._check_trials(routes)
-            enabled = {r.id: r for r in routes if r.schedule.enabled and r.validated}
             since = self.last or now - timedelta(seconds=GRACE_S)  # first start: a time just passed still runs
-            for r in enabled.values():
-                for slot in slots_between(r, max(since, now - LOOKBACK), now):
-                    if self._handled(r.id, slot) or any(p.route == r.id and p.slot == slot for p in self.pending):
-                        continue
-                    if (now - slot).total_seconds() > GRACE_S:  # passed while the server was down
-                        self._record(r, slot, "missed", "server_down")
-                        self._mark(r.id, slot)
-                    else:
-                        _log(f"patrol {r.name}: {slot:%H:%M} is due")
-                        self.pending.append(Pending(r.id, slot, now.timestamp()))
+            enabled: dict[tuple[str, str], object] = {}
+            for jobs in self.jobs:
+                jobs.check()
+                for it in jobs.items():
+                    enabled[(jobs.name, it.id)] = it
+                    for slot in slots_between(it.schedule, max(since, now - LOOKBACK), now):
+                        if self._handled(jobs.key(it.id), slot) or any(
+                                p.jobs is jobs and p.item == it.id and p.slot == slot for p in self.pending):
+                            continue
+                        if (now - slot).total_seconds() > GRACE_S:  # passed while the server was down
+                            self._skip(jobs, it, slot, "missed", "server_down")
+                        else:
+                            _log(f"{jobs.name} {it.name}: {slot:%H:%M} is due")
+                            self.pending.append(Pending(jobs, it.id, slot, now.timestamp()))
             self._try_pending(enabled, now)
             self.last = now
             self._save(now)
 
-    def _try_pending(self, enabled: dict[str, PatrolRoute], now: datetime) -> None:
+    def _skip(self, jobs: Jobs, item, slot: datetime, outcome: str, code: str) -> None:
+        jobs.record(item, slot, outcome, code)
+        self._mark(jobs.key(item.id), slot)
+
+    def _try_pending(self, enabled: dict, now: datetime) -> None:
         for p in list(self.pending):
-            route = enabled.get(p.route)
-            if route is None:  # switched off or deleted meanwhile
+            item = enabled.get((p.jobs.name, p.item))
+            if item is None:  # switched off or deleted meanwhile
                 self.pending.remove(p)
-                self._mark(p.route, p.slot)
+                self._mark(p.jobs.key(p.item), p.slot)
                 continue
-            why = self.blocker()
+            why = p.jobs.blocker(p.item)
             if why is None:
-                result = self.start_run(route.id)
+                result = p.jobs.start(p.item)
                 if result.ok:
                     self.pending.remove(p)
-                    self._mark(route.id, p.slot)
+                    self._mark(p.jobs.key(p.item), p.slot)
                     continue
-                why = (result.detail if result.detail in ("patrol_running", "carrying_shelf") else "wrong_map", False)
+                why = (result.detail if result.detail in ("patrol_running", "capture_running", "carrying_shelf")
+                       else "wrong_map", False)
             code, long_wait = why
             if code != p.reason:
-                _log(f"patrol {route.name} ({p.slot:%H:%M}) waits: {code}")
+                _log(f"{p.jobs.name} {item.name} ({p.slot:%H:%M}) waits: {code}")
                 p.reason = code
             if now.timestamp() - p.since >= (BATTERY_WAIT_S if long_wait else OTHER_WAIT_S):
                 self.pending.remove(p)
-                self._mark(route.id, p.slot)
-                self._record(route, p.slot, "skipped", code)
-
-    def _check_trials(self, routes: list[PatrolRoute]) -> None:
-        """A schedule stays on only while the trial run matches: switch it off and say so."""
-        for r in routes:
-            if r.schedule.enabled and not r.validated:
-                _log(f"patrol {r.name}: changed since its trial run; schedule switched off")
-                self.store.save_route(r.model_copy(update={"schedule": r.schedule.model_copy(update={"enabled": False})}))
-                self._record(r, self.now(), "skipped", "trial_needed")
-
-    def _record(self, route: PatrolRoute, slot: datetime, outcome: str, code: str) -> None:
-        if outcome != "skipped" or code != "trial_needed":
-            _log(f"patrol {route.name} ({slot:%Y-%m-%d %H:%M}) {outcome}: {code}")
-        run = PatrolRun(id=self.store.new_run_id(at=slot.timestamp()), route=route.id, name=route.name, trial=False,
-                        trigger="schedule", started=slot.timestamp(), ended=time.time(), outcome=outcome,
-                        reason=Note(code=code),
-                        stops=[PatrolRunStop(id=s.id, name=s.name, x=s.x, y=s.y, note=s.note, state="not_started")
-                               for s in route.stops])
-        self.store.save_run(run)
+                self._skip(p.jobs, item, p.slot, "skipped", code)
 
     def waiting(self) -> list[Pending]:
         with self.lock:
             return list(self.pending)
+
+
+# ---------- patrols ----------
+def patrol_jobs(store: PatrolStore, routes: Callable[[], list[PatrolRoute]], start: Callable[[str], CommandResult],
+                blocker: Callable[[], tuple[str, bool] | None], now: Callable[[], datetime] = datetime.now) -> Jobs:
+    """Patrol routes as scheduled jobs: `routes()` as the page sees them (with `validated`), `start(route_id)`.
+    A schedule stays on only while the route's trial run matches; one that no longer does is switched off."""
+
+    def record(route: PatrolRoute, slot: datetime, outcome: str, code: str) -> None:
+        if outcome != "skipped" or code != "trial_needed":
+            _log(f"patrol {route.name} ({slot:%Y-%m-%d %H:%M}) {outcome}: {code}")
+        run = PatrolRun(id=store.new_run_id(at=slot.timestamp()), route=route.id, name=route.name, trial=False,
+                        trigger="schedule", started=slot.timestamp(), ended=time.time(), outcome=outcome,
+                        reason=Note(code=code),
+                        stops=[PatrolRunStop(id=s.id, name=s.name, x=s.x, y=s.y, note=s.note, state="not_started")
+                               for s in route.stops])
+        store.save_run(run)
+
+    def check() -> None:
+        for r in routes():
+            if r.schedule.enabled and not r.validated:
+                _log(f"patrol {r.name}: changed since its trial run; schedule switched off")
+                store.save_route(r.model_copy(update={"schedule": r.schedule.model_copy(update={"enabled": False})}))
+                record(r, now(), "skipped", "trial_needed")
+
+    return Jobs("patrol", items=lambda: [r for r in routes() if r.schedule.enabled and r.validated], start=start,
+                blocker=lambda _: blocker(), record=record, check=check)

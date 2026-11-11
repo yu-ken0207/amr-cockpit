@@ -24,6 +24,9 @@ STARTUP_S = 15.0  # the robot gets this long to report after the cockpit starts,
 HEALTH_DAYS = 90
 MAX_POINTS = 1500  # a window is shown in at most this many steps
 MAX_EVENTS = 300
+DRAIN_DAYS = 14  # battery use while driving is measured over this many days...
+DRAIN_MIN_MIN = 20.0  # ...from at least this many minutes of it, or taken as DRAIN_DEFAULT
+DRAIN_DEFAULT = 1.0  # % a minute: a Kachaka Pro patrolling or driving to a place, 2026-11-09 to 11 (0.93 and 1.00)
 
 
 class HealthLog:
@@ -132,6 +135,21 @@ class HealthLog:
                     out.append(row)
             day += timedelta(days=1)
         return out
+
+    def drain_per_min(self, now: float | None = None) -> float:
+        """Battery used a minute while driving (a patrol or a command), from consecutive samples off the charger."""
+        until = time.time() if now is None else now
+        used = minutes = 0.0
+        prev = None
+        for r in self.rows(until - DRAIN_DAYS * 86400, until):
+            if r.get("battery") is None:
+                continue
+            if prev is not None and 30 < r["t"] - prev["t"] < 400 and r.get("power") == prev.get("power") == "discharging" \
+                    and (r.get("patrol") or r.get("command")):
+                used += prev["battery"] - r["battery"]
+                minutes += (r["t"] - prev["t"]) / 60
+            prev = r
+        return used / minutes if minutes >= DRAIN_MIN_MIN and used > 0 else DRAIN_DEFAULT
 
     def window(self, hours: float, now: float | None = None) -> P.HealthDoc:
         until = time.time() if now is None else now

@@ -114,3 +114,70 @@ def test_a_plan_with_the_simulated_robot(tmp_path):
     inside = cp.in_area(area)
     assert all(inside(f["x"], f["y"]) for f in track["frames"])  # nothing kept outside the area
     assert not ck.start_capture(None, plan_id="nope").ok
+
+
+def started_cockpit(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    ck.start()
+    deadline = time.time() + 5
+    while ck.map is None and time.time() < deadline:
+        time.sleep(0.1)
+    ck.teleop.drove_at = 0.0  # nobody has driven lately
+    area = P.CaptureArea(x1=0.5, y1=0.5, x2=7.5, y2=6.0)
+    lay = ck.capture_layout(area)
+    saved = ck.save_capture_plan(P.CapturePlan(id="office", name="Office", map_id="mock-office", area=area,
+                                               path=lay.path, turns=lay.turns))
+    return ck, saved
+
+
+def test_a_start_time_sets_off_from_the_dock_with_battery_for_the_plan(tmp_path, monkeypatch):
+    ck, saved = started_cockpit(tmp_path)
+    assert ck.capture_blocker("office") is None  # on its dock, 80 %, nobody driving
+    monkeypatch.setattr(ck.health, "drain_per_min", lambda now=None: 50.0)
+    assert ck.capture_blocker("office") == ("battery_low", True)  # waits for charging
+    monkeypatch.undo()
+    real = ck.robot.get
+    monkeypatch.setattr(ck.robot, "get", lambda what: (real(what)[0], {**real(what)[1], "power": "discharging"})
+                        if what == "status" else real(what))
+    assert ck.capture_blocker("office") == ("not_docked", False)
+    monkeypatch.undo()
+    ck.capture_plans.save(saved.model_copy(update={"map_id": "elsewhere"}))
+    assert ck.capture_blocker("office") == ("wrong_map", False)
+    assert ck.capture_blocker("gone") == ("unknown_plan", False)
+
+
+def test_a_start_time_that_did_not_set_off_leaves_a_record_and_a_message(tmp_path, monkeypatch):
+    from datetime import datetime
+    ck, saved = started_cockpit(tmp_path)
+    posted = []
+    monkeypatch.setattr(ck.alerts.discord, "post", lambda content, embed=None, image=None: posted.append(embed))
+    ck._capture_not_started(saved, datetime(2026, 11, 13, 7, 0), "skipped", "not_docked")
+    run = ck.capture_store.runs()[0]
+    assert (run.outcome, run.note.code, run.plan, run.trigger) == ("skipped", "not_docked", "office", "schedule")
+    assert posted and "Office" in posted[0]["title"]
+
+
+def test_start_times_that_run_into_a_patrol_are_pointed_out(tmp_path):
+    ck, saved = started_cockpit(tmp_path)
+    ck.patrol_store.save_route(P.PatrolRoute(id="night", name="Night", map_id="mock-office",  # as if trial-run
+                                       schedule=P.PatrolSchedule(enabled=True, times=["22:00"], days=list(range(7))),
+                                       stops=[P.PatrolStop(id="a", name="A", x=3.0, y=2.5)]))
+    early = saved.model_copy(update={"schedule": P.CaptureSchedule(enabled=True, times=["21:58"])})
+    late = saved.model_copy(update={"schedule": P.CaptureSchedule(enabled=True, times=["06:00"])})
+    clashes = ck.capture_clashes(early)
+    assert clashes and all(c.route == "Night" and c.at.endswith("21:58") for c in clashes)
+    assert ck.capture_clashes(late) == []
+
+
+def test_battery_use_while_driving_is_measured_from_the_health_log(tmp_path):
+    import json
+    from datetime import date
+    from amr_cockpit.health import DRAIN_DEFAULT, HealthLog
+    log = HealthLog(tmp_path, MockAdapter(), lambda: False)
+    assert log.drain_per_min() == DRAIN_DEFAULT  # nothing to go by yet
+    (tmp_path / "health").mkdir()
+    t0 = time.time() - 3600
+    rows = [{"t": t0 + 60 * k, "up": True, "battery": 90 - k // 2, "power": "discharging", "patrol": True,
+             "command": False, "errors": []} for k in range(40)]
+    (tmp_path / "health" / f"{date.today().isoformat()}.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    assert log.drain_per_min() == pytest.approx(0.5, abs=0.05)

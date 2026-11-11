@@ -43,7 +43,7 @@ NoteCode = Literal[
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
     "spin_stale", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
-    "unknown_route", "other_map", "unknown_plan", "no_map",
+    "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
 ]
 
 
@@ -893,14 +893,15 @@ class CaptureRun(Model):
     name: str
     plan: str | None = None  # the capture plan it drove...
     plan_version: int | None = None  # ...as it was then
+    trigger: Literal["manual", "schedule"] = "manual"
     map_id: str | None = None
     settings: CaptureSettings
     points: list[tuple[float, float]] = []  # a re-shoot: only these places, no stops
     parent: str | None = None  # the run it re-shoots
     started: float
     ended: float | None = None
-    outcome: Literal["running", "completed", "stopped", "aborted"]
-    note: Note | None = None  # why it stopped early
+    outcome: Literal["running", "completed", "stopped", "aborted", "skipped", "missed"]  # the last two: a start time
+    note: Note | None = None  # why it stopped early, or did not set off
     photos: int = 0
     bytes: int = 0
     dropped: int = 0
@@ -968,6 +969,13 @@ class CaptureLayout(Model):
     left_out: list[list[tuple[float, float]]]
     two_lane_m: float  # metres of corridor toured as two lanes...
     one_lane_m: float  # ...and as one
+
+
+class CaptureClash(Model):
+    """A start time of a plan whose run would still be going when a patrol is due (or start while one is out)."""
+    at: str  # the plan's start, "YYYY-MM-DDTHH:MM"
+    route: str  # the patrol route's name
+    patrol_at: str  # its start
 
 
 class CaptureEstimateRequest(Model):
@@ -1048,6 +1056,7 @@ class Protocol(Model):
     capture_plan: CapturePlan
     capture_area: CaptureArea
     capture_layout: CaptureLayout
+    capture_clash: CaptureClash
     map_moving: MapMoving
     map_alignment: MapAlignment
     map_move_request: MapMoveRequest

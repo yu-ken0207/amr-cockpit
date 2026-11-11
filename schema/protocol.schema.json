@@ -401,6 +401,31 @@
       "title": "CaptureArea",
       "type": "object"
     },
+    "CaptureClash": {
+      "additionalProperties": false,
+      "description": "A start time of a plan whose run would still be going when a patrol is due (or start while one is out).",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "patrol_at": {
+          "title": "Patrol At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "route",
+        "patrol_at"
+      ],
+      "title": "CaptureClash",
+      "type": "object"
+    },
     "CaptureEstimate": {
       "additionalProperties": false,
       "description": "What a capture run with these settings should come to, before it starts.",
@@ -953,6 +978,15 @@
           "default": null,
           "title": "Plan Version"
         },
+        "trigger": {
+          "default": "manual",
+          "enum": [
+            "manual",
+            "schedule"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        },
         "map_id": {
           "anyOf": [
             {
@@ -1019,7 +1053,9 @@
             "running",
             "completed",
             "stopped",
-            "aborted"
+            "aborted",
+            "skipped",
+            "missed"
           ],
           "title": "Outcome",
           "type": "string"
@@ -1088,6 +1124,7 @@
         "name",
         "plan",
         "plan_version",
+        "trigger",
         "map_id",
         "settings",
         "points",
@@ -2553,7 +2590,8 @@
             "unknown_route",
             "other_map",
             "unknown_plan",
-            "no_map"
+            "no_map",
+            "not_docked"
           ],
           "title": "Code",
           "type": "string"
@@ -5888,6 +5926,9 @@
     "capture_layout": {
       "$ref": "#/$defs/CaptureLayout"
     },
+    "capture_clash": {
+      "$ref": "#/$defs/CaptureClash"
+    },
     "map_moving": {
       "$ref": "#/$defs/MapMoving"
     },
@@ -5943,6 +5984,7 @@
     "capture_plan",
     "capture_area",
     "capture_layout",
+    "capture_clash",
     "map_moving",
     "map_alignment",
     "map_move_request",

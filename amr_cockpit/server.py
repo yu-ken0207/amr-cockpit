@@ -11,6 +11,7 @@ import threading
 import time
 import traceback
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -43,7 +44,7 @@ from .recording import look_plan
 from .patrol_settings import PatrolSettingsStore, SettingsError
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
-from .scheduler import BATTERY_MIN, QUIET_S, Scheduler
+from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
 from .shelf_mover import ShelfMover, standing_at
 from .teleop import Teleop
 from .zones import ZoneStore
@@ -138,8 +139,13 @@ class Cockpit:
                                      battery_floor=cfg.autohome_battery, home=self._dock_xy)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
-        self.scheduler = Scheduler(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
-                                   self.departure_blocker, cfg.data_dir / "patrol" / "schedule.json")
+        self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
+            patrol_jobs(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
+                        self.departure_blocker),
+            Jobs("capture", items=lambda: [p for p in self.capture_plans.plans(self.map_id) if p.schedule.enabled],
+                 start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
+                 blocker=self.capture_blocker, record=self._capture_not_started),
+        ], prune=[self.patrol_store.prune, self.capture_store.prune])
         self.places_version: str | None = None
         self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
@@ -696,7 +702,7 @@ class Cockpit:
         return self.capture.estimate(settings, stops, home, points, photos, size)
 
     def start_capture(self, settings: P.CaptureSettings | None, points=(), parent: str | None = None,
-                      plan_id: str | None = None) -> CommandResult:
+                      plan_id: str | None = None, trigger: str = "manual") -> CommandResult:
         """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
         _, status = self.robot.get("status")
         if status and status["shelf"]:
@@ -713,7 +719,7 @@ class Cockpit:
             plan = self.prepare_plan(plan)
             est = self.capture.estimate(plan.settings, [], self._dock_xy(), plan=plan)
             return self.capture.start(plan.settings, plan.name, self.map_id, [], self._dock_xy(), eta_s=est.seconds,
-                                      plan=plan)
+                                      plan=plan, trigger=trigger)
         if settings is None:
             return CommandResult(ok=False, detail="unknown_route")
         route, stops, home, err = self._capture_plan(settings, points)
@@ -739,6 +745,61 @@ class Cockpit:
                                     ((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2))
         return cplans.lay_out(self.map, self.current_zones(), area, self.robot.body, start, self.walls,
                               self._dock_xy())
+
+    def capture_blocker(self, plan_id: str) -> tuple[str, bool] | None:
+        """Why a plan's start time may not set off now: (note code, waits long) or None. Besides what a patrol needs,
+        the robot on its dock, battery for the plan's estimated time and the way back, and the plan's map; a patrol
+        still out is waited for as long as charging."""
+        why = self.departure_blocker()
+        if why is not None:
+            return why[0], why[1] or why[0] == "patrol_running"
+        try:
+            plan = self.capture_plans.plan(plan_id)
+        except ValueError:
+            plan = None
+        if plan is None:
+            return "unknown_plan", False
+        if self.map is None or plan.map_id != self.map_id:
+            return "wrong_map", False
+        _, status = self.robot.get("status")
+        if "docking" in self.robot.features and status and status["power"] not in ("charging", "full"):
+            return "not_docked", False
+        est = self.capture.estimate(plan.settings, [], self._dock_xy(), plan=self.prepare_plan(plan))
+        need = BATTERY_MIN + est.seconds / 60 * self.health.drain_per_min()
+        if status and status["battery"] is not None and status["battery"] < need:
+            return "battery_low", True
+        return None
+
+    def _capture_not_started(self, plan: P.CapturePlan, slot, outcome: str, code: str) -> None:
+        """A plan's start time missed or skipped: a record of it, and Discord says why."""
+        at = slot.timestamp()
+        self.capture_store.save_run(P.CaptureRun(
+            id=self.capture_store.new_id(), route="", name=plan.name, map_id=plan.map_id, plan=plan.id,
+            plan_version=plan.version, trigger="schedule", settings=plan.settings, started=at, ended=time.time(),
+            outcome=outcome, note=P.Note(code=code)))
+        self.alerts.capture_skipped(plan.name, at, code)
+
+    def capture_clashes(self, plan: P.CapturePlan, days: int = 7) -> list[P.CaptureClash]:
+        """Start times of a plan in the coming days whose run would still be going when a patrol is due, or that
+        fall while one is out (a patrol taken to last as long as its last full run)."""
+        est = self.capture_estimate(None, plan=plan)
+        if not isinstance(est, P.CaptureEstimate):
+            return []
+        now = datetime.now()
+        lasts: dict[str, float] = {}
+        for r in self.patrol_store.runs(limit=100):
+            if r.outcome == "completed" and r.ended and r.route not in lasts:
+                lasts[r.route] = r.ended - r.started
+        out = []
+        routes = [r for r in self.patrol_store.routes() if r.map_id == plan.map_id and r.schedule.enabled]
+        for at in slots_between(plan.schedule, now, now + timedelta(days=days)):
+            end = at + timedelta(seconds=est.seconds)
+            for r in routes:
+                long = timedelta(seconds=lasts.get(r.id, 0.0))
+                for pat in slots_between(r.schedule, at - long - timedelta(minutes=1), end):
+                    out.append(P.CaptureClash(at=at.isoformat(timespec="minutes"), route=r.name,
+                                              patrol_at=pat.isoformat(timespec="minutes")))
+        return out
 
     def save_capture_plan(self, plan: P.CapturePlan) -> P.CapturePlan | P.Note:
         if self.map is None or plan.map_id != self.map_id:
@@ -1081,6 +1142,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "id does not match"}, status_code=422)
         out = await asyncio.to_thread(ck.save_capture_plan, body)
         return out if isinstance(out, P.CapturePlan) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.post("/api/capture/clashes")
+    async def capture_clashes(body: P.CapturePlan) -> list[P.CaptureClash]:
+        return await asyncio.to_thread(ck.capture_clashes, body)
 
     @app.get("/api/capture/plans/{plan_id}")
     async def get_capture_plan(plan_id: str, version: int | None = None):

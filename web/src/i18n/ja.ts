@@ -580,4 +580,5 @@ export const jaNotes: Record<NoteCode, string> = {
   other_map: "別の地図のものです",
   unknown_plan: "撮影計画が見つかりません",
   no_map: "地図がまだありません",
+  not_docked: "ロボットが充電ドックにいません",
 };

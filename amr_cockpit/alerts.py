@@ -43,6 +43,13 @@ TEXT = {
         "compared": "Against the last {n} runs at this time: {a} new, {b} gone", "near": "near {name}",
         "new_here": "Something new in the way since the last runs at this time",
         "looks": "Looks different in {n} places",
+        "capture_skipped": "Capture plan {name} did not set off at {at}",
+        "why": {"patrol_running": "a patrol was still out", "capture_running": "another capture was running",
+                "someone_driving": "someone was driving the robot", "estop_active": "the emergency stop was on",
+                "carrying_shelf": "a shelf was docked to the robot", "robot_error": "the robot reported an error",
+                "battery_low": "not enough battery for the plan and the way back",
+                "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
+                "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running"},
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -61,6 +68,11 @@ TEXT = {
         "compared": "跟前 {n} 趟同時段的巡檢比：多了 {a} 處、少了 {b} 處", "near": "{name}附近",
         "new_here": "跟前幾趟同時段比，走道上多了東西",
         "looks": "外觀不一樣的有 {n} 處",
+        "capture_skipped": "拍攝計畫「{name}」{at} 沒有出發",
+        "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人",
+                "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
+                "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
+                "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行"},
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -79,6 +91,13 @@ TEXT = {
         "compared": "同じ時間帯の前 {n} 回と比べて：増えた所 {a}、減った所 {b}", "near": "{name}付近",
         "new_here": "同じ時間帯の前回までと比べて、通路に物が増えています",
         "looks": "見た目が変わった所 {n}",
+        "capture_skipped": "撮影計画「{name}」は {at} に出発しませんでした",
+        "why": {"patrol_running": "巡回がまだ終わっていなかった", "capture_running": "別の撮影が実行中だった",
+                "someone_driving": "誰かがロボットを操作していた", "estop_active": "非常停止が解除されていなかった",
+                "carrying_shelf": "ロボットが棚を載せていた", "robot_error": "ロボットがエラーを報告した",
+                "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
+                "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
+                "server_down": "コックピットが動いていなかった"},
     },
 }
 
@@ -200,6 +219,13 @@ class Alerts(PatrolHooks):
         color = COLOR[worst.severity] if worst else COLOR["ok"]
         self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
                           image)
+
+    def capture_skipped(self, name: str, at: float, code: str) -> None:
+        """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""
+        t = self._t()
+        self.discord.post("", {"title": t["capture_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
+                                                                                                time.localtime(at))),
+                               "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
 
     def test(self) -> tuple[bool, str]:
         return self.discord.send_now(self._t()["test"])

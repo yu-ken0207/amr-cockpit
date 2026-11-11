@@ -55,6 +55,7 @@ export interface Protocol {
   capture_plan: CapturePlan;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
+  capture_clash: CaptureClash;
   map_moving: MapMoving;
   map_alignment: MapAlignment;
   map_move_request: MapMoveRequest;
@@ -294,7 +295,8 @@ export interface Note {
     | "unknown_route"
     | "other_map"
     | "unknown_plan"
-    | "no_map";
+    | "no_map"
+    | "not_docked";
   params: {
     [k: string]: number | string;
   };
@@ -1173,13 +1175,14 @@ export interface CaptureRun {
   name: string;
   plan: string | null;
   plan_version: number | null;
+  trigger: "manual" | "schedule";
   map_id: string | null;
   settings: CaptureSettings;
   points: [number, number][];
   parent: string | null;
   started: number;
   ended: number | null;
-  outcome: "running" | "completed" | "stopped" | "aborted";
+  outcome: "running" | "completed" | "stopped" | "aborted" | "skipped" | "missed";
   note: Note | null;
   photos: number;
   bytes: number;
@@ -1323,6 +1326,17 @@ export interface CaptureLayout {
   left_out: [number, number][][];
   two_lane_m: number;
   one_lane_m: number;
+}
+/**
+ * A start time of a plan whose run would still be going when a patrol is due (or start while one is out).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureClash".
+ */
+export interface CaptureClash {
+  at: string;
+  route: string;
+  patrol_at: string;
 }
 /**
  * Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).

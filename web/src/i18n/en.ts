@@ -583,4 +583,5 @@ export const enNotes: Record<NoteCode, string> = {
   other_map: "It belongs to another map",
   unknown_plan: "No such capture plan",
   no_map: "No map yet",
+  not_docked: "The robot is not on its dock",
 };

@@ -368,7 +368,7 @@ export const zhTW: Messages = {
   "capture.cam.front": "前",
   "capture.cam.back": "後",
   "capture.skipStill": "停著不動時不重複存",
-  "capture.lightsOff": "拍攝時關掉車燈",
+  "capture.lights": "拍攝時開車燈（晚上用）",
   "capture.sec.clear": "怎樣算拍清楚（補拍地圖）",
   "capture.clearViews": "至少從幾個方向拍到（每 30° 算一個）",
   "capture.clearWithin": "距離在多少以內（m）",

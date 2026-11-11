@@ -401,7 +401,8 @@ class CaptureSettings(Model):
     frame_hz: float = Field(default=9.0, ge=0.5, le=15.0)  # at most this many frames per camera and second
     cameras: list[str] = Field(default=["front", "back"], min_length=1, max_length=8)
     skip_still: bool = True  # standing still and not turning: no new frames
-    lights_off: bool = True  # the robot's own lights off while it records
+    lights: bool = False  # the robot's own lights on while it records, for the dark (the back one only when the back
+    # camera records); otherwise off, so the lamp does not light each frame differently
     clear_views: int = Field(default=3, ge=1, le=12)  # a surface is clear once seen from this many directions...
     clear_within_m: float = Field(default=2.5, ge=0.5, le=3.0)  # ...no farther than this...
     sharp_min: float = Field(default=0.5, ge=0.0, le=1.0)  # ...by frames this sharp at least (share of the median)

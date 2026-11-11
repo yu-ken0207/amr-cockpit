@@ -145,7 +145,7 @@ export function CapturePage() {
         onChange={(e) => set(k, clamp(k, Number(e.target.value)))} />
     </div>
   );
-  const toggle = (k: "spin_at_stops" | "skip_still" | "lights_off", label: UiKey) => (
+  const toggle = (k: "spin_at_stops" | "skip_still" | "lights", label: UiKey) => (
     <div className={styles.row}>
       <div className={styles.main}><div className={styles.name}>{t(label)}</div></div>
       <button className={`${styles.switch} ${settings[k] ? styles.on : ""}`} role="switch" aria-checked={settings[k]}
@@ -324,7 +324,7 @@ export function CapturePage() {
             })}
           </div>
           {toggle("skip_still", "capture.skipStill")}
-          {toggle("lights_off", "capture.lightsOff")}
+          {toggle("lights", "capture.lights")}
         </div>
 
         <div className={styles.secHead}><span>{t("capture.sec.clear")}</span></div>

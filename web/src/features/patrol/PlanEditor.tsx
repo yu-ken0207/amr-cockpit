@@ -578,7 +578,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
           </div>
           {sw(draft.settings.people_tiles, "cplan.peopleTiles", (v) => setSetting("people_tiles", v))}
           {sw(draft.settings.skip_still, "capture.skipStill", (v) => setSetting("skip_still", v))}
-          {sw(draft.settings.lights_off, "capture.lightsOff", (v) => setSetting("lights_off", v))}
+          {sw(draft.settings.lights, "capture.lights", (v) => setSetting("lights", v))}
         </div>
 
         <div className={styles.secHead}><span>{t("cplan.sec.when")}</span></div>

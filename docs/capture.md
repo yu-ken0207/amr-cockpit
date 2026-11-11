@@ -19,7 +19,7 @@ A capture run drives a patrol route only to photograph it, for a 3D reconstructi
 | `frame_hz` | 9 | at most this many frames per camera and second (a Kachaka's cameras send about 8.8, with some jitter: a frame counts once 0.8 / `frame_hz` has passed) |
 | `cameras` | front, back | |
 | `skip_still` | on | standing still and not turning: no new frames (1 cm, 1°) |
-| `lights_off` | on | the robot's own lights off while it records, so its lamp does not light each frame differently |
+| `lights` | off | the robot's own lights on while it records, for the dark: the front one, and the back one when the back camera records, as a patrol has them. Off, they are off while it records, so the lamp does not light each frame differently. Either way they are set back as they were afterwards |
 | `clear_views` | 3 | a surface counts as photographed clearly once seen from this many directions, 30° apart... |
 | `clear_within_m` | 2.5 m | ...no farther than this... |
 | `sharp_min` | 0.5 | ...by frames at least this sharp, as a share of the run's median sharpness |

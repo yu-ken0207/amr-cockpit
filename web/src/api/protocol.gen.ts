@@ -817,7 +817,7 @@ export interface CaptureSettings {
   frame_hz: number;
   cameras: string[];
   skip_still: boolean;
-  lights_off: boolean;
+  lights: boolean;
   clear_views: number;
   clear_within_m: number;
   sharp_min: number;
@@ -1294,7 +1294,7 @@ export interface CaptureSettings1 {
   frame_hz: number;
   cameras: string[];
   skip_still: boolean;
-  lights_off: boolean;
+  lights: boolean;
   clear_views: number;
   clear_within_m: number;
   sharp_min: number;

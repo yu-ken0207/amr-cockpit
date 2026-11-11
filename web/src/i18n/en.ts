@@ -368,7 +368,7 @@ export const en = {
   "capture.cam.front": "Front",
   "capture.cam.back": "Back",
   "capture.skipStill": "No repeats while standing still",
-  "capture.lightsOff": "Robot lights off while recording",
+  "capture.lights": "Robot lights on while recording (for the dark)",
   "capture.sec.clear": "What counts as photographed clearly (re-shoot map)",
   "capture.clearViews": "Seen from at least this many directions (30° apart)",
   "capture.clearWithin": "No farther than (m)",

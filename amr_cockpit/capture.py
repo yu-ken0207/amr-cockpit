@@ -36,6 +36,7 @@ from . import protocol as P
 from . import turns as tn
 from .adapters.base import CommandResult, RobotAdapter
 from .geometry import to_world
+from .patrol import LIGHT_ON
 
 CAMERA_FPS = 8.8  # frames a second a Kachaka camera delivers (2026-11-08); a camera seen running says otherwise
 PHOTO_BYTES = 135_000  # a 1280 x 720 trail photo (median of 2026-11-09), until the route's own runs say otherwise
@@ -279,6 +280,12 @@ def clear_of_zones(x: float, y: float, zones: list[P.Zone], margin: float = ZONE
 
 
 # ---------- what is photographed clearly ----------
+def light_levels(settings: P.CaptureSettings, lights: tuple[str, ...], cams: list[str]) -> dict[str, int]:
+    """What each of the robot's lights is set to while a run records: on (as a patrol has them) when the settings
+    ask for light, the back one only if the back camera records; off otherwise."""
+    return {w: LIGHT_ON if settings.lights and (w != "back" or "back" in cams) else 0 for w in lights}
+
+
 def sharpness(jpg: bytes) -> float | None:
     """How sharp a frame is: the variance of its Laplacian at 320 pixels wide (higher is sharper); None without OpenCV."""
     try:
@@ -874,9 +881,9 @@ class CaptureRunner:
         frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
                         masks, mounts, box)
         try:
-            if settings.lights_off and self.set_light is not None:
-                for which in self.lights:
-                    restore[which] = self.set_light(which, 0)
+            if self.set_light is not None:
+                for which, level in light_levels(settings, self.lights, cams).items():
+                    restore[which] = self.set_light(which, level)
             with self.lock:
                 self.frames = frames
             frames.paused = plan_run

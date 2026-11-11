@@ -368,7 +368,7 @@ export const ja: Messages = {
   "capture.cam.front": "前",
   "capture.cam.back": "後",
   "capture.skipStill": "止まっている間は同じ画像を保存しない",
-  "capture.lightsOff": "撮影中はライトを消す",
+  "capture.lights": "撮影中はライトをつける（暗いとき用）",
   "capture.sec.clear": "鮮明に撮れたとみなす条件（追加撮影マップ）",
   "capture.clearViews": "少なくとも何方向から（30° ごと）",
   "capture.clearWithin": "距離（m 以内）",

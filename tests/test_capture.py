@@ -215,6 +215,15 @@ def test_no_turn_on_the_dock_or_while_the_robot_runs_a_command(fake):
 
 
 # ---------- a whole run ----------
+def test_the_lights_are_on_for_the_dark_and_off_otherwise():
+    both = ("front", "back")
+    assert cap.light_levels(P.CaptureSettings(), both, ["front", "back"]) == {"front": 0, "back": 0}
+    dark = P.CaptureSettings(lights=True)
+    assert cap.light_levels(dark, both, ["front", "back"]) == {"front": 255, "back": 255}
+    assert cap.light_levels(dark, both, ["front"]) == {"front": 255, "back": 0}  # nothing to light at the back
+    assert cap.light_levels(dark, ("front",), ["front", "back"]) == {"front": 255}  # only the lights it has
+
+
 def test_a_capture_run_with_the_simulated_robot(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
@@ -223,7 +232,9 @@ def test_a_capture_run_with_the_simulated_robot(tmp_path):
         time.sleep(0.1)
     ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=[
         P.PatrolStop(id="a", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]))
-    s = P.CaptureSettings(route="r", spin_every_m=10.0, spin_speed=0.8)
+    s = P.CaptureSettings(route="r", spin_every_m=10.0, spin_speed=0.8, lights=True)
+    set_light, lit = ck.capture.set_light, []
+    ck.capture.set_light = lambda which, level: lit.append((which, level)) or set_light(which, level)
     est = ck.capture_estimate(s)
     assert isinstance(est, P.CaptureEstimate) and est.spins >= 1 and est.photos > 0 and est.path_m > 1
     assert ck.start_capture(s).ok
@@ -235,6 +246,7 @@ def test_a_capture_run_with_the_simulated_robot(tmp_path):
         time.sleep(0.5)
     run = ck.capture_store.runs()[0]
     assert run.outcome == "completed", run
+    assert lit == [("front", 255), ("back", 255), ("front", 0), ("back", 0)]  # on for the run, then as they were
     assert run.spins_done == run.spins_planned >= 1 and run.photos > 20 and run.bytes > 0
     folder = tmp_path / "capture" / "runs" / run.id
     assert len(list((folder / "photos").glob("*.jpg"))) == run.photos

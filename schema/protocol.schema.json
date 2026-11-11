@@ -907,7 +907,7 @@
               "back"
             ],
             "skip_still": true,
-            "lights_off": true,
+            "lights": false,
             "clear_views": 3,
             "clear_within_m": 2.5,
             "sharp_min": 0.5,
@@ -1322,9 +1322,9 @@
           "title": "Skip Still",
           "type": "boolean"
         },
-        "lights_off": {
-          "default": true,
-          "title": "Lights Off",
+        "lights": {
+          "default": false,
+          "title": "Lights",
           "type": "boolean"
         },
         "clear_views": {
@@ -1369,7 +1369,7 @@
         "frame_hz",
         "cameras",
         "skip_still",
-        "lights_off",
+        "lights",
         "clear_views",
         "clear_within_m",
         "sharp_min",

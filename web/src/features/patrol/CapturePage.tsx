@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/rest";
-import type { CaptureEstimate, CaptureRun, CaptureSettings, PatrolCoverageCells, PatrolTrack } from "../../api/protocol";
+import type {
+  CaptureEstimate, CapturePlan, CaptureRun, CaptureSettings, PatrolCoverageCells, PatrolTrack,
+} from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -9,12 +11,15 @@ import type { PaintCover, PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import { usePatrol } from "./patrolState";
+import { nextStart, shortWhen } from "./logic";
+import { newPlan, PlanEditor } from "./PlanEditor";
 import styles from "./patrol.module.css";
 
 const ESTIMATE_MS = 400; // settings settle this long before the estimate is asked for
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 const gb = (bytes: number) => (bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1);
 const PLAN = "plan"; // the list's first item: where the next capture will turn
+const CPLAN = "cplan:"; // a capture plan in the list: this and its id
 
 /** Numbers the settings take, with their limits (as protocol.py's CaptureSettings). */
 const NUMBERS = {
@@ -37,6 +42,8 @@ function outcomeKey(run: CaptureRun): { key: UiKey; tone: string } {
     case "completed": return { key: "capture.outcome.completed", tone: styles.go! };
     case "running": return { key: "capture.outcome.running", tone: styles.blue! };
     case "stopped": return { key: "capture.outcome.stopped", tone: styles.orange! };
+    case "skipped": return { key: "capture.outcome.skipped", tone: styles.warn! };
+    case "missed": return { key: "capture.outcome.missed", tone: styles.warn! };
     default: return { key: "capture.outcome.aborted", tone: styles.orange! };
   }
 }
@@ -55,6 +62,9 @@ export function CapturePage() {
   const [defaults, setDefaults] = useState<CaptureSettings | null>(null);
   const [settings, setSettings] = useState<CaptureSettings | null>(null);
   const [runs, setRuns] = useState<CaptureRun[]>([]);
+  const [plans, setPlans] = useState<CapturePlan[]>([]);
+  const [fresh, setFresh] = useState<CapturePlan | null>(null); // a new plan not saved yet
+  const [extra, setExtra] = useState<{ plan: string; points: [number, number][] } | null>(null); // re-shoot points to add
   const [est, setEst] = useState<CaptureEstimate | null | "none">(null);
   const [selId, setSelId] = useState<string>(PLAN);
   const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
@@ -67,6 +77,7 @@ export function CapturePage() {
     setDefaults(info.defaults);
     setSettings((s) => s ?? info.defaults);
     setRuns(info.runs);
+    setPlans(info.plans);
   });
   useEffect(load, []);
   const runKey = `${live?.run ?? ""}|${live?.phase ?? ""}`;
@@ -85,7 +96,13 @@ export function CapturePage() {
     return () => window.clearTimeout(timer);
   }, [settings]);
 
-  const run = selId === PLAN ? null : runs.find((r) => r.id === selId) ?? null;
+  useEffect(() => { // re-shoot points are added once, as the plan opens
+    if (extra && selId !== CPLAN + extra.plan) setExtra(null);
+  }, [selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mapPlans = plans.filter((p) => p.map_id === map?.map_id);
+  const plan = !selId.startsWith(CPLAN) ? null
+    : fresh && CPLAN + fresh.id === selId ? fresh : mapPlans.find((p) => CPLAN + p.id === selId) ?? null;
+  const run = selId === PLAN || plan ? null : runs.find((r) => r.id === selId) ?? null;
   useEffect(() => {
     setCells(null);
     setTrack(null);
@@ -139,7 +156,8 @@ export function CapturePage() {
   const fps = est && est !== "none" ? est.fps : 8.8;
 
   const start = (points: [number, number][] = [], parent: string | null = null, from?: CaptureRun) => {
-    const s = from ? { ...settings, route: from.route } : settings;
+    const own = from?.plan ? plans.find((p) => p.id === from.plan)?.settings : undefined; // a plan's run: its settings
+    const s = from ? { ...(own ?? settings), route: from.route } : settings;
     if (link.act({ t: "capture_start", plan: null, settings: s, points, parent })) {
       setSelId(PLAN);
     } else toast(t("toast.someoneElse"), true);
@@ -162,6 +180,26 @@ export function CapturePage() {
           <div className={styles.itemTitle}>{t("capture.plan")}</div>
           {est && est !== "none" && <div className={styles.itemSub}>{t("capture.est.spins", { n: est.spins })}</div>}
         </button>
+        <div className={styles.group}>{t("cplan.plans")}</div>
+        {[...mapPlans, ...(fresh && !mapPlans.some((p) => p.id === fresh.id) ? [fresh] : [])].map((p) => {
+          const next = p.version ? nextStart(p.schedule) : null;
+          return (
+            <button key={p.id} className={`${styles.item} ${CPLAN + p.id === selId ? styles.on : ""}`} onClick={() => setSelId(CPLAN + p.id)}>
+              <div className={styles.itemTitle}>{p.name || "—"}</div>
+              <div className={styles.itemSub}>
+                {p.version ? t("cplan.itemSub", { v: p.version, n: p.turns.filter((x) => x.fits !== "none").length }) : t("cplan.notSaved")}
+              </div>
+              {next && <span className={`${styles.chip} ${styles.blue}`}>{t("cplan.itemNext", { at: shortWhen(next) })}</span>}
+            </button>
+          );
+        })}
+        {map && !fresh && (
+          <button className={styles.add} onClick={() => {
+            const p = newPlan(map.map_id, t("cplan.newName", { n: mapPlans.length + 1 }), defaults);
+            setFresh(p);
+            setSelId(CPLAN + p.id);
+          }}>{t("cplan.new")}</button>
+        )}
         <div className={styles.group}>{t("capture.runs")}</div>
         {runs.map((r) => {
           const c = outcomeKey(r);
@@ -169,12 +207,14 @@ export function CapturePage() {
             <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
               <div className={styles.itemTitle}>
                 {`${Number(r.id.slice(4, 6))}/${Number(r.id.slice(6, 8))} ${hhmm(r.started)}`}{" "}
-                <small>{r.name}{r.parent ? `・${t("capture.reshootTag")}` : ""}</small>
+                <small>{r.name}{r.parent ? `・${t("capture.reshootTag")}` : ""}{r.trigger === "schedule" ? `・${t("capture.trigger.schedule")}` : ""}</small>
               </div>
-              <div className={styles.itemSub}>
-                {t("capture.result.photos", { n: r.photos, gb: gb(r.bytes), a: r.spins_done, b: r.spins_planned })}
-                {r.quality && r.quality.targets ? ` · ${Math.round((r.quality.clear / r.quality.targets) * 100)}%` : ""}
-              </div>
+              {r.outcome !== "skipped" && r.outcome !== "missed" && (
+                <div className={styles.itemSub}>
+                  {t("capture.result.photos", { n: r.photos, gb: gb(r.bytes), a: r.spins_done, b: r.spins_planned })}
+                  {r.quality && r.quality.targets ? ` · ${Math.round((r.quality.clear / r.quality.targets) * 100)}%` : ""}
+                </div>
+              )}
               <span className={`${styles.chip} ${c.tone}`}>{t(c.key)}{r.note ? `：${note(r.note)}` : ""}</span>
             </button>
           );
@@ -182,6 +222,22 @@ export function CapturePage() {
         {!runs.length && <p className={styles.empty}>{t("capture.none")}</p>}
       </div>
 
+      {plan ? (
+        <PlanEditor key={plan.id} initial={plan} extraTurns={extra?.plan === plan.id ? extra.points : undefined}
+          onCopy={(p) => {
+            setFresh(p);
+            setSelId(CPLAN + p.id);
+          }}
+          onSaved={(p) => {
+            setPlans((ps) => [...ps.filter((x) => x.id !== p.id), p]);
+            if (fresh?.id === p.id) setFresh(null);
+          }}
+          onDeleted={(id) => {
+            setPlans((ps) => ps.filter((x) => x.id !== id));
+            if (fresh?.id === id) setFresh(null);
+            setSelId(PLAN);
+          }} />
+      ) : (<>
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} {...mc.handlers} />
@@ -198,6 +254,12 @@ export function CapturePage() {
           <div className={styles.toggles}>
             <h4>{run.name}{run.parent ? `・${t("capture.reshootTag")}` : ""}</h4>
             <div className={styles.row} style={{ gridColumn: "1 / -1" }}>
+              {run.outcome === "skipped" || run.outcome === "missed" ? (
+                <div className={styles.main}>
+                  <div className={styles.name}>{t(outcomeKey(run).key)}</div>
+                  {run.note && <div className={styles.sub}>{note(run.note)}</div>}
+                </div>
+              ) : (<>
               <div className={styles.main}>
                 <div className={styles.name}>
                   {t("capture.result.photos", { n: run.photos, gb: gb(run.bytes), a: run.spins_done, b: run.spins_planned })}
@@ -211,10 +273,17 @@ export function CapturePage() {
                   </>
                 ) : <div className={styles.sub}>{t("capture.result.noQuality")}</div>}
               </div>
+              {q && q.respins.length > 0 && run.plan && plans.some((p) => p.id === run.plan) && (
+                <button className="btn" onClick={() => {
+                  setExtra({ plan: run.plan!, points: q.respins });
+                  setSelId(CPLAN + run.plan);
+                }}>{t("cplan.addRespins", { n: q.respins.length })}</button>
+              )}
               {q && q.respins.length > 0 && (
                 <button className="btn primary" disabled={!!live || run.outcome === "running"}
                   onClick={() => start(q.respins, run.id, run)}>{t("capture.reshoot", { n: q.respins.length })}</button>
               )}
+              </>)}
             </div>
           </div>
         )}
@@ -314,6 +383,7 @@ export function CapturePage() {
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

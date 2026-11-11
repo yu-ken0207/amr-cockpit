@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolRoute, PatrolRun } from "../../api/protocol";
-import { dirKey, lookAt, nextRun, routeStatus } from "./logic";
+import { dirKey, lookAt, nextRun, nextStart, routeStatus, shortWhen } from "./logic";
 
 const route = (over: Partial<PatrolRoute>): PatrolRoute => ({
   id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false, look: null,
@@ -39,6 +39,15 @@ describe("next scheduled run", () => {
     expect(nextRun(sched({ skip: ["2026-11-16"] }), fri)).toEqual(new Date(2026, 10, 17, 9, 30));
     expect(nextRun(sched({ enabled: false }), fri)).toBeNull();
     expect(nextRun(route({ validated: false, schedule: { enabled: true, times: ["09:30"], days: [0], skip: [] } }), fri)).toBeNull();
+  });
+  it("takes a capture plan's single times too, whichever comes first", () => {
+    const s = { enabled: true, times: ["22:00"], days: [0, 1, 2, 3, 4, 5, 6], skip: [] as string[], once: [] as string[] };
+    const wed = new Date(2026, 10, 11, 12, 0);
+    expect(nextStart({ ...s, once: ["2026-11-11T13:30", "2026-11-10T09:00"] }, wed)).toEqual(new Date(2026, 10, 11, 13, 30));
+    expect(nextStart({ ...s, once: ["2026-11-20T08:00"] }, wed)).toEqual(new Date(2026, 10, 11, 22, 0));
+    expect(nextStart({ ...s, times: [], once: ["2026-11-20T08:00"] }, wed)).toEqual(new Date(2026, 10, 20, 8, 0));
+    expect(nextStart({ ...s, times: [], once: ["2026-11-10T08:00"] }, wed)).toBeNull(); // passed
+    expect(shortWhen(new Date(2026, 10, 20, 8, 5))).toBe("11/20 08:05");
   });
 });
 

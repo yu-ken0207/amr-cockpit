@@ -9,7 +9,7 @@ import { useMapState } from "../map/mapState";
 import { HEADING_PX, type PaintLeg, type PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
-import { dirKey, nextRun, routeStatus } from "./logic";
+import { dirKey, nextRun, routeStatus, shortWhen } from "./logic";
 import { newId, usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
 
@@ -257,7 +257,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                 {t("patrol.stopsCount", { n: r.stops.length })}{r.schedule.enabled && r.schedule.times.length ? ` · ${r.schedule.times.join("、")}` : ""}
               </div>
               <span className={`${styles.chip} ${styles[st.tone]}`}>
-                {t(st.key)}{next ? `・${t("patrol.next", { when: `${next.getMonth() + 1}/${next.getDate()} ${next.toTimeString().slice(0, 5)}` })}` : ""}
+                {t(st.key)}{next ? `・${t("patrol.next", { when: shortWhen(next) })}` : ""}
               </span>
             </button>
           );

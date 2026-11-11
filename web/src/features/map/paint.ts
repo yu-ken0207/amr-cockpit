@@ -12,6 +12,8 @@ export interface PaintStop {
   yaw?: number | null;
   selected?: boolean;
   label?: string;
+  /** A turn on the spot that only sweeps part of the way round: from, to (rad, map frame, counter-clockwise). */
+  sweep?: [number, number] | null;
 }
 
 /** A stretch of a patrol route: planned (blue), the way home (grey, dashed), or driven (blue, thin). */
@@ -42,6 +44,7 @@ export interface MapLayers {
   image: HTMLImageElement;
   zones: Zone[];
   draft?: Omit<Zone, "id"> | null;
+  area?: Omit<Zone, "id"> | null; // a capture plan's area: green, dashed
   selected?: Zone | null; // the zone being edited: drawn with its grips and its size
   trail: Vec2[];
   route: Route | null;
@@ -126,6 +129,18 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.setLineDash([]);
   }
   if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
+  if (L.area) {
+    const a = L.area;
+    polyline(g, v, [[a.x1, a.y1], [a.x2, a.y1], [a.x2, a.y2], [a.x1, a.y2]]);
+    g.closePath();
+    g.fillStyle = "rgba(48,209,88,.07)";
+    g.strokeStyle = "rgba(48,209,88,.95)";
+    g.lineWidth = 2 * dpr;
+    g.setLineDash([8 * dpr, 5 * dpr]);
+    g.fill();
+    g.stroke();
+    g.setLineDash([]);
+  }
 
   if (L.cover) {
     const c = L.cover, side = Math.max(2 * dpr, c.cell * v.ppm);
@@ -236,6 +251,15 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     if (st.selected) {
       g.fillStyle = "rgba(10,132,255,.22)";
       g.beginPath(); g.arc(x, y, r * 1.9, 0, Math.PI * 2); g.fill();
+    }
+    if (st.sweep) { // the part of the way round it turns; the canvas's y points down, so angles run the other way
+      const [from, to] = st.sweep;
+      const span = ((to - from) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+      g.fillStyle = "rgba(255,159,10,.28)";
+      g.strokeStyle = "rgba(255,159,10,.9)";
+      g.lineWidth = 1.5 * dpr;
+      g.beginPath(); g.moveTo(x, y); g.arc(x, y, r * 2.6, -from, -from - span, true); g.closePath();
+      g.fill(); g.stroke();
     }
     if (st.yaw != null) {
       const [ax, ay] = v.toCanvas(st.x + Math.cos(st.yaw), st.y + Math.sin(st.yaw));

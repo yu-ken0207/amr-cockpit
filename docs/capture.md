@@ -1,6 +1,6 @@
 # Capture runs
 
-A capture run drives a patrol route only to photograph it, for a 3D reconstruction of what the robot sees (for example the visual layer of a simulated copy of the place). Code: `amr_cockpit/capture.py`; the page: Patrol › Capture.
+A capture run drives a patrol route only to photograph it, for a 3D reconstruction of what the robot sees (for example the visual layer of a simulated copy of the place). Code: `amr_cockpit/capture.py`; the page: Patrol › Capture. Capture plans, which lay out where a run turns and which ways it drives, are designed in [capture-plans.md](capture-plans.md).
 
 ## Driving one
 

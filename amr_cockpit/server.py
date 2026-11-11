@@ -1016,7 +1016,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def index():
         if not (web / "index.html").exists():
             return PlainTextResponse("The web app is not built yet: cd web && npm ci && npm run build", status_code=503)
-        return FileResponse(web / "index.html")
+        return FileResponse(web / "index.html", headers={"Cache-Control": "no-cache"})  # a new build shows on reload
 
     @app.get("/assets/{name}")
     async def assets(name: str):

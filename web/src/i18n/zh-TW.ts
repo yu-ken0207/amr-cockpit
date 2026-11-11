@@ -577,5 +577,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   capture_failed: "拍攝出錯（請看伺服器紀錄）",
   capture_nothing: "這條路線用這組設定沒有能轉圈的地方",
   unknown_route: "找不到這條路線",
-  other_map: "這條路線在別的地圖上",
+  other_map: "它在別的地圖上",
+  unknown_plan: "找不到這個拍攝計畫",
+  no_map: "還沒有地圖",
 };

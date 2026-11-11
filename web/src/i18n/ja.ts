@@ -577,5 +577,7 @@ export const jaNotes: Record<NoteCode, string> = {
   capture_failed: "撮影でエラーが起きました（サーバーのログを見てください）",
   capture_nothing: "この設定ではこのルートに回転できる場所がありません",
   unknown_route: "ルートが見つかりません",
-  other_map: "ルートは別の地図のものです",
+  other_map: "別の地図のものです",
+  unknown_plan: "撮影計画が見つかりません",
+  no_map: "地図がまだありません",
 };

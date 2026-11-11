@@ -341,6 +341,66 @@
       "title": "Capabilities",
       "type": "object"
     },
+    "CaptureArea": {
+      "additionalProperties": false,
+      "description": "The rectangle a plan tours (map frame) and how its default path is laid out (area.py).",
+      "properties": {
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "dead_ends": {
+          "default": false,
+          "title": "Dead Ends",
+          "type": "boolean"
+        },
+        "two_lane_m": {
+          "default": 1.0,
+          "maximum": 5.0,
+          "minimum": 0.5,
+          "title": "Two Lane M",
+          "type": "number"
+        },
+        "lane_every_m": {
+          "default": 1.0,
+          "maximum": 5.0,
+          "minimum": 0.3,
+          "title": "Lane Every M",
+          "type": "number"
+        },
+        "single_every_m": {
+          "default": 0.5,
+          "maximum": 5.0,
+          "minimum": 0.2,
+          "title": "Single Every M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "dead_ends",
+        "two_lane_m",
+        "lane_every_m",
+        "single_every_m"
+      ],
+      "title": "CaptureArea",
+      "type": "object"
+    },
     "CaptureEstimate": {
       "additionalProperties": false,
       "description": "What a capture run with these settings should come to, before it starts.",
@@ -413,6 +473,60 @@
       "title": "CaptureEstimate",
       "type": "object"
     },
+    "CaptureEstimateRequest": {
+      "additionalProperties": false,
+      "description": "What to estimate: a plan as edited, or a route's run (its settings, and for a re-shoot the places to turn at).",
+      "properties": {
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapturePlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "points": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "plan",
+        "settings",
+        "points"
+      ],
+      "title": "CaptureEstimateRequest",
+      "type": "object"
+    },
     "CaptureInfo": {
       "additionalProperties": false,
       "properties": {
@@ -425,13 +539,91 @@
           },
           "title": "Runs",
           "type": "array"
+        },
+        "plans": {
+          "items": {
+            "$ref": "#/$defs/CapturePlan"
+          },
+          "title": "Plans",
+          "type": "array"
         }
       },
       "required": [
         "defaults",
-        "runs"
+        "runs",
+        "plans"
       ],
       "title": "CaptureInfo",
+      "type": "object"
+    },
+    "CaptureLayout": {
+      "additionalProperties": false,
+      "description": "An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.",
+      "properties": {
+        "path": {
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "title": "Path",
+          "type": "array"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/CaptureTurn"
+          },
+          "title": "Turns",
+          "type": "array"
+        },
+        "left_out": {
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "title": "Left Out",
+          "type": "array"
+        },
+        "two_lane_m": {
+          "title": "Two Lane M",
+          "type": "number"
+        },
+        "one_lane_m": {
+          "title": "One Lane M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "turns",
+        "left_out",
+        "two_lane_m",
+        "one_lane_m"
+      ],
+      "title": "CaptureLayout",
       "type": "object"
     },
     "CaptureLive": {
@@ -510,34 +702,139 @@
     },
     "CapturePlan": {
       "additionalProperties": false,
-      "description": "What to estimate: the settings, and for a re-shoot the places to turn at.",
+      "description": "A capture plan (docs/capture-plans.md): an area, the tour over it and where it turns, what it records, when.\nSaved on its own, per map; every save is a new version, and each run records the version it drove.",
       "properties": {
-        "settings": {
-          "$ref": "#/$defs/CaptureSettings"
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
         },
-        "points": {
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "map_id": {
+          "title": "Map Id",
+          "type": "string"
+        },
+        "version": {
+          "default": 0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "saved": {
+          "default": 0.0,
+          "title": "Saved",
+          "type": "number"
+        },
+        "area": {
+          "$ref": "#/$defs/CaptureArea"
+        },
+        "path": {
           "default": [],
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
             "type": "array"
           },
-          "maxItems": 50,
-          "title": "Points",
+          "maxItems": 100,
+          "title": "Path",
           "type": "array"
+        },
+        "turns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CaptureTurn"
+          },
+          "maxItems": 2000,
+          "title": "Turns",
+          "type": "array"
+        },
+        "left_out": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "maxItems": 500,
+          "title": "Left Out",
+          "type": "array"
+        },
+        "settings": {
+          "$ref": "#/$defs/CaptureSettings",
+          "default": {
+            "route": "",
+            "spin_every_m": 1.0,
+            "spin_at_stops": true,
+            "spin_speed": 0.3,
+            "frame_hz": 9.0,
+            "cameras": [
+              "front",
+              "back"
+            ],
+            "skip_still": true,
+            "lights_off": true,
+            "clear_views": 3,
+            "clear_within_m": 2.5,
+            "sharp_min": 0.5
+          }
+        },
+        "schedule": {
+          "$ref": "#/$defs/CaptureSchedule",
+          "default": {
+            "enabled": false,
+            "once": [],
+            "times": [],
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "skip": []
+          }
         }
       },
       "required": [
+        "id",
+        "name",
+        "map_id",
+        "version",
+        "saved",
+        "area",
+        "path",
+        "turns",
+        "left_out",
         "settings",
-        "points"
+        "schedule"
       ],
       "title": "CapturePlan",
       "type": "object"
@@ -604,6 +901,30 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan"
+        },
+        "plan_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan Version"
         },
         "map_id": {
           "anyOf": [
@@ -738,6 +1059,8 @@
         "id",
         "route",
         "name",
+        "plan",
+        "plan_version",
         "map_id",
         "settings",
         "points",
@@ -756,6 +1079,70 @@
         "quality"
       ],
       "title": "CaptureRun",
+      "type": "object"
+    },
+    "CaptureSchedule": {
+      "additionalProperties": false,
+      "description": "When a plan starts by itself (server local time).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "once": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Once",
+          "type": "array"
+        },
+        "times": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 24,
+          "title": "Times",
+          "type": "array"
+        },
+        "days": {
+          "default": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 7,
+          "title": "Days",
+          "type": "array"
+        },
+        "skip": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 366,
+          "title": "Skip",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "once",
+        "times",
+        "days",
+        "skip"
+      ],
+      "title": "CaptureSchedule",
       "type": "object"
     },
     "CaptureSettings": {
@@ -857,15 +1244,36 @@
     },
     "CaptureStartMsg": {
       "additionalProperties": false,
-      "description": "Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run).",
+      "description": "Drive a capture run: a plan (its latest version, with its own settings), the route in `settings`, or only\nturn at `points` (a re-shoot of an earlier run).",
       "properties": {
         "t": {
           "const": "capture_start",
           "title": "T",
           "type": "string"
         },
+        "plan": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan"
+        },
         "settings": {
-          "$ref": "#/$defs/CaptureSettings"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "points": {
           "default": [],
@@ -902,6 +1310,7 @@
       },
       "required": [
         "t",
+        "plan",
         "settings",
         "points",
         "parent"
@@ -922,6 +1331,101 @@
         "t"
       ],
       "title": "CaptureStopMsg",
+      "type": "object"
+    },
+    "CaptureTurn": {
+      "additionalProperties": false,
+      "description": "A place a capture plan turns at (docs/capture-plans.md, Turns).",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "sweep": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sweep"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "maximum": 0.8,
+              "minimum": 0.1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed"
+        },
+        "rounds": {
+          "default": 1,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Rounds",
+          "type": "integer"
+        },
+        "photograph": {
+          "default": true,
+          "title": "Photograph",
+          "type": "boolean"
+        },
+        "auto": {
+          "default": true,
+          "title": "Auto",
+          "type": "boolean"
+        },
+        "heading": {
+          "default": 0.0,
+          "title": "Heading",
+          "type": "number"
+        },
+        "fits": {
+          "default": "full",
+          "enum": [
+            "full",
+            "sector",
+            "none"
+          ],
+          "title": "Fits",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "sweep",
+        "speed",
+        "rounds",
+        "photograph",
+        "auto",
+        "heading",
+        "fits"
+      ],
+      "title": "CaptureTurn",
       "type": "object"
     },
     "CommandError": {
@@ -2014,7 +2518,9 @@
             "capture_failed",
             "capture_nothing",
             "unknown_route",
-            "other_map"
+            "other_map",
+            "unknown_plan",
+            "no_map"
           ],
           "title": "Code",
           "type": "string"
@@ -5337,8 +5843,17 @@
     "capture_estimate": {
       "$ref": "#/$defs/CaptureEstimate"
     },
+    "capture_estimate_request": {
+      "$ref": "#/$defs/CaptureEstimateRequest"
+    },
     "capture_plan": {
       "$ref": "#/$defs/CapturePlan"
+    },
+    "capture_area": {
+      "$ref": "#/$defs/CaptureArea"
+    },
+    "capture_layout": {
+      "$ref": "#/$defs/CaptureLayout"
     },
     "map_moving": {
       "$ref": "#/$defs/MapMoving"
@@ -5391,7 +5906,10 @@
     "capture_info",
     "capture_run",
     "capture_estimate",
+    "capture_estimate_request",
     "capture_plan",
+    "capture_area",
+    "capture_layout",
     "map_moving",
     "map_alignment",
     "map_move_request",

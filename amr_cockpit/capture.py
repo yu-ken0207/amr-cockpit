@@ -29,9 +29,11 @@ from typing import Callable
 
 import numpy as np
 
+from . import capture_plans as cp
 from . import coverage as cv
 from . import privacy
 from . import protocol as P
+from . import turns as tn
 from .adapters.base import CommandResult, RobotAdapter
 from .geometry import to_world
 
@@ -62,6 +64,7 @@ HOME_TIMEOUT_S = 900.0
 IDLE_WAIT_S = 3.0  # after arriving, how long the robot may still report its command (status comes once a second)
 HOME_TRIES, HOME_RETRY_S = 3, 5.0
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
+STRAIGHT_M = 2.0  # a plan's turns this close together: the way between them is taken as straight (estimates)
 POPCOUNT = np.array([bin(k).count("1") for k in range(1 << DIR_BINS)], dtype=np.int8)
 
 
@@ -115,6 +118,22 @@ class Action:
     yaw: float | None = None
     stop: int = -1
     turn: bool = False  # turn once there (stops)
+    sweep: tuple[float, float] | None = None  # a sector (from, to, counter-clockwise); None: full turns
+    speed: float | None = None  # rad/s; None: the settings' spin_speed
+    rounds: int = 1  # full turns: times round; a sector: sweeps, back and forth
+    photograph: bool = True  # frames kept while it turns
+
+    def angle(self) -> float:
+        """How far it turns there, all rounds together."""
+        return (tn.sweep_of(self.sweep) if self.sweep else math.tau) * self.rounds
+
+
+def plan_actions(plan: P.CapturePlan) -> list[Action]:
+    """A prepared plan's turns (capture_plans.prepare), in order, but those with no room; then home. A sector is
+    driven to facing where it starts."""
+    out = [Action("spin", t.x, t.y, t.sweep[0] if t.sweep else t.heading, sweep=t.sweep, speed=t.speed,
+                  rounds=t.rounds, photograph=t.photograph) for t in plan.turns if t.fits != "none"]
+    return out + [Action("home")]
 
 
 def layout(settings: P.CaptureSettings, stops: list[P.PatrolStop], start: tuple[float, float],
@@ -173,14 +192,16 @@ def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, 
     cams = [c.id for c in robot.cameras if c.id in settings.cameras]
     seen = [robot.fps(c) for c in cams]
     fps = min(settings.frame_hz, max([f for f in seen if f > 1.0] or [CAMERA_FPS]))
-    spins = spins_in(actions)
-    turn_s = math.tau / settings.spin_speed
+    turning = [a for a in actions if a.kind == "spin" or a.turn]
+    spins = len(turning)
+    turn_s = sum(a.angle() / (a.speed or settings.spin_speed) for a in turning)
+    shot_s = sum(a.angle() / (a.speed or settings.spin_speed) for a in turning if a.photograph)
     places = sum(1 for a in actions if a.kind == "spin")
     stops = sum(1 for a in actions if a.kind == "stop")
     drive_s = path_m / max(robot.nav_speed, 0.05) + LEG_EXTRA_S * places
-    seconds = drive_s + spins * (turn_s + SPIN_EXTRA_S) + STOP_EXTRA_S * stops
+    seconds = drive_s + turn_s + spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops
     still_s = 0.0 if settings.skip_still else spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops + LEG_EXTRA_S * places
-    photos = int(len(cams) * fps * (path_m / max(robot.nav_speed, 0.05) + spins * turn_s + still_s))
+    photos = int(len(cams) * fps * (path_m / max(robot.nav_speed, 0.05) + shot_s + still_s))
     return P.CaptureEstimate(path_m=round(path_m, 1), spins=spins, seconds=round(seconds), photos=photos,
                              bytes=int(photos * photo_bytes), patrol_photos=patrol_photos, fps=round(fps, 1),
                              places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn])
@@ -412,8 +433,12 @@ class Frames:
 
     def __init__(self, robot: RobotAdapter, cams: list[str], settings: P.CaptureSettings,
                  save: Callable[[str, bytes], None], mask: Callable[[bytes, str], tuple[bytes, list]],
-                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None):
+                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None,
+                 where: Callable[[float, float], bool] | None = None):
+        """`where(x, y)`: a frame is kept only where its camera stood then (a plan's area); `paused`: none is."""
         self.robot, self.cams, self.settings, self.save, self.mask, self.mounts = robot, cams, settings, save, mask, mounts
+        self.where = where
+        self.paused = False
         self.frames: list[dict] = []
         self.path: list[tuple[float, float, float]] = []
         self.scans = cv.Scans(box) if box else None
@@ -488,6 +513,8 @@ class Frames:
                     continue
                 m = self.mounts[cam]
                 v = cv.camera_view(*at, m.x, m.y, m.yaw, m.fov)
+                if self.paused or (self.where is not None and not self.where(v.x, v.y)):
+                    continue
                 if not keep_frame(self.last.get(cam), taken, v, self.settings):
                     continue
                 try:
@@ -577,28 +604,49 @@ class CaptureRunner:
         r = self.plan(x, y, True, start)
         return [tuple(p) for p in r.points] if r is not None else None
 
-    def layout(self, settings, stops, home, points=()) -> tuple[list[Action], float]:
+    def layout(self, settings, stops, home, points=(), plan: P.CapturePlan | None = None) -> tuple[list[Action], float]:
+        """The run's actions and how far it drives: a prepared plan's turns, or a route's (or a re-shoot's)."""
         _, pose = self.robot.get("pose")
         start = (pose[0], pose[1]) if pose is not None else (home or (0.0, 0.0))
+        if plan is not None:
+            actions = plan_actions(plan)
+            return actions, self._length(actions, start, home)
         return layout(settings, stops, start, home, self._plan, self._room(), list(points))
 
-    def estimate(self, settings, stops, home, points=(), patrol_photos=None, photo_bytes=PHOTO_BYTES) -> P.CaptureEstimate:
-        actions, path_m = self.layout(settings, stops, home, points)
+    def _length(self, actions: list[Action], start, home) -> float:
+        """How far a plan drives: straight between turns close together, as planned between the rest."""
+        total, prev = 0.0, start
+        for a in actions:
+            to = home if a.kind == "home" else (a.x, a.y)
+            if to is None:
+                continue
+            hop = math.hypot(to[0] - prev[0], to[1] - prev[1])
+            if hop > STRAIGHT_M:
+                pts = self._plan(to[0], to[1], prev)
+                hop = length(pts) if pts else hop
+            total, prev = total + hop, to
+        return total
+
+    def estimate(self, settings, stops, home, points=(), patrol_photos=None, photo_bytes=PHOTO_BYTES,
+                 plan: P.CapturePlan | None = None) -> P.CaptureEstimate:
+        actions, path_m = self.layout(settings, stops, home, points, plan)
         return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes)
 
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
-              home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None
-              ) -> CommandResult:
+              home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None,
+              plan: P.CapturePlan | None = None) -> CommandResult:
+        """A route's run (its stops), a re-shoot (`points`), or a prepared plan's (then `settings` are the plan's)."""
         with self.lock:
             if self._live is not None:
                 return CommandResult(ok=False, detail="capture_running")
-        actions, path_m = self.layout(settings, stops, home, points)
+        actions, path_m = self.layout(settings, stops, home, points, plan)
         if not any(a.kind == "spin" or a.turn for a in actions):
             return CommandResult(ok=False, detail="capture_nothing")
         run_id, now = self.store.new_id(), time.time()
-        run = P.CaptureRun(id=run_id, route=settings.route, name=name, map_id=map_id, settings=settings,
-                           points=list(points), parent=parent, started=now, outcome="running",
+        run = P.CaptureRun(id=run_id, route="" if plan else settings.route, name=name, map_id=map_id,
+                           plan=plan.id if plan else None, plan_version=plan.version if plan else None,
+                           settings=settings, points=list(points), parent=parent, started=now, outcome="running",
                            spins_planned=spins_in(actions), path_m=round(path_m, 1))
         with self.lock:
             self.flags, self.note = set(), None
@@ -607,7 +655,8 @@ class CaptureRunner:
                                        eta=now + eta_s if eta_s else None)
         self.store.save_run(run)
         _log(f"{name} ({run_id}) started: {run.spins_planned} turns, {path_m:.1f} m")
-        threading.Thread(target=self._drive, args=(run, actions, stops), daemon=True, name="capture").start()
+        where = cp.in_area(plan.area) if plan else None
+        threading.Thread(target=self._drive, args=(run, actions, stops, where), daemon=True, name="capture").start()
         return CommandResult(ok=True)
 
     def stop(self, why: str = "capture_stopped", home: bool = True) -> None:
@@ -653,16 +702,28 @@ class CaptureRunner:
                 return
             time.sleep(0.2)
 
-    def _turn(self, settings: P.CaptureSettings) -> str:
+    def _turn(self, settings: P.CaptureSettings, a: Action) -> str:
+        """Full turns in one go; a sector counter-clockwise from where it starts (the robot arrived facing there),
+        then back, as many sweeps as asked for."""
         until = time.time() + IDLE_WAIT_S
         while time.time() < until:  # the robot reports its command over until the next status
             _, status = self.robot.get("status")
             if not (status and status["command"]):
                 break
             time.sleep(0.2)
-        if not self.teleop.start_spin(settings.spin_speed, math.tau):
+        speed = a.speed or settings.spin_speed
+        legs = ([(speed, math.tau * a.rounds)] if a.sweep is None else
+                [(speed if k % 2 == 0 else -speed, tn.sweep_of(a.sweep)) for k in range(a.rounds)])
+        for w, angle in legs:
+            how = self._spin(w, angle)
+            if how != "spin_done":
+                return how
+        return "spin_done"
+
+    def _spin(self, w: float, angle: float) -> str:
+        if not self.teleop.start_spin(w, angle):
             return "spin_refused"
-        limit = time.time() + math.tau / settings.spin_speed * 3 + 15
+        limit = time.time() + angle / abs(w) * 3 + 15
         while time.time() < limit:
             active, _, result = self.teleop.spin_status()
             if not active:
@@ -687,7 +748,8 @@ class CaptureRunner:
             return False
         return True
 
-    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop]) -> None:
+    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop],
+               where: Callable[[float, float], bool] | None = None) -> None:
         settings = run.settings
         cams = [c.id for c in self.robot.cameras if c.id in settings.cameras]
         mounts = self.mounts()
@@ -699,7 +761,7 @@ class CaptureRunner:
         walls = self.walls()
         box = cv.Grid.around(walls, 3.0) if len(walls) else None
         frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
-                        self._mask, mounts, box)
+                        self._mask, mounts, box, where)
         try:
             if settings.lights_off and self.set_light is not None:
                 for which in self.lights:
@@ -725,7 +787,9 @@ class CaptureRunner:
                     if not self._checks():
                         break
                     self._phase("turning", done)
-                    how = self._turn(settings)
+                    frames.paused = not a.photograph
+                    how = self._turn(settings, a)
+                    frames.paused = False
                     self._released()
                     if how == "spin_done":
                         done += 1

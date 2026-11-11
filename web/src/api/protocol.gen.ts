@@ -51,7 +51,10 @@ export interface Protocol {
   capture_info: CaptureInfo;
   capture_run: CaptureRun;
   capture_estimate: CaptureEstimate;
+  capture_estimate_request: CaptureEstimateRequest;
   capture_plan: CapturePlan;
+  capture_area: CaptureArea;
+  capture_layout: CaptureLayout;
   map_moving: MapMoving;
   map_alignment: MapAlignment;
   map_move_request: MapMoveRequest;
@@ -289,7 +292,9 @@ export interface Note {
     | "capture_failed"
     | "capture_nothing"
     | "unknown_route"
-    | "other_map";
+    | "other_map"
+    | "unknown_plan"
+    | "no_map";
   params: {
     [k: string]: number | string;
   };
@@ -773,14 +778,16 @@ export interface PatrolControlMsg {
   t: "patrol_pause" | "patrol_resume" | "patrol_skip" | "patrol_end";
 }
 /**
- * Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run).
+ * Drive a capture run: a plan (its latest version, with its own settings), the route in `settings`, or only
+ * turn at `points` (a re-shoot of an earlier run).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "CaptureStartMsg".
  */
 export interface CaptureStartMsg {
   t: "capture_start";
-  settings: CaptureSettings;
+  plan: string | null;
+  settings: CaptureSettings | null;
   points: [number, number][];
   parent: string | null;
 }
@@ -1153,6 +1160,7 @@ export interface PatrolCoverageCells {
 export interface CaptureInfo {
   defaults: CaptureSettings;
   runs: CaptureRun[];
+  plans: CapturePlan[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1162,6 +1170,8 @@ export interface CaptureRun {
   id: string;
   route: string;
   name: string;
+  plan: string | null;
+  plan_version: number | null;
   map_id: string | null;
   settings: CaptureSettings;
   points: [number, number][];
@@ -1192,6 +1202,85 @@ export interface CaptureQuality {
   respins: [number, number][];
 }
 /**
+ * A capture plan (docs/capture-plans.md): an area, the tour over it and where it turns, what it records, when.
+ * Saved on its own, per map; every save is a new version, and each run records the version it drove.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CapturePlan".
+ */
+export interface CapturePlan {
+  id: string;
+  name: string;
+  map_id: string;
+  version: number;
+  saved: number;
+  area: CaptureArea;
+  path: [number, number][][];
+  turns: CaptureTurn[];
+  left_out: [number, number][][];
+  settings: CaptureSettings1;
+  schedule: CaptureSchedule;
+}
+/**
+ * The rectangle a plan tours (map frame) and how its default path is laid out (area.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureArea".
+ */
+export interface CaptureArea {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  dead_ends: boolean;
+  two_lane_m: number;
+  lane_every_m: number;
+  single_every_m: number;
+}
+/**
+ * A place a capture plan turns at (docs/capture-plans.md, Turns).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureTurn".
+ */
+export interface CaptureTurn {
+  x: number;
+  y: number;
+  sweep: [number, number] | null;
+  speed: number | null;
+  rounds: number;
+  photograph: boolean;
+  auto: boolean;
+  heading: number;
+  fits: "full" | "sector" | "none";
+}
+/**
+ * How a capture run drives and what it keeps (capture.py); the defaults are what the page starts from.
+ */
+export interface CaptureSettings1 {
+  route: string;
+  spin_every_m: number;
+  spin_at_stops: boolean;
+  spin_speed: number;
+  frame_hz: number;
+  cameras: string[];
+  skip_still: boolean;
+  lights_off: boolean;
+  clear_views: number;
+  clear_within_m: number;
+  sharp_min: number;
+}
+/**
+ * When a plan starts by itself (server local time).
+ */
+export interface CaptureSchedule {
+  enabled: boolean;
+  once: string[];
+  times: string[];
+  days: number[];
+  skip: string[];
+}
+/**
  * What a capture run with these settings should come to, before it starts.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1208,14 +1297,28 @@ export interface CaptureEstimate {
   places: [number, number][];
 }
 /**
- * What to estimate: the settings, and for a re-shoot the places to turn at.
+ * What to estimate: a plan as edited, or a route's run (its settings, and for a re-shoot the places to turn at).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "CapturePlan".
+ * via the `definition` "CaptureEstimateRequest".
  */
-export interface CapturePlan {
-  settings: CaptureSettings;
+export interface CaptureEstimateRequest {
+  plan: CapturePlan | null;
+  settings: CaptureSettings | null;
   points: [number, number][];
+}
+/**
+ * An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureLayout".
+ */
+export interface CaptureLayout {
+  path: [number, number][][];
+  turns: CaptureTurn[];
+  left_out: [number, number][][];
+  two_lane_m: number;
+  one_lane_m: number;
 }
 /**
  * Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).
@@ -1395,6 +1498,19 @@ export interface WebRTCOffer {
 export interface WebRTCAnswer {
   sdp: string;
   type: "answer";
+}
+/**
+ * When a plan starts by itself (server local time).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureSchedule".
+ */
+export interface CaptureSchedule1 {
+  enabled: boolean;
+  once: string[];
+  times: string[];
+  days: number[];
+  skip: string[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

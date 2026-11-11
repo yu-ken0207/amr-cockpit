@@ -580,5 +580,7 @@ export const enNotes: Record<NoteCode, string> = {
   capture_failed: "The capture failed (see the server log)",
   capture_nothing: "Nowhere to turn on this route with these settings",
   unknown_route: "No such route",
-  other_map: "The route is on another map",
+  other_map: "It belongs to another map",
+  unknown_plan: "No such capture plan",
+  no_map: "No map yet",
 };

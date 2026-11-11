@@ -29,6 +29,7 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, S
 from .alerts import Alerts
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
+from . import capture_plans as cplans
 from .capture import PHOTO_BYTES, CaptureRunner, CaptureStore
 from .config import Config
 from .corridor import BaselineStore
@@ -50,7 +51,8 @@ from .zones import ZoneStore
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
           "capture_start"}
-CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running"}
+CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running",
+                 "unknown_plan"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
@@ -125,6 +127,7 @@ class Cockpit:
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.capture_store = CaptureStore(cfg.data_dir)
         self.capture_store.close_unfinished()
+        self.capture_plans = cplans.PlanStore(cfg.data_dir)
         self.capture = CaptureRunner(robot, self.capture_store, self.route, self.teleop,
                                      go_point=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "",
                                                                         reach=True),
@@ -677,17 +680,42 @@ class Cockpit:
             return len(track.frames), (float(np.median(sizes)) if sizes else PHOTO_BYTES)
         return None, PHOTO_BYTES
 
-    def capture_estimate(self, settings: P.CaptureSettings, points=()) -> P.CaptureEstimate | P.Note:
+    def capture_estimate(self, settings: P.CaptureSettings | None, points=(), plan: P.CapturePlan | None = None
+                         ) -> P.CaptureEstimate | P.Note:
+        """A plan as edited (not saved), or a route's run."""
+        if plan is not None:
+            if self.map is None or plan.map_id != self.map_id:
+                return P.Note(code="other_map")
+            return self.capture.estimate(plan.settings, [], self._dock_xy(), plan=self.prepare_plan(plan))
+        if settings is None:
+            return P.Note(code="unknown_route")
         route, stops, home, err = self._capture_plan(settings, points)
         if err:
             return P.Note(code=err)
         photos, size = self._patrol_photos(route.id) if route is not None else (None, PHOTO_BYTES)
         return self.capture.estimate(settings, stops, home, points, photos, size)
 
-    def start_capture(self, settings: P.CaptureSettings, points=(), parent: str | None = None) -> CommandResult:
+    def start_capture(self, settings: P.CaptureSettings | None, points=(), parent: str | None = None,
+                      plan_id: str | None = None) -> CommandResult:
+        """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
         _, status = self.robot.get("status")
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
+        if plan_id is not None:
+            try:
+                plan = self.capture_plans.plan(plan_id)
+            except ValueError:
+                plan = None
+            if plan is None:
+                return CommandResult(ok=False, detail="unknown_plan")
+            if self.map is None or plan.map_id != self.map_id:
+                return CommandResult(ok=False, detail="other_map")
+            plan = self.prepare_plan(plan)
+            est = self.capture.estimate(plan.settings, [], self._dock_xy(), plan=plan)
+            return self.capture.start(plan.settings, plan.name, self.map_id, [], self._dock_xy(), eta_s=est.seconds,
+                                      plan=plan)
+        if settings is None:
+            return CommandResult(ok=False, detail="unknown_route")
         route, stops, home, err = self._capture_plan(settings, points)
         if err:
             return CommandResult(ok=False, detail=err)
@@ -696,6 +724,26 @@ class Cockpit:
                                                      and self.capture_store.run(parent) else "")
         return self.capture.start(settings, name, self.map_id, stops, home, points, parent,
                                   eta_s=est.seconds if isinstance(est, P.CaptureEstimate) else None)
+
+    # ---------- capture plans (capture_plans.py) ----------
+    def prepare_plan(self, plan: P.CapturePlan) -> P.CapturePlan:
+        """Turns in the order the tour reaches them, each checked for room against walls, zones and the dock."""
+        return cplans.prepare(plan, self.walls, self.current_zones(), self._dock_xy(), self.robot.body)
+
+    def capture_layout(self, area: P.CaptureArea) -> P.CaptureLayout | P.Note:
+        """An area's default tour, from the piece nearest the dock (or the robot)."""
+        if self.map is None:
+            return P.Note(code="no_map")
+        _, pose = self.robot.get("pose")
+        start = self._dock_xy() or ((pose[0], pose[1]) if pose is not None else
+                                    ((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2))
+        return cplans.lay_out(self.map, self.current_zones(), area, self.robot.body, start, self.walls,
+                              self._dock_xy())
+
+    def save_capture_plan(self, plan: P.CapturePlan) -> P.CapturePlan | P.Note:
+        if self.map is None or plan.map_id != self.map_id:
+            return P.Note(code="other_map")
+        return self.capture_plans.save(self.prepare_plan(plan))
 
     def capture_requality(self, run_id: str, settings: P.CaptureSettings) -> P.CaptureRun | None:
         """Work out again what a run photographed clearly, with other thresholds (the drive's own settings stay)."""
@@ -817,7 +865,7 @@ class Cockpit:
             self.shelf_mover.cancel()
             self.route.cancel()
             t.hand_over(me)
-            result = self.start_capture(msg.settings, msg.points, msg.parent)
+            result = self.start_capture(msg.settings, msg.points, msg.parent, msg.plan)
             if result.detail in CAPTURE_NOTES:
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
@@ -1014,12 +1062,44 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         routes = await asyncio.to_thread(ck.patrol_store.routes)
         here = [r for r in routes if r.map_id == ck.map_id] or routes
         runs = await asyncio.to_thread(ck.capture_store.runs)
-        return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs)
+        plans = await asyncio.to_thread(ck.capture_plans.plans, ck.map_id)
+        return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs, plans=plans)
 
     @app.post("/api/capture/estimate")
-    async def capture_estimate(body: P.CapturePlan):
-        est = await asyncio.to_thread(ck.capture_estimate, body.settings, body.points)
+    async def capture_estimate(body: P.CaptureEstimateRequest):
+        est = await asyncio.to_thread(ck.capture_estimate, body.settings, body.points, body.plan)
         return est if isinstance(est, P.CaptureEstimate) else JSONResponse({"detail": est.code}, status_code=409)
+
+    @app.post("/api/capture/layout")
+    async def capture_layout(body: P.CaptureArea):
+        out = await asyncio.to_thread(ck.capture_layout, body)
+        return out if isinstance(out, P.CaptureLayout) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.put("/api/capture/plans/{plan_id}")
+    async def put_capture_plan(plan_id: str, body: P.CapturePlan):
+        if body.id != plan_id:
+            return JSONResponse({"detail": "id does not match"}, status_code=422)
+        out = await asyncio.to_thread(ck.save_capture_plan, body)
+        return out if isinstance(out, P.CapturePlan) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.get("/api/capture/plans/{plan_id}")
+    async def get_capture_plan(plan_id: str, version: int | None = None):
+        try:
+            plan = await asyncio.to_thread(ck.capture_plans.plan, plan_id, version)
+        except ValueError:
+            plan = None
+        return plan if plan is not None else JSONResponse({"detail": "unknown plan"}, status_code=404)
+
+    @app.delete("/api/capture/plans/{plan_id}")
+    async def delete_capture_plan(plan_id: str):
+        live = ck.capture.live
+        if live is not None and (run := ck.capture_store.run(live.run)) is not None and run.plan == plan_id:
+            return JSONResponse({"detail": "the plan is running"}, status_code=409)
+        try:
+            gone = await asyncio.to_thread(ck.capture_plans.delete, plan_id)
+        except ValueError:
+            gone = False
+        return {"ok": True} if gone else JSONResponse({"detail": "unknown plan"}, status_code=404)
 
     @app.get("/api/capture/runs/{run_id}")
     async def capture_run(run_id: str):

@@ -43,7 +43,7 @@ NoteCode = Literal[
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
     "spin_stale", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
-    "unknown_route", "other_map",
+    "unknown_route", "other_map", "unknown_plan", "no_map",
 ]
 
 
@@ -407,9 +407,11 @@ class CaptureSettings(Model):
 
 
 class CaptureStartMsg(Model):
-    """Drive a capture run: the route in `settings`, or only turn at `points` (a re-shoot of an earlier run)."""
+    """Drive a capture run: a plan (its latest version, with its own settings), the route in `settings`, or only
+    turn at `points` (a re-shoot of an earlier run)."""
     t: Literal["capture_start"]
-    settings: CaptureSettings
+    plan: str | None = Field(default=None, max_length=64)
+    settings: CaptureSettings | None = None
     points: list[tuple[float, float]] = Field(default=[], max_length=50)
     parent: str | None = Field(default=None, max_length=64)
 
@@ -886,6 +888,8 @@ class CaptureRun(Model):
     id: str
     route: str
     name: str
+    plan: str | None = None  # the capture plan it drove...
+    plan_version: int | None = None  # ...as it was then
     map_id: str | None = None
     settings: CaptureSettings
     points: list[tuple[float, float]] = []  # a re-shoot: only these places, no stops
@@ -904,15 +908,76 @@ class CaptureRun(Model):
     quality: CaptureQuality | None = None
 
 
+class CaptureTurn(Model):
+    """A place a capture plan turns at (docs/capture-plans.md, Turns)."""
+    x: float
+    y: float
+    sweep: tuple[float, float] | None = None  # None: a full turn; else from and to (rad, map frame), counter-clockwise
+    speed: float | None = Field(default=None, ge=0.1, le=0.8)  # rad/s; None: the plan's spin_speed
+    rounds: int = Field(default=1, ge=1, le=5)  # full turns: times round; a sector: sweeps, back and forth
+    photograph: bool = True
+    auto: bool = True  # placed by the layout; moved or added by hand: False
+    heading: float = 0.0  # set by the server: the way the tour goes there
+    fits: Literal["full", "sector", "none"] = "full"  # set by the server: what the place allows (none: not driven)
+
+
+class CaptureArea(Model):
+    """The rectangle a plan tours (map frame) and how its default path is laid out (area.py)."""
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    dead_ends: bool = False  # into narrow dead ends (aisles between desks) too
+    two_lane_m: float = Field(default=1.0, ge=0.5, le=5.0)  # wall to wall at least this: two lanes
+    lane_every_m: float = Field(default=1.0, ge=0.3, le=5.0)  # a turn this often on each of two lanes (staggered)
+    single_every_m: float = Field(default=0.5, ge=0.2, le=5.0)  # and on one lane
+
+
+class CaptureSchedule(Model):
+    """When a plan starts by itself (server local time)."""
+    enabled: bool = False
+    once: list[str] = Field(default=[], max_length=50)  # "YYYY-MM-DDTHH:MM"
+    times: list[str] = Field(default=[], max_length=24)  # "HH:MM", on each of `days`
+    days: list[int] = Field(default=[0, 1, 2, 3, 4, 5, 6], max_length=7)  # 0 = Monday
+    skip: list[str] = Field(default=[], max_length=366)  # "YYYY-MM-DD"
+
+
 class CapturePlan(Model):
-    """What to estimate: the settings, and for a re-shoot the places to turn at."""
-    settings: CaptureSettings
+    """A capture plan (docs/capture-plans.md): an area, the tour over it and where it turns, what it records, when.
+    Saved on its own, per map; every save is a new version, and each run records the version it drove."""
+    id: str = Field(pattern=ID)
+    name: str = Field(min_length=1, max_length=100)
+    map_id: str
+    version: int = 0  # set by the server
+    saved: float = 0.0  # set by the server
+    area: CaptureArea
+    path: list[list[tuple[float, float]]] = Field(default=[], max_length=100)  # the tour: a polyline per piece
+    turns: list[CaptureTurn] = Field(default=[], max_length=2000)
+    left_out: list[list[tuple[float, float]]] = Field(default=[], max_length=500)  # dead ends not toured
+    settings: CaptureSettings = CaptureSettings()  # what it records (route, spin_every_m, spin_at_stops: unused)
+    schedule: CaptureSchedule = CaptureSchedule()
+
+
+class CaptureLayout(Model):
+    """An area's default tour, laid out (area.py) and not saved: the page puts it in a plan."""
+    path: list[list[tuple[float, float]]]
+    turns: list[CaptureTurn]
+    left_out: list[list[tuple[float, float]]]
+    two_lane_m: float  # metres of corridor toured as two lanes...
+    one_lane_m: float  # ...and as one
+
+
+class CaptureEstimateRequest(Model):
+    """What to estimate: a plan as edited, or a route's run (its settings, and for a re-shoot the places to turn at)."""
+    plan: CapturePlan | None = None
+    settings: CaptureSettings | None = None
     points: list[tuple[float, float]] = Field(default=[], max_length=50)
 
 
 class CaptureInfo(Model):
     defaults: CaptureSettings
     runs: list[CaptureRun]
+    plans: list[CapturePlan]  # every plan on the current map, as last saved
 
 
 class RouteRequest(Model):
@@ -976,7 +1041,10 @@ class Protocol(Model):
     capture_info: CaptureInfo
     capture_run: CaptureRun
     capture_estimate: CaptureEstimate
+    capture_estimate_request: CaptureEstimateRequest
     capture_plan: CapturePlan
+    capture_area: CaptureArea
+    capture_layout: CaptureLayout
     map_moving: MapMoving
     map_alignment: MapAlignment
     map_move_request: MapMoveRequest

@@ -59,7 +59,7 @@ export const api = {
   resetBaseline: (route: string) => request<unknown>(`/api/patrol/routes/${encodeURIComponent(route)}/baseline`, { method: "DELETE" }),
   captureInfo: () => request<CaptureInfo>("/api/capture"),
   captureEstimate: (settings: CaptureSettings, points: [number, number][] = []) =>
-    request<CaptureEstimate>("/api/capture/estimate", json("POST", { settings, points })),
+    request<CaptureEstimate>("/api/capture/estimate", json("POST", { plan: null, settings, points })),
   captureTrack: (run: string) => request<PatrolTrack>(`/api/capture/runs/${encodeURIComponent(run)}/track`),
   captureCells: (run: string) => request<PatrolCoverageCells>(`/api/capture/runs/${encodeURIComponent(run)}/cells`),
   captureQuality: (run: string, settings: CaptureSettings) =>

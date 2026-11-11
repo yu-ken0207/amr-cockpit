@@ -140,7 +140,7 @@ export function CapturePage() {
 
   const start = (points: [number, number][] = [], parent: string | null = null, from?: CaptureRun) => {
     const s = from ? { ...settings, route: from.route } : settings;
-    if (link.act({ t: "capture_start", settings: s, points, parent })) {
+    if (link.act({ t: "capture_start", plan: null, settings: s, points, parent })) {
       setSelId(PLAN);
     } else toast(t("toast.someoneElse"), true);
   };

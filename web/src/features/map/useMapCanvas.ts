@@ -15,7 +15,8 @@ export interface MapCanvasOptions {
   /** Pointer down: return true to take the drag for yourself (moving a stop, drawing a zone) instead of panning. */
   onGrab?: (p: Vec2, view: MapView, canvasPx: Vec2) => boolean;
   onGrabMove?: (p: Vec2) => void;
-  onGrabEnd?: (p: Vec2) => void;
+  /** `moved`: the pointer went DRAG_PX or more; a press let go in place only grabbed (selected) it. */
+  onGrabEnd?: (p: Vec2, moved: boolean) => void;
   /** The pointer moving with no button down (to change the cursor over something that can be grabbed). */
   onHover?: (p: Vec2, view: MapView, canvasPx: Vec2) => void;
 }
@@ -104,7 +105,7 @@ export function useMapCanvas(o: MapCanvasOptions) {
     setPanning(false);
     const p = worldAt(e);
     if (!p) return;
-    if (gst.grabbed) o.onGrabEnd?.(p);
+    if (gst.grabbed) o.onGrabEnd?.(p, gst.moved);
     else if (!gst.moved && click) o.onClick?.(p);
   };
 
@@ -138,7 +139,9 @@ export function useMapCanvas(o: MapCanvasOptions) {
         if (p && px) o.onHover(p, v, px);
       }
       if (!gst || gst.id !== e.pointerId || !v || !cam) return;
-      if (gst.grabbed) {
+      if (gst.grabbed) { // what is grabbed moves once the pointer has, as the map pans: a press in place is a click
+        if (!gst.moved && Math.hypot(e.clientX - gst.x, e.clientY - gst.y) < DRAG_PX) return;
+        gst.moved = true;
         const p = worldAt(e);
         if (p) o.onGrabMove?.(p);
         return;

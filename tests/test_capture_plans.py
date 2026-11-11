@@ -254,3 +254,30 @@ def test_a_zigzag_drawn_on_the_map_comes_back_as_a_leg(tmp_path):
         time.sleep(0.1)
     leg = ck.capture_zigzag(P.CaptureZigzag(x1=0.5, y1=0.5, x2=7.5, y2=6.0, spacing_m=1.5))
     assert isinstance(leg, P.CaptureLeg) and len(leg.points) >= 6 and leg.issue is None
+
+
+def test_turns_and_legs_the_robot_cannot_get_to_are_marked_and_not_driven():
+    def reach(p):
+        return p[1] < 5  # beyond y = 5 is cut off from the dock
+    legs = [P.CaptureLeg(points=[(0, 0), (4, 0)]), P.CaptureLeg(points=[(0, 8), (4, 8)]),
+            P.CaptureLeg(points=[(6, 0), (6, 3)])]
+    turns = [P.CaptureTurn(x=1, y=0), P.CaptureTurn(x=2, y=8), P.CaptureTurn(x=2, y=4.8, auto=False)]
+    p = cp.prepare(plan(path=legs, turns=turns), np.empty((0, 2)), [], None, BODY, reach=reach)
+    assert [leg.issue for leg in p.path] == [None, "cut_off", None]
+    assert [(t.x, t.y, t.fits) for t in p.turns] == [(1, 0, "full"), (2, 8, "cut_off"), (2, 4.8, "full")]
+    acts = cap.plan_actions(p)
+    # the cut-off leg is not driven, nor its cut-off turn; its other turn is driven to on its own
+    assert [a.kind for a in acts] == ["go", "follow", "spin", "follow", "spin", "go", "follow", "home"]
+    assert (acts[4].x, acts[4].y) == (2, 4.8)
+
+
+def test_a_zone_added_after_a_plan_was_saved_shows_on_it_when_the_page_loads_it(tmp_path):
+    ck, saved = started_cockpit(tmp_path)
+    far = P.CaptureTurn(x=12.0, y=9.4, auto=False)  # the meeting room, beyond x = 10
+    ck.save_capture_plan(saved.model_copy(update={"turns": [*saved.turns, far]}))
+    assert all(t.fits != "cut_off" for t in ck.capture_plans_now()[0].turns)
+    ck.zone_store.save(ck.map_id, [P.Zone(id="wall", x1=9.8, y1=-0.5, x2=10.2, y2=11.5)])  # cuts the east off
+    now = ck.capture_plans_now()[0]
+    assert [t.fits for t in now.turns if t.x > 10] == ["cut_off"]
+    assert all(t.fits != "cut_off" for t in now.turns if t.x < 9)
+    assert all(t.fits != "cut_off" for t in ck.capture_plans.plan("office").turns)  # as saved

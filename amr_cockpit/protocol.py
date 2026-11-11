@@ -924,7 +924,9 @@ class CaptureTurn(Model):
     photograph: bool = True
     auto: bool = True  # placed by the layout; moved or added by hand: False
     heading: float = 0.0  # set by the server: the way the tour goes there
-    fits: Literal["full", "sector", "none"] = "full"  # set by the server: what the place allows (none: not driven)
+    # set by the server: what the place allows. none: no room, passed by; cut_off: the robot cannot get there from
+    # the dock (keep-out zones or walls in the way), left out
+    fits: Literal["full", "sector", "none", "cut_off"] = "full"
 
 
 class CaptureLeg(Model):
@@ -934,7 +936,9 @@ class CaptureLeg(Model):
     speed: float | None = Field(default=None, ge=0.05, le=1.0)  # m/s; None: the plan's drive_speed
     photograph: bool = True
     frame_hz: float | None = Field(default=None, ge=0.5, le=15.0)  # None: the plan's
-    issue: Literal["zone", "wall"] | None = None  # set by the server: it runs through a keep-out zone or a wall
+    # set by the server: it runs through a keep-out zone or a wall; cut_off: the robot cannot get to where it starts
+    # from the dock (left out)
+    issue: Literal["zone", "wall", "cut_off"] | None = None
 
 
 class CaptureArea(Model):

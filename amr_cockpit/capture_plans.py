@@ -6,6 +6,8 @@ Before a plan is saved, estimated or driven, its turns are put in the order the 
 lies along the path) and checked for room (turns.py): a full turn where the body fits every way round, else the
 widest sector that fits (for a turn edited by hand: within the sector asked for), else none (not driven). Its legs
 are checked too: one that runs through a keep-out zone or a wall (the body would touch it) is marked, for the page.
+What the robot cannot get to from the dock (cut off by keep-out zones or walls) is left out: the default tour does
+not go there, and a turn or leg put there by hand is marked cut_off and not driven.
 """
 from __future__ import annotations
 
@@ -180,25 +182,34 @@ def check_legs(legs: list[P.CaptureLeg], m: MapData, zones: list[P.Zone], body: 
 
 
 def prepare(plan: P.CapturePlan, walls: np.ndarray, zones: list[P.Zone], dock: tuple[float, float] | None,
-            body: Body, m: MapData | None = None) -> P.CapturePlan:
+            body: Body, m: MapData | None = None, reach: Callable[[tuple[float, float]], bool] | None = None
+            ) -> P.CapturePlan:
     """The plan with its turns in the order the tour reaches them, each with the way the tour goes there and what
-    the place allows; and with the map, its legs checked."""
+    the place allows; and with the map, its legs checked. With `reach` (planner.Planner.reachable, from the dock),
+    turns and legs the robot cannot get to are marked cut_off."""
     lines = [leg.points for leg in plan.path]
     placed = []
     for i, t in enumerate(plan.turns):
         along, heading = project(lines, t.x, t.y) if lines else (float(i), t.heading)
-        placed.append((along, i, fit(t.model_copy(update={"heading": round(heading, 4)}), walls, zones, dock, body)))
+        t = fit(t.model_copy(update={"heading": round(heading, 4)}), walls, zones, dock, body)
+        if reach is not None and not reach((t.x, t.y)):
+            t = t.model_copy(update={"fits": "cut_off"})
+        placed.append((along, i, t))
     placed.sort(key=lambda p: (p[0], p[1]))
     legs = check_legs(plan.path, m, zones, body) if m is not None else plan.path
+    if reach is not None:
+        legs = [leg.model_copy(update={"issue": "cut_off"}) if not reach(tuple(leg.points[0])) else leg for leg in legs]
     return plan.model_copy(update={"turns": [t for _, _, t in placed], "path": legs})
 
 
 def lay_out(m: MapData, zones: list[P.Zone], area_: P.CaptureArea, body: Body, start: tuple[float, float],
-            walls: np.ndarray, dock: tuple[float, float] | None) -> P.CaptureLayout:
-    """An area's default tour (area.py) with its turns checked for room."""
+            walls: np.ndarray, dock: tuple[float, float] | None,
+            reach: Callable[[tuple[float, float]], bool] | None = None) -> P.CaptureLayout:
+    """An area's default tour (area.py) with its turns checked for room; with `reach`, nothing where the robot
+    cannot get to from the dock."""
     half = max(abs(body.y0), abs(body.y1))
     lay = ar.layout(m, zones, (area_.x1, area_.y1, area_.x2, area_.y2), half, start, area_.two_lane_m,
-                    area_.dead_ends, area_.lane_every_m, area_.single_every_m)
+                    area_.dead_ends, area_.lane_every_m, area_.single_every_m, reach)
     turns = [fit(P.CaptureTurn(x=round(t.x, 3), y=round(t.y, 3), heading=round(t.heading, 4)), walls, zones, dock, body)
              for t in lay.turns]
     r3 = lambda pts: [(round(x, 3), round(y, 3)) for x, y in pts]  # noqa: E731
@@ -208,10 +219,12 @@ def lay_out(m: MapData, zones: list[P.Zone], area_: P.CaptureArea, body: Body, s
 
 
 def zigzag_leg(m: MapData, zones: list[P.Zone], z: P.CaptureZigzag, body: Body, start: tuple[float, float],
-               route: Callable[[tuple[float, float], tuple[float, float]], list | None]) -> P.CaptureLeg | None:
-    """A rectangle swept back and forth (area.zigzag) as a leg, checked; None where nothing fits."""
+               route: Callable[[tuple[float, float], tuple[float, float]], list | None],
+               reach: Callable[[tuple[float, float]], bool] | None = None) -> P.CaptureLeg | None:
+    """A rectangle swept back and forth (area.zigzag) as a leg, checked; None where nothing fits (or, with `reach`,
+    nothing the robot can get to)."""
     half = max(abs(body.y0), abs(body.y1))
-    pts = ar.zigzag(m, zones, (z.x1, z.y1, z.x2, z.y2), half, z.spacing_m, start, route)
+    pts = ar.zigzag(m, zones, (z.x1, z.y1, z.x2, z.y2), half, z.spacing_m, start, route, reach)
     return check_legs([P.CaptureLeg(points=pts)], m, zones, body)[0] if len(pts) > 1 else None
 
 

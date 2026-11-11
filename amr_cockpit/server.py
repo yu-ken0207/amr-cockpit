@@ -734,10 +734,26 @@ class Cockpit:
                                   eta_s=est.seconds if isinstance(est, P.CaptureEstimate) else None)
 
     # ---------- capture plans (capture_plans.py) ----------
+    def _reach(self):
+        """What the robot can get to from the dock (or from where it is), round walls and keep-out zones: a check
+        per place (planner.Planner.reachable), or None without a map."""
+        start = self._dock_xy()
+        if start is None:
+            _, pose = self.robot.get("pose")
+            start = (pose[0], pose[1]) if pose is not None else None
+        return self.planner.reachable(start, self.current_zones()) if self.map is not None and start else None
+
+    def capture_plans_now(self) -> list[P.CapturePlan]:
+        """This map's plans, checked against the map, zones and walls as they are now: a zone added since a plan was
+        saved shows on it at once (a run checks again as it starts)."""
+        plans = self.capture_plans.plans(self.map_id)
+        return [self.prepare_plan(p) for p in plans] if self.map is not None else plans
+
     def prepare_plan(self, plan: P.CapturePlan) -> P.CapturePlan:
         """Turns in the order the tour reaches them, each checked for room against walls, zones and the dock; legs
-        checked against zones and walls."""
-        return cplans.prepare(plan, self.walls, self.current_zones(), self._dock_xy(), self.robot.body, self.map)
+        checked against zones and walls; what the robot cannot get to marked."""
+        return cplans.prepare(plan, self.walls, self.current_zones(), self._dock_xy(), self.robot.body, self.map,
+                              self._reach())
 
     def capture_zigzag(self, z: P.CaptureZigzag) -> P.CaptureLeg | P.Note:
         """A rectangle swept back and forth, from the corner nearest the dock (or the robot)."""
@@ -747,7 +763,8 @@ class Cockpit:
         start = self._dock_xy() or ((pose[0], pose[1]) if pose is not None else (z.x1, z.y1))
         zones = self.current_zones()
         leg = cplans.zigzag_leg(self.map, zones, z, self.robot.body, start,
-                                lambda a, b: (r.points if (r := self.planner.plan(a, b, zones)) else None))
+                                lambda a, b: (r.points if (r := self.planner.plan(a, b, zones)) else None),
+                                self._reach())
         return leg if leg is not None else P.Note(code="no_route")
 
     def capture_layout(self, area: P.CaptureArea) -> P.CaptureLayout | P.Note:
@@ -758,7 +775,7 @@ class Cockpit:
         start = self._dock_xy() or ((pose[0], pose[1]) if pose is not None else
                                     ((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2))
         return cplans.lay_out(self.map, self.current_zones(), area, self.robot.body, start, self.walls,
-                              self._dock_xy())
+                              self._dock_xy(), self._reach())
 
     def capture_blocker(self, plan_id: str) -> tuple[str, bool] | None:
         """Why a plan's start time may not set off now: (note code, waits long) or None. Besides what a patrol needs,
@@ -1137,7 +1154,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         routes = await asyncio.to_thread(ck.patrol_store.routes)
         here = [r for r in routes if r.map_id == ck.map_id] or routes
         runs = await asyncio.to_thread(ck.capture_store.runs)
-        plans = await asyncio.to_thread(ck.capture_plans.plans, ck.map_id)
+        plans = await asyncio.to_thread(ck.capture_plans_now)
         return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs, plans=plans)
 
     @app.post("/api/capture/estimate")
@@ -1177,6 +1194,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             plan = await asyncio.to_thread(ck.capture_plans.plan, plan_id, version)
         except ValueError:
             plan = None
+        if plan is not None and ck.map is not None and plan.map_id == ck.map_id:  # as it is checked now
+            plan = await asyncio.to_thread(ck.prepare_plan, plan)
         return plan if plan is not None else JSONResponse({"detail": "unknown plan"}, status_code=404)
 
     @app.delete("/api/capture/plans/{plan_id}")

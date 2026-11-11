@@ -725,7 +725,8 @@
             {
               "enum": [
                 "zone",
-                "wall"
+                "wall",
+                "cut_off"
               ],
               "type": "string"
             },
@@ -1544,7 +1545,8 @@
           "enum": [
             "full",
             "sector",
-            "none"
+            "none",
+            "cut_off"
           ],
           "title": "Fits",
           "type": "string"

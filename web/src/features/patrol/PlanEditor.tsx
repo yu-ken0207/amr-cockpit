@@ -71,7 +71,8 @@ type Drag =
   | { kind: "area"; from: Vec2 }
   | { kind: "box"; from: Vec2 }
   | { kind: "turn"; i: number }
-  | { kind: "point"; leg: number; k: number };
+  | { kind: "point"; leg: number; k: number }
+  | { kind: "insert"; leg: number; seg: number; at: Vec2 }; // on a selected leg's line: a point goes in once it moves
 
 /** A capture plan on the map (docs/capture-plans.md): draw its area and look at the tour laid out over it; draw,
  * sweep, move, cut and change its legs and its turns; set what it records and when it starts; save it as a new
@@ -212,8 +213,9 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
 
   const stops: PaintStop[] = draft.turns.map((tu, i) => ({
     x: tu.x, y: tu.y, selected: i === sel,
-    text: tu.fits === "none" ? "✕" : "↻",
-    color: tu.fits === "none" ? "#8e8e93" : !tu.photograph ? "#64d2ff" : tu.fits === "sector" ? "#ff9f0a" : "#0a84ff",
+    text: tu.fits === "none" || tu.fits === "cut_off" ? "✕" : "↻",
+    color: tu.fits === "cut_off" ? "#ff453a" : tu.fits === "none" ? "#8e8e93" : !tu.photograph ? "#64d2ff"
+      : tu.fits === "sector" ? "#ff9f0a" : "#0a84ff",
     sweep: tu.fits === "sector" && tu.sweep ? tu.sweep : null,
   }));
   const legs: PaintLeg[] = [
@@ -251,9 +253,9 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         const pt = hitPoint(view, px, selLeg);
         if (pt) return grabPoint(pt);
         const on = hitLeg(view, p, selLeg);
-        if (on) { // a new point there, dragged
-          setDraft((d) => ({ ...d, path: d.path.map((leg, i) => (i === on.leg ? insertPoint(leg, on.seg, on.at) : leg)) }));
-          return grabPoint({ leg: on.leg, k: on.seg + 1 });
+        if (on) { // a new point there once it is dragged
+          drag.current = { kind: "insert", leg: on.leg, seg: on.seg, at: on.at };
+          return true;
         }
       }
       const ti = hitTurn(view, px);
@@ -272,8 +274,14 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       return false;
     },
     onGrabMove: (p) => {
-      const d = drag.current;
+      let d = drag.current;
       if (!d) return;
+      if (d.kind === "insert") { // the first move: the new point goes in, and is dragged from there
+        const ins = d;
+        setDraft((pl) => ({ ...pl, path: pl.path.map((leg, i) => (i === ins.leg ? insertPoint(leg, ins.seg, ins.at) : leg)) }));
+        select({ leg: ins.leg, pt: ins.seg + 1 });
+        d = drag.current = { kind: "point", leg: ins.leg, k: ins.seg + 1 };
+      }
       if (d.kind === "area") setAreaDraft({ x1: d.from[0], y1: d.from[1], x2: p[0], y2: p[1] });
       else if (d.kind === "box") setBoxDraft({ x1: d.from[0], y1: d.from[1], x2: p[0], y2: p[1] });
       else if (d.kind === "turn") setDraft((pl) => ({
@@ -281,10 +289,10 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       }));
       else setDraft((pl) => ({ ...pl, path: pl.path.map((leg, i) => (i === d.leg ? movePoint(leg, d.k, r3p(p)) : leg)) }));
     },
-    onGrabEnd: (p) => {
+    onGrabEnd: (p, moved) => {
       const d = drag.current;
       drag.current = null;
-      if (!d) return;
+      if (!d || (!moved && d.kind !== "area" && d.kind !== "box")) return; // let go in place: only selected
       if (d.kind === "area" || d.kind === "box") {
         (d.kind === "area" ? setAreaDraft : setBoxDraft)(null);
         const [x1, x2] = [Math.min(d.from[0], p[0]), Math.max(d.from[0], p[0])];
@@ -308,10 +316,11 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         return;
       }
       if (d.kind === "turn") {
-        const moved = draft.turns.map((tu, i) => (i === d.i ? { ...tu, x: r3(p[0]), y: r3(p[1]), auto: false } : tu));
-        prepare({ ...draft, turns: moved }, [r3(p[0]), r3(p[1])]);
+        const turns = draft.turns.map((tu, i) => (i === d.i ? { ...tu, x: r3(p[0]), y: r3(p[1]), auto: false } : tu));
+        prepare({ ...draft, turns }, [r3(p[0]), r3(p[1])]);
         return;
       }
+      if (d.kind === "insert") return; // turned into a point drag on its first move
       setLegs(draft.path.map((leg, i) => (i === d.leg ? movePoint(leg, d.k, r3p(p)) : leg)), { leg: d.leg, pt: d.k });
     },
     onClick: (p) => {
@@ -388,7 +397,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       {t(label)}{input}
     </label>
   );
-  const counts = { full: 0, sector: 0, none: 0 };
+  const counts = { full: 0, sector: 0, none: 0, cut_off: 0 };
   for (const tu of draft.turns) counts[tu.fits] += 1;
   const legsM = draft.path.reduce((s, l) => s + lengthOf(l.points), 0);
   const sweepDeg = (s: [number, number]) => Math.round((((s[1] - s[0]) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * DEG);
@@ -423,6 +432,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
               <div className={styles.sub}>
                 {t("cplan.legsSummary", { n: draft.path.length, m: Math.round(legsM) })}
                 {" · "}{t("cplan.turnsSummary", { a: counts.full, b: counts.sector, c: counts.none })}
+                {counts.cut_off > 0 && <span className={styles.bad}>{t("cplan.cutOffCount", { n: counts.cut_off })}</span>}
               </div>
               {lanes && <div className={styles.sub}>{t("cplan.lanes", { a: Math.round(lanes[0]), b: Math.round(lanes[1]) })}</div>}
             </div>
@@ -447,7 +457,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                     {t("cplan.leg.title", { n: selLeg + 1, m: draft.path.length })}
                     <span className={styles.sub} style={{ marginLeft: 8 }}>{t("capture.est.path", { m: lengthOf(leg.points).toFixed(1) })}</span>
                   </div>
-                  {leg.issue && <div className={`${styles.sub} ${styles.bad}`}>{t(leg.issue === "zone" ? "cplan.leg.zone" : "cplan.leg.wall")}</div>}
+                  {leg.issue && <div className={`${styles.sub} ${styles.bad}`}>{t(leg.issue === "cut_off" ? "cplan.leg.cut_off" : leg.issue === "zone" ? "cplan.leg.zone" : "cplan.leg.wall")}</div>}
                 </div>
                 <button className={styles.mini} disabled={selLeg === 0} onClick={() => setLegs(shift(draft.path, selLeg, -1), { leg: selLeg - 1 })}>{t("cplan.leg.earlier")}</button>
                 <button className={styles.mini} disabled={selLeg === draft.path.length - 1} onClick={() => setLegs(shift(draft.path, selLeg, 1), { leg: selLeg + 1 })}>{t("cplan.leg.later")}</button>
@@ -477,8 +487,8 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 <div className={styles.main}>
                   <div className={styles.name}>
                     {t("cplan.turn.title", { n: (sel ?? 0) + 1 })}
-                    <span className={`${styles.sub} ${cur.fits === "none" ? styles.bad : ""}`} style={{ marginLeft: 8 }}>
-                      {cur.fits === "full" ? t("cplan.fits.full")
+                    <span className={`${styles.sub} ${cur.fits === "none" || cur.fits === "cut_off" ? styles.bad : ""}`} style={{ marginLeft: 8 }}>
+                      {cur.fits === "full" ? t("cplan.fits.full") : cur.fits === "cut_off" ? t("cplan.fits.cut_off")
                         : cur.fits === "sector" && cur.sweep ? t("cplan.fits.sector", { deg: sweepDeg(cur.sweep) }) : t("cplan.fits.none")}
                     </span>
                   </div>

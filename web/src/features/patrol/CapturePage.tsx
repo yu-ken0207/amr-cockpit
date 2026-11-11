@@ -187,7 +187,7 @@ export function CapturePage() {
             <button key={p.id} className={`${styles.item} ${CPLAN + p.id === selId ? styles.on : ""}`} onClick={() => setSelId(CPLAN + p.id)}>
               <div className={styles.itemTitle}>{p.name || "—"}</div>
               <div className={styles.itemSub}>
-                {p.version ? t("cplan.itemSub", { v: p.version, n: p.turns.filter((x) => x.fits !== "none").length }) : t("cplan.notSaved")}
+                {p.version ? t("cplan.itemSub", { v: p.version, n: p.turns.filter((x) => x.fits === "full" || x.fits === "sector").length }) : t("cplan.notSaved")}
               </div>
               {next && <span className={`${styles.chip} ${styles.blue}`}>{t("cplan.itemNext", { at: shortWhen(next) })}</span>}
             </button>

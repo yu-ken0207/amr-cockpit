@@ -24,6 +24,7 @@ import heapq
 import math
 import threading
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 
@@ -170,6 +171,37 @@ class Grid:
             i = prev[i]
         return cells[::-1], escape
 
+    def flood(self, start: tuple[int, int]) -> bytearray:
+        """Per cell: whether `astar` from `start` gets there (the same moves, the same way out of grown space)."""
+        w, b, solid = self.w, self.blocked, self.solid
+        seen = bytearray(self.h * w)
+        if not self.inside(*start):
+            return seen
+        s = start[0] * w + start[1]
+        seen[s], escape, todo = 1, {s}, [s]
+        while todo:
+            cur = todo.pop()
+            r, c = divmod(cur, w)
+            leaving = cur in escape
+            for dr, dc, _ in MOVES:
+                nr, nc = r + dr, c + dc
+                if not self.inside(nr, nc):
+                    continue
+                n = nr * w + nc
+                if seen[n]:
+                    continue
+                from_escape = (leaving and b[n] and not solid[n]
+                               and max(abs(nr - start[0]), abs(nc - start[1])) <= ESCAPE_CELLS)
+                if b[n] and not from_escape:
+                    continue
+                if dr and dc and not leaving and (b[r * w + nc] or b[nr * w + c]):
+                    continue
+                seen[n] = 1
+                if from_escape:
+                    escape.add(n)
+                todo.append(n)
+        return seen
+
     def simplify(self, cells: list[tuple[int, int]], escape: set[int]) -> list[tuple[int, int]]:
         """Drop cells that a straight line can skip, so the route has few corners."""
         if len(cells) <= 2:
@@ -226,10 +258,11 @@ class Planner:
         self.lock = threading.Lock()
         self.map: MapData | None = None
         self.cache: dict[tuple, Grid] = {}
+        self.reach_cache: dict[tuple, Callable[[Point], bool]] = {}
 
     def set_map(self, m: MapData | None) -> None:
         with self.lock:
-            self.map, self.cache = m, {}
+            self.map, self.cache, self.reach_cache = m, {}, {}
 
     def _grid(self, zones: list[Zone], wall_inflate: float, zone_inflate: float) -> Grid | None:
         key = (wall_inflate, zone_inflate, tuple((z.x1, z.y1, z.x2, z.y2) for z in zones))
@@ -265,3 +298,39 @@ class Planner:
             if route is not None:
                 return route
         return None
+
+    def reachable(self, start: Point, zones: list[Zone]) -> Callable[[Point], bool] | None:
+        """Whether `plan(start, goal, zones, reach=True)` finds a way to a goal, for many goals at once: what the
+        roomiest grid it tries reaches from `start`. A place cut off by keep-out zones or walls is not. (`plan` also
+        squeezes past a zone within ENDS_SQUEEZE_M of the goal; this does not, so a goal reached only through such
+        a squeeze counts as cut off.) None without a map."""
+        half = self.half_width
+        zone_inflate = half + MARGIN + EXTRA_ROOM
+        tight = self._grid(zones, 0.0, zone_inflate)
+        normal = self._grid(zones, half + MARGIN, zone_inflate)
+        beside = self._grid(zones, half + MARGIN, zone_inflate + ZONE_SQUEEZE_M)
+        if tight is None or normal is None or beside is None:
+            return None
+        s = tight.to_cell(start)
+        key = (s, tuple((z.x1, z.y1, z.x2, z.y2) for z in zones))
+        with self.lock:
+            hit = self.reach_cache.get(key)
+        if hit is not None:
+            return hit
+        grid = tight.tight_away_from_zones(normal, beside.fenced, [start], ENDS_SQUEEZE_M)
+        seen, w = grid.flood(s), grid.w
+
+        def ok(p: Point) -> bool:
+            r, c = grid.to_cell(p)
+            if not grid.inside(r, c) or grid.fenced[r * w + c]:
+                return False
+            if not grid.blocked[r * w + c]:
+                return bool(seen[r * w + c])
+            near = grid.approach((r, c))
+            return near is not None and bool(seen[near[0] * w + near[1]])
+
+        with self.lock:
+            if len(self.reach_cache) > 8:
+                self.reach_cache = {}
+            self.reach_cache[key] = ok
+        return ok

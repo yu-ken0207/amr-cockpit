@@ -608,11 +608,12 @@ def tidy(pts: list[Point]) -> list[Point]:
 
 
 def zigzag(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float], half_width: float,
-           spacing: float, start: Point, route: Callable[[Point, Point], list[Point] | None] | None = None
-           ) -> list[Point]:
+           spacing: float, start: Point, route: Callable[[Point, Point], list[Point] | None] | None = None,
+           reach: Callable[[Point], bool] | None = None) -> list[Point]:
     """A rectangle swept back and forth: lines `spacing` apart along its longer side, each its longest stretch where
-    the robot fits (the planner's grid), joined end to end, from the corner nearest `start`. Where the straight way
-    from one line to the next is blocked (a zone cut a line short), `route(a, b)` gives the way round."""
+    the robot fits (the planner's grid) and, with `reach`, can get to from the dock, joined end to end, from the
+    corner nearest `start`. Where the straight way from one line to the next is blocked (a zone cut a line short),
+    `route(a, b)` gives the way round."""
     x1, x2 = sorted((rect[0], rect[2]))
     y1, y2 = sorted((rect[1], rect[3]))
     grid = pl.Grid(m, zones, half_width + pl.MARGIN, half_width + pl.MARGIN + pl.EXTRA_ROOM)  # zones: as the planner
@@ -628,12 +629,15 @@ def zigzag(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float
         r, col = grid.to_cell((x, y))
         return 0 <= r < grid.h and 0 <= col < grid.w and not grid.blocked[r * grid.w + col]
 
+    def open_(a: float, c: float) -> bool:
+        return free(a, c) and (reach is None or reach((a, c) if along_x else (c, a)))
+
     lines = []
     for i in range(n):
         c = first + i * spacing
         best, run = None, None
         for a in np.arange(a0, a1 + 1e-9, step):
-            if free(float(a), c):
+            if open_(float(a), c):
                 run = (run[0], float(a)) if run else (float(a), float(a))
                 if best is None or run[1] - run[0] > best[1] - best[0]:
                     best = run
@@ -673,8 +677,10 @@ def zigzag(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float
 
 def layout(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float], half_width: float,
            start: Point, two_lane_m: float = 1.0, dead_ends: bool = False, lane_every: float = 1.0,
-           single_every: float = 0.5) -> AreaLayout:
-    """The default tour of the rectangle (x1, y1, x2, y2), from the piece nearest `start` (the dock)."""
+           single_every: float = 0.5, reach: Callable[[Point], bool] | None = None) -> AreaLayout:
+    """The default tour of the rectangle (x1, y1, x2, y2), from the piece nearest `start` (the dock). With
+    `reach` (planner.Planner.reachable), what the robot cannot get to from the dock is left out altogether: a piece
+    cut off by keep-out zones or walls gets no path, no turns and no dead ends."""
     x1, x2 = sorted((rect[0], rect[2]))
     y1, y2 = sorted((rect[1], rect[3]))
     inflate = half_width + pl.MARGIN
@@ -705,6 +711,11 @@ def layout(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float
     g = split_by_width(g, inflate, two_lane_m)
     g, left = (g, []) if dead_ends else drop_dead_ends(g, wide)
     pieces = _pieces(g)
+    if reach is not None:
+        def reached(pts) -> bool:
+            return any(reach((float(x), float(y))) for x, y in pts)
+        pieces = [p for p in pieces if reached(g.nodes[n] for n in p)]
+        left = [e for e in left if reached(e.pts[::max(1, len(e.pts) // 4)])]
     out_pieces: list[list[Point]] = []
     turns: list[Turn] = []
     two_m = one_m = 0.0

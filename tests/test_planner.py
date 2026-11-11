@@ -118,3 +118,13 @@ def test_prefers_the_wide_way_round_over_a_gap_beside_a_zone():
 
     assert max(y for _, y in route_past(0.75).points) > 4.0  # north, although the south gap is 2 m shorter
     assert max(y for _, y in route_past(1.05).points) < 4.0  # a gap of a metre is fine
+
+
+def test_what_can_be_reached_from_one_place_is_what_routes_from_there_reach():
+    p = planner()
+    door = Zone(id="d", x1=4.6, y1=3.8, x2=5.5, y2=5.2)  # over the only door
+    ok = p.reachable((2, 1), [door])
+    assert ok((3, 3)) and not ok((8, 1))
+    assert p.reachable((2, 1), [])((8, 1))
+    for goal in [(3, 3), (8, 1), (7, 5), (1, 5), (9.5, 0.5), (0.05, 3)]:  # the last two: by a wall, or in it
+        assert ok(goal) == (p.plan((2, 1), goal, [door], reach=True) is not None)

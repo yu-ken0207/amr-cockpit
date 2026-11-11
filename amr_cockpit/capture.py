@@ -142,9 +142,10 @@ class Action:
 def plan_actions(plan: P.CapturePlan) -> list[Action]:
     """A prepared plan (capture_plans.prepare) as steps: leg after leg, the robot's own way to where each starts
     (unless the last one ended there), then along it, stopping at its turns on the way; a turn off its leg (moved
-    there by hand) is driven to and back from. Turns with no room are left out; a sector is driven to facing where
-    it starts. Without legs, only the turns, in order. Then home."""
-    turns = [t for t in plan.turns if t.fits != "none"]
+    there by hand) is driven to and back from. Turns with no room, and turns and legs the robot cannot get to (cut
+    off), are left out; a turn on a leg left out is driven to on its own. A sector is driven to facing where it
+    starts. Without legs, only the turns, in order. Then home."""
+    turns = [t for t in plan.turns if t.fits in ("full", "sector")]
 
     def spin(t: P.CaptureTurn) -> Action:
         return Action("spin", t.x, t.y, t.sweep[0] if t.sweep else t.heading, sweep=t.sweep, speed=t.speed,
@@ -160,6 +161,10 @@ def plan_actions(plan: P.CapturePlan) -> list[Action]:
     out: list[Action] = []
     here = None
     for i, leg in enumerate(plan.path):
+        if leg.issue == "cut_off":
+            out += [spin(t) for *_, t in sorted(on[i], key=lambda o: o[0])]
+            here = None if on[i] else here  # driven to its turns: the next leg is driven to
+            continue
         pts = [tuple(map(float, p)) for p in leg.points]
         if here is None or math.dist(here, pts[0]) > JOIN_M:
             out.append(Action("go", *pts[0], math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0])))

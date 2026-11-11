@@ -7,6 +7,8 @@ import pytest
 from amr_cockpit import area
 from amr_cockpit.adapters.base import MapData
 from amr_cockpit.adapters.mock import MockAdapter
+from amr_cockpit.planner import Planner
+from amr_cockpit.protocol import Zone
 
 HALF = 0.12  # a Kachaka's half width
 RES = 0.05
@@ -169,3 +171,19 @@ def test_a_zigzag_sweeps_the_longer_way_from_the_corner_nearest_the_start_and_ke
     assert any(x > 6.2 and y == 2.5 for x, y in zz) and (1.2, 2.5) not in zz  # the zone cuts its line short...
     dense = np.concatenate([np.linspace(zz[k], zz[k + 1], 50) for k in range(len(zz) - 1)])
     assert not any(0.5 <= x <= 6.0 and 2.0 <= y <= 3.0 for x, y in dense)  # ...and the way to it goes round
+
+
+def test_what_the_robot_cannot_get_to_from_the_dock_gets_no_path_turns_or_lines():
+    m = floor((1, 1, 15, 3), (1, 8, 15, 10), (1, 1, 2, 10))  # two corridors joined at the far left only
+    zone = Zone(id="z", x1=0.5, y1=5.0, x2=2.5, y2=6.0)  # across the link
+    planner = Planner(HALF)
+    planner.set_map(m)
+    reach = planner.reachable((14, 2), [zone])
+    every = area.layout(m, [zone], (0, 0, 16, 12), HALF, start=(14, 2))
+    assert any(y > 7 for p in every.pieces for _, y in p)
+    lay = area.layout(m, [zone], (0, 0, 16, 12), HALF, start=(14, 2), reach=reach)
+    assert lay.pieces and all(y < 5 for p in lay.pieces for _, y in p)
+    assert lay.turns and all(t.y < 5 for t in lay.turns)
+    assert all(y < 5 for e in lay.left_out for _, y in e)
+    sweep = area.zigzag(m, [zone], (3, 0.5, 15, 10.5), HALF, 1.0, (14, 2), reach=reach)
+    assert sweep and all(y < 5 for _, y in sweep)

@@ -1264,7 +1264,7 @@ export interface CaptureLeg {
   speed: number | null;
   photograph: boolean;
   frame_hz: number | null;
-  issue: ("zone" | "wall") | null;
+  issue: ("zone" | "wall" | "cut_off") | null;
 }
 /**
  * A place a capture plan turns at (docs/capture-plans.md, Turns).
@@ -1281,7 +1281,7 @@ export interface CaptureTurn {
   photograph: boolean;
   auto: boolean;
   heading: number;
-  fits: "full" | "sector" | "none";
+  fits: "full" | "sector" | "none" | "cut_off";
 }
 /**
  * How a capture run drives and what it keeps (capture.py); the defaults are what the page starts from.

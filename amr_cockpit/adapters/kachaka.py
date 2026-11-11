@@ -8,6 +8,10 @@ its charger: running no command, and nothing in the cockpit watching (no page, c
 starts watching wakes them within 0.2 s. On 2026-11-10 the lidar kept spinning on the charger day and night while the
 cockpit read it, and stopped when the cockpit was stopped. The same day, with rest_on_dock on, it went quiet within
 seconds of the last page closing and spun up again when a page opened (heard on the robot).
+Resting only the lidar's own stream is not enough: on 2026-11-11, on the charger, reading only the front camera for
+20 s spun the lidar up, and so did reading only object detection; each time it stopped a while after the reading
+did. Reading the pose and odometry did not (heard on the robot). A docked lidar's latest scan can look fresh while
+it is not turning, so whether it turns is told by ear, not by the scans.
 """
 from __future__ import annotations
 

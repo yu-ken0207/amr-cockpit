@@ -613,20 +613,7 @@
       "properties": {
         "path": {
           "items": {
-            "items": {
-              "maxItems": 2,
-              "minItems": 2,
-              "prefixItems": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "number"
-                }
-              ],
-              "type": "array"
-            },
-            "type": "array"
+            "$ref": "#/$defs/CaptureLeg"
           },
           "title": "Path",
           "type": "array"
@@ -675,6 +662,89 @@
         "one_lane_m"
       ],
       "title": "CaptureLayout",
+      "type": "object"
+    },
+    "CaptureLeg": {
+      "additionalProperties": false,
+      "description": "A stretch of a plan's path, driven along in order by the cockpit itself (docs/capture-plans.md, Editing the\npath); the way between two legs, and to and from the dock, is the robot's own navigation.",
+      "properties": {
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 5000,
+          "minItems": 2,
+          "title": "Points",
+          "type": "array"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed"
+        },
+        "photograph": {
+          "default": true,
+          "title": "Photograph",
+          "type": "boolean"
+        },
+        "frame_hz": {
+          "anyOf": [
+            {
+              "maximum": 15.0,
+              "minimum": 0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Hz"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "enum": [
+                "zone",
+                "wall"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Issue"
+        }
+      },
+      "required": [
+        "points",
+        "speed",
+        "photograph",
+        "frame_hz",
+        "issue"
+      ],
+      "title": "CaptureLeg",
       "type": "object"
     },
     "CaptureLive": {
@@ -786,22 +856,9 @@
         "path": {
           "default": [],
           "items": {
-            "items": {
-              "maxItems": 2,
-              "minItems": 2,
-              "prefixItems": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "number"
-                }
-              ],
-              "type": "array"
-            },
-            "type": "array"
+            "$ref": "#/$defs/CaptureLeg"
           },
-          "maxItems": 100,
+          "maxItems": 200,
           "title": "Path",
           "type": "array"
         },
@@ -853,7 +910,8 @@
             "clear_views": 3,
             "clear_within_m": 2.5,
             "sharp_min": 0.5,
-            "people_tiles": true
+            "people_tiles": true,
+            "drive_speed": 0.2
           }
         },
         "schedule": {
@@ -1293,6 +1351,13 @@
           "default": true,
           "title": "People Tiles",
           "type": "boolean"
+        },
+        "drive_speed": {
+          "default": 0.2,
+          "maximum": 1.0,
+          "minimum": 0.05,
+          "title": "Drive Speed",
+          "type": "number"
         }
       },
       "required": [
@@ -1307,7 +1372,8 @@
         "clear_views",
         "clear_within_m",
         "sharp_min",
-        "people_tiles"
+        "people_tiles",
+        "drive_speed"
       ],
       "title": "CaptureSettings",
       "type": "object"
@@ -1496,6 +1562,44 @@
         "fits"
       ],
       "title": "CaptureTurn",
+      "type": "object"
+    },
+    "CaptureZigzag": {
+      "additionalProperties": false,
+      "description": "A rectangle to sweep back and forth in lines `spacing_m` apart, along its longer side.",
+      "properties": {
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "spacing_m": {
+          "default": 1.0,
+          "maximum": 5.0,
+          "minimum": 0.3,
+          "title": "Spacing M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "spacing_m"
+      ],
+      "title": "CaptureZigzag",
       "type": "object"
     },
     "CommandError": {
@@ -2582,6 +2686,15 @@
             "spin_busy",
             "spin_robot_error",
             "spin_stale",
+            "follow_running",
+            "follow_done",
+            "follow_blocked",
+            "follow_cancelled",
+            "follow_estop",
+            "follow_busy",
+            "follow_robot_error",
+            "follow_stale",
+            "follow_off",
             "capture_running",
             "capture_stopped",
             "capture_taken_over",
@@ -5929,6 +6042,9 @@
     "capture_clash": {
       "$ref": "#/$defs/CaptureClash"
     },
+    "capture_zigzag": {
+      "$ref": "#/$defs/CaptureZigzag"
+    },
     "map_moving": {
       "$ref": "#/$defs/MapMoving"
     },
@@ -5985,6 +6101,7 @@
     "capture_area",
     "capture_layout",
     "capture_clash",
+    "capture_zigzag",
     "map_moving",
     "map_alignment",
     "map_move_request",

@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -65,6 +65,7 @@ export const api = {
   captureEstimatePlan: (plan: CapturePlan) =>
     request<CaptureEstimate>("/api/capture/estimate", json("POST", { plan, settings: null, points: [] })),
   captureClashes: (plan: CapturePlan) => request<CaptureClash[]>("/api/capture/clashes", json("POST", plan)),
+  captureZigzag: (z: CaptureZigzag) => request<CaptureLeg>("/api/capture/zigzag", json("POST", z)),
   saveCapturePlan: (plan: CapturePlan) =>
     request<CapturePlan>(`/api/capture/plans/${encodeURIComponent(plan.id)}`, json("PUT", plan)),
   deleteCapturePlan: (id: string) => request<unknown>(`/api/capture/plans/${encodeURIComponent(id)}`, { method: "DELETE" }),

@@ -141,3 +141,31 @@ def test_a_corridor_that_narrows_only_at_its_very_end_stays_one_piece():
     clear = np.where(pts[:, 0] < 1.5, 0.8, 0.05)  # half and half: cut where it narrows
     out = area.split_by_width(area.Graph(g.nodes, g.kinds, g.clear, g.cells, [area.Edge(0, 1, pts, clear)]), 0.2, 1.0)
     assert len(out.edges) == 2 and out.kinds[2] == "joint"
+
+
+def test_lanes_that_overshoot_each_other_at_a_junction_are_joined_directly():
+    zig = [(0, 0), (-3, 0.2), (-2.5, -0.15), (-3.1, 3)]  # west past the next lane, a short way back, then north
+    assert np.allclose(area.tidy(zig), [(0.0, 0.0), (-2.75, 0.025), (-3.1, 3.0)])
+    u_turn = [(0, 0), (5, 0), (5, 0.6), (0, 0.6)]  # a lane's end: across to the other lane and back
+    assert area.tidy(u_turn) == [tuple(map(float, p)) for p in u_turn]
+    long_back = [(0, 0), (5, 0), (2, 0.3), (2, 4)]  # turning back over a long way is the tour's own
+    assert area.tidy(long_back) == [tuple(map(float, p)) for p in long_back]
+
+
+def test_a_zigzag_sweeps_the_longer_way_from_the_corner_nearest_the_start_and_keeps_to_free_floor():
+    m = floor((1, 1, 11, 5))  # an open room 10 x 4 m
+    zz = area.zigzag(m, [], (1, 1, 11, 5), HALF, 1.0, start=(10.5, 1.2))
+    assert [y for _, y in zz[::2]] == [1.5, 2.5, 3.5, 4.5]  # four lines along x, each in the middle of its band
+    assert all(abs(zz[k][1] - zz[k + 1][1]) < 1e-6 for k in range(0, 8, 2))
+    assert math.dist(zz[0], (10.8, 1.5)) < 0.2 and zz[1][0] < zz[0][0]  # from the start's corner, westwards
+    assert all(1.1 < x < 10.9 for x, _ in zz)  # off the walls by the body and the margin
+    from amr_cockpit.planner import Planner
+    from amr_cockpit.protocol import Zone
+    zones = [Zone(id="z", x1=0.5, y1=2.0, x2=6.0, y2=3.0)]
+    planner = Planner(HALF)
+    planner.set_map(m)
+    zz = area.zigzag(m, zones, (1, 1, 11, 5), HALF, 1.0, start=(10.5, 1.2),
+                     route=lambda a, b: planner.plan(a, b, zones).points)
+    assert any(x > 6.2 and y == 2.5 for x, y in zz) and (1.2, 2.5) not in zz  # the zone cuts its line short...
+    dense = np.concatenate([np.linspace(zz[k], zz[k + 1], 50) for k in range(len(zz) - 1)])
+    assert not any(0.5 <= x <= 6.0 and 2.0 <= y <= 3.0 for x, y in dense)  # ...and the way to it goes round

@@ -137,7 +137,7 @@ class Cockpit:
                                      set_light=self._light,
                                      lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
                                      battery_floor=cfg.autohome_battery, home=self._dock_xy,
-                                     plan_area=lambda run: (p.area if (p := self.capture_plans.plan(
+                                     plan_area=lambda run: (cplans.extent(p) if (p := self.capture_plans.plan(
                                          run.plan or "", run.plan_version)) else None))
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
@@ -735,8 +735,20 @@ class Cockpit:
 
     # ---------- capture plans (capture_plans.py) ----------
     def prepare_plan(self, plan: P.CapturePlan) -> P.CapturePlan:
-        """Turns in the order the tour reaches them, each checked for room against walls, zones and the dock."""
-        return cplans.prepare(plan, self.walls, self.current_zones(), self._dock_xy(), self.robot.body)
+        """Turns in the order the tour reaches them, each checked for room against walls, zones and the dock; legs
+        checked against zones and walls."""
+        return cplans.prepare(plan, self.walls, self.current_zones(), self._dock_xy(), self.robot.body, self.map)
+
+    def capture_zigzag(self, z: P.CaptureZigzag) -> P.CaptureLeg | P.Note:
+        """A rectangle swept back and forth, from the corner nearest the dock (or the robot)."""
+        if self.map is None:
+            return P.Note(code="no_map")
+        _, pose = self.robot.get("pose")
+        start = self._dock_xy() or ((pose[0], pose[1]) if pose is not None else (z.x1, z.y1))
+        zones = self.current_zones()
+        leg = cplans.zigzag_leg(self.map, zones, z, self.robot.body, start,
+                                lambda a, b: (r.points if (r := self.planner.plan(a, b, zones)) else None))
+        return leg if leg is not None else P.Note(code="no_route")
 
     def capture_layout(self, area: P.CaptureArea) -> P.CaptureLayout | P.Note:
         """An area's default tour, from the piece nearest the dock (or the robot)."""
@@ -1137,6 +1149,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def capture_layout(body: P.CaptureArea):
         out = await asyncio.to_thread(ck.capture_layout, body)
         return out if isinstance(out, P.CaptureLayout) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.post("/api/capture/zigzag")
+    async def capture_zigzag(body: P.CaptureZigzag):
+        out = await asyncio.to_thread(ck.capture_zigzag, body)
+        return out if isinstance(out, P.CaptureLeg) else JSONResponse({"detail": out.code}, status_code=409)
 
     @app.put("/api/capture/plans/{plan_id}")
     async def put_capture_plan(plan_id: str, body: P.CapturePlan):

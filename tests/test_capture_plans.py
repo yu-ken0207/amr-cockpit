@@ -50,7 +50,7 @@ def wall_at_y(y):
 
 
 def test_turns_go_in_tour_order_and_each_gets_what_its_place_allows():
-    path = [[(0.5, 1.0), (9.5, 1.0)]]
+    path = [P.CaptureLeg(points=[(0.5, 1.0), (9.5, 1.0)])]
     turns = [P.CaptureTurn(x=6.0, y=1.0), P.CaptureTurn(x=2.0, y=1.0),
              P.CaptureTurn(x=4.0, y=0.3, auto=False),  # moved by hand next to the wall: a sector
              P.CaptureTurn(x=8.0, y=3.0, auto=False)]  # inside a keep-out zone: nothing
@@ -104,9 +104,12 @@ def test_a_plan_with_the_simulated_robot(tmp_path):
     lay = ck.capture_layout(area)
     assert isinstance(lay, P.CaptureLayout) and lay.path and len(lay.turns) >= 3
     turns = [t.model_copy(update={"rounds": 1}) for t in lay.turns[:3]]
+    first = lay.path[0].points  # the tour as far as its third turn
+    end = max(cp.on_line(first, t.x, t.y)[0] for t in turns) + 0.5
+    path = [lay.path[0].model_copy(update={"points": cp.stretch(first, 0.0, end)})]
     saved = ck.save_capture_plan(P.CapturePlan(id="office", name="Office", map_id="mock-office", area=area,
-                                               path=lay.path, turns=turns,
-                                               settings=P.CaptureSettings(spin_speed=0.8)))
+                                               path=path, turns=turns,
+                                               settings=P.CaptureSettings(spin_speed=0.8, drive_speed=0.3)))
     assert isinstance(saved, P.CapturePlan) and saved.version == 1
     est = ck.capture_estimate(None, plan=saved)
     assert isinstance(est, P.CaptureEstimate) and est.spins == sum(t.fits != "none" for t in saved.turns)
@@ -120,9 +123,13 @@ def test_a_plan_with_the_simulated_robot(tmp_path):
     assert (run.plan, run.plan_version, run.name, run.route) == ("office", 1, "Office", "")
     assert run.spins_done == run.spins_planned >= 1 and run.photos > 10
     track = ck.capture_store.load_json(run.id, "track.json")
-    inside = cp.in_area(area)
-    assert all(inside(f["x"], f["y"]) for f in track["frames"])  # nothing kept outside the area...
-    assert run.quality and all(inside(x, y) for x, y in run.quality.respins)  # ...nor judged or re-shot there
+
+    def on_plan(x, y):  # along its leg or at a turn (the camera stands ahead of the robot's middle)
+        return cp.on_line(path[0].points, x, y)[1] < 0.6 or any(math.hypot(t.x - x, t.y - y) < 0.6 for t in turns)
+
+    assert track["frames"] and all(on_plan(f["x"], f["y"]) for f in track["frames"])  # none on the way to and fro
+    inside = cp.in_area(cp.extent(saved))
+    assert run.quality and all(inside(x, y) for x, y in run.quality.respins)  # nor judged or re-shot there
     assert not ck.start_capture(None, plan_id="nope").ok
 
 
@@ -191,3 +198,59 @@ def test_battery_use_while_driving_is_measured_from_the_health_log(tmp_path):
              "command": False, "errors": []} for k in range(40)]
     (tmp_path / "health" / f"{date.today().isoformat()}.jsonl").write_text("\n".join(map(json.dumps, rows)))
     assert log.drain_per_min() == pytest.approx(0.5, abs=0.05)
+
+
+def test_a_plan_drives_its_legs_and_stops_at_the_turns_on_them():
+    legs = [P.CaptureLeg(points=[(0, 0), (4, 0)], speed=0.15, photograph=True, frame_hz=4.0),
+            P.CaptureLeg(points=[(4.1, 0), (4.1, 3)], photograph=False),  # starts where the last one ends
+            P.CaptureLeg(points=[(8, 3), (8, 0)])]  # elsewhere: the robot's own way there
+    turns = [P.CaptureTurn(x=1.0, y=0.05), P.CaptureTurn(x=3.0, y=0.8, auto=False),  # off its leg, by hand
+             P.CaptureTurn(x=4.1, y=2.0), P.CaptureTurn(x=8.0, y=1.0, fits="none")]
+    acts = cap.plan_actions(plan(path=legs, turns=turns))
+    assert [a.kind for a in acts] == ["go", "follow", "spin", "follow", "spin", "go", "follow",
+                                      "follow", "spin", "follow", "go", "follow", "home"]
+    first = acts[1]
+    assert first.points[0] == (0.0, 0.0) and first.points[-1] == pytest.approx((1.0, 0.0))
+    assert (first.drive, first.photograph, first.hz) == (0.15, True, 4.0)
+    assert (acts[4].x, acts[4].y) == (3.0, 0.8) and (acts[5].x, acts[5].y) == pytest.approx((3.0, 0.0))  # and back
+    assert not acts[7].photograph and acts[7].points[0] == (4.1, 0.0)  # straight on: no "go" in between
+    assert sum(cp.length(a.points) for a in acts if a.kind == "follow") == pytest.approx(4 + 3 + 3)
+
+
+def test_legs_through_a_zone_or_a_wall_are_marked():
+    m = MockAdapter().map()
+    zone = P.Zone(id="z", x1=2.0, y1=2.0, x2=3.0, y2=3.0)
+    legs = [P.CaptureLeg(points=[(1.0, 1.0), (4.0, 1.0)]),
+            P.CaptureLeg(points=[(1.0, 2.5), (4.0, 2.5)]),
+            P.CaptureLeg(points=[(1.0, 1.0), (1.0, -3.0)])]  # out through the office's south wall
+    out = cp.check_legs(legs, m, [zone], BODY)
+    assert [leg.issue for leg in out] == [None, "zone", "wall"]
+
+
+def test_the_estimate_takes_each_leg_at_its_own_speed_and_keeps_frames_only_on_the_plan():
+    legs = [P.CaptureLeg(points=[(0, 0), (3, 0)], speed=0.1, frame_hz=2.0),
+            P.CaptureLeg(points=[(6, 0), (6, 3)], photograph=False)]
+    acts = cap.plan_actions(plan(path=legs))
+    settings = P.CaptureSettings(drive_speed=0.3, frame_hz=9.0)
+    robot = MockAdapter()
+    est = cap.estimate(acts, 3 + 3 + 3, settings, robot, None, 100_000, transit=False)
+    nav_s = 3 / robot.nav_speed  # the way between the legs
+    assert est.seconds == pytest.approx(3 / 0.1 + 3 / 0.3 + nav_s + 2 * cap.LEG_EXTRA_S, abs=1)
+    assert est.photos == pytest.approx(2 * 2.0 * 3 / 0.1, rel=0.05)  # two cameras on the first leg only
+    assert cap.estimate(acts, 9, settings, robot, None, 100_000, transit=True).photos > est.photos
+
+
+def test_what_a_plan_covers_is_its_area_and_whatever_is_drawn_outside_it():
+    p = plan(path=[P.CaptureLeg(points=[(-2, 1), (3, 1)])], turns=[P.CaptureTurn(x=5, y=9)])
+    e = cp.extent(p)
+    assert (e.x1, e.y1, e.x2, e.y2) == (-2, 0, 10, 9)
+
+
+def test_a_zigzag_drawn_on_the_map_comes_back_as_a_leg(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    ck.start()
+    deadline = time.time() + 5
+    while ck.map is None and time.time() < deadline:
+        time.sleep(0.1)
+    leg = ck.capture_zigzag(P.CaptureZigzag(x1=0.5, y1=0.5, x2=7.5, y2=6.0, spacing_m=1.5))
+    assert isinstance(leg, P.CaptureLeg) and len(leg.points) >= 6 and leg.issue is None

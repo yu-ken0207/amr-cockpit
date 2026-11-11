@@ -67,6 +67,9 @@ IDLE_WAIT_S = 3.0  # after arriving, how long the robot may still report its com
 HOME_TRIES, HOME_RETRY_S = 3, 5.0
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
 STRAIGHT_M = 2.0  # a plan's turns this close together: the way between them is taken as straight (estimates)
+LINE_M = 0.2  # a plan's turn this close to its leg is turned at on the leg; farther, the robot goes there and back
+JOIN_M = 0.3  # a leg that starts this close to where the last one ended is driven on to without the robot's own way
+THERE_M = 0.15  # a full turn this close to where the robot is: turned at without driving there first
 POPCOUNT = np.array([bin(k).count("1") for k in range(1 << DIR_BINS)], dtype=np.int8)
 
 
@@ -114,7 +117,10 @@ def spin_points(path, every: float, taken: list[tuple[float, float]]) -> list[tu
 
 @dataclass
 class Action:
-    kind: str  # "spin" (drive to x, y, then turn), "stop" (a route stop, `stop` its index), "home"
+    """One step of a run. "spin": drive to x, y (the robot's own way), then turn; "stop": a route stop (`stop` its
+    index); "go": the robot's own way to x, y; "follow": the cockpit drives along `points` to x, y (a plan's leg);
+    "home"."""
+    kind: str
     x: float = 0.0
     y: float = 0.0
     yaw: float | None = None
@@ -123,7 +129,10 @@ class Action:
     sweep: tuple[float, float] | None = None  # a sector (from, to, counter-clockwise); None: full turns
     speed: float | None = None  # rad/s; None: the settings' spin_speed
     rounds: int = 1  # full turns: times round; a sector: sweeps, back and forth
-    photograph: bool = True  # frames kept while it turns
+    photograph: bool = True  # frames kept while it turns (follow: while it drives)
+    points: list[tuple[float, float]] | None = None  # follow: the line
+    drive: float | None = None  # follow: m/s; None: the settings' drive_speed
+    hz: float | None = None  # follow: frames per camera and second; None: the settings' frame_hz
 
     def angle(self) -> float:
         """How far it turns there, all rounds together."""
@@ -131,10 +140,46 @@ class Action:
 
 
 def plan_actions(plan: P.CapturePlan) -> list[Action]:
-    """A prepared plan's turns (capture_plans.prepare), in order, but those with no room; then home. A sector is
-    driven to facing where it starts."""
-    out = [Action("spin", t.x, t.y, t.sweep[0] if t.sweep else t.heading, sweep=t.sweep, speed=t.speed,
-                  rounds=t.rounds, photograph=t.photograph) for t in plan.turns if t.fits != "none"]
+    """A prepared plan (capture_plans.prepare) as steps: leg after leg, the robot's own way to where each starts
+    (unless the last one ended there), then along it, stopping at its turns on the way; a turn off its leg (moved
+    there by hand) is driven to and back from. Turns with no room are left out; a sector is driven to facing where
+    it starts. Without legs, only the turns, in order. Then home."""
+    turns = [t for t in plan.turns if t.fits != "none"]
+
+    def spin(t: P.CaptureTurn) -> Action:
+        return Action("spin", t.x, t.y, t.sweep[0] if t.sweep else t.heading, sweep=t.sweep, speed=t.speed,
+                      rounds=t.rounds, photograph=t.photograph)
+
+    if not plan.path:
+        return [spin(t) for t in turns] + [Action("home")]
+    on: dict[int, list] = {i: [] for i in range(len(plan.path))}
+    for t in turns:
+        i, (along, off, heading, near) = min(((i, cp.on_line(leg.points, t.x, t.y)) for i, leg in enumerate(plan.path)),
+                                             key=lambda o: o[1][1])
+        on[i].append((along, off, heading, near, t))
+    out: list[Action] = []
+    here = None
+    for i, leg in enumerate(plan.path):
+        pts = [tuple(map(float, p)) for p in leg.points]
+        if here is None or math.dist(here, pts[0]) > JOIN_M:
+            out.append(Action("go", *pts[0], math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0])))
+        done = 0.0
+
+        def along_to(s: float) -> None:
+            nonlocal done
+            part = cp.stretch(pts, done, s)
+            if cp.length(part) > 0.05:
+                out.append(Action("follow", *part[-1], points=part, drive=leg.speed, photograph=leg.photograph,
+                                  hz=leg.frame_hz))
+            done = max(done, s)
+
+        for along, off, heading, near, t in sorted(on[i], key=lambda o: o[0]):
+            along_to(along)
+            out.append(spin(t))
+            if off > LINE_M:  # back onto the leg
+                out.append(Action("go", *near, heading))
+        along_to(cp.length(pts))
+        here = pts[-1]
     return out + [Action("home")]
 
 
@@ -190,22 +235,33 @@ def spins_in(actions: list[Action]) -> int:
 
 
 def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, robot: RobotAdapter,
-             patrol_photos: int | None, photo_bytes: float, mask_rate: float | None = None) -> P.CaptureEstimate:
-    """`mask_rate`: photos a second masking manages (people.py), for how busy it will be."""
+             patrol_photos: int | None, photo_bytes: float, mask_rate: float | None = None,
+             transit: bool = True) -> P.CaptureEstimate:
+    """`mask_rate`: photos a second masking manages (people.py), for how busy it will be. `transit`: frames are kept
+    on the robot's own way too (a route's run; a plan keeps them only along its legs and at its turns)."""
     cams = [c.id for c in robot.cameras if c.id in settings.cameras]
     seen = [robot.fps(c) for c in cams]
-    fps = min(settings.frame_hz, max([f for f in seen if f > 1.0] or [CAMERA_FPS]))
+    cam_fps = max([f for f in seen if f > 1.0] or [CAMERA_FPS])
+    fps = min(settings.frame_hz, cam_fps)
     turning = [a for a in actions if a.kind == "spin" or a.turn]
     spins = len(turning)
     turn_s = sum(a.angle() / (a.speed or settings.spin_speed) for a in turning)
     shot_s = sum(a.angle() / (a.speed or settings.spin_speed) for a in turning if a.photograph)
-    places = sum(1 for a in actions if a.kind == "spin")
+    legs = [a for a in actions if a.kind == "follow"]
+
+    def leg_s(a: Action) -> float:
+        return cp.length(a.points) / max(min(a.drive or settings.drive_speed, robot.max_linear), 0.05)
+
+    leg_fps = [min(a.hz or settings.frame_hz, cam_fps) for a in legs if a.photograph]
+    leg_frames = sum(leg_s(a) * f for a, f in zip([a for a in legs if a.photograph], leg_fps))
+    places = sum(1 for a in actions if a.kind in ("spin", "go"))
     stops = sum(1 for a in actions if a.kind == "stop")
-    drive_s = path_m / max(robot.nav_speed, 0.05) + LEG_EXTRA_S * places
+    nav_s = max(0.0, path_m - sum(cp.length(a.points) for a in legs)) / max(robot.nav_speed, 0.05)
+    drive_s = nav_s + sum(leg_s(a) for a in legs) + LEG_EXTRA_S * places
     seconds = drive_s + turn_s + spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops
     still_s = 0.0 if settings.skip_still else spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops + LEG_EXTRA_S * places
-    photos = int(len(cams) * fps * (path_m / max(robot.nav_speed, 0.05) + shot_s + still_s))
-    load = len(cams) * fps / mask_rate if mask_rate else None
+    photos = int(len(cams) * (fps * ((nav_s if transit else 0.0) + shot_s + still_s) + leg_frames))
+    load = len(cams) * max([fps, *leg_fps]) / mask_rate if mask_rate else None
     return P.CaptureEstimate(path_m=round(path_m, 1), spins=spins, seconds=round(seconds), photos=photos,
                              bytes=int(photos * photo_bytes), patrol_photos=patrol_photos, fps=round(fps, 1),
                              places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn],
@@ -421,13 +477,13 @@ class CaptureStore:
 
 # ---------- recording ----------
 def keep_frame(last: tuple[float, float, float, float] | None, taken: float, v: cv.View,
-               settings: P.CaptureSettings) -> bool:
+               settings: P.CaptureSettings, hz: float | None = None) -> bool:
     """Whether a camera's new frame is kept, after `last` (when the last one kept was taken, and where its camera
     stood and looked). frame_hz is a ceiling, with slack: frames come with some jitter (8.8 a second, 2026-11-10),
     and a gap just short of 1 / frame_hz must not drop every other one."""
     if last is None:
         return True
-    if taken - last[0] < RATE_SLACK / settings.frame_hz:
+    if taken - last[0] < RATE_SLACK / (hz or settings.frame_hz):
         return False
     return not (settings.skip_still and math.hypot(v.x - last[1], v.y - last[2]) < STILL_M
                 and abs(math.remainder(v.yaw - last[3], math.tau)) < STILL_RAD)
@@ -439,13 +495,12 @@ class Frames:
 
     def __init__(self, robot: RobotAdapter, cams: list[str], settings: P.CaptureSettings,
                  save: Callable[[str, bytes], None], masks: list[Callable[[bytes, str], tuple[bytes, list]]],
-                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None,
-                 where: Callable[[float, float], bool] | None = None):
-        """`masks`: one masking function per masking thread. `where(x, y)`: a frame is kept only where its camera
-        stood then (a plan's area); `paused`: none is."""
+                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None):
+        """`masks`: one masking function per masking thread. While `paused` no frame is kept; `hz`, when set,
+        stands for the settings' frame_hz (a plan's leg)."""
         self.robot, self.cams, self.settings, self.save, self.masks, self.mounts = robot, cams, settings, save, masks, mounts
-        self.where = where
         self.paused = False
+        self.hz: float | None = None
         self.frames: list[dict] = []
         self.path: list[tuple[float, float, float]] = []
         self.scans = cv.Scans(box) if box else None
@@ -523,9 +578,9 @@ class Frames:
                     continue
                 m = self.mounts[cam]
                 v = cv.camera_view(*at, m.x, m.y, m.yaw, m.fov)
-                if self.paused or (self.where is not None and not self.where(v.x, v.y)):
+                if self.paused:
                     continue
-                if not keep_frame(self.last.get(cam), taken, v, self.settings):
+                if not keep_frame(self.last.get(cam), taken, v, self.settings, self.hz):
                     continue
                 try:
                     self.queue.put_nowait((cam, taken, jpg, v))
@@ -630,6 +685,9 @@ class CaptureRunner:
         """How far a plan drives: straight between turns close together, as planned between the rest."""
         total, prev = 0.0, start
         for a in actions:
+            if a.kind == "follow":  # the leg itself
+                total, prev = total + math.dist(prev, a.points[0]) + cp.length(a.points), a.points[-1]
+                continue
             to = home if a.kind == "home" else (a.x, a.y)
             if to is None:
                 continue
@@ -647,7 +705,7 @@ class CaptureRunner:
             rate = self.people.rate(settings.people_tiles, MASKERS) if self.people is not None else None
         except Exception:  # noqa: BLE001  an estimate without it
             rate = None
-        return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes, rate)
+        return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes, rate, transit=plan is None)
 
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
@@ -672,8 +730,8 @@ class CaptureRunner:
                                        eta=now + eta_s if eta_s else None)
         self.store.save_run(run)
         _log(f"{name} ({run_id}) started: {run.spins_planned} turns, {path_m:.1f} m")
-        where = cp.in_area(plan.area) if plan else None
-        threading.Thread(target=self._drive, args=(run, actions, stops, where), daemon=True, name="capture").start()
+        threading.Thread(target=self._drive, args=(run, actions, stops, plan is not None), daemon=True,
+                         name="capture").start()
         return CommandResult(ok=True)
 
     def stop(self, why: str = "capture_stopped", home: bool = True) -> None:
@@ -752,6 +810,33 @@ class CaptureRunner:
         self.teleop.stop_spin()
         return "spin_timeout"
 
+    def _along(self, settings: P.CaptureSettings, a: Action) -> str:
+        """The cockpit drives along a leg (teleop.start_follow); how it ended."""
+        until = time.time() + IDLE_WAIT_S
+        while time.time() < until:  # the robot reports its command over until the next status
+            _, status = self.robot.get("status")
+            if not (status and status["command"]):
+                break
+            time.sleep(0.2)
+        speed = min(a.drive or settings.drive_speed, self.robot.max_linear)
+        if not self.teleop.start_follow(a.points, speed):
+            return "follow_refused"
+        limit = time.time() + cp.length(a.points) / max(speed, 0.05) * 3 + 30
+        while time.time() < limit:
+            active, result = self.teleop.follow_status()
+            if not active:
+                return result or "follow_done"
+            if self._has("stop", "halt"):
+                self.teleop.stop_follow()
+                return "follow_cancelled"
+            time.sleep(0.1)
+        self.teleop.stop_follow()
+        return "follow_timeout"
+
+    def _at(self, x: float, y: float) -> bool:
+        _, pose = self.robot.get("pose")
+        return pose is not None and math.hypot(pose[0] - x, pose[1] - y) <= THERE_M
+
     def _checks(self) -> bool:
         """Before each step: may the run go on."""
         if self._has("stop", "halt"):
@@ -765,8 +850,8 @@ class CaptureRunner:
             return False
         return True
 
-    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop],
-               where: Callable[[float, float], bool] | None = None) -> None:
+    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop], plan_run: bool = False) -> None:
+        """`plan_run`: frames are kept only along legs and at turns that photograph, none on the way between."""
         settings = run.settings
         cams = [c.id for c in self.robot.cameras if c.id in settings.cameras]
         mounts = self.mounts()
@@ -782,20 +867,37 @@ class CaptureRunner:
             detectors += [self.people.twin() for _ in range(MASKERS - 1)]
         masks = [lambda jpg, cam, d=d: self._mask(jpg, cam, settings.people_tiles, d) for d in detectors]
         frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
-                        masks, mounts, box, where)
+                        masks, mounts, box)
         try:
             if settings.lights_off and self.set_light is not None:
                 for which in self.lights:
                     restore[which] = self.set_light(which, 0)
             with self.lock:
                 self.frames = frames
+            frames.paused = plan_run
             frames.start()
             for a in actions:
                 if a.kind == "home" or not self._checks():
                     break
                 self._phase("driving", done)
-                result = self.go_stop(stops[a.stop]) if a.kind == "stop" else self.go_point(a.x, a.y, a.yaw)
-                outcome = self._follow() if result.ok else "failed"
+                if a.kind == "follow":
+                    frames.paused, frames.hz = not a.photograph, a.hz
+                    how = self._along(settings, a)
+                    frames.paused, frames.hz = plan_run, None
+                    self._released()
+                    if how in ("follow_cancelled", "follow_estop"):
+                        if not self._has("stop", "halt"):
+                            self._end_early("capture_taken_over" if how == "follow_cancelled" else "estop_active",
+                                            home=False)
+                        break
+                    if how == "follow_done":
+                        continue
+                    _log(f"left a leg before ({a.x:.2f}, {a.y:.2f}): {how}; on to its end the robot's own way")
+                if a.kind == "spin" and a.sweep is None and self._at(a.x, a.y):
+                    result, outcome = CommandResult(ok=True), "arrived"  # on its leg already: no driving there
+                else:
+                    result = self.go_stop(stops[a.stop]) if a.kind == "stop" else self.go_point(a.x, a.y, a.yaw)
+                    outcome = self._follow() if result.ok else "failed"
                 if outcome == "cancelled" and not self._has("stop", "halt"):
                     self._end_early("capture_taken_over", home=False)  # someone else moved the robot
                     break
@@ -810,7 +912,7 @@ class CaptureRunner:
                     self._phase("turning", done)
                     frames.paused = not a.photograph
                     how = self._turn(settings, a)
-                    frames.paused = False
+                    frames.paused = plan_run
                     self._released()
                     if how == "spin_done":
                         done += 1

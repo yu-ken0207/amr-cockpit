@@ -16,10 +16,41 @@ export interface PaintStop {
   sweep?: [number, number] | null;
 }
 
-/** A stretch of a patrol route: planned (blue), the way home (grey, dashed), or driven (blue, thin). */
+/** A stretch of a patrol route: planned (blue), the way home (grey, dashed), or driven (blue, thin); or a capture
+ * plan's leg: photographing (blue), not (grey), through a zone or a wall (red), each with arrows the way it is
+ * driven, and the robot's own way between two of them (grey, dotted); or a line being drawn (orange, dashed). */
 export interface PaintLeg {
   points: Vec2[];
-  kind: "route" | "home" | "driven";
+  kind: "route" | "home" | "driven" | "leg" | "legOff" | "legBad" | "draft" | "jump";
+  selected?: boolean;
+}
+
+const LEG_COLOR = { leg: "#0a84ff", legOff: "rgba(142,142,147,.95)", legBad: "#ff453a" } as const;
+const ARROW_EVERY_M = 1.2;
+
+/** Small arrows along a line, the way it goes. */
+function arrows(g: CanvasRenderingContext2D, v: MapView, pts: Vec2[], dpr: number) {
+  const every = Math.max(ARROW_EVERY_M, (40 * dpr) / v.ppm), s = 4 * dpr;
+  let next = every / 2;
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!;
+    const seg = Math.hypot(bx - ax, by - ay);
+    while (seg > 0 && next <= run + seg) {
+      const f = (next - run) / seg;
+      const [cx, cy] = v.toCanvas(ax + (bx - ax) * f, ay + (by - ay) * f);
+      const [dx, dy] = v.toCanvas(bx, by);
+      const [ex, ey] = v.toCanvas(ax, ay);
+      const ang = Math.atan2(dy - ey, dx - ex);
+      g.beginPath();
+      g.moveTo(cx - s * Math.cos(ang - 0.6), cy - s * Math.sin(ang - 0.6));
+      g.lineTo(cx + s * 0.6 * Math.cos(ang), cy + s * 0.6 * Math.sin(ang));
+      g.lineTo(cx - s * Math.cos(ang + 0.6), cy - s * Math.sin(ang + 0.6));
+      g.stroke();
+      next += every;
+    }
+    run += seg;
+  }
 }
 
 export const HEADING_PX = 26; // the heading arrow's tip, from the stop's centre (CSS pixels)
@@ -45,6 +76,9 @@ export interface MapLayers {
   zones: Zone[];
   draft?: Omit<Zone, "id"> | null;
   area?: Omit<Zone, "id"> | null; // a capture plan's area: green, dashed
+  box?: Omit<Zone, "id"> | null; // a rectangle being drawn to sweep back and forth: orange, dashed
+  vertices?: Vec2[]; // the selected leg's points, to drag: small squares...
+  vertex?: number | null; // ...this one selected
   selected?: Zone | null; // the zone being edited: drawn with its grips and its size
   trail: Vec2[];
   route: Route | null;
@@ -129,6 +163,19 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.setLineDash([]);
   }
   if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
+  if (L.box) {
+    const a = L.box;
+    polyline(g, v, [[a.x1, a.y1], [a.x2, a.y1], [a.x2, a.y2], [a.x1, a.y2]]);
+    g.closePath();
+    g.fillStyle = "rgba(255,159,10,.08)";
+    g.strokeStyle = "#ff9f0a";
+    g.lineWidth = 2 * dpr;
+    g.setLineDash([6 * dpr, 5 * dpr]);
+    g.fill();
+    g.stroke();
+    g.setLineDash([]);
+  }
+
   if (L.area) {
     const a = L.area;
     polyline(g, v, [[a.x1, a.y1], [a.x2, a.y1], [a.x2, a.y2], [a.x1, a.y2]]);
@@ -185,13 +232,36 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     if (leg.points.length < 2) continue;
     g.lineJoin = "round";
     g.lineCap = "round";
-    if (leg.kind === "home") {
-      g.setLineDash([8 * dpr, 7 * dpr]);
+    if (leg.kind === "jump") {
+      g.setLineDash([2 * dpr, 5 * dpr]);
       g.strokeStyle = "rgba(142,142,147,.95)";
+      g.lineWidth = 2.5 * dpr;
+      polyline(g, v, leg.points);
+      g.stroke();
+      g.setLineDash([]);
+      continue;
+    }
+    if (leg.kind === "home" || leg.kind === "draft") {
+      g.setLineDash([8 * dpr, 7 * dpr]);
+      g.strokeStyle = leg.kind === "draft" ? "#ff9f0a" : "rgba(142,142,147,.95)";
       g.lineWidth = 3.5 * dpr;
       polyline(g, v, leg.points);
       g.stroke();
       g.setLineDash([]);
+      continue;
+    }
+    if (leg.kind === "leg" || leg.kind === "legOff" || leg.kind === "legBad") {
+      g.strokeStyle = leg.selected ? "#ff9f0a" : "#fff";
+      g.lineWidth = (leg.selected ? 11 : 8) * dpr;
+      polyline(g, v, leg.points);
+      g.stroke();
+      g.strokeStyle = LEG_COLOR[leg.kind];
+      g.lineWidth = 4.5 * dpr;
+      polyline(g, v, leg.points);
+      g.stroke();
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1.6 * dpr;
+      arrows(g, v, leg.points, dpr);
       continue;
     }
     const wide = leg.kind === "route";
@@ -204,6 +274,15 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     polyline(g, v, leg.points);
     g.stroke();
   }
+
+  (L.vertices ?? []).forEach(([x, y], i) => {
+    const [cx, cy] = v.toCanvas(x, y), s = (i === L.vertex ? 6 : 4.5) * dpr;
+    g.fillStyle = i === L.vertex ? "#ff9f0a" : "#fff";
+    g.strokeStyle = "#0a84ff";
+    g.lineWidth = 1.8 * dpr;
+    g.fillRect(cx - s, cy - s, 2 * s, 2 * s);
+    g.strokeRect(cx - s, cy - s, 2 * s, 2 * s);
+  });
 
   for (const lk of L.looks ?? []) {
     const [x, y] = v.toCanvas(lk.x, lk.y), r = 6 * dpr;

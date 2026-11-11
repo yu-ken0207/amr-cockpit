@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
-  CaptureArea, CaptureClash, CaptureEstimate, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
+  CaptureArea, CaptureClash, CaptureEstimate, CaptureLeg, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
@@ -11,14 +11,21 @@ import type { MapView } from "../map/mapView";
 import type { PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
+import {
+  insertPoint, jumps, lengthOf, movePoint, nearest, newLeg, removePoint, reverse, shift, splitAt,
+} from "./planPath";
 import styles from "./patrol.module.css";
 
-type Tool = "move" | "add" | "area";
+type Tool = "move" | "add" | "area" | "line" | "zigzag";
+const TOOLS: Tool[] = ["move", "add", "line", "zigzag", "area"];
 const WAIT_MS = 400; // edits settle this long before the estimate is asked for
 const GRAB_PX = 14; // a turn this close to the pointer is grabbed
+const POINT_PX = 10; // a leg's point this close
+const LINE_PX = 8; // a leg this close
 const MIN_AREA_M = 0.5;
 const DEG = 180 / Math.PI;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const r3p = (p: Vec2): Vec2 => [r3(p[0]), r3(p[1])];
 const gb = (bytes: number) => (bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1);
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -43,9 +50,12 @@ const NUMBERS = {
   single_every_m: { min: 0.2, max: 5, step: 0.1 },
   spin_speed: { min: 0.1, max: 0.8, step: 0.05 },
   frame_hz: { min: 0.5, max: 15, step: 0.5 },
+  drive_speed: { min: 0.05, max: 1, step: 0.05 },
+  spacing: { min: 0.3, max: 5, step: 0.1 },
 } as const;
 const clamp = (k: keyof typeof NUMBERS, v: number) =>
   Math.min(NUMBERS[k].max, Math.max(NUMBERS[k].min, Number.isFinite(v) ? v : NUMBERS[k].min));
+const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p[0] === b[i]![0] && p[1] === b[i]![1]);
 
 interface Props {
   initial: CapturePlan;
@@ -57,8 +67,15 @@ interface Props {
   onCopy: (p: CapturePlan) => void;
 }
 
-/** A capture plan on the map (docs/capture-plans.md): draw its area, look at the tour laid out over it, move, add
- * and change its turns, set what it records and when it starts, save it as a new version and start it. */
+type Drag =
+  | { kind: "area"; from: Vec2 }
+  | { kind: "box"; from: Vec2 }
+  | { kind: "turn"; i: number }
+  | { kind: "point"; leg: number; k: number };
+
+/** A capture plan on the map (docs/capture-plans.md): draw its area and look at the tour laid out over it; draw,
+ * sweep, move, cut and change its legs and its turns; set what it records and when it starts; save it as a new
+ * version and start it. */
 export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: Props) {
   const { t, note } = useI18n();
   const toast = useToast();
@@ -69,9 +86,14 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const ms = useMapState();
   const [draft, setDraft] = useState<CapturePlan>(initial);
   const [savedJson, setSavedJson] = useState(initial.version ? JSON.stringify(initial) : "");
-  const [tool, setTool] = useState<Tool>(initial.path.length ? "move" : "area");
-  const [sel, setSel] = useState<number | null>(null);
+  const [tool, setTool] = useState<Tool>(initial.path.length || initial.turns.length ? "move" : "area");
+  const [sel, setSel] = useState<number | null>(null); // a turn...
+  const [selLeg, setSelLeg] = useState<number | null>(null); // ...or a leg, and maybe one of its points
+  const [selPt, setSelPt] = useState<number | null>(null);
   const [areaDraft, setAreaDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [boxDraft, setBoxDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [lineDraft, setLineDraft] = useState<Vec2[]>([]);
+  const [spacing, setSpacing] = useState(1.0);
   const [est, setEst] = useState<CaptureEstimate | null>(null);
   const [clashes, setClashes] = useState<CaptureClash[]>([]);
   const [lanes, setLanes] = useState<[number, number] | null>(null);
@@ -79,31 +101,36 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const [once, setOnce] = useState("");
   const [time, setTime] = useState("22:00");
   const [skip, setSkip] = useState("");
-  const drag = useRef<{ kind: "area"; from: Vec2 } | { kind: "turn"; i: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const asked = useRef(0); // the newest prepare asked for: an older answer is dropped
   const live = state?.capture ?? null;
   const dirty = JSON.stringify(draft) !== savedJson;
   const sch = draft.schedule;
+  const anything = draft.turns.length > 0 || draft.path.length > 0;
 
   // what it comes to, and start times that would run into a patrol, once edits settle
   const settle = JSON.stringify([draft.path, draft.turns, draft.settings, draft.schedule]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (draft.turns.length) void api.captureEstimatePlan(draft).then(setEst);
+      if (anything) void api.captureEstimatePlan(draft).then(setEst);
       else setEst(null);
-      if (draft.schedule.enabled && draft.turns.length) void api.captureClashes(draft).then((c) => setClashes(c ?? []));
+      if (draft.schedule.enabled && anything) void api.captureClashes(draft).then((c) => setClashes(c ?? []));
       else setClashes([]);
     }, WAIT_MS);
     return () => window.clearTimeout(timer);
   }, [settle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** The plan as edited, its turns put in tour order and checked for room by the server; `keep` stays selected. */
+  /** The plan as edited, its turns put in tour order and checked for room and its legs checked against zones and
+   * walls by the server; `keep` stays selected. A leg changed since keeps its own (unchecked) state. */
   const prepare = (next: CapturePlan, keep?: Vec2) => {
     setDraft(next);
     const n = ++asked.current;
     void api.capturePrepare(next).then((p) => {
       if (!p || n !== asked.current) return;
-      setDraft((d) => ({ ...d, turns: p.turns }));
+      setDraft((d) => ({
+        ...d, turns: p.turns,
+        path: d.path.map((leg, i) => (p.path[i] && samePoints(p.path[i]!.points, leg.points) ? { ...leg, issue: p.path[i]!.issue } : leg)),
+      }));
       if (keep) {
         const i = p.turns.findIndex((tu) => Math.abs(tu.x - keep[0]) < 1e-6 && Math.abs(tu.y - keep[1]) < 1e-6);
         setSel(i >= 0 ? i : null);
@@ -114,6 +141,15 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   useEffect(() => {
     if (extraTurns?.length) prepare({ ...initial, turns: [...initial.turns, ...extraTurns.map(newTurn)] });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const select = (what: { turn?: number; leg?: number; pt?: number } = {}) => {
+    setSel(what.turn ?? null);
+    setSelLeg(what.leg ?? null);
+    setSelPt(what.pt ?? null);
+  };
+
+  /** Hand edits (legs drawn or changed, turns moved or added) a new layout would replace: ask first. */
+  const handEdited = draft.turns.some((tu) => !tu.auto) || draft.path.length > 0;
 
   const layOut = (area: CaptureArea) => {
     setBusy(true);
@@ -127,12 +163,25 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       }
       setDraft((d) => ({ ...d, area, path: l.path, turns: l.turns, left_out: l.left_out }));
       setLanes([l.two_lane_m, l.one_lane_m]);
-      setSel(null);
+      select();
       setTool("move");
     });
   };
 
-  const hit = (view: MapView, px: Vec2): number | null => {
+  const setLegs = (path: CaptureLeg[], keepSel?: { leg: number; pt?: number }) => {
+    prepare({ ...draft, path });
+    if (keepSel) select(keepSel);
+  };
+
+  const finishLine = () => {
+    if (lineDraft.length >= 2) {
+      setLegs([...draft.path, newLeg(lineDraft.map(r3p))], { leg: draft.path.length });
+      setTool("move");
+    }
+    setLineDraft([]);
+  };
+
+  const hitTurn = (view: MapView, px: Vec2): number | null => {
     let best: number | null = null, near = GRAB_PX * (devicePixelRatio || 1);
     draft.turns.forEach((tu, i) => {
       const [x, y] = view.toCanvas(tu.x, tu.y);
@@ -140,6 +189,25 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       if (d < near) { near = d; best = i; }
     });
     return best;
+  };
+  /** A leg's point under the pointer: of leg `only`, or of any. */
+  const hitPoint = (view: MapView, px: Vec2, only?: number): { leg: number; k: number } | null => {
+    for (const li of only != null ? [only] : [...draft.path.keys()]) {
+      const k = draft.path[li]?.points.findIndex(([x, y]) => {
+        const [a, b] = view.toCanvas(x, y);
+        return Math.hypot(a - px[0], b - px[1]) < POINT_PX * (devicePixelRatio || 1);
+      }) ?? -1;
+      if (k >= 0) return { leg: li, k };
+    }
+    return null;
+  };
+  /** A leg under the pointer (leg `only`, or any), and where on it. */
+  const hitLeg = (view: MapView, p: Vec2, only?: number): { leg: number; seg: number; at: Vec2 } | null => {
+    for (const li of only != null ? [only] : [...draft.path.keys()]) {
+      const n = nearest(draft.path[li]!.points, p);
+      if (n.d * view.ppm < LINE_PX * (devicePixelRatio || 1)) return { leg: li, seg: n.seg, at: r3p(n.at) };
+    }
+    return null;
   };
 
   const stops: PaintStop[] = draft.turns.map((tu, i) => ({
@@ -149,30 +217,57 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
     sweep: tu.fits === "sector" && tu.sweep ? tu.sweep : null,
   }));
   const legs: PaintLeg[] = [
-    ...draft.path.map((points) => ({ points, kind: "route" as const })),
     ...draft.left_out.map((points) => ({ points, kind: "home" as const })),
+    ...jumps(draft.path).map((points) => ({ points, kind: "jump" as const })),
+    ...draft.path.map((leg, i) => ({
+      points: leg.points, selected: i === selLeg,
+      kind: leg.issue ? "legBad" as const : leg.photograph ? "leg" as const : "legOff" as const,
+    })),
+    ...(lineDraft.length > 1 ? [{ points: lineDraft, kind: "draft" as const }] : []),
   ];
   const area = areaDraft ?? (draft.area.x1 !== draft.area.x2 ? draft.area : null);
   const mc = useMapCanvas({
     map,
     layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, area, shelves: [], pin: null,
+      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, area, box: boxDraft, shelves: [], pin: null,
+      vertices: selLeg != null ? draft.path[selLeg]?.points ?? [] : lineDraft, vertex: selPt,
       locations: locations.filter((l) => l.id === "home"), cover: null, looks: [], pose: state?.pose ?? null,
       labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
     onGrab: (p, view, px) => {
-      if (tool === "area") {
-        drag.current = { kind: "area", from: p };
-        setAreaDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+      if (tool === "area" || tool === "zigzag") {
+        drag.current = tool === "area" ? { kind: "area", from: p } : { kind: "box", from: p };
+        (tool === "area" ? setAreaDraft : setBoxDraft)({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
         return true;
       }
-      if (tool === "move") {
-        const i = hit(view, px);
-        if (i != null) {
-          setSel(i);
-          drag.current = { kind: "turn", i };
-          return true;
+      if (tool !== "move") return false;
+      // a selected leg is being shaped: its points and its line come before the turns on it
+      const grabPoint = (pt: { leg: number; k: number }) => {
+        select({ leg: pt.leg, pt: pt.k });
+        drag.current = { kind: "point", leg: pt.leg, k: pt.k };
+        return true;
+      };
+      if (selLeg != null) {
+        const pt = hitPoint(view, px, selLeg);
+        if (pt) return grabPoint(pt);
+        const on = hitLeg(view, p, selLeg);
+        if (on) { // a new point there, dragged
+          setDraft((d) => ({ ...d, path: d.path.map((leg, i) => (i === on.leg ? insertPoint(leg, on.seg, on.at) : leg)) }));
+          return grabPoint({ leg: on.leg, k: on.seg + 1 });
         }
+      }
+      const ti = hitTurn(view, px);
+      if (ti != null) {
+        select({ turn: ti });
+        drag.current = { kind: "turn", i: ti };
+        return true;
+      }
+      const pt = hitPoint(view, px);
+      if (pt) return grabPoint(pt);
+      const on = hitLeg(view, p);
+      if (on) {
+        select({ leg: on.leg });
+        return true;
       }
       return false;
     },
@@ -180,37 +275,63 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
       const d = drag.current;
       if (!d) return;
       if (d.kind === "area") setAreaDraft({ x1: d.from[0], y1: d.from[1], x2: p[0], y2: p[1] });
-      else setDraft((pl) => ({
+      else if (d.kind === "box") setBoxDraft({ x1: d.from[0], y1: d.from[1], x2: p[0], y2: p[1] });
+      else if (d.kind === "turn") setDraft((pl) => ({
         ...pl, turns: pl.turns.map((tu, i) => (i === d.i ? { ...tu, x: r3(p[0]), y: r3(p[1]), auto: false } : tu)),
       }));
+      else setDraft((pl) => ({ ...pl, path: pl.path.map((leg, i) => (i === d.leg ? movePoint(leg, d.k, r3p(p)) : leg)) }));
     },
     onGrabEnd: (p) => {
       const d = drag.current;
       drag.current = null;
       if (!d) return;
-      if (d.kind === "area") {
-        setAreaDraft(null);
+      if (d.kind === "area" || d.kind === "box") {
+        (d.kind === "area" ? setAreaDraft : setBoxDraft)(null);
         const [x1, x2] = [Math.min(d.from[0], p[0]), Math.max(d.from[0], p[0])];
         const [y1, y2] = [Math.min(d.from[1], p[1]), Math.max(d.from[1], p[1])];
         if (x2 - x1 < MIN_AREA_M || y2 - y1 < MIN_AREA_M) return;
-        layOut({ ...draft.area, x1: r3(x1), y1: r3(y1), x2: r3(x2), y2: r3(y2) });
+        if (d.kind === "area") {
+          if (handEdited && !confirm(t("cplan.relayoutLoses"))) return;
+          layOut({ ...draft.area, x1: r3(x1), y1: r3(y1), x2: r3(x2), y2: r3(y2) });
+          return;
+        }
+        setBusy(true);
+        void api.captureZigzag({ x1: r3(x1), y1: r3(y1), x2: r3(x2), y2: r3(y2), spacing_m: spacing }).then((leg) => {
+          setBusy(false);
+          if (!leg) {
+            toast(t("cplan.zigFailed"), true);
+            return;
+          }
+          setLegs([...draft.path, leg], { leg: draft.path.length });
+          setTool("move");
+        });
         return;
       }
-      const moved = draft.turns.map((tu, i) => (i === d.i ? { ...tu, x: r3(p[0]), y: r3(p[1]), auto: false } : tu));
-      prepare({ ...draft, turns: moved }, [r3(p[0]), r3(p[1])]);
+      if (d.kind === "turn") {
+        const moved = draft.turns.map((tu, i) => (i === d.i ? { ...tu, x: r3(p[0]), y: r3(p[1]), auto: false } : tu));
+        prepare({ ...draft, turns: moved }, [r3(p[0]), r3(p[1])]);
+        return;
+      }
+      setLegs(draft.path.map((leg, i) => (i === d.leg ? movePoint(leg, d.k, r3p(p)) : leg)), { leg: d.leg, pt: d.k });
     },
     onClick: (p) => {
       if (tool === "add") {
         const tu = newTurn(p);
         prepare({ ...draft, turns: [...draft.turns, tu] }, [tu.x, tu.y]);
-      } else if (tool === "move") setSel(null);
+      } else if (tool === "line") setLineDraft((l) => [...l, r3p(p)]);
+      else if (tool === "move") select();
     },
   });
 
   const cur = sel != null ? draft.turns[sel] ?? null : null;
+  const leg = selLeg != null ? draft.path[selLeg] ?? null : null;
   const setTurn = (patch: Partial<CaptureTurn>) => {
     if (sel == null || !cur) return;
     prepare({ ...draft, turns: draft.turns.map((x, i) => (i === sel ? { ...x, ...patch, auto: false } : x)) }, [cur.x, cur.y]);
+  };
+  const setLeg = (patch: Partial<CaptureLeg>) => {
+    if (selLeg == null) return;
+    setDraft((d) => ({ ...d, path: d.path.map((l, i) => (i === selLeg ? { ...l, ...patch } : l)) }));
   };
   const setArea = <K extends keyof CaptureArea>(k: K, v: CaptureArea[K]) => setDraft((d) => ({ ...d, area: { ...d.area, [k]: v } }));
   const setSetting = <K extends keyof CaptureSettings>(k: K, v: CaptureSettings[K]) =>
@@ -262,17 +383,25 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         onClick={() => onChange(!on)} />
     </div>
   );
+  const small = (label: UiKey, input: React.ReactNode, title?: UiKey) => (
+    <label className={styles.sub} style={{ display: "flex", alignItems: "center", gap: 4 }} title={title ? t(title) : undefined}>
+      {t(label)}{input}
+    </label>
+  );
   const counts = { full: 0, sector: 0, none: 0 };
   for (const tu of draft.turns) counts[tu.fits] += 1;
+  const legsM = draft.path.reduce((s, l) => s + lengthOf(l.points), 0);
   const sweepDeg = (s: [number, number]) => Math.round((((s[1] - s[0]) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * DEG);
+  const hint: UiKey = tool === "area" ? "cplan.drawArea" : tool === "add" ? "cplan.addHint" : tool === "line" ? "cplan.lineHint"
+    : tool === "zigzag" ? "cplan.zigHint" : selLeg != null ? "cplan.legHint" : "cplan.legend";
 
   return (
     <>
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} {...mc.handlers} style={{ cursor: tool === "move" ? "default" : "crosshair" }} />
-          <div className={`${styles.float} ${styles.legend}`} style={{ left: 10, bottom: 10 }}>
-            <span>{t(tool === "area" ? "cplan.drawArea" : tool === "add" ? "cplan.addHint" : "cplan.legend")}</span>
+          <div className={`${styles.float} ${styles.legend}`} style={{ left: 10, bottom: 10, right: 56 }}>
+            <span>{t(hint)}</span>
           </div>
           <div className={styles.zoom}>
             <button className={mapStyles.tool} aria-label={t("map.zoomIn")} onClick={() => mc.zoomBy(1.5)}>+</button>
@@ -282,20 +411,67 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         </div>
         <div className={styles.toggles}>
           <h4>{t("cplan.sec.turns")}</h4>
-          <div className={styles.row} style={{ gridColumn: "1 / -1" }}>
+          <div className={styles.row} style={{ gridColumn: "1 / -1", flexWrap: "wrap" }}>
             <div className={styles.seg}>
-              {(["move", "add", "area"] as const).map((k) => (
-                <button key={k} className={tool === k ? styles.on : ""} onClick={() => setTool(k)}>{t(`cplan.tool.${k}`)}</button>
+              {TOOLS.map((k) => (
+                <button key={k} className={tool === k ? styles.on : ""} onClick={() => { setTool(k); setLineDraft([]); }}>
+                  {t(`cplan.tool.${k}`)}
+                </button>
               ))}
             </div>
             <div className={styles.main}>
-              <div className={styles.sub}>{t("cplan.turnsSummary", { a: counts.full, b: counts.sector, c: counts.none })}</div>
+              <div className={styles.sub}>
+                {t("cplan.legsSummary", { n: draft.path.length, m: Math.round(legsM) })}
+                {" · "}{t("cplan.turnsSummary", { a: counts.full, b: counts.sector, c: counts.none })}
+              </div>
               {lanes && <div className={styles.sub}>{t("cplan.lanes", { a: Math.round(lanes[0]), b: Math.round(lanes[1]) })}</div>}
             </div>
           </div>
           <div className={styles.row} style={{ gridColumn: "1 / -1", height: 92, flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 8 }}>
-            {!cur ? (
-              <div className={styles.sub}>{t(draft.turns.length ? "cplan.pickTurn" : "cplan.drawFirst")}</div>
+            {tool === "line" ? (
+              <div className="row" style={{ gap: 8 }}>
+                <div className={`${styles.main} ${styles.sub}`}>{t("cplan.lineHint")} · {t("cplan.linePoints", { n: lineDraft.length })}</div>
+                <button className={styles.mini} disabled={!lineDraft.length} onClick={() => setLineDraft((l) => l.slice(0, -1))}>{t("cplan.lineUndo")}</button>
+                <button className={`${styles.mini} ${styles.on}`} disabled={lineDraft.length < 2} onClick={finishLine}>{t("cplan.lineDone")}</button>
+              </div>
+            ) : tool === "zigzag" ? (
+              <div className="row" style={{ gap: 8 }}>
+                <div className={`${styles.main} ${styles.sub}`}>{busy ? "…" : t("cplan.zigHint")}</div>
+                {small("cplan.zigSpacing", <input className="field" type="number" style={{ width: 64 }} min={NUMBERS.spacing.min}
+                  max={NUMBERS.spacing.max} step={NUMBERS.spacing.step} value={spacing} onChange={(e) => setSpacing(clamp("spacing", Number(e.target.value)))} />)}
+              </div>
+            ) : leg && selLeg != null ? (<>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <div className={styles.main} style={{ minWidth: 160 }}>
+                  <div className={styles.name}>
+                    {t("cplan.leg.title", { n: selLeg + 1, m: draft.path.length })}
+                    <span className={styles.sub} style={{ marginLeft: 8 }}>{t("capture.est.path", { m: lengthOf(leg.points).toFixed(1) })}</span>
+                  </div>
+                  {leg.issue && <div className={`${styles.sub} ${styles.bad}`}>{t(leg.issue === "zone" ? "cplan.leg.zone" : "cplan.leg.wall")}</div>}
+                </div>
+                <button className={styles.mini} disabled={selLeg === 0} onClick={() => setLegs(shift(draft.path, selLeg, -1), { leg: selLeg - 1 })}>{t("cplan.leg.earlier")}</button>
+                <button className={styles.mini} disabled={selLeg === draft.path.length - 1} onClick={() => setLegs(shift(draft.path, selLeg, 1), { leg: selLeg + 1 })}>{t("cplan.leg.later")}</button>
+                <button className={styles.mini} onClick={() => setLegs(draft.path.map((l, i) => (i === selLeg ? reverse(l) : l)), { leg: selLeg })}>{t("cplan.leg.reverse")}</button>
+                {selPt != null && selPt > 0 && selPt < leg.points.length - 1 && (
+                  <button className={styles.mini} onClick={() => setLegs(splitAt(draft.path, selLeg, selPt), { leg: selLeg + 1 })}>{t("cplan.leg.split")}</button>
+                )}
+                {selPt != null && leg.points.length > 2 && (
+                  <button className={styles.mini} onClick={() => setLegs(draft.path.map((l, i) => (i === selLeg ? removePoint(l, selPt)! : l)), { leg: selLeg })}>{t("cplan.leg.delPoint")}</button>
+                )}
+                <button className={styles.mini} onClick={() => { setLegs(draft.path.filter((_, i) => i !== selLeg)); select(); }}>{t("cplan.leg.delete")}</button>
+              </div>
+              <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                <button className={`${styles.mini} ${leg.photograph ? styles.on : ""}`} aria-pressed={leg.photograph}
+                  onClick={() => setLeg({ photograph: !leg.photograph })}>{t("cplan.turn.photograph")}</button>
+                {small("cplan.turn.speedShort", <input className="field" type="number" style={{ width: 64 }} min={0.05} max={1} step={0.05}
+                  placeholder={String(draft.settings.drive_speed)} aria-label={t("cplan.leg.speed")}
+                  value={leg.speed ?? ""} onChange={(e) => setLeg({ speed: e.target.value ? clamp("drive_speed", Number(e.target.value)) : null })} />, "cplan.leg.speed")}
+                {small("cplan.leg.hzShort", <input className="field" type="number" style={{ width: 64 }} min={0.5} max={15} step={0.5}
+                  placeholder={String(draft.settings.frame_hz)} aria-label={t("cplan.leg.hz")}
+                  value={leg.frame_hz ?? ""} onChange={(e) => setLeg({ frame_hz: e.target.value ? clamp("frame_hz", Number(e.target.value)) : null })} />, "cplan.leg.hz")}
+              </div>
+            </>) : !cur ? (
+              <div className={styles.sub}>{t(anything ? "cplan.pickTurn" : "cplan.drawFirst")}</div>
             ) : (<>
               <div className="row" style={{ gap: 8 }}>
                 <div className={styles.main}>
@@ -310,7 +486,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 <button className={`${styles.mini} ${cur.photograph ? styles.on : ""}`} aria-pressed={cur.photograph}
                   onClick={() => setTurn({ photograph: !cur.photograph })}>{t("cplan.turn.photograph")}</button>
                 <button className={styles.mini} onClick={() => {
-                  setSel(null);
+                  select();
                   prepare({ ...draft, turns: draft.turns.filter((_, i) => i !== sel) });
                 }}>{t("cplan.turn.delete")}</button>
               </div>
@@ -334,17 +510,11 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                       }} />
                   </label>
                 ))}
-                <label className={styles.sub} style={{ display: "flex", alignItems: "center", gap: 4 }} title={t("cplan.turn.speed")}>
-                  {t("cplan.turn.speedShort")}
-                  <input className="field" type="number" style={{ width: 64 }} min={0.1} max={0.8} step={0.05}
-                    placeholder={String(draft.settings.spin_speed)} aria-label={t("cplan.turn.speed")}
-                    value={cur.speed ?? ""} onChange={(e) => setTurn({ speed: e.target.value ? Math.min(0.8, Math.max(0.1, Number(e.target.value))) : null })} />
-                </label>
-                <label className={styles.sub} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  {t("cplan.turn.rounds")}
-                  <input className="field" type="number" style={{ width: 52 }} min={1} max={5} step={1} value={cur.rounds}
-                    onChange={(e) => setTurn({ rounds: Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
-                </label>
+                {small("cplan.turn.speedShort", <input className="field" type="number" style={{ width: 64 }} min={0.1} max={0.8} step={0.05}
+                  placeholder={String(draft.settings.spin_speed)} aria-label={t("cplan.turn.speed")}
+                  value={cur.speed ?? ""} onChange={(e) => setTurn({ speed: e.target.value ? Math.min(0.8, Math.max(0.1, Number(e.target.value))) : null })} />, "cplan.turn.speed")}
+                {small("cplan.turn.rounds", <input className="field" type="number" style={{ width: 52 }} min={1} max={5} step={1} value={cur.rounds}
+                  onChange={(e) => setTurn({ rounds: Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />)}
               </div>
             </>)}
           </div>
@@ -372,7 +542,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
           {num(draft.area.single_every_m, "single_every_m", "cplan.singleEvery", (v) => setArea("single_every_m", v))}
           <div className={styles.row}>
             <button className={styles.mini} disabled={busy || draft.area.x1 === draft.area.x2} onClick={() => {
-              if (draft.turns.some((tu) => !tu.auto) && !confirm(t("cplan.relayoutLoses"))) return;
+              if (handEdited && !confirm(t("cplan.relayoutLoses"))) return;
               layOut(draft.area);
             }}>{busy ? "…" : t("cplan.relayout")}</button>
           </div>
@@ -382,6 +552,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         <div className={styles.card}>
           {num(draft.settings.spin_speed, "spin_speed", "capture.spinSpeed", (v) => setSetting("spin_speed", v),
             t("capture.perTurn", { s: Math.round((2 * Math.PI) / draft.settings.spin_speed) }))}
+          {num(draft.settings.drive_speed, "drive_speed", "cplan.driveSpeed", (v) => setSetting("drive_speed", v))}
           {num(draft.settings.frame_hz, "frame_hz", "capture.frameHz", (v) => setSetting("frame_hz", v))}
           <div className={styles.row}>
             <div className={styles.main}><div className={styles.name}>{t("capture.cameras")}</div></div>
@@ -483,7 +654,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                     </div>
                   )}
                 </>
-              ) : <div className={styles.sub}>{draft.turns.length ? "…" : t("cplan.drawFirst")}</div>}
+              ) : <div className={styles.sub}>{anything ? "…" : t("cplan.drawFirst")}</div>}
             </div>
           </div>
         </div>
@@ -505,12 +676,12 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         ) : (
           <div className="row" style={{ marginTop: 12, gap: 8, flexWrap: "wrap" }}>
             <button className="btn" onClick={remove}>{t("cplan.delete")}</button>
-            <button className="btn" disabled={!draft.turns.length} onClick={() => onCopy({
+            <button className="btn" disabled={!anything} onClick={() => onCopy({
               ...draft, id: `plan-${Date.now().toString(36)}`, version: 0, saved: 0,
               name: t("cplan.copyName", { name: draft.name }), schedule: { ...draft.schedule, enabled: false },
             })}>{t("cplan.copy")}</button>
             <span style={{ flex: 1 }} />
-            <button className="btn" disabled={busy || !dirty || !draft.turns.length || !draft.name.trim()} onClick={save}>
+            <button className="btn" disabled={busy || !dirty || !anything || !draft.name.trim()} onClick={save}>
               {t("cplan.save")}
             </button>
             <button className="btn primary" disabled={dirty || !draft.version || !!state?.patrol} title={dirty ? t("cplan.startNeedsSave") : ""}

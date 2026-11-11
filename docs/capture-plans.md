@@ -1,6 +1,6 @@
 # Capture plans
 
-Step 1 is built (2026-11-11); steps 2 and 3 are designed, not built. It extends [capture.md](capture.md), which describes capture runs that drive a patrol route and turn on the spot along it; those still work as before.
+Steps 1 and 2 are built (2026-11-11); step 3 is designed, not built. It extends [capture.md](capture.md), which describes capture runs that drive a patrol route and turn on the spot along it; those still work as before.
 
 A reconstruction ties photos together only where the same surface is seen from different places. A turn on the spot gives none of that: its photos all stand within centimetres of each other. Two turns half a metre apart that look at the same wall do. The first office captures (2026-11-10) showed it: once photos taken from nearby that looked at the same place were matched, the reconstruction went from smeared to sharp at middle distance, from the same photos. They also showed that quality follows where the robot was: the area by the dock, where no turn is allowed, came out worst. So a capture should be planned by where it turns and which ways it drives, and that is what a plan is.
 
@@ -9,6 +9,7 @@ A reconstruction ties photos together only where the same surface is seen from d
 - A plan is stored on its own, per map, not under a patrol route: `data/capture/plans/<id>/<version>.json`. It has a name and versions (every save is a new one, the old ones stay); it can be copied (the copy's start times are off), renamed, deleted and run. Every capture run records which plan and which version it ran, and whether it was started by hand or by a start time.
 - Plans are plain JSON files, like routes, and can be copied off the server as they are.
 - Without a plan, a capture run drives a patrol route as it does now.
+- A plan's path is a list of legs, driven in order. The cockpit drives each leg itself, along its line; between legs, and to and from the dock, the robot finds its own way. Photos are kept along legs that photograph and at turns that photograph, none on the robot's own way.
 
 ## The default path: an area
 
@@ -17,8 +18,8 @@ A plan starts from a rectangle drawn on the map. The path is laid out inside it 
 - The free space inside the rectangle, less keep-out zones and their margins, gives the centrelines of the corridors and of the branches off them.
 - A corridor wider than 1 m (adjustable) gets two lanes, each a quarter of the width from its wall: the robot drives out along one and back along the other, so each wall is seen from two places. Lanes keep the safety distance from the walls; where that would bring them closer than 20 cm to each other, the corridor gets one lane. In a wide room the two lanes are far apart and look like a loop. On the inside of a sharp bend a lane is cut short where it would fold over itself.
 - Dead ends, such as the aisles between desks, are left out by default (people sit there and chairs move). A plan can include them: the robot drives to the end and turns there.
-- The path is one tour from the dock through the whole area and back, each line driven once each way (Tarry's walk, keeping right). Parts of the area not joined inside the rectangle are toured one after another, nearest first. Legs outside the rectangle, to get there and back, are left to the robot's own navigation; photos taken more than 30 cm outside the rectangle are not kept.
-- Changing the area or its options lays the tour out again, which replaces turns moved or added by hand (the page asks first).
+- The path is one tour from the dock through the whole area and back, each line driven once each way (Tarry's walk, keeping right): one leg per part of the area, parts the rectangle leaves unjoined toured one after another, nearest first. Where two lanes meet at a junction and one overshoots the next, the short back-and-forth between them is taken out, since the robot drives the path as it is. The rectangle cuts a corridor's middle line; its lanes, a quarter of its width to either side, may reach a little beyond it.
+- Changing the area or its options lays the tour out again, which replaces legs drawn or changed and turns moved or added by hand (the page asks first).
 
 ## Turns
 
@@ -48,11 +49,15 @@ Photos, their size, the time, the turns and the metres driven, worked out again 
 
 ## Editing the path (step 2)
 
-- The default path's points can be dragged, added and deleted.
-- A path can be drawn as a polyline.
-- An area can be drawn to be filled with a zigzag, its spacing adjustable.
-- Per leg: speed, whether it photographs, frames per second.
-- The way back can take another way than the way out.
+- A leg is picked by clicking its line. Its points show as squares: dragged to move them, dragging its line adds one there. While a leg is picked, its points and line come before the turns on it; to drag one of those turns, click an empty spot first.
+- Per leg: whether it photographs, its speed and frames per second (empty: the plan's), earlier or later in the tour, the other way round, cut in two at a picked point, a point deleted (two at least stay), deleted.
+- A leg can be drawn as a polyline: click point after point, then Done.
+- A rectangle can be swept back and forth: lines its spacing apart (1 m unless set) along its longer side, each in the middle of its band, each the longest stretch of it the robot fits on (the room the planner keeps from walls and zones), joined end to end from the corner nearest the dock; where the straight way to the next line is blocked, the planner's way round.
+- The way back is any leg drawn last, with photographing off if wanted; after the last leg the robot goes home its own way.
+- A leg that would bring the body against a keep-out zone or a wall (or off the map) is shown red with the reason. It is still driven: the safety checks stop the robot there and it goes on to the leg's end its own way.
+- The plan's speed along legs is a capture setting (0.2 m/s unless set; at most the robot's own top speed, 0.3 m/s on a Kachaka).
+
+How a leg is driven: the cockpit steers the robot along the line itself, aiming 35 cm ahead of where it is nearest the line, turning on the spot first where the line turns back more sharply than 45°, slowing over the last 40 cm, and never going back along the line (so where a line crosses itself it keeps its place). It goes through the same checks as driving by keys: the lidar, the blind spots behind, the dock, keep-out zones. It stops at each turn on the leg (a turn more than 20 cm off it, moved there by hand, is driven to and back from). It gives up, and the robot finds its own way to the leg's end, when it is 70 cm off the line, held up for 5 s, or without a pose; a drive key or an emergency stop ends the run as for a turn. The estimate takes each leg at its own speed and frame rate.
 
 ## Planning for the reconstruction (step 3)
 
@@ -66,7 +71,7 @@ A plan holds map coordinates, a path, turns, settings and start times, nothing p
 ## Build order
 
 1. Plans, the area and its default path, automatic and edited turns, safe sectors, re-shoot points in the plan, the estimate, start times, people in tiles. Built.
-2. Editing the path.
+2. Editing the path. Built.
 3. Planning for the reconstruction.
 
 ## Not now
@@ -77,5 +82,6 @@ A plan holds map coordinates, a path, turns, settings and start times, nothing p
 ## Open points
 
 - The safety distances for robots other than the one they were measured on.
-- In an open room the default tour follows the room's middle line and can wander; editing the path (step 2) is the way round it for now.
-- Nothing yet on a real robot: step 1 has run on the simulated robot only.
+- In an open room the default tour follows the room's middle line and can wander; a zigzag or a drawn leg is the way round it.
+- On the real robot: a plan's turns ran on 2026-11-11 (17 turns along the corridor by the dock, nothing left out, the robot back on its dock). Driving along legs (step 2) has run on the simulated robot only so far.
+- How closely a Kachaka follows a leg, and how its pose lags while it does, is still to be seen on the real robot.

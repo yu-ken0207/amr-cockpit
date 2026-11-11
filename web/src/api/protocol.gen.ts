@@ -56,6 +56,7 @@ export interface Protocol {
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
+  capture_zigzag: CaptureZigzag;
   map_moving: MapMoving;
   map_alignment: MapAlignment;
   map_move_request: MapMoveRequest;
@@ -287,6 +288,15 @@ export interface Note {
     | "spin_busy"
     | "spin_robot_error"
     | "spin_stale"
+    | "follow_running"
+    | "follow_done"
+    | "follow_blocked"
+    | "follow_cancelled"
+    | "follow_estop"
+    | "follow_busy"
+    | "follow_robot_error"
+    | "follow_stale"
+    | "follow_off"
     | "capture_running"
     | "capture_stopped"
     | "capture_taken_over"
@@ -812,6 +822,7 @@ export interface CaptureSettings {
   clear_within_m: number;
   sharp_min: number;
   people_tiles: boolean;
+  drive_speed: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1219,7 +1230,7 @@ export interface CapturePlan {
   version: number;
   saved: number;
   area: CaptureArea;
-  path: [number, number][][];
+  path: CaptureLeg[];
   turns: CaptureTurn[];
   left_out: [number, number][][];
   settings: CaptureSettings1;
@@ -1240,6 +1251,20 @@ export interface CaptureArea {
   two_lane_m: number;
   lane_every_m: number;
   single_every_m: number;
+}
+/**
+ * A stretch of a plan's path, driven along in order by the cockpit itself (docs/capture-plans.md, Editing the
+ * path); the way between two legs, and to and from the dock, is the robot's own navigation.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureLeg".
+ */
+export interface CaptureLeg {
+  points: [number, number][];
+  speed: number | null;
+  photograph: boolean;
+  frame_hz: number | null;
+  issue: ("zone" | "wall") | null;
 }
 /**
  * A place a capture plan turns at (docs/capture-plans.md, Turns).
@@ -1274,6 +1299,7 @@ export interface CaptureSettings1 {
   clear_within_m: number;
   sharp_min: number;
   people_tiles: boolean;
+  drive_speed: number;
 }
 /**
  * When a plan starts by itself (server local time).
@@ -1321,7 +1347,7 @@ export interface CaptureEstimateRequest {
  * via the `definition` "CaptureLayout".
  */
 export interface CaptureLayout {
-  path: [number, number][][];
+  path: CaptureLeg[];
   turns: CaptureTurn[];
   left_out: [number, number][][];
   two_lane_m: number;
@@ -1337,6 +1363,19 @@ export interface CaptureClash {
   at: string;
   route: string;
   patrol_at: string;
+}
+/**
+ * A rectangle to sweep back and forth in lines `spacing_m` apart, along its longer side.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureZigzag".
+ */
+export interface CaptureZigzag {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  spacing_m: number;
 }
 /**
  * Patrol routes and keep-out zones left on another map the cockpit kept (a map made again on the robot).

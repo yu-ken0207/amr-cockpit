@@ -42,7 +42,8 @@ NoteCode = Literal[
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
-    "spin_stale", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
+    "spin_stale", "follow_running", "follow_done", "follow_blocked", "follow_cancelled", "follow_estop", "follow_busy",
+    "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
     "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
 ]
 
@@ -405,6 +406,7 @@ class CaptureSettings(Model):
     clear_within_m: float = Field(default=2.5, ge=0.5, le=3.0)  # ...no farther than this...
     sharp_min: float = Field(default=0.5, ge=0.0, le=1.0)  # ...by frames this sharp at least (share of the median)
     people_tiles: bool = True  # people looked for in tiles of each frame too, not only the whole (people.py)
+    drive_speed: float = Field(default=0.2, ge=0.05, le=1.0)  # m/s along a plan's legs (at most the robot's own top)
 
 
 class CaptureStartMsg(Model):
@@ -925,6 +927,16 @@ class CaptureTurn(Model):
     fits: Literal["full", "sector", "none"] = "full"  # set by the server: what the place allows (none: not driven)
 
 
+class CaptureLeg(Model):
+    """A stretch of a plan's path, driven along in order by the cockpit itself (docs/capture-plans.md, Editing the
+    path); the way between two legs, and to and from the dock, is the robot's own navigation."""
+    points: list[tuple[float, float]] = Field(min_length=2, max_length=5000)
+    speed: float | None = Field(default=None, ge=0.05, le=1.0)  # m/s; None: the plan's drive_speed
+    photograph: bool = True
+    frame_hz: float | None = Field(default=None, ge=0.5, le=15.0)  # None: the plan's
+    issue: Literal["zone", "wall"] | None = None  # set by the server: it runs through a keep-out zone or a wall
+
+
 class CaptureArea(Model):
     """The rectangle a plan tours (map frame) and how its default path is laid out (area.py)."""
     x1: float
@@ -955,7 +967,7 @@ class CapturePlan(Model):
     version: int = 0  # set by the server
     saved: float = 0.0  # set by the server
     area: CaptureArea
-    path: list[list[tuple[float, float]]] = Field(default=[], max_length=100)  # the tour: a polyline per piece
+    path: list[CaptureLeg] = Field(default=[], max_length=200)  # the tour, leg after leg
     turns: list[CaptureTurn] = Field(default=[], max_length=2000)
     left_out: list[list[tuple[float, float]]] = Field(default=[], max_length=500)  # dead ends not toured
     settings: CaptureSettings = CaptureSettings()  # what it records (route, spin_every_m, spin_at_stops: unused)
@@ -964,11 +976,20 @@ class CapturePlan(Model):
 
 class CaptureLayout(Model):
     """An area's default tour, laid out (area.py) and not saved: the page puts it in a plan."""
-    path: list[list[tuple[float, float]]]
+    path: list[CaptureLeg]
     turns: list[CaptureTurn]
     left_out: list[list[tuple[float, float]]]
     two_lane_m: float  # metres of corridor toured as two lanes...
     one_lane_m: float  # ...and as one
+
+
+class CaptureZigzag(Model):
+    """A rectangle to sweep back and forth in lines `spacing_m` apart, along its longer side."""
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    spacing_m: float = Field(default=1.0, ge=0.3, le=5.0)
 
 
 class CaptureClash(Model):
@@ -1057,6 +1078,7 @@ class Protocol(Model):
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash
+    capture_zigzag: CaptureZigzag
     map_moving: MapMoving
     map_alignment: MapAlignment
     map_move_request: MapMoveRequest

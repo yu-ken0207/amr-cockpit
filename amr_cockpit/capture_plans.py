@@ -4,7 +4,8 @@ version, and a run records the version it drove.
 
 Before a plan is saved, estimated or driven, its turns are put in the order the tour reaches them (each where it
 lies along the path) and checked for room (turns.py): a full turn where the body fits every way round, else the
-widest sector that fits (for a turn edited by hand: within the sector asked for), else none (not driven).
+widest sector that fits (for a turn edited by hand: within the sector asked for), else none (not driven). Its legs
+are checked too: one that runs through a keep-out zone or a wall (the body would touch it) is marked, for the page.
 """
 from __future__ import annotations
 
@@ -17,11 +18,16 @@ from pathlib import Path
 
 import numpy as np
 
+from typing import Callable
+
 from . import area as ar
+from . import planner as pl
 from . import protocol as P
 from . import turns as tn
 from .adapters.base import MapData
 from .safety import Body
+
+CHECK_STEP_M = 0.05  # legs are checked for zones and walls at points this far apart
 
 ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -78,26 +84,54 @@ class PlanStore:
 
 
 # ---------- along the tour ----------
+def on_line(points, x: float, y: float) -> tuple[float, float, float, tuple[float, float]]:
+    """Where (x, y) is nearest a polyline: (m along it, how far off it, the way it goes there, that point)."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    if len(pts) == 1:
+        pts = np.vstack([pts, pts])
+    a, ab = pts[:-1], np.diff(pts, axis=0)
+    n2 = np.maximum((ab ** 2).sum(axis=1), 1e-12)
+    u = np.clip(((x - a[:, 0]) * ab[:, 0] + (y - a[:, 1]) * ab[:, 1]) / n2, 0.0, 1.0)
+    near = a + ab * u[:, None]
+    d = np.hypot(near[:, 0] - x, near[:, 1] - y)
+    k = int(np.argmin(d))
+    seg = np.sqrt(n2)
+    along = float(np.concatenate([[0.0], np.cumsum(seg)])[k] + u[k] * seg[k])
+    return along, float(d[k]), math.atan2(ab[k, 1], ab[k, 0]), (float(near[k, 0]), float(near[k, 1]))
+
+
+def length(points) -> float:
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    return float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.0
+
+
 def project(pieces: list[list[tuple[float, float]]], x: float, y: float) -> tuple[float, float]:
     """Where (x, y) lies along the tour (m from its start, pieces one after another) and the way the tour goes there."""
     best, base = (math.inf, 0.0, 0.0), 0.0
     for piece in pieces:
-        pts = np.asarray(piece, dtype=float).reshape(-1, 2)
-        if len(pts) == 1:
-            pts = np.vstack([pts, pts])
-        a, b = pts[:-1], pts[1:]
-        ab = b - a
-        n2 = np.maximum((ab ** 2).sum(axis=1), 1e-12)
-        u = np.clip(((x - a[:, 0]) * ab[:, 0] + (y - a[:, 1]) * ab[:, 1]) / n2, 0.0, 1.0)
-        near = a + ab * u[:, None]
-        d = np.hypot(near[:, 0] - x, near[:, 1] - y)
-        k = int(np.argmin(d))
-        seg = np.sqrt(n2)
-        along = base + float(np.concatenate([[0.0], np.cumsum(seg)])[k] + u[k] * seg[k])
-        if d[k] < best[0] - 1e-9:
-            best = (float(d[k]), along, math.atan2(ab[k, 1], ab[k, 0]))
-        base += float(seg.sum())
+        along, off, heading, _ = on_line(piece, x, y)
+        if off < best[0] - 1e-9:
+            best = (off, base + along, heading)
+        base += length(piece)
     return best[1], best[2]
+
+
+def stretch(points, s0: float, s1: float) -> list[tuple[float, float]]:
+    """The part of a polyline from s0 to s1 m along it."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+
+    def at(s: float) -> tuple[float, float]:
+        k = int(np.clip(np.searchsorted(arc, s), 1, len(arc) - 1))
+        seg = arc[k] - arc[k - 1]
+        p = pts[k - 1] + (pts[k] - pts[k - 1]) * ((s - arc[k - 1]) / seg if seg > 0 else 0.0)
+        return float(p[0]), float(p[1])
+
+    s0, s1 = max(0.0, s0), min(float(arc[-1]), s1)
+    if s1 <= s0:
+        return [at(s0)]
+    inside = [(float(p[0]), float(p[1])) for p, s in zip(pts, arc) if s0 < s < s1]
+    return [at(s0), *inside, at(s1)]
 
 
 EDGE_TOL = 1e-3  # rad: a sector's ends are stored rounded (and typed in whole degrees), and stay where they were
@@ -124,16 +158,39 @@ def fit(turn: P.CaptureTurn, walls: np.ndarray, zones: list[P.Zone], dock: tuple
     return turn.model_copy(update={"sweep": (round(got[0], 4), round(got[1], 4)), "fits": "sector"})
 
 
+def check_legs(legs: list[P.CaptureLeg], m: MapData, zones: list[P.Zone], body: Body) -> list[P.CaptureLeg]:
+    """Each leg marked where the body would touch a keep-out zone ("zone") or a wall or unknown space ("wall")."""
+    half = max(abs(body.y0), abs(body.y1))
+    grid = pl.Grid(m, zones, half, half)
+    def issue_of(leg: P.CaptureLeg) -> str | None:
+        found = None
+        for a, b in zip(leg.points, leg.points[1:]):
+            n = max(2, int(math.dist(a, b) / CHECK_STEP_M) + 1)
+            for k in range(n):
+                r, c = grid.to_cell((a[0] + (b[0] - a[0]) * k / (n - 1), a[1] + (b[1] - a[1]) * k / (n - 1)))
+                if not (0 <= r < grid.h and 0 <= c < grid.w):
+                    found = "wall"  # off the map
+                elif grid.fenced[r * grid.w + c]:
+                    return "zone"
+                elif grid.blocked[r * grid.w + c]:
+                    found = "wall"
+        return found
+
+    return [leg.model_copy(update={"issue": issue_of(leg)}) for leg in legs]
+
+
 def prepare(plan: P.CapturePlan, walls: np.ndarray, zones: list[P.Zone], dock: tuple[float, float] | None,
-            body: Body) -> P.CapturePlan:
+            body: Body, m: MapData | None = None) -> P.CapturePlan:
     """The plan with its turns in the order the tour reaches them, each with the way the tour goes there and what
-    the place allows."""
+    the place allows; and with the map, its legs checked."""
+    lines = [leg.points for leg in plan.path]
     placed = []
     for i, t in enumerate(plan.turns):
-        along, heading = project(plan.path, t.x, t.y) if plan.path else (float(i), t.heading)
+        along, heading = project(lines, t.x, t.y) if lines else (float(i), t.heading)
         placed.append((along, i, fit(t.model_copy(update={"heading": round(heading, 4)}), walls, zones, dock, body)))
     placed.sort(key=lambda p: (p[0], p[1]))
-    return plan.model_copy(update={"turns": [t for _, _, t in placed]})
+    legs = check_legs(plan.path, m, zones, body) if m is not None else plan.path
+    return plan.model_copy(update={"turns": [t for _, _, t in placed], "path": legs})
 
 
 def lay_out(m: MapData, zones: list[P.Zone], area_: P.CaptureArea, body: Body, start: tuple[float, float],
@@ -145,8 +202,29 @@ def lay_out(m: MapData, zones: list[P.Zone], area_: P.CaptureArea, body: Body, s
     turns = [fit(P.CaptureTurn(x=round(t.x, 3), y=round(t.y, 3), heading=round(t.heading, 4)), walls, zones, dock, body)
              for t in lay.turns]
     r3 = lambda pts: [(round(x, 3), round(y, 3)) for x, y in pts]  # noqa: E731
-    return P.CaptureLayout(path=[r3(p) for p in lay.pieces], turns=turns, left_out=[r3(p) for p in lay.left_out],
+    legs = check_legs([P.CaptureLeg(points=r3(p)) for p in lay.pieces if len(p) > 1], m, zones, body)
+    return P.CaptureLayout(path=legs, turns=turns, left_out=[r3(p) for p in lay.left_out],
                            two_lane_m=lay.two_lane_m, one_lane_m=lay.one_lane_m)
+
+
+def zigzag_leg(m: MapData, zones: list[P.Zone], z: P.CaptureZigzag, body: Body, start: tuple[float, float],
+               route: Callable[[tuple[float, float], tuple[float, float]], list | None]) -> P.CaptureLeg | None:
+    """A rectangle swept back and forth (area.zigzag) as a leg, checked; None where nothing fits."""
+    half = max(abs(body.y0), abs(body.y1))
+    pts = ar.zigzag(m, zones, (z.x1, z.y1, z.x2, z.y2), half, z.spacing_m, start, route)
+    return check_legs([P.CaptureLeg(points=pts)], m, zones, body)[0] if len(pts) > 1 else None
+
+
+def extent(plan: P.CapturePlan) -> P.CaptureArea:
+    """What a plan covers: its area, and every leg and turn, also those drawn outside it."""
+    xs = [x for leg in plan.path for x, _ in leg.points] + [t.x for t in plan.turns]
+    ys = [y for leg in plan.path for _, y in leg.points] + [t.y for t in plan.turns]
+    a = plan.area
+    if a.x1 != a.x2 and a.y1 != a.y2:
+        xs, ys = xs + [a.x1, a.x2], ys + [a.y1, a.y2]
+    if not xs:
+        return a
+    return a.model_copy(update={"x1": min(xs), "y1": min(ys), "x2": max(xs), "y2": max(ys)})
 
 
 def in_area(area_: P.CaptureArea, margin: float = 0.3):

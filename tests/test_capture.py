@@ -277,3 +277,90 @@ def test_standing_still_keeps_no_new_frames_but_turning_does():
     assert cap.keep_frame(last, 1.0, cv.View(1.0, 2.0, 0.5 + math.radians(3), 1.0), s)
     assert cap.keep_frame(last, 1.0, cv.View(1.05, 2.0, 0.5, 1.0), s)
     assert cap.keep_frame(last, 1.0, cv.View(1.0, 2.0, 0.5, 1.0), s.model_copy(update={"skip_still": False}))
+
+
+# ---------- driving along a line ----------
+def follow(t, r, ticks=6000):
+    """Run teleop's loop with the fake robot moving as told (map pose and odometry alike); where it went."""
+    x, y, th = r.data["pose"]
+    track = [(x, y)]
+    for _ in range(ticks):
+        t._tick()
+        if not t.follow_status()[0]:
+            break
+        v, w = r.sent[-1] if r.sent else (0.0, 0.0)
+        th = math.remainder(th + w * teleop.TICK, math.tau)
+        x, y = x + v * math.cos(th) * teleop.TICK, y + v * math.sin(th) * teleop.TICK
+        r.data["pose"] = (x, y, th)
+        r.data["odom"] = {"pose": (x, y, th), "v": v, "w": w}
+        track.append((x, y))
+    return track
+
+
+def off_line(track, line) -> float:
+    from amr_cockpit.area import onto
+    return max(math.hypot(o.x - x, o.y - y) for x, y in track for o in [onto(line, x, y)])
+
+
+def test_it_drives_along_a_line_round_its_corners_and_hands_back(fake):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r)
+    line = [(0.0, 0.0), (2.0, 0.0), (2.0, 1.5)]
+    assert t.start_follow(line, 0.2)
+    track = follow(t, r)
+    assert t.follow_status() == (False, "follow_done")
+    assert math.dist(track[-1], (2.0, 1.5)) < 0.15 and off_line(track, line) < 0.2
+    assert max(v for v, _ in r.sent) <= 0.2 + 1e-9 and r.sent[-1] == (0.0, 0.0) and r.released >= 1
+
+
+def test_it_turns_on_the_spot_where_the_line_turns_back(fake):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r)
+    line = [(0.0, 0.0), (2.0, 0.0), (2.0, 0.5), (0.0, 0.5)]  # out along one lane, back along the other
+    assert t.start_follow(line, 0.2)
+    track = follow(t, r)
+    assert t.follow_status()[1] == "follow_done" and math.dist(track[-1], (0.0, 0.5)) < 0.15
+    assert off_line(track, line) < 0.25
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r)
+    hairpin = [(0.0, 0.0), (2.0, 0.0), (2.0, 0.3), (0.0, 0.3)]
+    assert t.start_follow(hairpin, 0.2)
+    track = follow(t, r)
+    assert t.follow_status()[1] == "follow_done" and off_line(track, hairpin) < 0.25
+    assert any(v == 0 and w != 0 for v, w in r.sent)  # too tight to swing round: it stopped and turned
+
+
+def test_where_the_line_crosses_itself_it_keeps_its_place(fake):
+    r = fake(pose=(0.0, 0.0, math.pi / 4))
+    t = teleop.Teleop(r)
+    line = [(0.0, 0.0), (2.0, 2.0), (2.0, 0.0), (0.0, 2.0)]  # an X: the last stretch crosses the first
+    assert t.start_follow(line, 0.2)
+    track = follow(t, r)
+    assert t.follow_status()[1] == "follow_done" and math.dist(track[-1], (0.0, 2.0)) < 0.15
+    assert sum(math.dist(a, b) for a, b in zip(track, track[1:])) > 0.8 * (2 * math.hypot(2, 2) + 2)
+
+
+def test_it_gives_up_off_the_line_or_held_up_and_never_on_the_dock(fake, monkeypatch):
+    r = fake(pose=(0.0, 1.0, 0.0))  # a metre off the line
+    t = teleop.Teleop(r)
+    assert t.start_follow([(0.0, 0.0), (3.0, 0.0)], 0.2)
+    follow(t, r, ticks=5)
+    assert t.follow_status() == (False, "follow_off")
+    monkeypatch.setattr(teleop, "FOLLOW_BLOCKED_S", 0.05)
+    r = fake(pose=(0.0, 0.0, 0.0), pts=np.array([[0.30, 0.0]]))  # right in front
+    t = teleop.Teleop(r)
+    assert t.start_follow([(0.0, 0.0), (3.0, 0.0)], 0.2)
+    deadline = time.time() + 2
+    while t.follow_status()[0] and time.time() < deadline:
+        follow(t, r, ticks=1)
+        time.sleep(0.01)
+    assert t.follow_status()[1] == "follow_blocked" and max(v for v, _ in r.sent) < 0.05  # crept, then stopped
+    assert not teleop.Teleop(fake(power="charging", pose=(0.0, 0.0, 0.0))).start_follow([(0, 0), (1, 0)], 0.2)
+    r = fake(pose=(0.0, 0.0, 0.0))
+    t = teleop.Teleop(r)
+    assert t.take("me") and t.start_follow([(0, 0), (3, 0)], 0.2)
+    assert not t.start_spin(0.5)  # one thing at a time
+    follow(t, r, ticks=5)
+    t.set_keys("me", {"up": True})
+    follow(t, r, ticks=1)
+    assert t.follow_status()[1] == "follow_cancelled"

@@ -13,12 +13,17 @@ The tour is Tarry's walk of the lines from the one nearest the start: every line
 junctions, so on a two-lane line each lane is driven once. Turns: every `lane_every` m on each lane of a two-lane
 line, the lanes staggered by half that; every `single_every` m on a one-lane line (on the way out only); one at each
 junction and at each end. Pieces of the area the rectangle leaves unconnected are toured one after another.
+Where two lanes meet at a junction, one may overshoot the start of the next: the short back-and-forth between them
+is taken out (`tidy`), since the robot drives the path as it is.
+
+`zigzag` sweeps a rectangle back and forth instead, in lines along its longer side.
 """
 from __future__ import annotations
 
 import math
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Callable
 
 import numpy as np
 
@@ -37,6 +42,9 @@ MERGE_M = 0.35  # a turn this close to an earlier one is the same turn
 SPLIT_MIN_M = 0.6  # a line changes between two lanes and one only for a stretch at least this long
 SMOOTH = 5  # points either side when smoothing a line for its direction
 SIMPLIFY_M = 0.05
+ZIG_M = 0.8  # a link this short between two sharp turns (the lanes overshooting each other at a junction)...
+ZIG_TURN = math.radians(130)  # ...turning back by more than this at both ends: the link becomes its midpoint
+ZIGZAG_MIN_M = 0.3  # a zigzag line with less free run than this is left out
 
 Point = tuple[float, float]
 Cell = tuple[int, int]
@@ -568,6 +576,101 @@ def tour(g: Graph, start: int, inflate: float, two_lane_m: float, lane_every: fl
     return path, turns, two_m, one_m
 
 
+def _turn_at(pts: list[Point], k: int) -> float:
+    """How sharply a polyline turns at its point k (0: straight on, pi: straight back)."""
+    (ax, ay), (bx, by), (cx, cy) = pts[k - 1], pts[k], pts[k + 1]
+    return abs(math.remainder(math.atan2(cy - by, cx - bx) - math.atan2(by - ay, bx - ax), math.tau))
+
+
+def tidy(pts: list[Point]) -> list[Point]:
+    """A path without the back-and-forth where lanes overshoot each other at a junction: a link shorter than ZIG_M
+    with a turn sharper than ZIG_TURN at both its ends becomes its midpoint; a lone point turning back that sharply
+    between two links that short goes."""
+    out = [tuple(map(float, p)) for p in pts]
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for k in range(1, len(out) - 2):
+            if (math.dist(out[k], out[k + 1]) < ZIG_M and _turn_at(out, k) > ZIG_TURN
+                    and _turn_at(out, k + 1) > ZIG_TURN):
+                mid = ((out[k][0] + out[k + 1][0]) / 2, (out[k][1] + out[k + 1][1]) / 2)
+                out[k:k + 2] = [mid]
+                changed = True
+                break
+        else:
+            for k in range(1, len(out) - 1):
+                if (_turn_at(out, k) > ZIG_TURN and math.dist(out[k - 1], out[k]) < ZIG_M
+                        and math.dist(out[k], out[k + 1]) < ZIG_M):
+                    del out[k]
+                    changed = True
+                    break
+    return out
+
+
+def zigzag(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float], half_width: float,
+           spacing: float, start: Point, route: Callable[[Point, Point], list[Point] | None] | None = None
+           ) -> list[Point]:
+    """A rectangle swept back and forth: lines `spacing` apart along its longer side, each its longest stretch where
+    the robot fits (the planner's grid), joined end to end, from the corner nearest `start`. Where the straight way
+    from one line to the next is blocked (a zone cut a line short), `route(a, b)` gives the way round."""
+    x1, x2 = sorted((rect[0], rect[2]))
+    y1, y2 = sorted((rect[1], rect[3]))
+    grid = pl.Grid(m, zones, half_width + pl.MARGIN, half_width + pl.MARGIN + pl.EXTRA_ROOM)  # zones: as the planner
+    along_x = (x2 - x1) >= (y2 - y1)
+    lo, hi = (y1, y2) if along_x else (x1, x2)  # the lines are this far apart, across...
+    a0, a1 = (x1, x2) if along_x else (y1, y2)  # ...and run this way
+    n = max(1, int((hi - lo) / spacing + 1e-9))  # each line in the middle of its band: none on the edges
+    first = lo + ((hi - lo) - (n - 1) * spacing) / 2
+    step = grid.cell / 2
+
+    def free(a: float, c: float) -> bool:
+        x, y = (a, c) if along_x else (c, a)
+        r, col = grid.to_cell((x, y))
+        return 0 <= r < grid.h and 0 <= col < grid.w and not grid.blocked[r * grid.w + col]
+
+    lines = []
+    for i in range(n):
+        c = first + i * spacing
+        best, run = None, None
+        for a in np.arange(a0, a1 + 1e-9, step):
+            if free(float(a), c):
+                run = (run[0], float(a)) if run else (float(a), float(a))
+                if best is None or run[1] - run[0] > best[1] - best[0]:
+                    best = run
+            else:
+                run = None
+        if best is not None and best[1] - best[0] >= ZIGZAG_MIN_M:
+            lines.append((c, best))
+    if not lines:
+        return []
+
+    def point(a: float, c: float) -> Point:
+        return (a, c) if along_x else (c, a)
+
+    ends = [point(lines[0][1][0], lines[0][0]), point(lines[0][1][1], lines[0][0]),
+            point(lines[-1][1][0], lines[-1][0]), point(lines[-1][1][1], lines[-1][0])]
+    nearest = min(range(4), key=lambda k: math.dist(ends[k], start))
+    if nearest >= 2:
+        lines.reverse()
+    forward = nearest % 2 == 0
+
+    def clear(p: Point, q: Point) -> bool:
+        n = max(2, int(math.dist(p, q) / step) + 1)
+        return all(free(*((p[0] + (q[0] - p[0]) * k / (n - 1), p[1] + (q[1] - p[1]) * k / (n - 1)) if along_x else
+                          (p[1] + (q[1] - p[1]) * k / (n - 1), p[0] + (q[0] - p[0]) * k / (n - 1))))
+                   for k in range(n))
+
+    out: list[Point] = []
+    for c, (a, b) in lines:
+        here, there = (point(a, c), point(b, c)) if forward else (point(b, c), point(a, c))
+        if out and not clear(out[-1], here) and route is not None:
+            way = route(out[-1], here)
+            out += [tuple(map(float, p)) for p in (way or [])[1:-1]]
+        out += [here, there]
+        forward = not forward
+    return [(round(x, 3), round(y, 3)) for x, y in out]
+
+
 def layout(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float], half_width: float,
            start: Point, two_lane_m: float = 1.0, dead_ends: bool = False, lane_every: float = 1.0,
            single_every: float = 0.5) -> AreaLayout:
@@ -613,10 +716,14 @@ def layout(m: MapData, zones: list[Zone], rect: tuple[float, float, float, float
         pieces.remove(piece)
         path, ts, a, b = tour(g, min(piece, key=dist), inflate, two_lane_m, lane_every, single_every)
         if path:
-            out_pieces.append(simplify(path))
+            out_pieces.append(tidy(simplify(path)))
             here = path[-1]
         turns += ts
         two_m, one_m = two_m + a, one_m + b
+    if out_pieces:  # tidy moved the path a little where lanes meet: every turn back onto it
+        def back_on(t: Turn) -> Turn:
+            return min((onto(p, t.x, t.y) for p in out_pieces), key=lambda o: math.hypot(o.x - t.x, o.y - t.y))
+        turns = [back_on(t) for t in turns]
     kept: list[Turn] = []
     for t in turns:
         if all(math.hypot(t.x - k.x, t.y - k.y) >= MERGE_M for k in kept):

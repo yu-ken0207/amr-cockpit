@@ -37,6 +37,19 @@ BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
 SPIN_BLOCKED_S = 2.0  # a turn on the spot held up this long by something in the way ends
 SPIN_MIN_W = 0.12  # rad/s: the slowest a turn gets as it nears its end
+# Following a line the server asked for (a capture plan's leg): it aims at the line FOLLOW_AHEAD_M beyond where it
+# is nearest to it, turns on the spot first when that is more than FOLLOW_TURN_FIRST off its heading, and slows over
+# the last FOLLOW_SLOW_M. It never goes back along the line, so where the line crosses itself it keeps its place.
+FOLLOW_AHEAD_M = 0.35
+FOLLOW_TURN_FIRST = math.radians(45)
+FOLLOW_K_W = 2.0  # rad/s of turning per rad off the aim
+FOLLOW_MAX_W = 0.8
+FOLLOW_SLOW_M = 0.4
+FOLLOW_MIN_V = 0.05
+FOLLOW_ARRIVE_M = 0.1  # this close to the end: there
+FOLLOW_OFF_M = 0.7  # this far from the line: given up (the robot's own navigation takes over)
+FOLLOW_BLOCKED_S = 5.0  # held up this long by something in the way, or without a pose: given up
+FOLLOW_BACK_M, FOLLOW_SEEK_M = 0.2, 1.5  # where on the line it may be: this far behind its place, this far ahead
 ZONE_ALERT_SEC = 8.0
 # How far ahead the navigation watchdog looks: one second at the speed the robot is actually doing, then
 # NAV_MARGIN_M further on. On 2026-11-08 a Kachaka going home at 0.40 m/s was cancelled the moment its body touched
@@ -104,6 +117,8 @@ class Teleop:
         self.spinning: dict | None = None  # a turn on the spot the server asked for (start_spin)
         self.spin_result: str | None = None  # how the last one ended
         self.spin_turned = 0.0  # and how far it had turned (rad)
+        self.following: dict | None = None  # a line the server asked it to drive along (start_follow)
+        self.follow_result: str | None = None  # how the last one ended
         self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
 
     # ---------- called by the server ----------
@@ -171,6 +186,8 @@ class Teleop:
             if self.spinning is not None:
                 self.spin_turned = self.spinning["turned"]
                 self.spinning, self.spin_result = None, "spin_estop"
+            if self.following is not None:
+                self.following, self.follow_result = None, "follow_estop"
             self.cmd = self.sent = (0.0, 0.0)
         self.manual_active = False
         try:
@@ -223,7 +240,8 @@ class Teleop:
         if status and (status["power"] in ("charging", "full") or status["command"]):
             return False
         with self.lock:
-            if self.spinning is not None or self.retracing is not None or self.estop is not None:
+            if (self.spinning is not None or self.following is not None or self.retracing is not None
+                    or self.estop is not None):
                 return False
             w = math.copysign(min(abs(w), self.robot.max_angular), w)
             self.spinning = {"w": w, "angle": abs(angle), "turned": 0.0, "yaw": None, "blocked_since": None,
@@ -250,6 +268,50 @@ class Teleop:
             self.spin_turned = self.spinning["turned"]
             self.spinning, self.spin_result = None, "spin_cancelled"
         self._release_robot()
+
+    def start_follow(self, points: list[tuple[float, float]], speed: float) -> bool:
+        """Drive along `points` (map frame) at up to `speed` m/s, checked like driving by keys. Ends at the last
+        point, or given up (FOLLOW_OFF_M off the line, held up FOLLOW_BLOCKED_S, no pose); a drive key, an emergency
+        stop or a command of the robot's own ends it too; `follow_status()` then says how. Refused when a turn, a
+        retrace, another line or an emergency stop is on, on the dock, or for less than two points."""
+        pts = np.asarray(points, dtype=float).reshape(-1, 2)
+        if len(pts) < 2:
+            return False
+        _, status = self.robot.get("status")
+        if status and (status["power"] in ("charging", "full") or status["command"]):
+            return False
+        with self.lock:
+            if (self.spinning is not None or self.following is not None or self.retracing is not None
+                    or self.estop is not None):
+                return False
+            arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+            self.following = {"pts": pts, "arc": arc, "speed": min(abs(speed), self.robot.max_linear), "at": 0.0,
+                              "blocked_since": None, "stale_since": None, "stop": False}
+            self.follow_result = None
+        return True
+
+    def stop_follow(self, wait: float = 1.0) -> None:
+        """End a line, as stop_spin ends a turn."""
+        with self.lock:
+            if self.following is None:
+                return
+            self.following["stop"] = True
+        deadline = time.time() + wait
+        while time.time() < deadline:
+            with self.lock:
+                if self.following is None:
+                    return
+            time.sleep(TICK / 2)
+        with self.lock:
+            if self.following is None:
+                return
+            self.following, self.follow_result = None, "follow_cancelled"
+        self._release_robot()
+
+    def follow_status(self) -> tuple[bool, str | None]:
+        """(driving along a line now, how the last one ended)."""
+        with self.lock:
+            return self.following is not None, self.follow_result
 
     def spin_status(self) -> tuple[bool, float, str | None]:
         """(turning now, how far this turn or the last one turned in rad, how the last one ended)."""
@@ -316,6 +378,11 @@ class Teleop:
             return
         if spinning is not None:  # before the owner check: the server turns the robot, nobody need be driving
             self._tick_spin(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
+            return
+        with self.lock:
+            following = self.following
+        if following is not None:  # likewise
+            self._tick_follow(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
             return
         if owner is None:
             with self.lock:
@@ -563,6 +630,89 @@ class Teleop:
             with self.lock:
                 self.spin_turned = s["turned"]
                 self.spinning, self.spin_result = None, done
+
+    def _tick_follow(self, now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock) -> None:
+        f = self.following
+        done = None
+        tv = tw = 0.0
+        if f["stop"] or any(keys.values()):
+            done = "follow_cancelled"
+        elif status and status["errors"]:
+            done = "follow_robot_error"
+        elif status and status["command"]:
+            done = "follow_busy"
+        elif pose is None or odom is None or now - odom_t > SCAN_MAX_AGE:
+            f["stale_since"] = f["stale_since"] or now
+            if now - f["stale_since"] > FOLLOW_BLOCKED_S:
+                done = "follow_stale"
+        else:
+            f["stale_since"] = None
+            x, y, th = pose
+            line, arc = f["pts"], f["arc"]
+            a, ab = line[:-1], np.diff(line, axis=0)
+            n2 = np.maximum((ab ** 2).sum(axis=1), 1e-12)
+            u = np.clip(((x - a[:, 0]) * ab[:, 0] + (y - a[:, 1]) * ab[:, 1]) / n2, 0.0, 1.0)
+            s = arc[:-1] + u * np.sqrt(n2)
+            d = np.hypot(a[:, 0] + ab[:, 0] * u - x, a[:, 1] + ab[:, 1] * u - y)
+            d = np.where((s >= f["at"] - FOLLOW_BACK_M) & (s <= f["at"] + FOLLOW_SEEK_M), d, np.inf)
+            k = int(np.argmin(d))
+            if np.isfinite(d[k]):
+                f["at"] = max(f["at"], float(s[k]))
+            end, total = line[-1], float(arc[-1])
+            to_end = math.hypot(end[0] - x, end[1] - y)
+            if to_end < FOLLOW_ARRIVE_M or (total - f["at"] < FOLLOW_ARRIVE_M and to_end < 2 * FOLLOW_ARRIVE_M):
+                done = "follow_done"
+            elif not np.isfinite(d[k]) or d[k] > FOLLOW_OFF_M:
+                done = "follow_off"
+            else:
+                aim_s = min(total, f["at"] + FOLLOW_AHEAD_M)
+                j = int(np.clip(np.searchsorted(arc, aim_s), 1, len(arc) - 1))
+                seg = arc[j] - arc[j - 1]
+                gx, gy = line[j - 1] + (line[j] - line[j - 1]) * ((aim_s - arc[j - 1]) / seg if seg > 0 else 0.0)
+                err = wrap(math.atan2(gy - y, gx - x) - th)
+                max_w = min(FOLLOW_MAX_W, self.robot.max_angular)
+                tw = max(-max_w, min(max_w, FOLLOW_K_W * err))
+                if abs(err) <= FOLLOW_TURN_FIRST:
+                    slow = max(FOLLOW_MIN_V, f["speed"] * min(1.0, (total - f["at"]) / FOLLOW_SLOW_M))
+                    tv = min(f["speed"], slow) * math.cos(err)
+        v = w = 0.0
+        cv = cw = 0.0
+        if done is None and f["stale_since"] is None:
+            cv = _ramp(tv, self.cmd[0], ACCEL_V * TICK)
+            cw = _ramp(tw, self.cmd[1], ACCEL_W * TICK)
+            scale = 0.0
+            if self.robot.lidar is None or (pts is not None and now - scan_t <= SCAN_MAX_AGE):
+                parts = [dock, self.memory.blind_points(odom["pose"]) if self.memory else np.empty((0, 2)),
+                         self._walls_behind(pose)]
+                if pts is not None:
+                    parts.append(pts)
+                actual = (odom["v"], odom["w"])
+                v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body, actual)
+                if zones and pose is not None:
+                    zpts = zone_ops.boundary_points(zones, pose)
+                    if len(zpts):
+                        v, w, zone_scale = safety.limit(v, w, zpts, self.body, actual)
+                        scale *= zone_scale
+            if scale <= 0.0:
+                v = w = 0.0
+                f["blocked_since"] = f["blocked_since"] or now
+                if now - f["blocked_since"] > FOLLOW_BLOCKED_S:
+                    done = "follow_blocked"
+            else:
+                f["blocked_since"] = None
+        if done is not None:
+            v = w = cv = cw = 0.0
+        if v or w or self.sent != (0.0, 0.0):
+            self.robot.set_velocity(v, w)
+            self.manual_active = True
+        with self.lock:
+            self.cmd, self.sent, self.scale = (cv, cw), (v, w), 1.0
+            self.note = Note(code="follow_running" if done is None else done)
+        if done is not None:
+            _log(f"following a line ended: {done} at {f['at']:.1f} of {float(f['arc'][-1]):.1f} m")
+            self._release_robot()  # before it counts as over, as for a turn
+            with self.lock:
+                self.following, self.follow_result = None, done
 
     def _update_dock(self, odom, status) -> np.ndarray:
         """Move the recorded dock into the current body frame. Forget it once the robot is back on the

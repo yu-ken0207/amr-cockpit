@@ -4,6 +4,8 @@ from __future__ import annotations
 import heapq
 import io
 import math
+import time
+from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
@@ -15,6 +17,39 @@ WALL_H = 1.0
 
 FREE, OCCUPIED, UNKNOWN = 0, 1, 2
 COLORS = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.uint8)
+PERSON_R, PERSON_H = 0.18, 1.7  # a simulated person: a column this wide (radius) and tall, seen by lidar and cameras
+LEGS_H, HEAD_H = 0.85, 1.5  # trousers up to here, the shirt up to the head
+TROUSERS, SKIN = np.array([0.18, 0.22, 0.40]), np.array([0.85, 0.66, 0.55])
+
+
+@dataclass
+class Person:
+    x: float
+    y: float
+    shirt: tuple[float, float, float] = (0.80, 0.22, 0.20)
+    height: float = PERSON_H  # crouching: about 1 m
+    clap_hz: float = 0.0  # claps a second, hands in front of them at mid height (cute.py)
+
+
+HAND_M = 0.07  # a hand, as the cameras see it
+
+
+def hands_together(p: Person, t: float) -> bool:
+    return p.clap_hz > 0 and (t * p.clap_hz * 2) % 2 < 1
+
+
+def hit_people(x: float, y: float, angles: np.ndarray, people) -> np.ndarray:
+    """How far along each ray from (x, y) it meets a person (inf where it does not)."""
+    d = np.full(np.shape(angles), np.inf)
+    c, s = np.cos(angles), np.sin(angles)
+    for p in people:
+        ox, oy = p.x - x, p.y - y
+        along = ox * c + oy * s
+        off2 = ox * ox + oy * oy - along * along
+        inside = (off2 <= PERSON_R ** 2) & (along > 0)
+        t = along - np.sqrt(np.maximum(PERSON_R ** 2 - off2, 0.0))
+        d = np.where(inside & (t > 0) & (t < d), t, d)
+    return d
 
 
 def build_office() -> np.ndarray:
@@ -65,7 +100,8 @@ class World:
         out[inside] = self.solid[r[inside], c[inside]]
         return out
 
-    def raycast(self, x: float, y: float, angles: np.ndarray, max_range: float = 8.0, step: float = 0.02) -> np.ndarray:
+    def raycast(self, x: float, y: float, angles: np.ndarray, max_range: float = 8.0, step: float = 0.02,
+                people=()) -> np.ndarray:
         steps = np.arange(step, max_range, step)
         xs = x + np.cos(angles)[None, :] * steps[:, None]
         ys = y + np.sin(angles)[None, :] * steps[:, None]
@@ -73,6 +109,9 @@ class World:
         first = np.argmax(hit, axis=0)
         d = steps[first]
         d[~hit.any(axis=0)] = np.inf
+        if people:
+            p = hit_people(x, y, angles, people)
+            d = np.where(p < np.minimum(d, max_range), p, d)
         return d
 
     # ---------- camera ----------
@@ -82,8 +121,8 @@ class World:
         return fx, width / 2, height / 2
 
     def render(self, x: float, y: float, yaw: float, cam_h: float, light: int,
-               width: int = 480, height: int = 270, hfov_deg: float = 100.0) -> bytes:
-        """First-person JPEG from a camera at (x, y) looking along yaw, cam_h above the floor."""
+               width: int = 480, height: int = 270, hfov_deg: float = 100.0, people=()) -> bytes:
+        """First-person JPEG from a camera at (x, y) looking along yaw, cam_h above the floor, with `people`."""
         f, cx, cy = self.intrinsics(width, height, hfov_deg)
         u = np.arange(width) + 0.5
         ang = np.arctan((cx - u) / f)  # left positive
@@ -108,9 +147,50 @@ class World:
         wall = (v >= top[None, :]) & (v <= bottom[None, :])
         shade = np.clip(1.15 - z_wall / 9, 0.35, 1.0)
         img[wall] = (np.array([0.88, 0.89, 0.92])[None, :] * shade[None, :, None].repeat(height, 0)[wall])
+        depth = np.where(wall, z_wall[None, :], np.inf)
+
+        # people, in front of the walls they stand before
+        if people:
+            zp = hit_people(x, y, dirs, people) * np.cos(ang)
+            zp = np.where(zp < z_wall, zp, np.inf)
+            here = np.isfinite(zp)
+            if here.any():
+                zc = np.where(here, zp, 1.0)
+                up = cam_h + (cy - v) * zc[None, :] / f  # how high each pixel's ray meets them
+                tops = np.array([q.height for q in people], dtype=np.float32)
+                who = np.argmin([np.where(here, np.hypot(x + zc / np.cos(ang) * np.cos(dirs) - q.x,
+                                                         y + zc / np.cos(ang) * np.sin(dirs) - q.y), np.inf)
+                                 for q in people], axis=0)
+                top = tops[who][None, :]
+                body = here[None, :] & (up >= 0) & (up <= top)
+                shirts = np.array([q.shirt for q in people], dtype=np.float32)[who]
+                share = up / top  # trousers, shirt and head at the same shares of anyone's height
+                colour = np.where((share < LEGS_H / PERSON_H)[..., None], TROUSERS,
+                                  np.where((share < HEAD_H / PERSON_H)[..., None], shirts[None, :, :], SKIN))
+                shade_p = np.clip(1.15 - zc / 9, 0.35, 1.0)[None, :, None]
+                img = np.where(body[..., None], colour * shade_p, img)
+                depth = np.where(body, zc[None, :], depth)
+            now = time.time()
+            for q in people:  # hands clapping in front of them: apart, then together
+                if q.clap_hz <= 0:
+                    continue
+                dx, dy = q.x - x, q.y - y
+                fwd = dx * math.cos(yaw) + dy * math.sin(yaw)
+                if fwd <= PERSON_R + 0.1:
+                    continue
+                side = -dx * math.sin(yaw) + dy * math.cos(yaw)
+                zh = fwd - PERSON_R - 0.05  # just in front of them
+                hy = q.height * 0.55
+                for off in ((0.0,) if hands_together(q, now) else (-0.16, 0.16)):
+                    uc = cx - f * (side + off) / zh
+                    vc = cy - f * (hy - cam_h) / zh
+                    r = f * HAND_M / zh
+                    u0, u1 = int(max(0, uc - r)), int(min(width, uc + r))
+                    v0, v1 = int(max(0, vc - r)), int(min(height, vc + r))
+                    if u1 > u0 and v1 > v0:
+                        img[v0:v1, u0:u1] = SKIN
 
         # lights: brighten what is close
-        depth = np.where(wall, z_wall[None, :], np.inf)
         depth[below] = np.minimum(depth[below], zf)
         boost = 1.0 + (light / 255) * 0.9 * np.exp(-np.nan_to_num(depth, posinf=99) / 1.5)
         img = np.clip(img * (0.78 * boost)[..., None], 0, 1)

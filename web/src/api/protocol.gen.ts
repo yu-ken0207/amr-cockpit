@@ -31,7 +31,11 @@ export interface Protocol {
     | PatrolStartMsg
     | PatrolControlMsg
     | CaptureStartMsg
-    | CaptureStopMsg;
+    | CaptureStopMsg
+    | FollowStartMsg
+    | FollowStopMsg
+    | CuteTryMsg
+    | CuteStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -63,6 +67,8 @@ export interface Protocol {
   annotation_request: AnnotationRequest;
   patrol_settings: PatrolSettings;
   patrol_settings_update: PatrolSettingsUpdate;
+  follow_settings: FollowSettings;
+  cute_settings: CuteSettings;
   health: HealthDoc;
   webrtc_offer: WebRTCOffer;
   webrtc_answer: WebRTCAnswer;
@@ -112,6 +118,8 @@ export interface Capabilities {
     | "lights_front"
     | "lights_back"
     | "battery"
+    | "follow"
+    | "cute"
   )[];
 }
 /**
@@ -180,6 +188,9 @@ export interface StateMsg {
   patrol: PatrolLive | null;
   shelf_move: string | null;
   capture: CaptureLive | null;
+  follow: FollowLive | null;
+  follow_end: FollowEnd | null;
+  cute: CuteLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -306,7 +317,9 @@ export interface Note {
     | "other_map"
     | "unknown_plan"
     | "no_map"
-    | "not_docked";
+    | "not_docked"
+    | "follow_me_running"
+    | "follow_me_unavailable";
   params: {
     [k: string]: number | string;
   };
@@ -437,6 +450,70 @@ export interface CaptureLive {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowLive".
+ */
+export interface FollowLive {
+  phase: "leaving_dock" | "looking" | "following" | "waiting" | "lost" | "searching";
+  since: number;
+  target: FollowTarget | null;
+  box: [number, number, number, number] | null;
+  note: Note | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowTarget".
+ */
+export interface FollowTarget {
+  x: number;
+  y: number;
+  distance: number;
+  bearing: number;
+  speed: number;
+  seen_by: ("camera" | "back_camera" | "lidar" | "tof")[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowEnd".
+ */
+export interface FollowEnd {
+  reason:
+    | "stopped"
+    | "lost"
+    | "nobody"
+    | "taken_over"
+    | "estop"
+    | "robot_error"
+    | "busy"
+    | "battery_low"
+    | "no_sensors"
+    | "dock";
+  at: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CuteLive".
+ */
+export interface CuteLive {
+  state: "watching" | "playing";
+  step: ("notice" | "turn" | "tilt" | "come" | "bow" | "wag" | "paw" | "linger") | null;
+  person: CutePerson | null;
+  note: Note | null;
+  last: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CutePerson".
+ */
+export interface CutePerson {
+  distance: number;
+  bearing: number;
+  height: number | null;
+  crouched: boolean;
+  claps: number;
+  box: [number, number, number, number] | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -460,7 +537,11 @@ export interface ResultMsg {
     | "patrol_skip"
     | "patrol_end"
     | "capture_start"
-    | "capture_stop";
+    | "capture_stop"
+    | "follow_start"
+    | "follow_stop"
+    | "cute_try"
+    | "cute_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -830,6 +911,39 @@ export interface CaptureSettings {
  */
 export interface CaptureStopMsg {
   t: "capture_stop";
+}
+/**
+ * Follow the person standing in front (FollowSettings say how); `lang` is what the robot says things in.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowStartMsg".
+ */
+export interface FollowStartMsg {
+  t: "follow_start";
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowStopMsg".
+ */
+export interface FollowStopMsg {
+  t: "follow_stop";
+}
+/**
+ * Play cute mode's greeting now, to the person in front (or to nobody), as if they had called.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CuteTryMsg".
+ */
+export interface CuteTryMsg {
+  t: "cute_try";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CuteStopMsg".
+ */
+export interface CuteStopMsg {
+  t: "cute_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1482,6 +1596,55 @@ export interface CompareSettings1 {
   judged: number;
   looks: boolean;
   live: boolean;
+}
+/**
+ * How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FollowSettings".
+ */
+export interface FollowSettings {
+  distance_m: number;
+  max_speed: number;
+  max_turn: number;
+  start_range_m: number;
+  start_cone_deg: number;
+  lost_after_s: number;
+  lidar_only_s: number;
+  search: boolean;
+  same_person: boolean;
+  back_camera: boolean;
+  tof: boolean;
+  speak: boolean;
+}
+/**
+ * Cute mode (cute.py, docs/cute.md): someone crouches in front and claps toward the robot, as one calls a dog,
+ * and it comes over like a pleased dog. Kept on the server, set on the page.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CuteSettings".
+ */
+export interface CuteSettings {
+  enabled: boolean;
+  max_range_m: number;
+  cone_deg: number;
+  crouch_height_m: number;
+  claps: number;
+  window_s: number;
+  hold_s: number;
+  approach: boolean;
+  approach_m: number;
+  speed: number;
+  tilt_deg: number;
+  wag_deg: number;
+  wags: number;
+  wag_period_s: number;
+  lights: boolean;
+  speak: boolean;
+  bark: string;
+  linger_s: number;
+  cooldown_s: number;
+  from_dock: boolean;
 }
 /**
  * How the robot has been over a window, for finding recurring problems and measuring availability.

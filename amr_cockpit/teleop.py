@@ -50,6 +50,8 @@ FOLLOW_ARRIVE_M = 0.1  # this close to the end: there
 FOLLOW_OFF_M = 0.7  # this far from the line: given up (the robot's own navigation takes over)
 FOLLOW_BLOCKED_S = 5.0  # held up this long by something in the way, or without a pose: given up
 FOLLOW_BACK_M, FOLLOW_SEEK_M = 0.2, 1.5  # where on the line it may be: this far behind its place, this far ahead
+# Steering for the server (follow_me.py): the speeds it asks for, checked like driving by keys. Something in the
+# way holds it up for as long as it is there; it is the server that decides when to give up.
 ZONE_ALERT_SEC = 8.0
 # How far ahead the navigation watchdog looks: one second at the speed the robot is actually doing, then
 # NAV_MARGIN_M further on. On 2026-11-08 a Kachaka going home at 0.40 m/s was cancelled the moment its body touched
@@ -120,6 +122,8 @@ class Teleop:
         self.following: dict | None = None  # a line the server asked it to drive along (start_follow)
         self.follow_result: str | None = None  # how the last one ended
         self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
+        self.steering: dict | None = None  # speeds the server asks for each tick (start_steer)
+        self.steer_result: str | None = None  # how the last steering ended
 
     # ---------- called by the server ----------
     def take(self, client: str) -> bool:
@@ -156,10 +160,10 @@ class Teleop:
         with self.lock:
             return self.owner == client
 
-    def depart(self, client: str):
+    def depart(self, client: str | None):
         """Leave the dock. Record the dock outline first: it may sit below the lidar, and the call can
-        time out while the robot still drives off."""
-        if not self.is_owner(client):
+        time out while the robot still drives off. client=None means the server itself asks (cute.py)."""
+        if client is not None and not self.is_owner(client):
             return None
         _, odom = self.robot.get("odom")
         _, status = self.robot.get("status")
@@ -241,7 +245,7 @@ class Teleop:
             return False
         with self.lock:
             if (self.spinning is not None or self.following is not None or self.retracing is not None
-                    or self.estop is not None):
+                    or self.steering is not None or self.estop is not None):
                 return False
             w = math.copysign(min(abs(w), self.robot.max_angular), w)
             self.spinning = {"w": w, "angle": abs(angle), "turned": 0.0, "yaw": None, "blocked_since": None,
@@ -282,7 +286,7 @@ class Teleop:
             return False
         with self.lock:
             if (self.spinning is not None or self.following is not None or self.retracing is not None
-                    or self.estop is not None):
+                    or self.steering is not None or self.estop is not None):
                 return False
             arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
             self.following = {"pts": pts, "arc": arc, "speed": min(abs(speed), self.robot.max_linear), "at": 0.0,
@@ -307,6 +311,45 @@ class Teleop:
                 return
             self.following, self.follow_result = None, "follow_cancelled"
         self._release_robot()
+
+    def start_steer(self, steer: Callable[[float, dict], tuple[float, float] | None]) -> bool:
+        """Drive at the speeds `steer(now, odom)` gives each tick (m/s, rad/s; None stands still), checked like
+        driving by keys and held up by anything in the way. A drive key from whoever drives, an emergency stop, a
+        command of the robot's own or a robot error ends it, and `steer_status()` says how; so does stop_steer().
+        Refused while a turn, a line, a retrace or an emergency stop is on, or on the dock."""
+        _, status = self.robot.get("status")
+        if status and (status["power"] in ("charging", "full") or status["command"]):
+            return False
+        with self.lock:
+            if (self.spinning is not None or self.following is not None or self.retracing is not None
+                    or self.steering is not None or self.estop is not None):
+                return False
+            self.steering = {"fn": steer, "stop": False}
+            self.steer_result = None
+        return True
+
+    def stop_steer(self, wait: float = 1.0) -> None:
+        """End steering, as stop_spin ends a turn."""
+        with self.lock:
+            if self.steering is None:
+                return
+            self.steering["stop"] = True
+        deadline = time.time() + wait
+        while time.time() < deadline:
+            with self.lock:
+                if self.steering is None:
+                    return
+            time.sleep(TICK / 2)
+        with self.lock:
+            if self.steering is None:
+                return
+            self.steering, self.steer_result = None, "steer_cancelled"
+        self._release_robot()
+
+    def steer_status(self) -> tuple[bool, str | None]:
+        """(steering now, how the last steering ended)."""
+        with self.lock:
+            return self.steering is not None, self.steer_result
 
     def follow_status(self) -> tuple[bool, str | None]:
         """(driving along a line now, how the last one ended)."""
@@ -380,9 +423,12 @@ class Teleop:
             self._tick_spin(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
             return
         with self.lock:
-            following = self.following
+            following, steering = self.following, self.steering
         if following is not None:  # likewise
             self._tick_follow(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
+            return
+        if steering is not None:  # likewise
+            self._tick_steer(now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock)
             return
         if owner is None:
             with self.lock:
@@ -713,6 +759,58 @@ class Teleop:
             self._release_robot()  # before it counts as over, as for a turn
             with self.lock:
                 self.following, self.follow_result = None, done
+
+    def _tick_steer(self, now, odom, odom_t, status, keys, scan_t, pts, pose, zones, dock) -> None:
+        st = self.steering
+        done = None
+        note = None
+        if st["stop"]:
+            done = "steer_cancelled"
+        elif any(keys.values()):
+            done = "steer_taken_over"
+        elif status and status["errors"]:
+            done = "steer_robot_error"
+        elif status and status["command"]:
+            done = "steer_busy"
+        v = w = cv = cw = 0.0
+        scale = 1.0
+        if done is None:
+            fresh = odom is not None and now - odom_t <= SCAN_MAX_AGE and (
+                self.robot.lidar is None or (pts is not None and now - scan_t <= SCAN_MAX_AGE))
+            want = st["fn"](now, odom) if fresh else None
+            if not fresh:
+                note = Note(code="scan_stale")
+            if want is not None:
+                tv = max(-self.robot.max_linear, min(self.robot.max_linear, want[0]))
+                tw = max(-self.robot.max_angular, min(self.robot.max_angular, want[1]))
+                cv = _ramp(tv, self.cmd[0], ACCEL_V * TICK)
+                cw = _ramp(tw, self.cmd[1], ACCEL_W * TICK)
+                parts = [dock, self.memory.blind_points(odom["pose"]) if self.memory else np.empty((0, 2)),
+                         self._walls_behind(pose)]
+                if pts is not None:
+                    parts.append(pts)
+                actual = (odom["v"], odom["w"])
+                v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body, actual)
+                zone_scale = 1.0
+                if zones and pose is not None:
+                    zpts = zone_ops.boundary_points(zones, pose)
+                    if len(zpts):
+                        v, w, zone_scale = safety.limit(v, w, zpts, self.body, actual)
+                        scale *= zone_scale
+                if scale < 1.0:
+                    note = Note(code=("zone_slow" if scale > 0 else "zone_stop") if zone_scale < 1.0
+                                else ("obstacle_slow" if scale > 0 else "obstacle_stop"))
+        if v or w or self.sent != (0.0, 0.0):
+            self.robot.set_velocity(v, w)
+            self.manual_active = True
+        with self.lock:
+            self.cmd, self.sent, self.scale = (cv, cw), (v, w), scale
+            self.note = note
+        if done is not None:
+            _log(f"steering ended: {done}")
+            self._release_robot()
+            with self.lock:
+                self.steering, self.steer_result = None, done
 
     def _update_dock(self, odom, status) -> np.ndarray:
         """Move the recorded dock into the current body frame. Forget it once the robot is back on the

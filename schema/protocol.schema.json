@@ -320,7 +320,9 @@
               "object_detection",
               "lights_front",
               "lights_back",
-              "battery"
+              "battery",
+              "follow",
+              "cute"
             ],
             "type": "string"
           },
@@ -1691,6 +1693,344 @@
       "title": "CompareSettings",
       "type": "object"
     },
+    "CuteLive": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "watching",
+            "playing"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "enum": [
+                "notice",
+                "turn",
+                "tilt",
+                "come",
+                "bow",
+                "wag",
+                "paw",
+                "linger"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CutePerson"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last"
+        }
+      },
+      "required": [
+        "state",
+        "step",
+        "person",
+        "note",
+        "last"
+      ],
+      "title": "CuteLive",
+      "type": "object"
+    },
+    "CutePerson": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "title": "Distance",
+          "type": "number"
+        },
+        "bearing": {
+          "title": "Bearing",
+          "type": "number"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Height"
+        },
+        "crouched": {
+          "title": "Crouched",
+          "type": "boolean"
+        },
+        "claps": {
+          "title": "Claps",
+          "type": "integer"
+        },
+        "box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Box"
+        }
+      },
+      "required": [
+        "distance",
+        "bearing",
+        "height",
+        "crouched",
+        "claps",
+        "box"
+      ],
+      "title": "CutePerson",
+      "type": "object"
+    },
+    "CuteSettings": {
+      "additionalProperties": false,
+      "description": "Cute mode (cute.py, docs/cute.md): someone crouches in front and claps toward the robot, as one calls a dog,\nand it comes over like a pleased dog. Kept on the server, set on the page.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_range_m": {
+          "default": 3.0,
+          "maximum": 5.0,
+          "minimum": 0.8,
+          "title": "Max Range M",
+          "type": "number"
+        },
+        "cone_deg": {
+          "default": 35.0,
+          "maximum": 60.0,
+          "minimum": 10.0,
+          "title": "Cone Deg",
+          "type": "number"
+        },
+        "crouch_height_m": {
+          "default": 1.2,
+          "maximum": 1.6,
+          "minimum": 0.6,
+          "title": "Crouch Height M",
+          "type": "number"
+        },
+        "claps": {
+          "default": 4,
+          "maximum": 12,
+          "minimum": 2,
+          "title": "Claps",
+          "type": "integer"
+        },
+        "window_s": {
+          "default": 3.0,
+          "maximum": 8.0,
+          "minimum": 1.0,
+          "title": "Window S",
+          "type": "number"
+        },
+        "hold_s": {
+          "default": 1.0,
+          "maximum": 5.0,
+          "minimum": 0.0,
+          "title": "Hold S",
+          "type": "number"
+        },
+        "approach": {
+          "default": true,
+          "title": "Approach",
+          "type": "boolean"
+        },
+        "approach_m": {
+          "default": 0.7,
+          "maximum": 2.0,
+          "minimum": 0.4,
+          "title": "Approach M",
+          "type": "number"
+        },
+        "speed": {
+          "default": 0.15,
+          "maximum": 0.4,
+          "minimum": 0.05,
+          "title": "Speed",
+          "type": "number"
+        },
+        "tilt_deg": {
+          "default": 12.0,
+          "maximum": 30.0,
+          "minimum": 0.0,
+          "title": "Tilt Deg",
+          "type": "number"
+        },
+        "wag_deg": {
+          "default": 10.0,
+          "maximum": 25.0,
+          "minimum": 0.0,
+          "title": "Wag Deg",
+          "type": "number"
+        },
+        "wags": {
+          "default": 3,
+          "maximum": 8,
+          "minimum": 0,
+          "title": "Wags",
+          "type": "integer"
+        },
+        "wag_period_s": {
+          "default": 1.6,
+          "maximum": 4.0,
+          "minimum": 0.8,
+          "title": "Wag Period S",
+          "type": "number"
+        },
+        "lights": {
+          "default": true,
+          "title": "Lights",
+          "type": "boolean"
+        },
+        "speak": {
+          "default": true,
+          "title": "Speak",
+          "type": "boolean"
+        },
+        "bark": {
+          "default": "汪汪！",
+          "maxLength": 40,
+          "title": "Bark",
+          "type": "string"
+        },
+        "linger_s": {
+          "default": 3.0,
+          "maximum": 20.0,
+          "minimum": 0.0,
+          "title": "Linger S",
+          "type": "number"
+        },
+        "cooldown_s": {
+          "default": 20.0,
+          "maximum": 600.0,
+          "minimum": 3.0,
+          "title": "Cooldown S",
+          "type": "number"
+        },
+        "from_dock": {
+          "default": false,
+          "title": "From Dock",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_range_m",
+        "cone_deg",
+        "crouch_height_m",
+        "claps",
+        "window_s",
+        "hold_s",
+        "approach",
+        "approach_m",
+        "speed",
+        "tilt_deg",
+        "wag_deg",
+        "wags",
+        "wag_period_s",
+        "lights",
+        "speak",
+        "bark",
+        "linger_s",
+        "cooldown_s",
+        "from_dock"
+      ],
+      "title": "CuteSettings",
+      "type": "object"
+    },
+    "CuteStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "cute_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "CuteStopMsg",
+      "type": "object"
+    },
+    "CuteTryMsg": {
+      "additionalProperties": false,
+      "description": "Play cute mode's greeting now, to the person in front (or to nobody), as if they had called.",
+      "properties": {
+        "t": {
+          "const": "cute_try",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "CuteTryMsg",
+      "type": "object"
+    },
     "DepartMsg": {
       "additionalProperties": false,
       "properties": {
@@ -1878,6 +2218,302 @@
         "t"
       ],
       "title": "EStopReleaseMsg",
+      "type": "object"
+    },
+    "FollowEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "stopped",
+            "lost",
+            "nobody",
+            "taken_over",
+            "estop",
+            "robot_error",
+            "busy",
+            "battery_low",
+            "no_sensors",
+            "dock"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "reason",
+        "at"
+      ],
+      "title": "FollowEnd",
+      "type": "object"
+    },
+    "FollowLive": {
+      "additionalProperties": false,
+      "properties": {
+        "phase": {
+          "enum": [
+            "leaving_dock",
+            "looking",
+            "following",
+            "waiting",
+            "lost",
+            "searching"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Box"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "phase",
+        "since",
+        "target",
+        "box",
+        "note"
+      ],
+      "title": "FollowLive",
+      "type": "object"
+    },
+    "FollowSettings": {
+      "additionalProperties": false,
+      "description": "How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.",
+      "properties": {
+        "distance_m": {
+          "default": 1.0,
+          "maximum": 3.0,
+          "minimum": 0.6,
+          "title": "Distance M",
+          "type": "number"
+        },
+        "max_speed": {
+          "default": 0.3,
+          "maximum": 1.5,
+          "minimum": 0.05,
+          "title": "Max Speed",
+          "type": "number"
+        },
+        "max_turn": {
+          "default": 0.8,
+          "maximum": 3.0,
+          "minimum": 0.2,
+          "title": "Max Turn",
+          "type": "number"
+        },
+        "start_range_m": {
+          "default": 2.5,
+          "maximum": 6.0,
+          "minimum": 0.8,
+          "title": "Start Range M",
+          "type": "number"
+        },
+        "start_cone_deg": {
+          "default": 30.0,
+          "maximum": 60.0,
+          "minimum": 5.0,
+          "title": "Start Cone Deg",
+          "type": "number"
+        },
+        "lost_after_s": {
+          "default": 1.5,
+          "maximum": 10.0,
+          "minimum": 0.3,
+          "title": "Lost After S",
+          "type": "number"
+        },
+        "lidar_only_s": {
+          "default": 4.0,
+          "maximum": 30.0,
+          "minimum": 0.5,
+          "title": "Lidar Only S",
+          "type": "number"
+        },
+        "search": {
+          "default": true,
+          "title": "Search",
+          "type": "boolean"
+        },
+        "same_person": {
+          "default": true,
+          "title": "Same Person",
+          "type": "boolean"
+        },
+        "back_camera": {
+          "default": true,
+          "title": "Back Camera",
+          "type": "boolean"
+        },
+        "tof": {
+          "default": true,
+          "title": "Tof",
+          "type": "boolean"
+        },
+        "speak": {
+          "default": true,
+          "title": "Speak",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "distance_m",
+        "max_speed",
+        "max_turn",
+        "start_range_m",
+        "start_cone_deg",
+        "lost_after_s",
+        "lidar_only_s",
+        "search",
+        "same_person",
+        "back_camera",
+        "tof",
+        "speak"
+      ],
+      "title": "FollowSettings",
+      "type": "object"
+    },
+    "FollowStartMsg": {
+      "additionalProperties": false,
+      "description": "Follow the person standing in front (FollowSettings say how); `lang` is what the robot says things in.",
+      "properties": {
+        "t": {
+          "const": "follow_start",
+          "title": "T",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "lang"
+      ],
+      "title": "FollowStartMsg",
+      "type": "object"
+    },
+    "FollowStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "follow_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "FollowStopMsg",
+      "type": "object"
+    },
+    "FollowTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "distance": {
+          "title": "Distance",
+          "type": "number"
+        },
+        "bearing": {
+          "title": "Bearing",
+          "type": "number"
+        },
+        "speed": {
+          "title": "Speed",
+          "type": "number"
+        },
+        "seen_by": {
+          "items": {
+            "enum": [
+              "camera",
+              "back_camera",
+              "lidar",
+              "tof"
+            ],
+            "type": "string"
+          },
+          "title": "Seen By",
+          "type": "array"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "distance",
+        "bearing",
+        "speed",
+        "seen_by"
+      ],
+      "title": "FollowTarget",
       "type": "object"
     },
     "Footprint": {
@@ -2706,7 +3342,9 @@
             "other_map",
             "unknown_plan",
             "no_map",
-            "not_docked"
+            "not_docked",
+            "follow_me_running",
+            "follow_me_unavailable"
           ],
           "title": "Code",
           "type": "string"
@@ -4718,7 +5356,11 @@
             "patrol_skip",
             "patrol_end",
             "capture_start",
-            "capture_stop"
+            "capture_stop",
+            "follow_start",
+            "follow_stop",
+            "cute_try",
+            "cute_stop"
           ],
           "title": "What",
           "type": "string"
@@ -5368,6 +6010,39 @@
             }
           ],
           "default": null
+        },
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "follow_end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cute": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CuteLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -5395,7 +6070,10 @@
         "estop",
         "patrol",
         "shelf_move",
-        "capture"
+        "capture",
+        "follow",
+        "follow_end",
+        "cute"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -5866,10 +6544,14 @@
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
           "capture_start": "#/$defs/CaptureStartMsg",
           "capture_stop": "#/$defs/CaptureStopMsg",
+          "cute_stop": "#/$defs/CuteStopMsg",
+          "cute_try": "#/$defs/CuteTryMsg",
           "depart": "#/$defs/DepartMsg",
           "drop": "#/$defs/DropMsg",
           "estop": "#/$defs/EStopMsg",
           "estop_release": "#/$defs/EStopReleaseMsg",
+          "follow_start": "#/$defs/FollowStartMsg",
+          "follow_stop": "#/$defs/FollowStopMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
           "home": "#/$defs/HomeMsg",
@@ -5968,6 +6650,18 @@
         },
         {
           "$ref": "#/$defs/CaptureStopMsg"
+        },
+        {
+          "$ref": "#/$defs/FollowStartMsg"
+        },
+        {
+          "$ref": "#/$defs/FollowStopMsg"
+        },
+        {
+          "$ref": "#/$defs/CuteTryMsg"
+        },
+        {
+          "$ref": "#/$defs/CuteStopMsg"
         }
       ],
       "title": "Client"
@@ -6065,6 +6759,12 @@
     "patrol_settings_update": {
       "$ref": "#/$defs/PatrolSettingsUpdate"
     },
+    "follow_settings": {
+      "$ref": "#/$defs/FollowSettings"
+    },
+    "cute_settings": {
+      "$ref": "#/$defs/CuteSettings"
+    },
     "health": {
       "$ref": "#/$defs/HealthDoc"
     },
@@ -6110,6 +6810,8 @@
     "annotation_request",
     "patrol_settings",
     "patrol_settings_update",
+    "follow_settings",
+    "cute_settings",
     "health",
     "webrtc_offer",
     "webrtc_answer"

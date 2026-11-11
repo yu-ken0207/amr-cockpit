@@ -1,7 +1,9 @@
 """Simulated robot: try the cockpit without hardware, and test it.
 
 A Kachaka-sized robot in a small office (see mock_world.py) with a dock, lidar, front and back
-cameras, lights, battery and simple navigation along the shortest path.
+cameras, lights, battery and simple navigation along the shortest path. With `walker`, someone walks round the
+office for the robot to follow (follow_me.py): the lidar and the cameras see them, and the robot's own person
+detector reports them in the front camera, as a Kachaka's does.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import numpy as np
 from ..geometry import rect_perimeter, to_world, wrap
 from ..safety import Body, DockSpec, LidarSpec
 from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
-from .mock_world import ORIGIN, RES, World, map_png
+from .mock_world import ORIGIN, PERSON_R, RES, Person, World, map_png
 
 HZ = 50
 CAM_W, CAM_H, CAM_FOV = 480, 270, 100.0
@@ -25,6 +27,12 @@ PLACES = [("desk", "Desk area", 3.3, 5.6, math.pi / 2), ("meeting", "Meeting roo
 # A shelf against the bottom wall, picked up from above; its home place stands 0.4 m out from it, as on a Kachaka.
 SHELF = ShelfInfo(id="cart", name="Cart", x=6.5, y=0.5, home="cart_home", size=(0.37, 0.32, 1.0), theta=math.pi / 2)
 SHELF_OUT = 0.4  # how far the robot drives out from under a shelf it set down
+# Someone walking round the office: (x, y, seconds to stand there). They set off once the robot has come out to
+# them, stand and wait when it falls more than WALK_WAIT_M behind, and walk on when it is near again.
+WALK = [(2.4, 1.2, 3.0), (4.5, 1.2, 0), (6.5, 2.0, 0), (7.4, 3.6, 0), (9.5, 3.6, 0), (12.8, 2.0, 4.0),
+        (12.8, 5.0, 0), (10.0, 5.5, 0), (8.6, 3.6, 0), (7.4, 3.6, 0), (6.5, 2.0, 0), (4.5, 1.6, 0), (2.4, 1.2, 6.0)]
+WALK_SPEED, WALK_START_M, WALK_WAIT_M = 0.3, 2.0, 3.5  # as fast as the robot may follow
+DETECT_M = 6.0  # the robot's own person detector sees people this far
 
 
 class MockAdapter(RobotAdapter):
@@ -40,11 +48,21 @@ class MockAdapter(RobotAdapter):
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
                           "lights_front", "lights_back", "battery"})
 
-    def __init__(self, battery: float = 80.0, camera_delay: float = 0.0):
+    def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
+                 caller: list | None = None):
         """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
-        its frames are encoded and sent; the page makes up for it while turning."""
+        its frames are encoded and sent; the page makes up for it while turning. `walker`: someone walks round
+        the office (True: along WALK; or a list of (x, y, seconds to stand there)); `caller`: (x, y) where someone
+        crouches and claps, calling the robot as one calls a dog (cute.py); `people` are who is there."""
         super().__init__()
         self.camera_delay = max(0.0, float(camera_delay))
+        self.walk = [tuple(map(float, (list(w) + [0])[:3])) for w in (WALK if walker is True else walker or [])]
+        self.people: list[Person] = [Person(*self.walk[0][:2])] if self.walk else []
+        if caller is not None:
+            self.people.append(Person(float(caller[0]), float(caller[1]), shirt=(0.25, 0.55, 0.85), height=1.0,
+                                      clap_hz=2.0))
+        if self.people:
+            self.features = MockAdapter.features | {"object_detection"}
         self.poses: deque = deque(maxlen=HZ * 3)  # (time, x, y, yaw)
         self.world = World()
         self.pose = list(DOCK_POSE)
@@ -65,6 +83,8 @@ class MockAdapter(RobotAdapter):
         threading.Thread(target=self._physics, daemon=True, name="mock-physics").start()
         threading.Thread(target=self._sensors, daemon=True, name="mock-sensors").start()
         threading.Thread(target=self._cameras, daemon=True, name="mock-cameras").start()
+        if self.walk:
+            threading.Thread(target=self._walker, daemon=True, name="mock-walker").start()
 
     def _docked(self) -> bool:
         x, y, yaw = self.pose
@@ -132,7 +152,7 @@ class MockAdapter(RobotAdapter):
                 manual, battery, aboard = self.manual, self.battery, self.aboard
                 if aboard:
                     self.shelf = [x, y, yaw]
-            d = self.world.raycast(x, y, yaw + angles)
+            d = self.world.raycast(x, y, yaw + angles, people=list(self.people))
             ok = np.isfinite(d)
             pts = np.column_stack((d[ok] * np.cos(angles[ok]), d[ok] * np.sin(angles[ok])))
             self.store.put("scan", pts)
@@ -161,10 +181,62 @@ class MockAdapter(RobotAdapter):
                 if cam.on_demand and self.store.viewers[cam.id] <= 0 and cam.id != "front":
                     continue
                 c, s = math.cos(yaw), math.sin(yaw)
-                jpg = self.world.render(x + c * cam.x - s * cam.y, y + s * cam.x + c * cam.y, yaw + cam.yaw,
-                                        cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV)
+                cx, cy = x + c * cam.x - s * cam.y, y + s * cam.x + c * cam.y
+                people = list(self.people)
+                jpg = self.world.render(cx, cy, yaw + cam.yaw, cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV,
+                                        people=people)
                 self.store.put(cam.id, jpg, taken=taken)
+                if cam.role == "front" and "object_detection" in self.features:
+                    self.store.put("detection", self._detect(cx, cy, yaw + cam.yaw, cam, people), taken=taken)
             time.sleep(max(0.02, 0.125 - (time.time() - t0)))
+
+    def _detect(self, x: float, y: float, yaw: float, cam: Camera, people: list[Person]) -> list[dict]:
+        """People the robot's own detector finds in the front camera: boxes in its pixels and how far they are."""
+        f, cx, cy = World.intrinsics(CAM_W, CAM_H, CAM_FOV)
+        out = []
+        for p in people:
+            d = math.hypot(p.x - x, p.y - y)
+            b = wrap(math.atan2(p.y - y, p.x - x) - yaw)
+            if d > DETECT_M or abs(b) > math.radians(CAM_FOV / 2) - 0.05 or d < PERSON_R + 0.05:
+                continue
+            if self.world.raycast(x, y, np.array([yaw + b]), max_range=d)[0] < d - PERSON_R:
+                continue  # behind a wall
+            zp = d * math.cos(b)
+            half = math.atan(PERSON_R / d)
+            u0, u1 = cx - f * math.tan(b + half), cx - f * math.tan(b - half)
+            v0, v1 = cy - f * (p.height - cam.z) / zp, cy + f * cam.z / zp
+            u0, u1, v0, v1 = max(0.0, u0), min(float(CAM_W), u1), max(0.0, v0), min(float(CAM_H), v1)
+            if u1 - u0 > 2 and v1 - v0 > 2:
+                out.append({"label": "person", "score": 0.9, "dist": round(d - PERSON_R, 2), "camera": cam.id,
+                            "x": round(u0, 1), "y": round(v0, 1), "w": round(u1 - u0, 1), "h": round(v1 - v0, 1)})
+        return out
+
+    def _walker(self) -> None:
+        dt, i, wait_until, out = 0.05, 0, None, False
+        while True:
+            time.sleep(dt)
+            if not self.people:
+                continue
+            p = self.people[0]
+            with self.lock:
+                rx, ry, _ = self.pose
+                docked = self._docked()
+            near = math.hypot(rx - p.x, ry - p.y)
+            if not out:  # waiting for the robot to come out to them
+                out = not docked and near < WALK_START_M
+                wait_until = time.time() + self.walk[0][2] if out else None
+                continue
+            if wait_until is not None and time.time() < wait_until or near > WALK_WAIT_M:
+                continue
+            wait_until = None
+            nx, ny, pause = self.walk[(i + 1) % len(self.walk)]
+            step = math.hypot(nx - p.x, ny - p.y)
+            if step <= WALK_SPEED * dt:
+                p.x, p.y, i = nx, ny, (i + 1) % len(self.walk)
+                wait_until = time.time() + pause if pause else None
+            else:
+                p.x += (nx - p.x) / step * WALK_SPEED * dt
+                p.y += (ny - p.y) / step * WALK_SPEED * dt
 
     # ---------- manual control ----------
     def set_velocity(self, v: float, w: float) -> None:

@@ -94,6 +94,15 @@ class Intrinsics:
 
 
 @dataclass
+class DepthCamera:
+    """A depth (ToF) camera: its intrinsics, and where it sits: base_link from camera, rotation R (3 x 3, its
+    optical frame: z along the view, x right, y down) and translation t (m)."""
+    intrinsics: Intrinsics
+    R: np.ndarray
+    t: np.ndarray
+
+
+@dataclass
 class StreamStore:
     """Thread-safe 'latest value' store with frame-rate tracking, and how old frames are when they arrive."""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -266,6 +275,11 @@ class RobotAdapter(ABC):
 
     def shelves(self) -> list[ShelfInfo]:
         return []
+
+    def depth_camera(self) -> DepthCamera | None:
+        """The depth camera, when the robot has one ("depth_camera") and says how it is calibrated; raises while it
+        cannot say yet."""
+        return None
 
     def camera_info(self, camera_id: str) -> Intrinsics | None:
         return None

@@ -11,6 +11,8 @@ import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
+import { CuteBanner, CutePanel } from "./features/cute/CutePanel";
+import { FollowBanner, FollowEndToast, FollowPanel } from "./features/follow/FollowPanel";
 import { CaptureBanner } from "./features/patrol/CaptureBanner";
 import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
@@ -124,11 +126,14 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : <NavBanner />}
+        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}
       {panel === "shelf" && <ShelfPanel />}
+      {panel === "follow" && <FollowPanel />}
+      {panel === "cute" && <CutePanel />}
+      <FollowEndToast />
       {tofOn && <TofCard />}
       {compact ? (
         <div className={`${styles.cluster} ${styles.compactCluster}`}>

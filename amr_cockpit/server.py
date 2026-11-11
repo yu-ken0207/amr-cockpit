@@ -37,6 +37,8 @@ from .corridor import BaselineStore
 from .health import HEALTH_DAYS, HealthLog
 from .lights import ReversingLight
 from .discord import Discord
+from .cute import CuteMode, CuteSettingsStore
+from .follow_me import FollowMe, FollowSettingsStore
 from . import maps as map_ops
 from .maps import MapArchive, Move
 from .patrol import PatrolRunner, PatrolStore, geometry
@@ -51,9 +53,11 @@ from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
-          "capture_start"}
+          "capture_start", "follow_start"}
 CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running",
-                 "unknown_plan"}
+                 "unknown_plan", "follow_me_running"}
+FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", "capture_running", "carrying_shelf",
+                "estop_active", "robot_error"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
@@ -139,6 +143,15 @@ class Cockpit:
                                      battery_floor=cfg.autohome_battery, home=self._dock_xy,
                                      plan_area=lambda run: (cplans.extent(p) if (p := self.capture_plans.plan(
                                          run.plan or "", run.plan_version)) else None))
+        self.follow_store = FollowSettingsStore(cfg.data_dir)
+        self.follow = FollowMe(robot, self.teleop, self.follow_store, people=self.people, walls=lambda: self.walls,
+                               battery_floor=cfg.autohome_battery)
+        self.cute_store = CuteSettingsStore(cfg.data_dir)
+        self.cute = CuteMode(robot, self.teleop, self.cute_store, people=self.people, walls=lambda: self.walls,
+                             light=self._light, depart=lambda: self.teleop.depart(None),
+                             busy=lambda: self.patrol.live is not None or self.capture.live is not None
+                             or self.follow.live is not None or self.route.progress is not None
+                             or self.shelf_mover.shelf is not None)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
@@ -152,7 +165,8 @@ class Cockpit:
         self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.patrol.live is not None
-                                      or self.shelf_mover.shelf is not None or self.capture.live is not None,
+                                      or self.shelf_mover.shelf is not None or self.capture.live is not None
+                                      or self.follow.live is not None or self.cute.playing,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
@@ -160,6 +174,7 @@ class Cockpit:
         self.robot.start()
         self.teleop.start()
         self.autohome.start()
+        self.cute.start()
         self.health.start()
         if "map" in self.robot.features:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
@@ -226,7 +241,8 @@ class Cockpit:
                 lidar=r.lidar is not None, rear_blind_spot=bool(r.lidar and r.lidar.rear_blind),
                 cameras=[P.CameraSpec(id=c.id, role=c.role, x=c.x, y=c.y, z=c.z, yaw=c.yaw, pitch=c.pitch, roll=c.roll)
                          for c in r.cameras],
-                features=sorted(r.features),
+                features=sorted(set(r.features) | ({"follow"} if self.follow.available else set())
+                                | ({"cute"} if self.cute.available else set())),
             ),
         )
 
@@ -240,6 +256,7 @@ class Cockpit:
         near = pts if pts is not None and now - scan_t <= 1.0 else np.empty((0, 2))  # lidar stops on some docks
         blind = self.teleop.blind_points()
         streams = [c.id for c in r.cameras] + ["scan", "odom", "tof"]
+        follow, follow_end = self.follow.state()
         return P.StateMsg(
             at=round(now, 3),
             status=P.Status(**status) if status else None,
@@ -264,6 +281,7 @@ class Cockpit:
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
             patrol=self.patrol.live,
             capture=self.capture.live,
+            follow=follow, follow_end=follow_end, cute=self.cute.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
@@ -614,6 +632,8 @@ class Cockpit:
     def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
         if self.capture.live is not None:
             return CommandResult(ok=False, detail="capture_running")
+        if self.follow.live is not None:
+            return CommandResult(ok=False, detail="follow_me_running")
         route = self.patrol_store.route(route_id)
         if route is None:
             return CommandResult(ok=False, detail=f"unknown patrol route {route_id}")
@@ -640,6 +660,10 @@ class Cockpit:
             return "patrol_running", False
         if self.capture.live is not None:
             return "capture_running", False
+        if self.follow.live is not None:
+            return "follow_me_running", False
+        if self.cute.playing:
+            return "someone_driving", False
         if t.estop is not None:
             return "estop_active", False
         if self.route.progress is not None or self.shelf_mover.shelf is not None or time.time() - t.drove_at < QUIET_S \
@@ -706,6 +730,8 @@ class Cockpit:
     def start_capture(self, settings: P.CaptureSettings | None, points=(), parent: str | None = None,
                       plan_id: str | None = None, trigger: str = "manual") -> CommandResult:
         """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
+        if self.follow.live is not None:
+            return CommandResult(ok=False, detail="follow_me_running")
         _, status = self.robot.get("status")
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
@@ -884,6 +910,10 @@ class Cockpit:
             t.take(me)
         elif kind == "drop":
             t.drop(me)
+        elif kind == "follow_stop":  # anyone's, like the stop button
+            self.follow.stop("stopped")
+        elif kind == "cute_stop":
+            self.cute.stop()
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
@@ -907,6 +937,8 @@ class Cockpit:
         elif kind == "retrace":
             if t.estop is not None:
                 return self._fail("retrace", note="estop_active")
+            if self.follow.live is not None:
+                return self._fail("retrace", note="follow_me_running")
             ok, reason = t.start_retrace(me)
             return P.ResultMsg(what="retrace", ok=ok, error=None if ok else P.CommandError(note=reason))
         else:
@@ -921,6 +953,8 @@ class Cockpit:
         _log(f"EMERGENCY STOP by {me}")
         self.patrol.abort("estop_active")
         self.capture.stop("estop_active", home=False)
+        self.follow.stop("estop")
+        self.cute.stop()
         self.shelf_mover.cancel()
         self.route.cancel()
         self.teleop.emergency_stop(me)
@@ -933,6 +967,10 @@ class Cockpit:
 
     def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
         r, t, kind = self.robot, self.teleop, msg.t
+        if self.cute.playing and (kind in MOTION or kind == "cancel"):
+            self.cute.stop()  # a greeting gives way to anything else asked of the robot
+            if kind == "cancel":
+                return None
         if t.estop is not None and kind in MOTION:
             return self._fail(kind, note="estop_active")
         if kind == "volume":
@@ -949,8 +987,32 @@ class Cockpit:
                 return None
             if kind in MOTION:
                 return self._fail(kind, note="capture_running")
+        if self.follow.live is not None:
+            if kind == "cancel":  # Stop (or Space) ends it where it is
+                self.follow.stop("stopped")
+                return None
+            if kind in MOTION:
+                return self._fail(kind, note="follow_me_running")
         if kind == "capture_stop":
             return None
+        if kind == "cute_try":
+            if self.patrol.live is not None or self.capture.live is not None or self.follow.live is not None:
+                return self._fail(kind, note="someone_driving")
+            return P.ResultMsg(what=kind, ok=True) if self.cute.try_now() else self._fail(kind, note="someone_driving")
+        if kind == "follow_start":
+            _, status = r.get("status")
+            why = ("patrol_running" if self.patrol.live is not None else "capture_running" if self.capture.live
+                   is not None else "carrying_shelf" if status and status["shelf"] else "estop_active" if t.estop
+                   is not None else "robot_error" if status and status["errors"] else None)
+            if why is not None:
+                return self._fail(kind, note=why)
+            self.shelf_mover.cancel()
+            self.route.cancel()
+            t.hand_over(me)
+            result = self.follow.start(msg.lang, depart=lambda: t.depart(me))
+            if result.detail in FOLLOW_NOTES:
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if kind == "capture_start":
             if self.patrol.live is not None:
                 return self._fail(kind, note="patrol_running")
@@ -1292,6 +1354,24 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return await asyncio.to_thread(ck.patrol_settings.update, body)
         except SettingsError as e:
             return JSONResponse({"detail": str(e)}, status_code=422)
+
+    @app.get("/api/follow/settings")
+    async def follow_settings() -> P.FollowSettings:
+        return await asyncio.to_thread(ck.follow_store.get)
+
+    @app.put("/api/follow/settings")
+    async def put_follow_settings(body: P.FollowSettings) -> P.FollowSettings:
+        return await asyncio.to_thread(ck.follow_store.put, body)
+
+    @app.get("/api/cute/settings")
+    async def cute_settings() -> P.CuteSettings:
+        return await asyncio.to_thread(ck.cute_store.get)
+
+    @app.put("/api/cute/settings")
+    async def put_cute_settings(body: P.CuteSettings) -> P.CuteSettings:
+        saved = await asyncio.to_thread(ck.cute_store.put, body)
+        ck.cute.settings_changed(saved)
+        return saved
 
     @app.post("/api/patrol/settings/discord/test")
     async def test_discord():

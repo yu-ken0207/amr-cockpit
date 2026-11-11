@@ -45,6 +45,7 @@ NoteCode = Literal[
     "spin_stale", "follow_running", "follow_done", "follow_blocked", "follow_cancelled", "follow_estop", "follow_busy",
     "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
     "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
+    "follow_me_running", "follow_me_unavailable",  # following a person (follow_me.py)
 ]
 
 
@@ -58,6 +59,8 @@ class Note(Model):
 Feature = Literal[
     "map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
     "depth_camera", "object_detection", "lights_front", "lights_back", "battery",
+    "follow",  # the cockpit's: it can follow a person (lidar, a front camera and a person detector)
+    "cute",  # the cockpit's: cute mode (likewise)
 ]
 
 
@@ -241,13 +244,16 @@ class StateMsg(Model):
     patrol: PatrolLive | None
     shelf_move: str | None  # the shelf the cockpit is moving, from going for it until it is set down
     capture: CaptureLive | None = None  # a capture run being driven
+    follow: FollowLive | None = None  # following a person (follow_me.py)
+    follow_end: FollowEnd | None = None  # how the last one ended, for a while after
+    cute: CuteLive | None = None  # cute mode (cute.py), while it watches or plays
 
 
 CommandKind = Literal[
     "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
-    "capture_start", "capture_stop",
+    "capture_start", "capture_stop", "follow_start", "follow_stop", "cute_try", "cute_stop",
 ]
 
 
@@ -424,10 +430,30 @@ class CaptureStopMsg(Model):
     t: Literal["capture_stop"]
 
 
+class FollowStartMsg(Model):
+    """Follow the person standing in front (FollowSettings say how); `lang` is what the robot says things in."""
+    t: Literal["follow_start"]
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class FollowStopMsg(Model):
+    t: Literal["follow_stop"]
+
+
+class CuteTryMsg(Model):
+    """Play cute mode's greeting now, to the person in front (or to nobody), as if they had called."""
+    t: Literal["cute_try"]
+
+
+class CuteStopMsg(Model):
+    t: Literal["cute_stop"]
+
+
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
-    LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg,
+    LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, FollowStartMsg, FollowStopMsg,
+    CuteTryMsg, CuteStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -869,6 +895,88 @@ class CaptureEstimate(Model):
     dropped_share: float | None = None  # frames it will likely leave out, falling behind (never saved unmasked)
 
 
+class FollowSettings(Model):
+    """How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page."""
+    distance_m: float = Field(default=1.0, ge=0.6, le=3.0)  # how far from them it keeps (robot centre to them)
+    max_speed: float = Field(default=0.3, ge=0.05, le=1.5)  # m/s, at most the robot's own top speed
+    max_turn: float = Field(default=0.8, ge=0.2, le=3.0)  # rad/s, likewise
+    start_range_m: float = Field(default=2.5, ge=0.8, le=6.0)  # who it follows stands this close in front at the start
+    start_cone_deg: float = Field(default=30.0, ge=5.0, le=60.0)  # and at most this far off straight ahead
+    lost_after_s: float = Field(default=1.5, ge=0.3, le=10.0)  # seen by nothing this long: lost
+    lidar_only_s: float = Field(default=4.0, ge=0.5, le=30.0)  # kept by the lidar alone this long, in view of the camera
+    # but not seen by it: lost too (the lidar alone may have moved on to a chair)
+    search: bool = True  # lost: turn round looking for them before giving up
+    same_person: bool = True  # only the person it started with (told by the colours they wear), nobody else
+    back_camera: bool = True  # look for them with the back camera as well while searching
+    tof: bool = True  # the depth camera keeps hold of them up close, where the camera sees only legs
+    speak: bool = True  # say when it starts, loses them, finds them again and stops
+
+
+class CuteSettings(Model):
+    """Cute mode (cute.py, docs/cute.md): someone crouches in front and claps toward the robot, as one calls a dog,
+    and it comes over like a pleased dog. Kept on the server, set on the page."""
+    enabled: bool = False  # watch for the call whenever the robot is idle
+    max_range_m: float = Field(default=3.0, ge=0.8, le=5.0)  # the caller is this close at most...
+    cone_deg: float = Field(default=35.0, ge=10.0, le=60.0)  # ...and this far off straight ahead at most
+    crouch_height_m: float = Field(default=1.2, ge=0.6, le=1.6)  # their head lower than this: crouching
+    claps: int = Field(default=4, ge=2, le=12)  # hand movements (together or apart) seen within window_s
+    window_s: float = Field(default=3.0, ge=1.0, le=8.0)
+    hold_s: float = Field(default=1.0, ge=0.0, le=5.0)  # crouched and clapping this long before it answers
+    approach: bool = True  # come over to them (otherwise turn to them and play where it is)
+    approach_m: float = Field(default=0.7, ge=0.4, le=2.0)  # how close it comes
+    speed: float = Field(default=0.15, ge=0.05, le=0.4)  # m/s coming over: gently
+    tilt_deg: float = Field(default=12.0, ge=0.0, le=30.0)  # the curious head tilt: a turn this far and back
+    wag_deg: float = Field(default=10.0, ge=0.0, le=25.0)  # wagging: turns this far either way...
+    wags: int = Field(default=3, ge=0, le=8)  # ...this many times...
+    wag_period_s: float = Field(default=1.6, ge=0.8, le=4.0)  # ...each taking this long
+    lights: bool = True  # eyes (front light) and tail (back light) take part
+    speak: bool = True
+    bark: str = Field(default="汪汪！", max_length=40)  # what it says when it lifts its paw
+    linger_s: float = Field(default=3.0, ge=0.0, le=20.0)  # it waits, facing them, this long at the end
+    cooldown_s: float = Field(default=20.0, ge=3.0, le=600.0)  # after a greeting, no other for this long
+    from_dock: bool = False  # called while on the dock: leave it to come over (otherwise eyes, tail and voice only)
+
+
+class CutePerson(Model):
+    distance: float  # m
+    bearing: float  # rad, left positive
+    height: float | None  # m, the top of their head, when the camera sees it
+    crouched: bool
+    claps: int  # hand movements in the last window_s
+    box: tuple[float, float, float, float] | None = None  # front camera pixels
+
+
+class CuteLive(Model):
+    state: Literal["watching", "playing"]
+    step: Literal["notice", "turn", "tilt", "come", "bow", "wag", "paw", "linger"] | None = None
+    person: CutePerson | None = None
+    note: Note | None = None
+    last: float | None = None  # when it last greeted someone (unix s)
+
+
+class FollowTarget(Model):
+    x: float  # map frame
+    y: float
+    distance: float  # m, from the robot's centre
+    bearing: float  # rad from straight ahead, left positive
+    speed: float  # m/s, how fast they move
+    seen_by: list[Literal["camera", "back_camera", "lidar", "tof"]]  # in the last half second
+
+
+class FollowLive(Model):
+    phase: Literal["leaving_dock", "looking", "following", "waiting", "lost", "searching"]
+    since: float  # when this phase began (unix s)
+    target: FollowTarget | None
+    box: tuple[float, float, float, float] | None = None  # them in the front camera (pixels: x, y, w, h), when seen now
+    note: Note | None = None  # what holds the robot up, from the drive loop
+
+
+class FollowEnd(Model):
+    reason: Literal["stopped", "lost", "nobody", "taken_over", "estop", "robot_error", "busy", "battery_low",
+                    "no_sensors", "dock"]
+    at: float
+
+
 class CaptureLive(Model):
     run: str
     name: str
@@ -1090,6 +1198,8 @@ class Protocol(Model):
     annotation_request: AnnotationRequest
     patrol_settings: PatrolSettings
     patrol_settings_update: PatrolSettingsUpdate
+    follow_settings: FollowSettings
+    cute_settings: CuteSettings
     health: HealthDoc
     webrtc_offer: WebRTCOffer
     webrtc_answer: WebRTCAnswer

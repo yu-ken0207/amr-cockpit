@@ -30,6 +30,8 @@ host = "192.0.2.10"      # the robot's IP address
 
 [robot.mock]
 # camera_delay = 0.2       # s: the simulated cameras show frames this old, as real ones do
+# walker = true            # someone walks round the office, for the robot to follow (docs/follow.md)
+# caller = [3.2, 1.4]      # someone crouches there and claps, calling the robot (docs/cute.md)
 
 [robot.ros2]               # any ROS 2 robot with Nav2; these fit NVIDIA Isaac Sim's Nova Carter
 # scan = "/scan"           # sensor_msgs/LaserScan

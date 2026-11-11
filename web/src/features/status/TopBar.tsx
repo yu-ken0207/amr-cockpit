@@ -8,7 +8,7 @@ import { setTransport, useTransport, type Transport } from "../cameras/transport
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
-export type PanelName = "talk" | "shelf" | null;
+export type PanelName = "talk" | "shelf" | "follow" | "cute" | null;
 
 interface Props {
   panel: PanelName;
@@ -46,6 +46,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const hasNavigation = useFeature("navigation");
   const hasMap = useFeature("map");
   const canPatrol = hasNavigation && hasMap;
+  const canFollow = useFeature("follow");
+  const canCute = useFeature("cute");
   const { unseen } = usePatrol();
   const owner = state?.teleop.owner;
   const camId = hello?.robot.capabilities.cameras[0]?.id ?? "";
@@ -63,6 +65,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     if (!state) return t("link.connecting");
     const tp = state.teleop, st = state.status;
     if (tp.retrace.active) return t("mode.retracing");
+    if (state.follow) return t("mode.following");
+    if (state.cute?.state === "playing") return t("mode.cute");
     if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
     if (st?.shelf && (st.command || state.shelf_move)) return t("mode.movingShelf");
     if (state.shelf_move) return t("mode.fetchingShelf");
@@ -87,6 +91,14 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
       <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
+      {canFollow && (
+        <button className={`chip glass ${panel === "follow" || state?.follow ? "on" : ""}`} title={t("chip.follow.hint")}
+          onClick={() => toggle("follow")}>{t(state?.follow ? "chip.follow.live" : "chip.follow")}</button>
+      )}
+      {canCute && (
+        <button className={`chip glass ${panel === "cute" || state?.cute ? "on" : ""}`} title={t("chip.cute.hint")}
+          onClick={() => toggle("cute")}>{t("chip.cute")}</button>
+      )}
       {canPatrol && (
         <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")}
           onClick={() => { setMenu(false); openPatrol(); }}>

@@ -29,6 +29,8 @@ export interface OverlayInput {
   hidden: (p: Px) => boolean; // floor points behind an obstacle (see occluder())
   detection: Detection[];
   labels: Record<Detection["label"], string>;
+  follow?: { box: [number, number, number, number]; label: string } | null; // the person it follows (front camera)
+  cute?: { box: [number, number, number, number]; label: string } | null; // the person cute mode watches
   font: string;
 }
 
@@ -53,6 +55,8 @@ export function drawOverlay(o: OverlayInput) {
   drawRoute(o, at);
   drawGuide(o, at, camDist);
   drawDetections(o, toScreen);
+  if (o.follow && cam.role === "front") drawFollowed(o, o.follow, toScreen, "#0a84ff", "rgba(10,132,255,.7)");
+  if (o.cute && cam.role === "front") drawFollowed(o, o.cute, toScreen, "#ff6ab4", "rgba(255,106,180,.7)");
 }
 
 /** A floor polyline drawn segment by segment, so it can fade with distance and break where it is hidden. */
@@ -202,6 +206,28 @@ function spinArrow(g: CanvasRenderingContext2D, dir: number, cx: number, cy: num
   g.lineTo(ex + 14 * dpr * Math.cos(t - 2.2), ey + 14 * dpr * Math.sin(t - 2.2));
   g.closePath(); g.fill();
   g.restore();
+}
+
+/** The person it follows (blue) or cute mode watches (pink): a thicker frame with a tag, over the detector's box. */
+function drawFollowed(o: OverlayInput, f: { box: [number, number, number, number]; label: string }, toScreen: (p: Px) => Px,
+  color: string, glow: string) {
+  const { g, dpr } = o;
+  const [x, y, w, h] = f.box;
+  const [x1, y1] = toScreen([x, y]), [x2, y2] = toScreen([x + w, y + h]);
+  const left = Math.min(x1, x2), top = Math.min(y1, y2);
+  g.save();
+  g.strokeStyle = color;
+  g.lineWidth = 5 * dpr;
+  g.shadowColor = glow;
+  g.shadowBlur = 12 * dpr;
+  g.beginPath(); g.roundRect(left - 3 * dpr, top - 3 * dpr, Math.abs(x2 - x1) + 6 * dpr, Math.abs(y2 - y1) + 6 * dpr, 10 * dpr); g.stroke();
+  g.restore();
+  g.font = `700 ${14 * dpr}px ${o.font}`;
+  const tw = g.measureText(f.label).width + 16 * dpr, ty = Math.min(top + Math.abs(y2 - y1) + 8 * dpr, g.canvas.height - 28 * dpr);
+  g.fillStyle = color;
+  g.beginPath(); g.roundRect(left, ty, tw, 24 * dpr, 7 * dpr); g.fill();
+  g.fillStyle = "#fff";
+  g.fillText(f.label, left + 8 * dpr, ty + 17 * dpr);
 }
 
 function drawDetections(o: OverlayInput, toScreen: (p: Px) => Px) {

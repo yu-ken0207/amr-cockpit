@@ -28,7 +28,7 @@ from kachaka_api.generated import kachaka_api_pb2 as pb2
 from PIL import Image
 
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
-from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
+from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
 
 # What SetRobotVelocity's ±1 means. Measured in an open corridor (2026-11-08): with the old 0.3 and 1.57,
@@ -79,6 +79,8 @@ class KachakaAdapter(RobotAdapter):
         self.rest_on_dock = rest_on_dock
         self.stub = kachaka_api.KachakaApiClient(f"{host}:{port}").stub
         self.error_catalog: dict[int, dict[str, str]] = {}
+        self._tree: dict = {}
+        self._depth: DepthCamera | None = None
         self._read_mounting()
 
     def _read_mounting(self) -> None:
@@ -87,6 +89,7 @@ class KachakaAdapter(RobotAdapter):
             tree = {t.child_frame_id: (t.header.frame_id, (t.translation.x, t.translation.y, t.translation.z),
                                        (t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w))
                     for t in self.stub.GetStaticTransform(pb2.GetRequest(), timeout=5).transforms}
+            self._tree = tree
             cameras = tuple(mount_camera(c, tree, f"camera_{c.id}") for c in self.cameras)
             _, t = pose_in_base(tree, "laser_link")  # see the note on `lidar` above
             R, _ = pose_in_base(tree, "laser_frame")
@@ -324,6 +327,19 @@ class KachakaAdapter(RobotAdapter):
         return [ShelfInfo(id=s.id, name=s.name, x=s.pose.x, y=s.pose.y, home=s.home_location_id,
                           size=(s.size.width, s.size.depth, s.size.height), theta=s.pose.theta)
                 for s in self.stub.GetShelves(pb2.GetRequest(), timeout=3).shelves]
+
+    def depth_camera(self) -> DepthCamera | None:
+        """The ToF camera: on a Kachaka Pro (2026-11-11) 160 x 120 at 10 a second, 4 cm up at the front and looking
+        ahead and 45° up, at what stands in front rather than the floor. It sends nothing on the charger, and its
+        calibration cannot be read there either: this raises until it can."""
+        if self._depth is None:
+            R, t = pose_in_base(self._tree, "tof_camera")
+            ci = self.stub.GetTofCameraRosCameraInfo(pb2.GetRequest(), timeout=3).camera_info
+            if not ci.width:
+                raise RuntimeError("no ToF calibration yet")
+            self._depth = DepthCamera(Intrinsics(width=ci.width, height=ci.height, K=list(ci.K), D=list(ci.D)),
+                                      np.asarray(R, dtype=float), np.asarray(t, dtype=float))
+        return self._depth
 
     def camera_info(self, camera_id: str) -> Intrinsics | None:
         rpc = {"front": self.stub.GetFrontCameraRosCameraInfo, "back": self.stub.GetBackCameraRosCameraInfo}.get(camera_id)

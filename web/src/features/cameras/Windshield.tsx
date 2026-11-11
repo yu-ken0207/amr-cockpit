@@ -190,6 +190,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
         // what the lidar sees and remembers in its blind spot; past that, the map's walls
         hidden: occluder(s.scan.concat(s.blind), main, 0.05, walls && pose ? wallBetween(walls, pose, main) : undefined),
         detection: s.detection, labels, font,
+        follow: s.follow?.box ? { box: s.follow.box, label: t("follow.tag", { d: (s.follow.target?.distance ?? 0).toFixed(1) }) } : null,
+        cute: !s.follow && s.cute?.state === "watching" && s.cute.person?.box ? { box: s.cute.person.box, label: t(s.cute.person.crouched ? "cute.tag.crouched" : "cute.tag.standing", { n: s.cute.person.claps }) } : null,
       });
     };
     frame = requestAnimationFrame(tick);

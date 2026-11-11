@@ -360,6 +360,32 @@ def _smooth(pts: np.ndarray, k: int = SMOOTH) -> np.ndarray:
     return out
 
 
+def unloop(pts: np.ndarray) -> np.ndarray:
+    """A polyline without the loops it makes where it crosses itself (a lane on the inside of a bend sharper than
+    its distance from the middle line folds back over itself): cut from the first crossing to where it comes back."""
+    out = [pts[0]]
+    i = 0
+    while i < len(pts) - 1:
+        p, r = pts[i], pts[i + 1] - pts[i]
+        q, s = pts[i + 2:-1], pts[i + 3:] - pts[i + 2:-1]  # later segments, not the next (they share a point)
+        cross = r[0] * s[:, 1] - r[1] * s[:, 0]
+        ok = np.abs(cross) > 1e-12
+        safe = np.where(ok, cross, 1.0)
+        u = ((q[:, 0] - p[0]) * s[:, 1] - (q[:, 1] - p[1]) * s[:, 0]) / safe
+        v = ((q[:, 0] - p[0]) * r[1] - (q[:, 1] - p[1]) * r[0]) / safe
+        hit = np.flatnonzero(ok & (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1))
+        if len(hit):
+            j = int(hit[-1]) + i + 2  # the last crossing: the whole loop goes
+            out.append(p + r * u[hit[-1]])
+            i = j
+            out.append(pts[i + 1])
+            i += 1
+            continue
+        out.append(pts[i + 1])
+        i += 1
+    return np.asarray(out)
+
+
 def lanes(e: Edge, inflate: float, two_lane_m: float) -> tuple[np.ndarray, np.ndarray] | None:
     """The two lanes of an edge (left and right of it, from a to b), or None for one lane. A lane runs in the middle
     of its half (a quarter of the width from its wall), never closer to the wall than the planner's room."""
@@ -374,7 +400,7 @@ def lanes(e: Edge, inflate: float, two_lane_m: float) -> tuple[np.ndarray, np.nd
     t /= np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-9)[:, None]
     left = np.stack([-t[:, 1], t[:, 0]], axis=1)
     off = _smooth(off[:, None])[:, 0]
-    return s + left * off[:, None], s - left * off[:, None]
+    return unloop(s + left * off[:, None]), unloop(s - left * off[:, None])
 
 
 def _trim(pts: np.ndarray, a: Point, b: Point, gap: float) -> np.ndarray:
@@ -482,12 +508,27 @@ def _pieces(g: Graph) -> list[set[int]]:
     return out
 
 
+def onto(path: list[Point], x: float, y: float) -> Turn:
+    """The point of a polyline nearest (x, y), with the polyline's heading there."""
+    pts = np.asarray(path, dtype=float).reshape(-1, 2)
+    if len(pts) < 2:
+        return Turn(float(pts[0][0]), float(pts[0][1]), 0.0)
+    a, ab = pts[:-1], np.diff(pts, axis=0)
+    n2 = np.maximum((ab ** 2).sum(axis=1), 1e-12)
+    u = np.clip(((x - a[:, 0]) * ab[:, 0] + (y - a[:, 1]) * ab[:, 1]) / n2, 0.0, 1.0)
+    near = a + ab * u[:, None]
+    k = int(np.argmin(np.hypot(near[:, 0] - x, near[:, 1] - y)))
+    return Turn(float(near[k, 0]), float(near[k, 1]), math.atan2(ab[k, 1], ab[k, 0]))
+
+
 def tour(g: Graph, start: int, inflate: float, two_lane_m: float, lane_every: float, single_every: float
          ) -> tuple[list[Point], list[Turn], float, float]:
     """One piece's tour from `start`: the lanes in Tarry's order, the turns on them, and the metres of two-lane and
-    one-lane line."""
+    one-lane line. A junction's or an end's turn is where the path passes nearest its middle: where lanes run either
+    side of the middle line, the middle is not on the path."""
     path: list[Point] = []
     turns: list[Turn] = []
+    at_node: list[int] = []  # turns at a junction or an end, put onto the path once it is known
     toured: set[int] = set()
     reached: set[int] = set()
     two_m = one_m = 0.0
@@ -497,6 +538,7 @@ def tour(g: Graph, start: int, inflate: float, two_lane_m: float, lane_every: fl
         if a not in reached:
             reached.add(a)
             if g.kinds[a] != "loop" and g.degree(a) != 2:
+                at_node.append(len(turns))
                 turns.append(Turn(*g.nodes[a], _heading(e, fwd, True)))
         pair = lanes(e, inflate, two_lane_m)
         again = ei in toured
@@ -517,7 +559,11 @@ def tour(g: Graph, start: int, inflate: float, two_lane_m: float, lane_every: fl
                 turns.append(Turn(*at(lane, s, float(where))))
         if b not in reached and g.kinds[b] in ("end", "cut"):
             reached.add(b)
+            at_node.append(len(turns))
             turns.append(Turn(*g.nodes[b], _heading(e, fwd, False)))
+    if path:
+        for i in at_node:
+            turns[i] = onto(path, turns[i].x, turns[i].y)
     return path, turns, two_m, one_m
 
 

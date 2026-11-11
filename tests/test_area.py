@@ -114,3 +114,18 @@ def test_the_mock_office_gets_a_tour_whose_turns_stand_in_free_space():
         r = rows - 1 - math.floor((t.y - m.origin_y) / m.resolution)
         c = math.floor((t.x - m.origin_x) / m.resolution)
         assert m.occupancy[r, c] == 0
+
+
+def test_every_turn_is_on_the_path_even_at_wide_junctions():
+    m = MockAdapter().map()
+    lay = area.layout(m, [], (0, 0, 16.4, 11.4), HALF, start=(1.0, 1.0))
+    for t in lay.turns:
+        near = min(math.hypot(o.x - t.x, o.y - t.y) for o in (area.onto(p, t.x, t.y) for p in lay.pieces))
+        assert near < area.SIMPLIFY_M + 0.01, t
+
+
+def test_a_lane_on_the_inside_of_a_sharp_bend_does_not_fold_over_itself():
+    out = area.unloop(np.array([(0, 0), (2, 0), (2, 1), (1, 1), (1, -1), (1, -2)], dtype=float))  # round and across
+    assert [tuple(np.round(p, 6)) for p in out] == [(0, 0), (1, 0), (1, -1), (1, -2)]
+    pts = np.array([(0, 0), (2, 0), (2.1, 0.5), (1.0, 0.8), (1.0, 3.0)], dtype=float)
+    assert len(area.unloop(pts)) == len(pts)  # one that does not cross itself stays as it is

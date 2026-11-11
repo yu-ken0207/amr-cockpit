@@ -69,6 +69,15 @@ def test_a_sector_asked_for_by_hand_keeps_within_itself():
     assert got.fits == "sector" and got.sweep == pytest.approx((0.0, math.pi / 2), abs=0.09)
 
 
+def test_a_sector_stays_as_it_is_when_checked_again():
+    t = P.CaptureTurn(x=4.0, y=0.3, auto=False, sweep=(round(math.radians(-105), 3), round(math.radians(70), 3)))
+    first = cp.fit(t, wall_at_y(0.0), [], None, BODY)
+    again = first
+    for _ in range(5):  # every edit and every save checks it again
+        again = cp.fit(again, wall_at_y(0.0), [], None, BODY)
+    assert again.sweep == first.sweep and first.fits == "sector"
+
+
 def test_a_plan_drives_its_turns_in_order_and_sectors_from_where_they_start():
     p = plan(turns=[P.CaptureTurn(x=1.0, y=1.0, heading=0.3),
                     P.CaptureTurn(x=2.0, y=1.0, sweep=(0.5, 2.0), fits="sector", rounds=2, photograph=False),
@@ -91,7 +100,7 @@ def test_a_plan_with_the_simulated_robot(tmp_path):
     deadline = time.time() + 5
     while ck.map is None and time.time() < deadline:
         time.sleep(0.1)
-    area = P.CaptureArea(x1=0.5, y1=0.5, x2=7.5, y2=6.0, lane_every_m=3.0, single_every_m=3.0)
+    area = P.CaptureArea(x1=3.0, y1=0.5, x2=7.5, y2=6.0, lane_every_m=3.0, single_every_m=3.0)  # not the dock
     lay = ck.capture_layout(area)
     assert isinstance(lay, P.CaptureLayout) and lay.path and len(lay.turns) >= 3
     turns = [t.model_copy(update={"rounds": 1}) for t in lay.turns[:3]]
@@ -112,7 +121,8 @@ def test_a_plan_with_the_simulated_robot(tmp_path):
     assert run.spins_done == run.spins_planned >= 1 and run.photos > 10
     track = ck.capture_store.load_json(run.id, "track.json")
     inside = cp.in_area(area)
-    assert all(inside(f["x"], f["y"]) for f in track["frames"])  # nothing kept outside the area
+    assert all(inside(f["x"], f["y"]) for f in track["frames"])  # nothing kept outside the area...
+    assert run.quality and all(inside(x, y) for x, y in run.quality.respins)  # ...nor judged or re-shot there
     assert not ck.start_capture(None, plan_id="nope").ok
 
 

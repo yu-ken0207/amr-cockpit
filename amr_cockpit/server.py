@@ -136,7 +136,9 @@ class Cockpit:
                                      walls=lambda: self.walls, zones=self.current_zones, people=self.people,
                                      set_light=self._light,
                                      lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
-                                     battery_floor=cfg.autohome_battery, home=self._dock_xy)
+                                     battery_floor=cfg.autohome_battery, home=self._dock_xy,
+                                     plan_area=lambda run: (p.area if (p := self.capture_plans.plan(
+                                         run.plan or "", run.plan_version)) else None))
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
@@ -1142,6 +1144,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "id does not match"}, status_code=422)
         out = await asyncio.to_thread(ck.save_capture_plan, body)
         return out if isinstance(out, P.CapturePlan) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.post("/api/capture/prepare")
+    async def capture_prepare(body: P.CapturePlan) -> P.CapturePlan:
+        """A plan as edited, not saved: its turns in tour order, each checked for room."""
+        return await asyncio.to_thread(ck.prepare_plan, body)
 
     @app.post("/api/capture/clashes")
     async def capture_clashes(body: P.CapturePlan) -> list[P.CaptureClash]:

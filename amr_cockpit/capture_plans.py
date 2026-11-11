@@ -100,9 +100,12 @@ def project(pieces: list[list[tuple[float, float]]], x: float, y: float) -> tupl
     return best[1], best[2]
 
 
+EDGE_TOL = 1e-3  # rad: a sector's ends are stored rounded (and typed in whole degrees), and stay where they were
+
+
 def _within(a: float, b: float) -> np.ndarray:
     """Headings (turns.HEADINGS) in the counter-clockwise sector from a to b."""
-    return ((tn.HEADINGS - a) % math.tau) <= ((b - a) % math.tau) + 1e-9
+    return ((tn.HEADINGS - a + EDGE_TOL) % math.tau) <= ((b - a) % math.tau) + 2 * EDGE_TOL
 
 
 def fit(turn: P.CaptureTurn, walls: np.ndarray, zones: list[P.Zone], dock: tuple[float, float] | None,

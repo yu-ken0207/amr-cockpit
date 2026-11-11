@@ -572,11 +572,13 @@ class CaptureRunner:
                  go_stop: Callable[[P.PatrolStop], CommandResult], go_home: Callable[[], CommandResult],
                  plan: Callable, walls: Callable[[], np.ndarray], zones: Callable[[], list[P.Zone]],
                  people=None, set_light: Callable[[str, int], int] | None = None, lights: tuple[str, ...] = (),
-                 battery_floor: float = 0.0, home: Callable[[], tuple[float, float] | None] = lambda: None):
+                 battery_floor: float = 0.0, home: Callable[[], tuple[float, float] | None] = lambda: None,
+                 plan_area: Callable[[P.CaptureRun], P.CaptureArea | None] = lambda run: None):
         self.robot, self.store, self.route, self.teleop = robot, store, route, teleop
         self.go_point, self.go_stop, self.go_home, self.plan = go_point, go_stop, go_home, plan
         self.walls, self.zones, self.people = walls, zones, people
         self.set_light, self.lights, self.battery_floor, self.home = set_light, lights, battery_floor, home
+        self.plan_area = plan_area  # a plan's run: the area of the version it drove
         self.lock = threading.Lock()
         self._live: P.CaptureLive | None = None
         self.flags: set[str] = set()
@@ -879,7 +881,8 @@ class CaptureRunner:
 
     def work_out(self, run: P.CaptureRun, track: dict | None = None, scans: cv.Scans | None = None,
                  mounts: dict[str, cv.Mount] | None = None) -> P.CaptureRun:
-        """What a run photographed clearly, with its settings' thresholds; stored beside it."""
+        """What a run photographed clearly, with its settings' thresholds; stored beside it. A plan's run is judged
+        only inside its area, where it keeps photos: not on the way there and back."""
         track = track if track is not None else self.store.load_json(run.id, "track.json")
         scans = scans if scans is not None else self.store.scans(run.id)
         if not track or scans is None:
@@ -888,6 +891,10 @@ class CaptureRunner:
         walls = self.walls()
         wall_cells = {cv.cell_of(x, y) for x, y in walls} if len(walls) else set()
         path = np.array([[p["x"], p["y"]] for p in track["points"]], dtype=float).reshape(-1, 2)
+        area = self.plan_area(run) if run.plan else None
+        if area is not None and len(path):
+            inside = cp.in_area(area)
+            path = path[[inside(x, y) for x, y in path]].reshape(-1, 2)
         cams = sorted({f["camera"] for f in track["frames"]})
         zones, home = self.zones(), self.home()
 

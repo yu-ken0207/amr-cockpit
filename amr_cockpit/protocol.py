@@ -404,6 +404,7 @@ class CaptureSettings(Model):
     clear_views: int = Field(default=3, ge=1, le=12)  # a surface is clear once seen from this many directions...
     clear_within_m: float = Field(default=2.5, ge=0.5, le=3.0)  # ...no farther than this...
     sharp_min: float = Field(default=0.5, ge=0.0, le=1.0)  # ...by frames this sharp at least (share of the median)
+    people_tiles: bool = True  # people looked for in tiles of each frame too, not only the whole (people.py)
 
 
 class CaptureStartMsg(Model):
@@ -861,6 +862,8 @@ class CaptureEstimate(Model):
     patrol_photos: int | None = None  # photos the route's last full patrol kept, to compare with
     fps: float  # frames per second a camera is taken to deliver
     places: list[tuple[float, float]] = []  # where it will turn (map frame)
+    mask_load: float | None = None  # how busy masking will keep its thread (1: just keeping up); None: no detector
+    dropped_share: float | None = None  # frames it will likely leave out, falling behind (never saved unmasked)
 
 
 class CaptureLive(Model):

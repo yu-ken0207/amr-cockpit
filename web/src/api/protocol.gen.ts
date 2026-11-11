@@ -809,6 +809,7 @@ export interface CaptureSettings {
   clear_views: number;
   clear_within_m: number;
   sharp_min: number;
+  people_tiles: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1269,6 +1270,7 @@ export interface CaptureSettings1 {
   clear_views: number;
   clear_within_m: number;
   sharp_min: number;
+  people_tiles: boolean;
 }
 /**
  * When a plan starts by itself (server local time).
@@ -1295,6 +1297,8 @@ export interface CaptureEstimate {
   patrol_photos: number | null;
   fps: number;
   places: [number, number][];
+  mask_load: number | null;
+  dropped_share: number | null;
 }
 /**
  * What to estimate: a plan as edited, or a route's run (its settings, and for a re-shoot the places to turn at).

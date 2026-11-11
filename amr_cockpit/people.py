@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import sys
 import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -26,6 +27,12 @@ STRIDES = (8, 16, 32)
 SCORE = 0.25  # low on purpose: masking a coat stand costs little, missing a person costs a lot
 NMS = 0.45
 PERSON = 0  # COCO class
+# Tiles, for photos kept for 3D reconstruction (capture runs): the frame cut into 3 x 2 tiles overlapping by a quarter,
+# each looked at like a whole frame, so a person a few dozen pixels tall (seated, half hidden, behind glass, far
+# down a corridor) is as big to the model as a near one. On the first office captures (2026-11-10) tiles found
+# people the whole frame missed in about half the photos.
+TILES, TILE_OVERLAP = (3, 2), 0.25
+BENCH_S = 1.0  # how long the masking rate is measured for (once per server, the first time it is asked)
 
 
 def model_path(data_dir: Path) -> Path:
@@ -67,13 +74,58 @@ class PeopleDetector:
             strides.append(np.full((n * n, 1), s))
         self.grid = np.concatenate(grids).astype(np.float32)
         self.stride = np.concatenate(strides).astype(np.float32)
+        self.path = path
+        self.rates: dict[tuple[bool, int], float] = {}  # (tiled, threads) -> photos a second, as measured here
 
-    def __call__(self, jpg: bytes) -> list[tuple[float, float, float, float]]:
-        """People in a JPEG as (x, y, w, h) boxes in its pixels."""
+    def __call__(self, jpg: bytes, tiles: bool = False) -> list[tuple[float, float, float, float]]:
+        """People in a JPEG as (x, y, w, h) boxes in its pixels: in the whole frame, and with `tiles` in each tile
+        too (boxes found twice merged)."""
         cv2 = self.cv2
         img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return []
+        boxes, scores = self._look(img)
+        if tiles:
+            for x0, y0, part in _tiles(img):
+                b, sc = self._look(part)
+                boxes += [(x + x0, y + y0, w, h) for x, y, w, h in b]
+                scores += sc
+            if boxes:
+                idx = cv2.dnn.NMSBoxes([list(b) for b in boxes], scores, SCORE, NMS)
+                boxes = [boxes[i] for i in np.array(idx).reshape(-1)]
+        return boxes
+
+    def twin(self) -> PeopleDetector:
+        """A detector of its own, for another thread (one network runs one photo at a time)."""
+        return PeopleDetector(self.path)
+
+    def rate(self, tiles: bool, threads: int) -> float:
+        """Photos a second that many threads mask together, each with a detector of its own: measured once on this
+        machine (they share its cores, so it is not `threads` times one)."""
+        key = (tiles, threads)
+        if key not in self.rates:
+            dets = [self] + [self.twin() for _ in range(threads - 1)]
+            ok, buf = self.cv2.imencode(".jpg", np.random.default_rng(0).integers(0, 255, (720, 1280, 3), np.uint8))
+            jpg = buf.tobytes()
+            count = [0] * threads
+            until = time.perf_counter() + BENCH_S
+
+            def work(i):
+                while time.perf_counter() < until:
+                    dets[i](jpg, tiles)
+                    count[i] += 1
+
+            pool = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(threads)]
+            for t in pool:
+                t.start()
+            for t in pool:
+                t.join()
+            self.rates[key] = sum(count) / BENCH_S
+        return self.rates[key]
+
+    def _look(self, img: np.ndarray) -> tuple[list[tuple[float, float, float, float]], list[float]]:
+        """People in one picture (BGR), boxes in its pixels, and their scores."""
+        cv2 = self.cv2
         h, w = img.shape[:2]
         r = min(SIZE / h, SIZE / w)
         padded = np.full((SIZE, SIZE, 3), 114, np.uint8)  # letterbox as in training: top left, grey fill
@@ -84,13 +136,24 @@ class PeopleDetector:
         score = out[:, 4] * out[:, 5 + PERSON]
         keep = score >= SCORE
         if not keep.any():
-            return []
+            return [], []
         out, score = out[keep], score[keep]
         centre = (out[:, :2] + self.grid[keep]) * self.stride[keep] / r
         size = np.exp(out[:, 2:4]) * self.stride[keep] / r
         boxes = np.concatenate([centre - size / 2, size], 1)
-        idx = cv2.dnn.NMSBoxes(boxes.tolist(), score.tolist(), SCORE, NMS)
-        return [tuple(float(v) for v in boxes[i]) for i in np.array(idx).reshape(-1)]
+        idx = np.array(cv2.dnn.NMSBoxes(boxes.tolist(), score.tolist(), SCORE, NMS)).reshape(-1)
+        return [tuple(float(v) for v in boxes[i]) for i in idx], [float(score[i]) for i in idx]
+
+
+def _tiles(img: np.ndarray):
+    """The tiles of a picture: (left, top, tile), TILES columns and rows overlapping by TILE_OVERLAP."""
+    h, w = img.shape[:2]
+    nx, ny = TILES
+    tw, th = int(w / (nx - (nx - 1) * TILE_OVERLAP)), int(h / (ny - (ny - 1) * TILE_OVERLAP))
+    for j in range(ny):
+        for i in range(nx):
+            x0, y0 = int(i * tw * (1 - TILE_OVERLAP)), int(j * th * (1 - TILE_OVERLAP))
+            yield x0, y0, img[y0:y0 + th, x0:x0 + tw]
 
 
 def load(data_dir: Path) -> tuple[PeopleDetector | None, str]:

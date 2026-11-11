@@ -79,6 +79,10 @@ def test_a_plan_drives_its_turns_in_order_and_sectors_from_where_they_start():
     assert actions[1].angle() == pytest.approx(2 * 1.5) and not actions[1].photograph
     est = cap.estimate(actions, 4.0, P.CaptureSettings(spin_speed=0.5), MockAdapter(), None, 100_000)
     assert est.spins == 2 and est.seconds > (math.tau + 3.0) / 0.5
+    assert est.mask_load is None and est.dropped_share is None  # no detector: nothing to say
+    busy = cap.estimate(actions, 4.0, P.CaptureSettings(spin_speed=0.5), MockAdapter(), None, 100_000, mask_rate=12.0)
+    assert busy.mask_load == pytest.approx(2 * busy.fps / 12.0, abs=0.01)  # two cameras' frames, 12 masked a second
+    assert busy.dropped_share == pytest.approx(max(0.0, 1 - 1 / busy.mask_load), abs=0.01)
 
 
 def test_a_plan_with_the_simulated_robot(tmp_path):

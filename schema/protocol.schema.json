@@ -458,6 +458,30 @@
           },
           "title": "Places",
           "type": "array"
+        },
+        "mask_load": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mask Load"
+        },
+        "dropped_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dropped Share"
         }
       },
       "required": [
@@ -468,7 +492,9 @@
         "bytes",
         "patrol_photos",
         "fps",
-        "places"
+        "places",
+        "mask_load",
+        "dropped_share"
       ],
       "title": "CaptureEstimate",
       "type": "object"
@@ -801,7 +827,8 @@
             "lights_off": true,
             "clear_views": 3,
             "clear_within_m": 2.5,
-            "sharp_min": 0.5
+            "sharp_min": 0.5,
+            "people_tiles": true
           }
         },
         "schedule": {
@@ -1224,6 +1251,11 @@
           "minimum": 0.0,
           "title": "Sharp Min",
           "type": "number"
+        },
+        "people_tiles": {
+          "default": true,
+          "title": "People Tiles",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1237,7 +1269,8 @@
         "lights_off",
         "clear_views",
         "clear_within_m",
-        "sharp_min"
+        "sharp_min",
+        "people_tiles"
       ],
       "title": "CaptureSettings",
       "type": "object"

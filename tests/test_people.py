@@ -1,6 +1,7 @@
 """The cockpit's own person detector: where people are in a photo, and how it is installed."""
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from amr_cockpit import people
@@ -59,3 +60,23 @@ def test_a_download_that_is_not_the_published_model_is_not_saved(tmp_path, monke
     with pytest.raises(RuntimeError):
         people.fetch_model(tmp_path)
     assert not people.model_path(tmp_path).exists()
+
+
+def test_tiles_find_a_person_too_small_for_the_whole_frame(detector):
+    cv2 = pytest.importorskip("cv2")
+    walk = cv2.imread(str(DATA / "people-walk.jpg"))
+    small = cv2.resize(walk, None, fx=0.3, fy=0.3, interpolation=cv2.INTER_AREA)  # about 60 px tall, far off
+    canvas = np.full((720, 1280, 3), 200, np.uint8)
+    canvas[300:300 + small.shape[0], 900:900 + small.shape[1]] = small
+    jpg = cv2.imencode(".jpg", canvas)[1].tobytes()
+    assert detector(jpg) == []  # the whole frame shrinks them below what the model sees
+    found = detector(jpg, tiles=True)
+    assert len(found) == 1
+    cx, cy = centre(found[0])
+    assert 900 < cx < 900 + small.shape[1] and 300 < cy < 300 + small.shape[0]
+
+
+def test_how_fast_masking_goes_is_measured_on_this_machine(detector):
+    one, three = detector.rate(True, 1), detector.rate(True, 3)
+    assert 0 < one < three and detector.rate(False, 1) > one  # tiles cost more; more threads manage more
+    assert detector.rate(True, 3) == three  # measured once

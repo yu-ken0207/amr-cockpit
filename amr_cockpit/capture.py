@@ -45,6 +45,8 @@ STOP_EXTRA_S = 3.0
 POLL_S = 0.02  # how often the cameras are looked at for a new frame (they send about 9 a second)
 STILL_M, STILL_RAD = 0.01, math.radians(1.0)  # skip_still: a new frame needs the camera to have moved this much
 QUEUE_MAX = 64  # frames waiting to be masked; beyond, the new one is dropped
+MASKERS = 3  # threads masking frames, each with a detector of its own (two cameras with tiles need about 3 on a
+# 20-core machine: 14.8 tiled photos a second with one, 22 with three, 2026-11-11)
 RATE_SLACK = 0.8  # a frame comes at least this share of 1 / frame_hz after the last one kept
 SCAN_S = 0.5
 PATH_M = 0.1
@@ -188,7 +190,8 @@ def spins_in(actions: list[Action]) -> int:
 
 
 def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, robot: RobotAdapter,
-             patrol_photos: int | None, photo_bytes: float) -> P.CaptureEstimate:
+             patrol_photos: int | None, photo_bytes: float, mask_rate: float | None = None) -> P.CaptureEstimate:
+    """`mask_rate`: photos a second masking manages (people.py), for how busy it will be."""
     cams = [c.id for c in robot.cameras if c.id in settings.cameras]
     seen = [robot.fps(c) for c in cams]
     fps = min(settings.frame_hz, max([f for f in seen if f > 1.0] or [CAMERA_FPS]))
@@ -202,9 +205,12 @@ def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, 
     seconds = drive_s + turn_s + spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops
     still_s = 0.0 if settings.skip_still else spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops + LEG_EXTRA_S * places
     photos = int(len(cams) * fps * (path_m / max(robot.nav_speed, 0.05) + shot_s + still_s))
+    load = len(cams) * fps / mask_rate if mask_rate else None
     return P.CaptureEstimate(path_m=round(path_m, 1), spins=spins, seconds=round(seconds), photos=photos,
                              bytes=int(photos * photo_bytes), patrol_photos=patrol_photos, fps=round(fps, 1),
-                             places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn])
+                             places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn],
+                             mask_load=round(load, 2) if load is not None else None,
+                             dropped_share=round(max(0.0, 1 - 1 / load), 2) if load else (0.0 if load == 0 else None))
 
 
 def clear_of_zones(x: float, y: float, zones: list[P.Zone], margin: float = ZONE_M) -> bool:
@@ -432,11 +438,12 @@ class Frames:
     A thread looks for new frames and poses; another masks and saves, so a slow detector only drops frames."""
 
     def __init__(self, robot: RobotAdapter, cams: list[str], settings: P.CaptureSettings,
-                 save: Callable[[str, bytes], None], mask: Callable[[bytes, str], tuple[bytes, list]],
+                 save: Callable[[str, bytes], None], masks: list[Callable[[bytes, str], tuple[bytes, list]]],
                  mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None,
                  where: Callable[[float, float], bool] | None = None):
-        """`where(x, y)`: a frame is kept only where its camera stood then (a plan's area); `paused`: none is."""
-        self.robot, self.cams, self.settings, self.save, self.mask, self.mounts = robot, cams, settings, save, mask, mounts
+        """`masks`: one masking function per masking thread. `where(x, y)`: a frame is kept only where its camera
+        stood then (a plan's area); `paused`: none is."""
+        self.robot, self.cams, self.settings, self.save, self.masks, self.mounts = robot, cams, settings, save, masks, mounts
         self.where = where
         self.paused = False
         self.frames: list[dict] = []
@@ -454,8 +461,9 @@ class Frames:
         self.threads: list[threading.Thread] = []
 
     def start(self) -> None:
-        self.threads = [threading.Thread(target=self._look, daemon=True, name="capture-look"),
-                        threading.Thread(target=self._work, daemon=True, name="capture-save")]
+        self.threads = [threading.Thread(target=self._look, daemon=True, name="capture-look")] + [
+            threading.Thread(target=self._work, args=(m,), daemon=True, name=f"capture-save-{i}")
+            for i, m in enumerate(self.masks)]
         for t in self.threads:
             t.start()
 
@@ -463,8 +471,10 @@ class Frames:
         """Stop taking frames; those already queued are still saved."""
         self.stopping.set()
         self.threads[0].join(timeout)
-        self.queue.put(None)
-        self.threads[1].join(timeout)
+        for _ in self.threads[1:]:
+            self.queue.put(None)
+        for t in self.threads[1:]:
+            t.join(timeout)
 
     @property
     def count(self) -> int:
@@ -525,7 +535,7 @@ class Frames:
                         self.dropped += 1
             time.sleep(POLL_S)
 
-    def _work(self) -> None:
+    def _work(self, mask: Callable[[bytes, str], tuple[bytes, list]]) -> None:
         while True:
             item = self.queue.get()
             if item is None:
@@ -533,7 +543,7 @@ class Frames:
             cam, taken, jpg, v = item
             try:
                 sharp = sharpness(jpg)  # of the frame as taken: masked areas would add edges of their own
-                masked, regions = self.mask(jpg, cam)
+                masked, regions = mask(jpg, cam)
                 with self.lock:
                     self.n += 1
                     name = f"{cam}-{self.n:05d}.jpg"
@@ -549,9 +559,10 @@ class Frames:
                     self.dropped += 1
 
     def track(self) -> dict:
+        """The way and the frames, in the order taken (several threads save them as they finish)."""
         with self.lock:
             return {"points": [{"t": t, "x": x, "y": y, "yaw": 0.0} for x, y, t in self.path],
-                    "frames": list(self.frames)}
+                    "frames": sorted(self.frames, key=lambda f: f["t"])}
 
 
 # ---------- the run ----------
@@ -630,7 +641,11 @@ class CaptureRunner:
     def estimate(self, settings, stops, home, points=(), patrol_photos=None, photo_bytes=PHOTO_BYTES,
                  plan: P.CapturePlan | None = None) -> P.CaptureEstimate:
         actions, path_m = self.layout(settings, stops, home, points, plan)
-        return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes)
+        try:
+            rate = self.people.rate(settings.people_tiles, MASKERS) if self.people is not None else None
+        except Exception:  # noqa: BLE001  an estimate without it
+            rate = None
+        return estimate(actions, path_m, settings, self.robot, patrol_photos, photo_bytes, rate)
 
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
@@ -760,8 +775,12 @@ class CaptureRunner:
         done = missed = 0
         walls = self.walls()
         box = cv.Grid.around(walls, 3.0) if len(walls) else None
+        detectors = [self.people] if self.people is not None else [None]
+        if self.people is not None and hasattr(self.people, "twin"):
+            detectors += [self.people.twin() for _ in range(MASKERS - 1)]
+        masks = [lambda jpg, cam, d=d: self._mask(jpg, cam, settings.people_tiles, d) for d in detectors]
         frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
-                        self._mask, mounts, box, where)
+                        masks, mounts, box, where)
         try:
             if settings.lights_off and self.set_light is not None:
                 for which in self.lights:
@@ -843,14 +862,15 @@ class CaptureRunner:
         _log(f"{run.name} ({run.id}) {outcome}: {run.photos} photos, {run.bytes / 1e9:.2f} GB, {done} turns"
              + (f", {missed} missed" if missed else "") + (f", {run.dropped} frames dropped" if run.dropped else ""))
 
-    def _mask(self, jpg: bytes, cam: str) -> tuple[bytes, list]:
+    def _mask(self, jpg: bytes, cam: str, tiles: bool = False, detector=None) -> tuple[bytes, list]:
         """People masked, as in every patrol photo: those the robot saw in this camera, and those the cockpit's own
-        detector finds in this very frame."""
+        detector (`detector`, or the shared one) finds in this very frame (with `tiles`, in each tile of it too)."""
+        detector = detector or self.people
         _, det = self.robot.get("detection")
         boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == cam]
-        if self.people is not None:
+        if detector is not None:
             try:
-                boxes += list(self.people(jpg))
+                boxes += list(detector(jpg, tiles))
             except Exception:  # noqa: BLE001  the robot's own boxes still apply
                 _log("people detector failed:\n" + traceback.format_exc())
         if not boxes:

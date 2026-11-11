@@ -307,7 +307,8 @@ def split_by_width(g: Graph, inflate: float, two_lane_m: float) -> Graph:
             else:
                 runs.append([k, k, bool(wide[k])])
         if len(runs) > 1 and s[runs[-1][1]] - s[runs[-1][0]] < SPLIT_MIN_M:  # a short last one: with the one before
-            runs[-2][1] = runs.pop()[1]
+            last = runs.pop()
+            runs[-1][1] = last[1]
         cuts = [r[0] for r in runs[1:]]
         if not cuts or e.a == e.b:
             out.edges.append(e)

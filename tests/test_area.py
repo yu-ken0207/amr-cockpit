@@ -129,3 +129,15 @@ def test_a_lane_on_the_inside_of_a_sharp_bend_does_not_fold_over_itself():
     assert [tuple(np.round(p, 6)) for p in out] == [(0, 0), (1, 0), (1, -1), (1, -2)]
     pts = np.array([(0, 0), (2, 0), (2.1, 0.5), (1.0, 0.8), (1.0, 3.0)], dtype=float)
     assert len(area.unloop(pts)) == len(pts)  # one that does not cross itself stays as it is
+
+
+def test_a_corridor_that_narrows_only_at_its_very_end_stays_one_piece():
+    pts = np.column_stack([np.arange(0, 3.05, 0.1), np.zeros(31)])
+    clear = np.where(pts[:, 0] < 2.75, 0.8, 0.05)  # wide, then narrow for the last 0.3 m
+    g = area.Graph([(0.0, 0.0), (3.0, 0.0)], ["end", "end"], [0.8, 0.05], [[], []],
+                   [area.Edge(0, 1, pts, clear)])
+    out = area.split_by_width(g, 0.2, 1.0)
+    assert len(out.edges) == 1 and len(out.nodes) == 2
+    clear = np.where(pts[:, 0] < 1.5, 0.8, 0.05)  # half and half: cut where it narrows
+    out = area.split_by_width(area.Graph(g.nodes, g.kinds, g.clear, g.cells, [area.Edge(0, 1, pts, clear)]), 0.2, 1.0)
+    assert len(out.edges) == 2 and out.kinds[2] == "joint"

@@ -203,7 +203,10 @@ class KachakaAdapter(RobotAdapter):
                 self.store.put("status", {
                     "battery": round(b.remaining_percentage),
                     "power": power,
-                    "command": cmd.command.WhichOneof("command") if cmd.state == pb2.COMMAND_STATE_RUNNING else None,
+                    # Speaking is a command to a Kachaka too, but it does not move the robot: not one that holds up
+                    # driving (on 2026-11-12 following someone ended each time the robot said something).
+                    "command": (None if cmd.state != pb2.COMMAND_STATE_RUNNING
+                                or (which := cmd.command.WhichOneof("command")) == "speak_command" else which),
                     "manual": manual.enabled,
                     "shelf": shelf or None,
                     "errors": [{"code": c, "texts": self.error_texts(c)} for c in codes],
@@ -245,8 +248,8 @@ class KachakaAdapter(RobotAdapter):
         self.stub.SetManualControlEnabled(pb2.SetManualControlEnabledRequest(enable=False), timeout=1)
 
     # ---------- commands ----------
-    def _start(self, command) -> CommandResult:
-        r = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=True), timeout=3).result
+    def _start(self, command, cancel_all: bool = True) -> CommandResult:
+        r = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=cancel_all), timeout=3).result
         code = r.error_code
         if not r.success and code == 0:
             # StartCommand often reports 0; the real reason is in the last command result
@@ -275,7 +278,8 @@ class KachakaAdapter(RobotAdapter):
         return self._start(pb2.Command(move_to_pose_command=pb2.MoveToPoseCommand(x=x, y=y, yaw=yaw)))
 
     def speak(self, text: str) -> CommandResult:
-        return self._start(pb2.Command(speak_command=pb2.SpeakCommand(text=text)))
+        # Said alongside whatever the robot does: it neither cancels its command nor waits for it.
+        return self._start(pb2.Command(speak_command=pb2.SpeakCommand(text=text)), cancel_all=False)
 
     def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
         # Without undock_on_destination the robot stops at the place with the shelf still on board (2026-11-09);

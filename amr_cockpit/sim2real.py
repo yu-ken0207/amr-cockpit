@@ -41,6 +41,7 @@ PLACES = 12  # places listed where the twin differs most
 SHARP_W, SHARP_BLUR = 320, 1.0  # sharpness at 320 pixels wide, smoothed a little: a real camera's noise in the
 # dark is not detail (2026-11-12: at 640 wide and unsmoothed, the night twin came to 0.02-0.05 of the real photos)
 RULER_MIN = 0.002  # a ruler under this (the real runs alike) gives no ratio
+CROP_M = 1.5  # the map drawn round the way, this much beyond it
 REPORT_ID = re.compile(r"^\d{8}-\d{6}$")
 
 
@@ -442,6 +443,14 @@ class Sim2Real:
             cx, cy = px(s.x, s.y)
             d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], fill=(30, 30, 30))
             d.text((cx - 4, cy - 7), str(k + 1), fill=(255, 255, 255))
+        # only the part of the map round the way, CROP_M on every side: the office is much bigger than a route
+        pts = [px(x, y) for run in (real, twin) if run is not None for x, y in run.path]
+        pts += [px(p.x, p.y) for p in report.places] + [px(s.x, s.y) for s in real.record.stops]
+        if pts:
+            m = CROP_M / res * scale
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            img = img.crop((max(0, int(min(xs) - m)), max(0, int(min(ys) - m)),
+                            min(img.width, int(max(xs) + m)), min(img.height, int(max(ys) + m))))
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

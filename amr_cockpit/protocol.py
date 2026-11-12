@@ -414,6 +414,8 @@ class CaptureSettings(Model):
     sharp_min: float = Field(default=0.5, ge=0.0, le=1.0)  # ...by frames this sharp at least (share of the median)
     people_tiles: bool = True  # people looked for in tiles of each frame too, not only the whole (people.py)
     drive_speed: float = Field(default=0.2, ge=0.05, le=1.0)  # m/s along a plan's legs (at most the robot's own top)
+    tof: bool = False  # depth (ToF) frames too, where photos are kept, with where the robot was; a point cloud after
+    tof_hz: float = Field(default=5.0, ge=1.0, le=10.0)  # at most this many depth frames a second
 
 
 class CaptureStartMsg(Model):
@@ -893,6 +895,7 @@ class CaptureEstimate(Model):
     places: list[tuple[float, float]] = []  # where it will turn (map frame)
     mask_load: float | None = None  # how busy masking will keep its thread (1: just keeping up); None: no detector
     dropped_share: float | None = None  # frames it will likely leave out, falling behind (never saved unmasked)
+    tof_frames: int = 0  # depth frames, when kept (their bytes are in `bytes`)
 
 
 class FollowSettings(Model):
@@ -1049,6 +1052,7 @@ class CaptureRun(Model):
     spins_planned: int = 0
     spins_missed: int = 0  # places it could not turn at (something in the way, no route there)
     missed_turns: list[CaptureMissedTurn] = []  # which, and why
+    tof_frames: int = 0  # depth frames kept (settings.tof), in tof/, with a point cloud of them (tof_points.ply)
     summary: CaptureSummary | None = None
     path_m: float = 0.0
     quality: CaptureQuality | None = None

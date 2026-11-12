@@ -509,6 +509,11 @@
           ],
           "default": null,
           "title": "Dropped Share"
+        },
+        "tof_frames": {
+          "default": 0,
+          "title": "Tof Frames",
+          "type": "integer"
         }
       },
       "required": [
@@ -521,7 +526,8 @@
         "fps",
         "places",
         "mask_load",
-        "dropped_share"
+        "dropped_share",
+        "tof_frames"
       ],
       "title": "CaptureEstimate",
       "type": "object"
@@ -1047,7 +1053,9 @@
             "clear_within_m": 2.5,
             "sharp_min": 0.5,
             "people_tiles": true,
-            "drive_speed": 0.2
+            "drive_speed": 0.2,
+            "tof": false,
+            "tof_hz": 5.0
           }
         },
         "schedule": {
@@ -1303,6 +1311,11 @@
           "title": "Missed Turns",
           "type": "array"
         },
+        "tof_frames": {
+          "default": 0,
+          "title": "Tof Frames",
+          "type": "integer"
+        },
         "summary": {
           "anyOf": [
             {
@@ -1353,6 +1366,7 @@
         "spins_planned",
         "spins_missed",
         "missed_turns",
+        "tof_frames",
         "summary",
         "path_m",
         "quality"
@@ -1515,6 +1529,18 @@
           "minimum": 0.05,
           "title": "Drive Speed",
           "type": "number"
+        },
+        "tof": {
+          "default": false,
+          "title": "Tof",
+          "type": "boolean"
+        },
+        "tof_hz": {
+          "default": 5.0,
+          "maximum": 10.0,
+          "minimum": 1.0,
+          "title": "Tof Hz",
+          "type": "number"
         }
       },
       "required": [
@@ -1530,7 +1556,9 @@
         "clear_within_m",
         "sharp_min",
         "people_tiles",
-        "drive_speed"
+        "drive_speed",
+        "tof",
+        "tof_hz"
       ],
       "title": "CaptureSettings",
       "type": "object"

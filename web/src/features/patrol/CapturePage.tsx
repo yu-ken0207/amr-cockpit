@@ -4,7 +4,7 @@ import type {
   CaptureEstimate, CapturePlan, CaptureRun, CaptureSettings, PatrolCoverageCells, PatrolTrack,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
-import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
+import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState } from "../map/mapState";
 import type { PaintCover, PaintLeg, PaintStop } from "../map/paint";
@@ -29,6 +29,7 @@ const NUMBERS = {
   clear_views: { min: 1, max: 12, step: 1 },
   clear_within_m: { min: 0.5, max: 3, step: 0.1 },
   sharp_min: { min: 0, max: 1, step: 0.05 },
+  tof_hz: { min: 1, max: 10, step: 1 },
 } as const;
 type NumberKey = keyof typeof NUMBERS;
 
@@ -52,6 +53,7 @@ function outcomeKey(run: CaptureRun): { key: UiKey; tone: string } {
  * it will come to, and afterwards which surfaces are photographed clearly and where to turn again. */
 export function CapturePage() {
   const { t, note } = useI18n();
+  const hasDepth = useFeature("depth_camera");
   const toast = useToast();
   const link = useLink();
   const { state } = useRobot();
@@ -146,7 +148,7 @@ export function CapturePage() {
         onChange={(e) => set(k, clamp(k, Number(e.target.value)))} />
     </div>
   );
-  const toggle = (k: "spin_at_stops" | "skip_still" | "lights", label: UiKey) => (
+  const toggle = (k: "spin_at_stops" | "skip_still" | "lights" | "tof", label: UiKey) => (
     <div className={styles.row}>
       <div className={styles.main}><div className={styles.name}>{t(label)}</div></div>
       <button className={`${styles.switch} ${settings[k] ? styles.on : ""}`} role="switch" aria-checked={settings[k]}
@@ -277,6 +279,7 @@ export function CapturePage() {
                 )}
                 {run.summary && run.summary.dark != null && run.summary.dark > 0.2 && <div className={`${styles.sub} ${styles.bad}`}>{t("capture.sum.tooDark")}</div>}
                 {run.dropped > 0 && <div className={styles.sub}>{t("capture.result.dropped", { n: run.dropped })}</div>}
+                {run.tof_frames > 0 && <div className={styles.sub}>{t("capture.result.tof", { n: run.tof_frames.toLocaleString() })}</div>}
                 {q && q.targets ? (
                   <>
                     <div className={styles.sub}>{t("capture.result.clear", { pct: Math.round((q.clear / q.targets) * 100) })}
@@ -337,6 +340,8 @@ export function CapturePage() {
           </div>
           {toggle("skip_still", "capture.skipStill")}
           {toggle("lights", "capture.lights")}
+          {hasDepth && toggle("tof", "capture.tof")}
+          {hasDepth && settings.tof && num("tof_hz", "capture.tofHz")}
         </div>
 
         <div className={styles.secHead}><span>{t("capture.sec.clear")}</span></div>
@@ -365,6 +370,7 @@ export function CapturePage() {
                   <div className={styles.sub}>
                     {t("capture.est.size", { gb: gb(est.bytes) })} · {t("capture.est.time", { m: Math.round(est.seconds / 60) })}
                     {" · "}{t("capture.est.spins", { n: est.spins })} · {t("capture.est.path", { m: est.path_m })}
+                    {est.tof_frames > 0 && <>{" · "}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
                   </div>
                 </>
               ) : <div className={styles.sub}>…</div>}

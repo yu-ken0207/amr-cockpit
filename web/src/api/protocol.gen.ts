@@ -906,6 +906,8 @@ export interface CaptureSettings {
   sharp_min: number;
   people_tiles: boolean;
   drive_speed: number;
+  tof: boolean;
+  tof_hz: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1318,6 +1320,7 @@ export interface CaptureRun {
   spins_planned: number;
   spins_missed: number;
   missed_turns: CaptureMissedTurn[];
+  tof_frames: number;
   summary: CaptureSummary | null;
   path_m: number;
   quality: CaptureQuality | null;
@@ -1440,6 +1443,8 @@ export interface CaptureSettings1 {
   sharp_min: number;
   people_tiles: boolean;
   drive_speed: number;
+  tof: boolean;
+  tof_hz: number;
 }
 /**
  * When a plan starts by itself (server local time).
@@ -1468,6 +1473,7 @@ export interface CaptureEstimate {
   places: [number, number][];
   mask_load: number | null;
   dropped_share: number | null;
+  tof_frames: number;
 }
 /**
  * What to estimate: a plan as edited, or a route's run (its settings, and for a re-shoot the places to turn at).

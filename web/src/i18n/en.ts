@@ -754,6 +754,10 @@ export const en = {
   "capture.sum.dark": "{pct}% too dark",
   "capture.sum.tooDark": "Many photos are too dark: a reconstruction will come out poorly (turn the lights on, or shoot by day)",
   "capture.sum.forecast": "forecast {pct}% good",
+  "capture.tof": "Depth frames too",
+  "capture.tofHz": "Depth frames a second",
+  "capture.est.tof": "{n} depth frames",
+  "capture.result.tof": "{n} depth frames, and a point cloud of them (tof_points.ply)",
 };
 
 export type UiKey = keyof typeof en;

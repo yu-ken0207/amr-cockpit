@@ -4,7 +4,7 @@ import type {
   CaptureArea, CaptureClash, CaptureEstimate, CaptureForecast, CaptureLeg, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
-import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
+import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState } from "../map/mapState";
 import type { MapView } from "../map/mapView";
@@ -52,6 +52,7 @@ const NUMBERS = {
   frame_hz: { min: 0.5, max: 15, step: 0.5 },
   drive_speed: { min: 0.05, max: 1, step: 0.05 },
   spacing: { min: 0.3, max: 5, step: 0.1 },
+  tof_hz: { min: 1, max: 10, step: 1 },
 } as const;
 const clamp = (k: keyof typeof NUMBERS, v: number) =>
   Math.min(NUMBERS[k].max, Math.max(NUMBERS[k].min, Number.isFinite(v) ? v : NUMBERS[k].min));
@@ -79,6 +80,7 @@ type Drag =
  * version and start it. */
 export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: Props) {
   const { t, note } = useI18n();
+  const hasDepth = useFeature("depth_camera");
   const toast = useToast();
   const link = useLink();
   const { state } = useRobot();
@@ -596,6 +598,8 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
           {sw(draft.settings.people_tiles, "cplan.peopleTiles", (v) => setSetting("people_tiles", v))}
           {sw(draft.settings.skip_still, "capture.skipStill", (v) => setSetting("skip_still", v))}
           {sw(draft.settings.lights, "capture.lights", (v) => setSetting("lights", v))}
+          {hasDepth && sw(draft.settings.tof, "capture.tof", (v) => setSetting("tof", v))}
+          {hasDepth && draft.settings.tof && num(draft.settings.tof_hz, "tof_hz", "capture.tofHz", (v) => setSetting("tof_hz", v))}
         </div>
 
         <div className={styles.secHead}><span>{t("cplan.sec.when")}</span></div>
@@ -673,6 +677,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                   <div className={styles.sub}>
                     {t("capture.est.size", { gb: gb(est.bytes) })} · {t("capture.est.time", { m: Math.round(est.seconds / 60) })}
                     {" · "}{t("capture.est.spins", { n: est.spins })} · {t("capture.est.path", { m: est.path_m })}
+                    {est.tof_frames > 0 && <>{" · "}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
                   </div>
                   {est.mask_load != null && (
                     <div className={`${styles.sub} ${est.dropped_share ? styles.bad : ""}`}>

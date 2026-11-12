@@ -20,6 +20,7 @@ A capture run drives a patrol route only to photograph it, for a 3D reconstructi
 | `cameras` | front, back | |
 | `skip_still` | on | standing still and not turning: no new frames (1 cm, 1°) |
 | `lights` | off | the robot's own lights on while it records, for the dark: the front one, and the back one when the back camera records, as a patrol has them. Off, they are off while it records, so the lamp does not light each frame differently. Either way they are set back as they were afterwards |
+| `tof`, `tof_hz` | off, 5 | depth (ToF) frames too, where photos are kept, at most this many a second, each with where the robot was; after the run a point cloud of them on the map. On a Kachaka the depth camera (160 x 120, 4 cm up at the front) looks ahead and 45° up, so it sees furniture, desk edges and undersides, not the floor; it sends nothing on the charger, so its calibration is read once the robot is off it |
 | `clear_views` | 3 | a surface counts as photographed clearly once seen from this many directions, 30° apart... |
 | `clear_within_m` | 2.5 m | ...no farther than this... |
 | `sharp_min` | 0.5 | ...by frames at least this sharp, as a share of the run's median sharpness |
@@ -41,7 +42,8 @@ Re-shoot points are places along the way where a turn would show unclear surface
 `data/capture/runs/<id>/`, kept 30 days like trail photos:
 
 - `run.json`: settings, outcome, counts, the clearness summary
-- `track.json`: `points` (the way, every 10 cm) and `frames`, each with `t`, `camera`, `x`, `y`, `yaw` (where the camera stood and looked, map frame), `photo`, `masked` and `sharp`; the same fields as a patrol's trail frames
+- `track.json`: `points` (the way, every 10 cm) and `frames`, each with `t`, `camera`, `x`, `y`, `yaw` (where the camera stood and looked, map frame), `photo`, `masked`, `sharp` and `bright` (mean grey, 0-255); the same fields as a patrol's trail frames; with depth frames, `tof` (each `t`, the robot's `x`, `y`, `yaw` on the map and its `file`) and `tof_camera` (intrinsics `width`, `height`, `K`, `D`, and where it sits: `R`, `t`, base_link from camera, optical axes)
+- `tof/`: depth frames, 16-bit PNG in mm (0: no return); `tof_points.ply`: them as one point cloud on the map (binary, x y z in m, a point every 2 cm)
 - `photos/<camera>-<n>.jpg`: masked frames
 - `cells.json`: the surfaces and which are clear, for the map
 - `scans.npz`: the lidar counts, to work the clearness out again

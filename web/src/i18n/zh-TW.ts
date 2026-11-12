@@ -754,6 +754,10 @@ export const zhTW: Messages = {
   "capture.sum.dark": "太暗 {pct}%",
   "capture.sum.tooDark": "很多照片太暗，重建效果會很差（開車燈，或改白天拍）",
   "capture.sum.forecast": "預估拍得好 {pct}%",
+  "capture.tof": "也錄 ToF 深度",
+  "capture.tofHz": "ToF 每秒張數",
+  "capture.est.tof": "ToF {n} 張",
+  "capture.result.tof": "ToF 深度 {n} 張，另有合成的點雲（tof_points.ply）",
 };
 
 export const zhTWNotes: Record<NoteCode, string> = {

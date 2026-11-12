@@ -754,6 +754,10 @@ export const ja: Messages = {
   "capture.sum.dark": "暗すぎ {pct}%",
   "capture.sum.tooDark": "暗すぎる写真が多く、再構成はうまくいきません（ライトをつけるか昼に撮影）",
   "capture.sum.forecast": "予測 {pct}%",
+  "capture.tof": "ToF 深度も記録",
+  "capture.tofHz": "ToF 毎秒枚数",
+  "capture.est.tof": "ToF {n} 枚",
+  "capture.result.tof": "ToF 深度 {n} 枚と点群（tof_points.ply）",
 };
 
 export const jaNotes: Record<NoteCode, string> = {

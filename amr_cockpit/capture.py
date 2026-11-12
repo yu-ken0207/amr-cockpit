@@ -34,7 +34,7 @@ from . import coverage as cv
 from . import privacy
 from . import protocol as P
 from . import turns as tn
-from .adapters.base import CommandResult, RobotAdapter
+from .adapters.base import CommandResult, DepthCamera, RobotAdapter
 from .geometry import to_world
 from .patrol import LIGHT_ON
 
@@ -268,8 +268,13 @@ def estimate(actions: list[Action], path_m: float, settings: P.CaptureSettings, 
     still_s = 0.0 if settings.skip_still else spins * SPIN_EXTRA_S + STOP_EXTRA_S * stops + LEG_EXTRA_S * places
     photos = int(len(cams) * (fps * ((nav_s if transit else 0.0) + shot_s + still_s) + leg_frames))
     load = len(cams) * max([fps, *leg_fps]) / mask_rate if mask_rate else None
+    tof = 0
+    if settings.tof and "depth_camera" in robot.features:
+        kept_s = (nav_s if transit else 0.0) + shot_s + still_s + sum(leg_s(a) for a in legs if a.photograph)
+        tof = int(settings.tof_hz * kept_s)
     return P.CaptureEstimate(path_m=round(path_m, 1), spins=spins, seconds=round(seconds), photos=photos,
-                             bytes=int(photos * photo_bytes), patrol_photos=patrol_photos, fps=round(fps, 1),
+                             bytes=int(photos * photo_bytes + tof * TOF_BYTES), patrol_photos=patrol_photos,
+                             fps=round(fps, 1), tof_frames=tof,
                              places=[(round(a.x, 2), round(a.y, 2)) for a in actions if a.kind == "spin" or a.turn],
                              mask_load=round(load, 2) if load is not None else None,
                              dropped_share=round(max(0.0, 1 - 1 / load), 2) if load else (0.0 if load == 0 else None))
@@ -309,6 +314,10 @@ def measures(jpg: bytes) -> tuple[float | None, float | None]:
 # A reconstruction's photos (as office-twin's prep.py takes them): at least half their camera's median sharpness, at
 # most a tenth masked, bright enough to show something, and a step apart (moved or turned) from the last one kept.
 BLUR_SHARE, MASKED_MAX, DARK_MAX, STEP_M, STEP_DEG = 0.5, 0.10, 20.0, 0.05, 5.0
+# Depth (ToF) frames: about this many bytes each as 16-bit PNG (160 x 120 on a Kachaka); taken this long before
+# they reach the cockpit (frames 0.1 s apart arrived about 0.12 s after their stamp, 2026-11-11); the point cloud
+# made of them keeps a point every CLOUD_CELL m, from at most CLOUD_FRAMES frames, between these heights (m).
+TOF_BYTES, TOF_LAG_S, CLOUD_CELL, CLOUD_FRAMES, CLOUD_Z = 18_000, 0.12, 0.02, 3000, (0.02, 2.5)
 
 
 def summarize(frames: list[dict], sizes: dict[str, tuple[int, int]]) -> P.CaptureSummary:
@@ -485,6 +494,11 @@ class CaptureStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(jpg)
 
+    def save_depth(self, run_id: str, name: str, png: bytes) -> None:
+        path = self.dir(run_id) / "tof" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(png)
+
     def save_json(self, run_id: str, name: str, doc) -> None:
         with self.lock:
             self._write(self.dir(run_id) / name, json.dumps(doc, separators=(",", ":")))
@@ -549,9 +563,10 @@ class Frames:
 
     def __init__(self, robot: RobotAdapter, cams: list[str], settings: P.CaptureSettings,
                  save: Callable[[str, bytes], None], masks: list[Callable[[bytes, str], tuple[bytes, list]]],
-                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None):
+                 mounts: dict[str, cv.Mount], box: tuple[int, int, int, int] | None,
+                 save_depth: Callable[[str, bytes], None] | None = None):
         """`masks`: one masking function per masking thread. While `paused` no frame is kept; `hz`, when set,
-        stands for the settings' frame_hz (a plan's leg)."""
+        stands for the settings' frame_hz (a plan's leg). `save_depth`: keep depth frames too (settings.tof)."""
         self.robot, self.cams, self.settings, self.save, self.masks, self.mounts = robot, cams, settings, save, masks, mounts
         self.paused = False
         self.hz: float | None = None
@@ -568,6 +583,12 @@ class Frames:
         self.lock = threading.Lock()
         self.stopping = threading.Event()
         self.threads: list[threading.Thread] = []
+        self.save_depth = save_depth
+        self.depth: DepthCamera | None = None  # its calibration, read once the robot gives it (not on the dock)
+        self.depth_tried = 0.0
+        self.depth_frames: list[dict] = []
+        self.tof_seen = 0.0
+        self.tof_last: tuple[float, float, float, float] | None = None
 
     def start(self) -> None:
         self.threads = [threading.Thread(target=self._look, daemon=True, name="capture-look")] + [
@@ -621,6 +642,8 @@ class Frames:
                     world = to_world(np.asarray(pts, dtype=float).reshape(-1, 2), *pose)
                     c, s = math.cos(pose[2]), math.sin(pose[2])
                     self.scans.add(world, (pose[0] + c * lidar_x, pose[1] + s * lidar_x))
+            if self.save_depth is not None:
+                self._depth_frame(now)
             for cam in self.cams:
                 t, jpg = self.robot.get(cam)
                 if jpg is None or t == self.seen_t.get(cam) or now - t > 1.0:
@@ -643,6 +666,41 @@ class Frames:
                     with self.lock:
                         self.dropped += 1
             time.sleep(POLL_S)
+
+    def _depth_frame(self, now: float) -> None:
+        """A new depth frame kept where photos are, at most tof_hz a second, with where the robot was."""
+        if self.depth is None and now - self.depth_tried > 2.0:
+            self.depth_tried = now
+            try:
+                self.depth = self.robot.depth_camera()
+            except Exception:  # noqa: BLE001  not yet (a Kachaka gives it only off the dock)
+                self.depth = None
+        t, frame = self.robot.get("tof")
+        if frame is None or t == self.tof_seen or now - t > 1.0 or self.paused:
+            return
+        self.tof_seen = t
+        taken = t - TOF_LAG_S
+        at = self._pose_at(taken)
+        if at is None:
+            return
+        v = cv.View(at[0], at[1], at[2], 0.0)
+        if not keep_frame(self.tof_last, taken, v, self.settings, self.settings.tof_hz):
+            return
+        try:
+            import cv2
+            d = np.frombuffer(frame["data"], dtype=np.uint16).reshape(frame["h"], frame["w"])
+            ok, png = cv2.imencode(".png", d)
+        except Exception:  # noqa: BLE001  no OpenCV, or a frame that is not 16-bit
+            return
+        if not ok:
+            return
+        name = f"tof-{len(self.depth_frames) + 1:05d}.png"
+        self.save_depth(name, png.tobytes())
+        self.tof_last = (taken, v.x, v.y, v.yaw)
+        with self.lock:
+            self.depth_frames.append({"t": round(taken, 3), "x": round(at[0], 3), "y": round(at[1], 3),
+                                      "yaw": round(math.remainder(at[2], math.tau), 4), "file": name})
+            self.bytes += len(png)
 
     def _work(self, mask: Callable[[bytes, str], tuple[bytes, list]]) -> None:
         while True:
@@ -670,8 +728,51 @@ class Frames:
     def track(self) -> dict:
         """The way and the frames, in the order taken (several threads save them as they finish)."""
         with self.lock:
-            return {"points": [{"t": t, "x": x, "y": y, "yaw": 0.0} for x, y, t in self.path],
-                    "frames": sorted(self.frames, key=lambda f: f["t"])}
+            out = {"points": [{"t": t, "x": x, "y": y, "yaw": 0.0} for x, y, t in self.path],
+                   "frames": sorted(self.frames, key=lambda f: f["t"])}
+            if self.save_depth is not None:
+                out["tof"] = list(self.depth_frames)  # the robot's pose (map frame) when each was taken
+                d = self.depth
+                out["tof_camera"] = None if d is None else {
+                    "width": d.intrinsics.width, "height": d.intrinsics.height, "K": list(d.intrinsics.K),
+                    "D": list(d.intrinsics.D), "R": np.asarray(d.R).round(6).tolist(), "t": np.asarray(d.t).round(4).tolist()}
+            return out
+
+
+def depth_cloud(track: dict, folder: Path) -> int:
+    """The run's depth frames as one point cloud on the map (folder/tof_points.ply, binary): a point every CLOUD_CELL
+    m. Returns how many points; 0 without depth frames or their calibration."""
+    cam, frames = track.get("tof_camera"), track.get("tof") or []
+    if not cam or not frames:
+        return 0
+    import cv2
+    from .follow_me import _rays
+    intr_rays = _rays(type("I", (), {"K": cam["K"], "D": cam["D"]})(), cam["width"], cam["height"])
+    R, t = np.array(cam["R"]), np.array(cam["t"])
+    keep: set = set()
+    pts = []
+    for f in frames[::max(1, math.ceil(len(frames) / CLOUD_FRAMES))]:
+        d = cv2.imread(str(folder / "tof" / f["file"]), cv2.IMREAD_UNCHANGED)
+        if d is None:
+            continue
+        d = d.astype(np.float32) / 1000.0
+        ok = (d > 0.05) & (d < 3.0)
+        base = (intr_rays[ok] * d[ok][:, None]) @ R.T + t
+        base = base[(base[:, 2] > CLOUD_Z[0]) & (base[:, 2] < CLOUD_Z[1])]
+        xy = to_world(base[:, :2], f["x"], f["y"], f["yaw"])
+        p = np.column_stack([xy, base[:, 2]])
+        cells = np.floor(p / CLOUD_CELL).astype(np.int64)
+        for c, q in zip(map(tuple, cells.tolist()), p):
+            if c not in keep:
+                keep.add(c)
+                pts.append(q)
+    if not pts:
+        return 0
+    arr = np.asarray(pts, dtype="<f4")
+    head = (f"ply\nformat binary_little_endian 1.0\nelement vertex {len(arr)}\n"
+            "property float x\nproperty float y\nproperty float z\nend_header\n").encode()
+    (folder / "tof_points.ply").write_bytes(head + arr.tobytes())
+    return len(arr)
 
 
 # ---------- the run ----------
@@ -923,8 +1024,13 @@ class CaptureRunner:
         if self.people is not None and hasattr(self.people, "twin"):
             detectors += [self.people.twin() for _ in range(MASKERS - 1)]
         masks = [lambda jpg, cam, d=d: self._mask(jpg, cam, settings.people_tiles, d) for d in detectors]
+        depth = settings.tof and "depth_camera" in self.robot.features
         frames = Frames(self.robot, cams, settings, lambda name, jpg: self.store.save_photo(run.id, name, jpg),
-                        masks, mounts, box)
+                        masks, mounts, box,
+                        save_depth=(lambda name, png: self.store.save_depth(run.id, name, png)) if depth else None)
+        if depth:
+            watching.add("tof")
+            self.robot.store.watch("tof", +1)
         try:
             if self.set_light is not None:
                 for which, level in light_levels(settings, self.lights, cams).items():
@@ -1007,6 +1113,11 @@ class CaptureRunner:
         self._phase("working_out", done)
         track = frames.track()
         self.store.save_json(run.id, "track.json", track)
+        if track.get("tof"):
+            try:
+                _log(f"depth point cloud: {depth_cloud(track, self.store.dir(run.id))} points")
+            except Exception:  # noqa: BLE001  the depth frames are kept whatever this says
+                _log("the depth point cloud failed:\n" + traceback.format_exc())
         if frames.scans is not None:
             self.store.save_scans(run.id, frames.scans)
         with self.lock:
@@ -1015,7 +1126,8 @@ class CaptureRunner:
                                                  else "stopped")
         run = run.model_copy(update={"ended": time.time(), "outcome": outcome, "note": note, "photos": len(track["frames"]),
                                      "bytes": frames.bytes, "dropped": frames.dropped, "spins_done": done,
-                                     "spins_missed": missed, "missed_turns": missed_at})
+                                     "spins_missed": missed, "missed_turns": missed_at,
+                                     "tof_frames": len(track.get("tof") or [])})
         try:
             run = self.work_out(run, track, frames.scans, mounts)
         except Exception:  # noqa: BLE001  the photos are kept whatever this says

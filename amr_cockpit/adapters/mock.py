@@ -16,8 +16,8 @@ import numpy as np
 
 from ..geometry import rect_perimeter, to_world, wrap
 from ..safety import Body, DockSpec, LidarSpec
-from .base import Camera, CommandResult, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
-from .mock_world import ORIGIN, PERSON_R, RES, Person, World, map_png
+from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
+from .mock_world import ORIGIN, PERSON_R, RES, WALL_H, Person, World, map_png
 
 HZ = 50
 CAM_W, CAM_H, CAM_FOV = 480, 270, 100.0
@@ -33,6 +33,10 @@ WALK = [(2.4, 1.2, 3.0), (4.5, 1.2, 0), (6.5, 2.0, 0), (7.4, 3.6, 0), (9.5, 3.6,
         (12.8, 5.0, 0), (10.0, 5.5, 0), (8.6, 3.6, 0), (7.4, 3.6, 0), (6.5, 2.0, 0), (4.5, 1.6, 0), (2.4, 1.2, 6.0)]
 WALK_SPEED, WALK_START_M, WALK_WAIT_M = 0.3, 2.0, 3.5  # as fast as the robot may follow
 DETECT_M = 6.0  # the robot's own person detector sees people this far
+# A depth (ToF) camera as a Kachaka Pro's (2026-11-11): 160 x 120, at the front 4 cm up, looking ahead and 45° up.
+TOF_W, TOF_H, TOF_K = 160, 120, [89.34, 0.0, 77.55, 0.0, 89.18, 58.33, 0.0, 0.0, 1.0]
+TOF_X, TOF_Z = 0.221, 0.042
+TOF_R = np.array([[0.0, 0.7071, 0.7071], [-1.0, 0.0, 0.0], [0.0, -0.7071, 0.7071]])  # base_link from camera
 
 
 class MockAdapter(RobotAdapter):
@@ -46,7 +50,7 @@ class MockAdapter(RobotAdapter):
                Camera("back", "back", x=-0.14, z=0.09, yaw=math.pi, on_demand=True))
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
-                          "lights_front", "lights_back", "battery"})
+                          "lights_front", "lights_back", "battery", "depth_camera"})
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
                  caller: list | None = None):
@@ -186,9 +190,34 @@ class MockAdapter(RobotAdapter):
                 jpg = self.world.render(cx, cy, yaw + cam.yaw, cam.z, light[cam.role], CAM_W, CAM_H, CAM_FOV,
                                         people=people)
                 self.store.put(cam.id, jpg, taken=taken)
+                if cam.role == "front" and self.store.viewers["tof"] > 0:
+                    self.store.put("tof", self._depth(x, y, yaw, people))
                 if cam.role == "front" and "object_detection" in self.features:
                     self.store.put("detection", self._detect(cx, cy, yaw + cam.yaw, cam, people), taken=taken)
             time.sleep(max(0.02, 0.125 - (time.time() - t0)))
+
+    def depth_camera(self) -> DepthCamera:
+        return DepthCamera(Intrinsics(width=TOF_W, height=TOF_H, K=list(TOF_K), D=[0.0] * 5), TOF_R.copy(),
+                           np.array([TOF_X, 0.0, TOF_Z]))
+
+    def _depth(self, x: float, y: float, yaw: float, people: list[Person]) -> dict:
+        """What the depth camera sees from the robot at (x, y, yaw): the walls up to their height, and people
+        (16-bit mm along its view, 0 where nothing comes back)."""
+        if not hasattr(self, "_tof_dirs"):
+            u, v = np.meshgrid(np.arange(TOF_W) + 0.5, np.arange(TOF_H) + 0.5)
+            ray = np.stack([(u - TOF_K[2]) / TOF_K[0], (v - TOF_K[5]) / TOF_K[4], np.ones_like(u)], -1)
+            self._tof_dirs = ray @ TOF_R.T  # base_link, per pixel, for a depth of 1
+        d = self._tof_dirs
+        flat = np.hypot(d[..., 0], d[..., 1])
+        c, s = math.cos(yaw), math.sin(yaw)
+        ox, oy = x + c * TOF_X, y + s * TOF_X
+        az = np.round(np.degrees(np.arctan2(d[..., 1], d[..., 0]) + yaw)).astype(int) % 360
+        reach = self.world.raycast(ox, oy, np.radians(np.arange(360.0)), max_range=4.0, people=people)[az]
+        depth = reach / np.maximum(flat, 1e-6)  # along the view: the ray meets the wall's plane there
+        z = TOF_Z + depth * d[..., 2]
+        top = max([WALL_H] + [p.height for p in people])
+        mm = np.where(np.isfinite(depth) & (z <= top) & (depth < 4.0), depth * 1000.0, 0.0)
+        return {"w": TOF_W, "h": TOF_H, "data": mm.astype(np.uint16).tobytes()}
 
     def _detect(self, x: float, y: float, yaw: float, cam: Camera, people: list[Person]) -> list[dict]:
         """People the robot's own detector finds in the front camera: boxes in its pixels and how far they are."""

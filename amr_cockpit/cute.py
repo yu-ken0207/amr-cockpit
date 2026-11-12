@@ -202,6 +202,7 @@ class CuteMode:
         self.front_level = 0  # the front light, as the greeting set it
         self.moving = False  # the greeting drives (it started steering)
         self.lit: dict[str, int] = {}  # what the greeting last set each light to
+        self.logged = 0.0
 
     @property
     def available(self) -> bool:
@@ -269,6 +270,10 @@ class CuteMode:
         if person is None:
             self.since = None
             return
+        if now - self.logged > 1.0:  # what it makes of them, once a second, to tune the settings by
+            self.logged = now
+            _log(f"sees someone {person.distance:.2f} m off, head {person.height} m "
+                 f"({'crouching' if person.crouched else 'not crouching'}), {person.claps} claps")
         calling = person.crouched and person.claps >= s.claps
         self.since = (self.since or now) if calling else None
         cooled = self.last is None or now - self.last >= s.cooldown_s

@@ -785,18 +785,32 @@ class Teleop:
                 tw = max(-self.robot.max_angular, min(self.robot.max_angular, want[1]))
                 cv = _ramp(tv, self.cmd[0], ACCEL_V * TICK)
                 cw = _ramp(tw, self.cmd[1], ACCEL_W * TICK)
-                parts = [dock, self.memory.blind_points(odom["pose"]) if self.memory else np.empty((0, 2)),
-                         self._walls_behind(pose)]
-                if pts is not None:
-                    parts.append(pts)
+                parts = {"dock": dock, "remembered": self.memory.blind_points(odom["pose"]) if self.memory
+                         else np.empty((0, 2)), "map walls": self._walls_behind(pose),
+                         "lidar": pts if pts is not None else np.empty((0, 2))}
+                allpts = np.vstack(list(parts.values()))
                 actual = (odom["v"], odom["w"])
-                v, w, scale = safety.limit(cv, cw, np.vstack(parts), self.body, actual)
-                zone_scale = 1.0
-                if zones and pose is not None:
-                    zpts = zone_ops.boundary_points(zones, pose)
+                zpts = zone_ops.boundary_points(zones, pose) if zones and pose is not None else np.empty((0, 2))
+
+                def checked(cv, cw):
+                    v, w, scale = safety.limit(cv, cw, allpts, self.body, actual)
+                    zone_scale = 1.0
                     if len(zpts):
                         v, w, zone_scale = safety.limit(v, w, zpts, self.body, actual)
                         scale *= zone_scale
+                    return v, w, scale, zone_scale
+                v, w, scale, zone_scale = checked(cv, cw)
+                if scale <= 0.0 and cv > 0.0 and cw != 0.0:  # going on is blocked: turn on the spot toward it first
+                    tv2, tw2, s2, z2 = checked(0.0, cw)
+                    if s2 > 0.0:
+                        v, w, scale, zone_scale, cv = tv2, tw2, s2, z2, 0.0
+                if scale <= 0.0 and now - st.get("logged", 0.0) > 2.0:
+                    st["logged"] = now
+                    held = [k for k, q in parts.items() if len(q) and safety.limit(cv, cw, q, self.body, actual)[2] <= 0]
+                    near = min(((k, float(np.min(np.hypot(*q.T)))) for k, q in parts.items() if len(q)),
+                               key=lambda o: o[1], default=None)
+                    _log(f"steering held up at v {cv:.2f} w {cw:.2f}: by {', '.join(held) or ('zones' if zone_scale <= 0 else '?')}"
+                         + (f"; nearest point {near[1]:.2f} m ({near[0]})" if near else ""))
                 if scale < 1.0:
                     note = Note(code=("zone_slow" if scale > 0 else "zone_stop") if zone_scale < 1.0
                                 else ("obstacle_slow" if scale > 0 else "obstacle_stop"))

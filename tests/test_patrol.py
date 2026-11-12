@@ -652,7 +652,7 @@ def test_without_an_agent_a_check_is_unknown_but_a_person_seen_is_not_nobody(fak
     r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, stops=("Office",))
     r.data["detection"] = [{"label": "person", "score": 0.9, "dist": 2.0, "camera": "front", "x": 10, "y": 10, "w": 40, "h": 80}]
     stop = route.stops[0].model_copy(update={"checks": [
-        PatrolCheck(id="c1", kind="nobody", question="Is nobody there?"),
+        PatrolCheck(id="c1", kind="nobody", question="Is anyone there?", expect="no"),
         PatrolCheck(id="c2", kind="window_closed", question="Is the window shut?")]})
     route = route.model_copy(update={"stops": [stop]})
     assert runner.start(route).ok

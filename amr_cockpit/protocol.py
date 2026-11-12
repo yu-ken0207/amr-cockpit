@@ -585,10 +585,12 @@ ID = r"^[A-Za-z0-9_-]{1,64}$"
 
 class PatrolCheck(Model):
     """Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),
-    asked of an agent with a photo (asks.py): `question` is answered yes when all is as it should be."""
+    asked of an agent with a photo (asks.py). Worded positively ("Is anyone there?", not "Is nobody there?": a
+    vision model answered that one "no" while saying it saw nobody, 2026-11-12), with the answer all is right at."""
     id: str = Field(pattern=ID)
     kind: Literal["door_closed", "window_closed", "lights_off", "nobody", "custom"]
     question: str = Field(min_length=1, max_length=300)
+    expect: Literal["yes", "no"] = "yes"  # the answer when all is as it should be
     yaw: float | None = None  # face this way (map frame) for the photo; None: as the stop faces
     light: bool = True  # the front light on for this photo only (off for "lights_off": it would light the room)
 

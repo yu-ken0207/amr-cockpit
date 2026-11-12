@@ -773,14 +773,17 @@ export const zhTW: Messages = {
   "check.q.door_closed": "門是關著的嗎？",
   "check.q.window_closed": "窗戶都是關著的嗎？",
   "check.q.lights_off": "房間的燈是關著的嗎？",
-  "check.q.nobody": "畫面裡沒有人嗎？",
-  "check.q.custom": "用是非題問，正常時答「是」",
+  "check.q.nobody": "畫面裡有人嗎？",
+  "check.q.custom": "用正面問法（「X 是…嗎？」）",
   "check.yaw": "朝向",
   "check.yaw.hint": "拍照時面向哪邊（地圖上的角度）；空白就照這站的方向",
   "check.light": "開燈",
   "check.light.hint": "只在拍這張時開前燈（檢查燈有沒有關時不要開，會把房間照亮）",
   "check.noAgent": "沒有大腦回答",
   "patrol.event.check_failed": "檢查沒過",
+  "check.expect": "答什麼算正常",
+  "check.expect.yes": "答是算正常",
+  "check.expect.no": "答否算正常",
 };
 
 export const zhTWNotes: Record<NoteCode, string> = {

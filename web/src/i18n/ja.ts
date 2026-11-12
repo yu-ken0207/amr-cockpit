@@ -773,14 +773,17 @@ export const ja: Messages = {
   "check.q.door_closed": "ドアは閉まっていますか？",
   "check.q.window_closed": "窓はすべて閉まっていますか？",
   "check.q.lights_off": "部屋の照明は消えていますか？",
-  "check.q.nobody": "誰もいませんか？",
-  "check.q.custom": "はい／いいえで答えられる質問（正常なら「はい」）",
+  "check.q.nobody": "誰かいますか？",
+  "check.q.custom": "肯定形の質問（「X は…ですか？」）",
   "check.yaw": "向き",
   "check.yaw.hint": "撮影時に向く方向（地図上の角度）。空欄ならこの地点の向き",
   "check.light": "点灯",
   "check.light.hint": "この写真のときだけ前ライトをつける（消灯の点検では部屋を照らすのでつけない）",
   "check.noAgent": "エージェントの回答なし",
   "patrol.event.check_failed": "点検で異常",
+  "check.expect": "正常な答え",
+  "check.expect.yes": "はいで正常",
+  "check.expect.no": "いいえで正常",
 };
 
 export const jaNotes: Record<NoteCode, string> = {

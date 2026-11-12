@@ -4141,7 +4141,7 @@
     },
     "PatrolCheck": {
       "additionalProperties": false,
-      "description": "Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),\nasked of an agent with a photo (asks.py): `question` is answered yes when all is as it should be.",
+      "description": "Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),\nasked of an agent with a photo (asks.py). Worded positively (\"Is anyone there?\", not \"Is nobody there?\": a\nvision model answered that one \"no\" while saying it saw nobody, 2026-11-12), with the answer all is right at.",
       "properties": {
         "id": {
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -4163,6 +4163,15 @@
           "maxLength": 300,
           "minLength": 1,
           "title": "Question",
+          "type": "string"
+        },
+        "expect": {
+          "default": "yes",
+          "enum": [
+            "yes",
+            "no"
+          ],
+          "title": "Expect",
           "type": "string"
         },
         "yaw": {
@@ -4187,6 +4196,7 @@
         "id",
         "kind",
         "question",
+        "expect",
         "yaw",
         "light"
       ],

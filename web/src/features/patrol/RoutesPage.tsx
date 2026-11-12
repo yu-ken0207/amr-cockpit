@@ -501,7 +501,7 @@ function StopChecks({ checks, onChange }: { checks: PatrolCheck[]; onChange: (c:
   const { t } = useI18n();
   const add = (kind: CheckKind) => onChange([...checks, {
     id: `c${Date.now().toString(36)}`, kind, question: kind === "custom" ? "" : t(`check.q.${kind}`), yaw: null,
-    light: kind !== "lights_off",
+    light: kind !== "lights_off", expect: kind === "nobody" ? "no" : "yes",
   }]);
   const patch = (k: number, p: Partial<PatrolCheck>) => onChange(checks.map((c, j) => (j === k ? { ...c, ...p } : c)));
   return (
@@ -513,6 +513,11 @@ function StopChecks({ checks, onChange }: { checks: PatrolCheck[]; onChange: (c:
           <input className="field" style={{ flex: 1, minWidth: 0 }} value={c.question} maxLength={300}
             placeholder={t("check.q.custom")} aria-label={t("check.question")}
             onChange={(e) => patch(k, { question: e.target.value })} />
+          <select className={styles.picker} value={c.expect} aria-label={t("check.expect")} title={t("check.expect")}
+            onChange={(e) => patch(k, { expect: e.target.value as "yes" | "no" })}>
+            <option value="yes">{t("check.expect.yes")}</option>
+            <option value="no">{t("check.expect.no")}</option>
+          </select>
           <label className={styles.sub} title={t("check.yaw.hint")}>
             {t("check.yaw")}{" "}
             <input className={styles.seconds} type="number" min={-180} max={180} step={5}

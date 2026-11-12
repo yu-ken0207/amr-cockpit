@@ -942,7 +942,7 @@ class PatrolRunner:
                 ans = self.ask("check", c.question, jpg, "front", tuple(pose) if pose is not None else None,
                                {"run": self.run.id, "stop": stop.id, "check": c.id}, CHECK_TIMEOUT_S)
             seen_person = c.kind == "nobody" and jpg is not None and bool(boxes)
-            ok = False if seen_person else (None if ans is None or ans.answer == "unsure" else ans.answer == "yes")
+            ok = False if seen_person else (None if ans is None or ans.answer == "unsure" else ans.answer == c.expect)
             r = PatrolCheckResult(id=c.id, kind=c.kind, question=c.question, photo=name,
                                   answer=ans.answer if ans else None, note=(ans.note if ans else "")
                                   or ("person detected" if seen_person else ""), by=ans.by if ans else None, ok=ok)

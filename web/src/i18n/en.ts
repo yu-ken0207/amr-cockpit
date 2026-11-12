@@ -773,14 +773,17 @@ export const en = {
   "check.q.door_closed": "Is the door shut?",
   "check.q.window_closed": "Are the windows shut?",
   "check.q.lights_off": "Are the room's lights off?",
-  "check.q.nobody": "Is nobody there?",
-  "check.q.custom": "A yes or no question, yes when all is right",
+  "check.q.nobody": "Is anyone there?",
+  "check.q.custom": "A question in the positive (\"Is the X…?\")",
   "check.yaw": "Facing",
   "check.yaw.hint": "Which way to face for the photo (degrees on the map); empty: as the stop faces",
   "check.light": "Light",
   "check.light.hint": "The front light on for this photo only (not for lights off: it would light the room)",
   "check.noAgent": "no agent answered",
   "patrol.event.check_failed": "Check failed",
+  "check.expect": "All is right when the answer is",
+  "check.expect.yes": "right if yes",
+  "check.expect.no": "right if no",
 };
 
 export type UiKey = keyof typeof en;

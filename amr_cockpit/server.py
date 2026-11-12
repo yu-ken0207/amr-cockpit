@@ -56,6 +56,10 @@ from .zones import ZoneStore
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
           "capture_start", "follow_start"}
+# A turn may be blocked by something the lidar saw in the latest run, again and again (15 scans at least), within
+# 0.2 m and not on the map. Against the 2026-11-11 night run's own lidar this flagged 13 of its 90 turns, among them
+# 7 of the 15 it could not make (wider or with fewer scans, far more turns that it did make). Coarse: a warning.
+BLOCK_HITS, BLOCK_M = 15, 0.2
 CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running",
                  "unknown_plan", "follow_me_running"}
 FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", "capture_running", "carrying_shelf",
@@ -327,8 +331,8 @@ class Cockpit:
         things, seen_in = [], None
         run = next((r for r in self.capture_store.runs() if r.map_id == self.map_id and r.ended), None)
         scans = self.capture_store.scans(run.id) if run is not None else None
-        if scans is not None:
-            things += [cv.centre(c) for c in scans.solid()]
+        if scans is not None:  # seen again and again, not a passer-by or a stray return
+            things += [cv.centre(c) for c in scans.solid() if scans.hits[c[0] - scans.i0, c[1] - scans.j0] >= BLOCK_HITS]
             seen_in = run.id
         scan_t, pts = self.robot.get("scan")
         _, pose = self.robot.get("pose")
@@ -345,7 +349,7 @@ class Cockpit:
                 th = th[~own]
             for t_ in plan.turns:
                 if t_.fits in ("full", "sector") and len(th) and \
-                        np.min(np.hypot(th[:, 0] - t_.x, th[:, 1] - t_.y)) < cv.LOOK_TURN_M:
+                        np.min(np.hypot(th[:, 0] - t_.x, th[:, 1] - t_.y)) < BLOCK_M:
                     blocked.append((round(t_.x, 2), round(t_.y, 2)))
         return P.CaptureChecks(far=far, dark=far is not None and far < FAR_DARK, lights=plan.settings.lights,
                                blocked=blocked, seen_in=seen_in)

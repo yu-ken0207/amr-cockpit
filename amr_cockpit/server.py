@@ -145,7 +145,7 @@ class Cockpit:
                                          run.plan or "", run.plan_version)) else None))
         self.follow_store = FollowSettingsStore(cfg.data_dir)
         self.follow = FollowMe(robot, self.teleop, self.follow_store, people=self.people, walls=lambda: self.walls,
-                               battery_floor=cfg.autohome_battery)
+                               battery_floor=cfg.autohome_battery, route=self._follow_route)
         self.cute_store = CuteSettingsStore(cfg.data_dir)
         self.cute = CuteMode(robot, self.teleop, self.cute_store, people=self.people, walls=lambda: self.walls,
                              light=self._light, depart=lambda: self.teleop.depart(None),
@@ -296,6 +296,13 @@ class Cockpit:
                 return None
             start = (pose[0], pose[1])
         return self.planner.plan(start, (x, y), self.current_zones(), reach, half_width)
+
+    def _follow_route(self, start: tuple[float, float], goal: tuple[float, float]) -> list | None:
+        """A way on the map for following someone (map frame), or None."""
+        if self.map is None:
+            return None
+        r = self.plan(goal[0], goal[1], True, start)
+        return [tuple(p) for p in r.points] if r is not None else None
 
     def _carrying(self, shelf: ShelfInfo) -> safety.Body:
         return safety.carrying(self.robot.body, shelf.size[0], shelf.size[1])

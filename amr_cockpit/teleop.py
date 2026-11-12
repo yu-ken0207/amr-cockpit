@@ -52,6 +52,8 @@ FOLLOW_BLOCKED_S = 5.0  # held up this long by something in the way, or without 
 FOLLOW_BACK_M, FOLLOW_SEEK_M = 0.2, 1.5  # where on the line it may be: this far behind its place, this far ahead
 # Steering for the server (follow_me.py): the speeds it asks for, checked like driving by keys. Something in the
 # way holds it up for as long as it is there; it is the server that decides when to give up.
+# Held up, it turns on the spot toward where it was going, or, with no room to turn, creeps on straight at this.
+STEER_CREEP_V = 0.08
 ZONE_ALERT_SEC = 8.0
 # How far ahead the navigation watchdog looks: one second at the speed the robot is actually doing, then
 # NAV_MARGIN_M further on. On 2026-11-08 a Kachaka going home at 0.40 m/s was cancelled the moment its body touched
@@ -804,6 +806,10 @@ class Teleop:
                     tv2, tw2, s2, z2 = checked(0.0, cw)
                     if s2 > 0.0:
                         v, w, scale, zone_scale, cv = tv2, tw2, s2, z2, 0.0
+                if scale <= 0.0 and cw != 0.0:  # no room to turn (against a wall): a little way on straight, if free
+                    tv2, tw2, s2, z2 = checked(STEER_CREEP_V, 0.0)
+                    if s2 > 0.0:
+                        v, w, scale, zone_scale, cv, cw = tv2, tw2, s2, z2, STEER_CREEP_V, 0.0
                 if scale <= 0.0 and now - st.get("logged", 0.0) > 2.0:
                     st["logged"] = now
                     held = [k for k, q in parts.items() if len(q) and safety.limit(cv, cw, q, self.body, actual)[2] <= 0]

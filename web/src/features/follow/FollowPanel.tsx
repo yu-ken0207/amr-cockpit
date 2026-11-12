@@ -38,14 +38,21 @@ export function FollowPanel() {
   const [s, setS] = useState<FollowSettings | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => { void api.followSettings().then((v) => v && setS(v)); }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const pending = useRef<typeof s>(null);
+  // closing the panel saves what is not saved yet (it waited {SAVE_MS} ms for more changes)
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    if (pending.current) void api.saveFollowSettings(pending.current);
+  }, []);
 
   const caps = hello?.robot.capabilities;
   const top: Partial<Record<NumberKey, number>> = { max_speed: caps?.max_linear, max_turn: caps?.max_angular };
   const change = (next: FollowSettings) => {
     setS(next);
+    pending.current = next;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      pending.current = null;
       void api.saveFollowSettings(next).then((saved) => { if (!saved) toast(t("follow.saveFailed"), true); });
     }, SAVE_MS);
   };

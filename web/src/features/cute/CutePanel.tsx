@@ -58,11 +58,18 @@ export function CutePanel() {
   const [s, setS] = useState<CuteSettings | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => { void api.cuteSettings().then((v) => v && setS(v)); }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const pending = useRef<typeof s>(null);
+  // closing the panel saves what is not saved yet (it waited {SAVE_MS} ms for more changes)
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    if (pending.current) void api.saveCuteSettings(pending.current);
+  }, []);
   const change = (next: CuteSettings) => {
     setS(next);
+    pending.current = next;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      pending.current = null;
       void api.saveCuteSettings(next).then((saved) => { if (!saved) toast(t("follow.saveFailed"), true); });
     }, SAVE_MS);
   };

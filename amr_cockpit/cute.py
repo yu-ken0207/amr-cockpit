@@ -51,7 +51,8 @@ FRESH_S = 0.5
 # Clapping: the middle of the box, made this many pixels square; a frame's change over the last one (0-255); a beat
 # is a change above both neighbours and above the higher of these; beats this far apart (s).
 CROP, MOTION_MIN, MOTION_K, BEAT_GAP = 24, 6.0, 0.4, (0.2, 1.0)
-BODY_STILL = 0.6  # the box's top and bottom thirds change by less than this share of the middle's change
+BODY_STILL = 1.0  # the box's top and bottom thirds change less than the middle (a robot's detector box jitters,
+# 2026-11-12: at 0.6 no clap was ever counted); whether they walk is the lidar's to say
 STILL_MPS = 0.3  # the lidar sees them move slower than this
 TOF_NEAR_M = 0.35  # depth points this near where they stand are theirs
 # Driving the greeting: turn rate per rad off, how close counts as facing, how long each part may take at most.
@@ -203,6 +204,8 @@ class CuteMode:
         self.moving = False  # the greeting drives (it started steering)
         self.lit: dict[str, int] = {}  # what the greeting last set each light to
         self.logged = 0.0
+        self.seen_t = 0.0  # when someone was last in front
+        self.tof_on = False  # the depth camera's stream kept coming, while someone is in front
 
     @property
     def available(self) -> bool:
@@ -256,6 +259,7 @@ class CuteMode:
     def _watch_tick(self, now: float) -> None:
         s = self.settings
         if not s.enabled or self.playing:
+            self._watch_tof(False)
             return
         if self._idle_reason() is not None:
             self.meter.reset()
@@ -265,6 +269,9 @@ class CuteMode:
             return
         seen = self._look(now)
         person = seen[0] if seen else None
+        self._watch_tof(person is not None or now - self.seen_t < 5.0)
+        if person is not None:
+            self.seen_t = now
         with self.lock:
             self.live = CuteLive(state="watching", person=person, last=self.last)
         if person is None:
@@ -272,8 +279,12 @@ class CuteMode:
             return
         if now - self.logged > 1.0:  # what it makes of them, once a second, to tune the settings by
             self.logged = now
+            recent = [(m, r) for t, m, r in self.meter.series if now - t <= s.window_s]
+            mid = np.median([m for m, _ in recent]) if recent else 0.0
+            rest = np.median([r for _, r in recent]) if recent else 0.0
             _log(f"sees someone {person.distance:.2f} m off, head {person.height} m "
-                 f"({'crouching' if person.crouched else 'not crouching'}), {person.claps} claps")
+                 f"({'crouching' if person.crouched else 'not crouching'}), {person.claps} claps "
+                 f"(change: middle {mid:.1f}, rest {rest:.1f}, {len(recent)} frames)")
         calling = person.crouched and person.claps >= s.claps
         self.since = (self.since or now) if calling else None
         cooled = self.last is None or now - self.last >= s.cooldown_s
@@ -282,6 +293,14 @@ class CuteMode:
             self.since = None
             self.playing = True  # before the thread runs: the next tick must not start another
             threading.Thread(target=self._play, args=(seen,), daemon=True, name="cute-play").start()
+
+    def _watch_tof(self, on: bool) -> None:
+        """The depth camera sends only while watched; watched only while someone is in front, so the robot still
+        rests on its dock when nobody is there."""
+        on = on and "depth_camera" in self.robot.features
+        if on != self.tof_on:
+            self.tof_on = on
+            self.robot.store.watch("tof", +1 if on else -1)
 
     def _idle_reason(self) -> str | None:
         _, status = self.robot.get("status")

@@ -14,9 +14,12 @@ Every sensor the robot has takes part, each for what it does best:
 
 The drive loop (teleop.start_steer) asks how fast to go and turn twenty times a second and applies the same safety
 checks as driving by keys: the robot slows for anything in the way and waits behind it, keep-out zones included.
-It goes the way they went: of the places they have walked through, it heads for the farthest one it can drive
-straight to without passing a wall or anything the lidar sees, so it goes round a corner the way they did instead
-of cutting it. It keeps `distance_m` from them (along that way, and never closer in a straight line), turns to face
+It finds its way to them on the map: from the robot's place on the map and theirs, the cockpit's route planner (the
+one navigation uses, clear of walls and keep-out zones) gives a way twice a second, and the robot heads for the
+farthest point of it it can drive straight to without passing anything. Steering straight at them, or along where
+they walked, kept it stopping against walls on 2026-11-12: hugging a wall a Kachaka cannot turn (its blind rear is
+filled in from the map's walls). Without a map or a way, it goes the way they went: of the places they walked
+through, the farthest one it can drive straight to. It keeps `distance_m` from them (along that way, and never closer in a straight line), turns to face
 them, and never reverses after them.
 
 Out of sight (round a corner, say), it first drives to where they were last seen. Lost (seen by nothing for
@@ -66,6 +69,7 @@ ACQUIRE_S, ACQUIRE_TICKS = 10.0, 2  # someone in front for this many ticks runni
 # is within CLEAR_M of it, up to the last NEAR_END_M (where they, or the corner, stand). Points within PASSED_M
 # of the robot are behind it. Out of sight, it drives on to where they were last for up to CHASE_S.
 TRAIL_STEP_M, CLEAR_M, NEAR_END_M, PASSED_M, TRAIL_MAX, CHASE_S = 0.15, 0.2, 0.35, 0.3, 200, 10.0
+ROUTE_S = 0.5  # a way to them on the map, this often
 LOST_WAIT_S = 1.0  # lost: stand still this long before searching
 SEARCH_W = 0.5  # rad/s
 FOUND_AGAIN_M = 1.5  # found again: at most this much farther than start_range_m
@@ -409,8 +413,13 @@ class FollowMe:
     map's wall cells (map frame); `battery_floor`: below this it stops and leaves it to the way home."""
 
     def __init__(self, robot: RobotAdapter, teleop, store: FollowSettingsStore, people=None,
-                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), battery_floor: int = 15):
+                 walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), battery_floor: int = 15,
+                 route: Callable[[tuple[float, float], tuple[float, float]], list | None] | None = None):
+        """`route(start, goal)`: a way on the map (map frame points) round walls and zones, or None."""
         self.robot, self.teleop, self.store = robot, teleop, store
+        self.route = route
+        self.way: list[tuple[float, float]] = []  # the route to them, odometry frame
+        self.way_t = 0.0
         self.walls, self.battery_floor = walls, battery_floor
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
         self.lock = threading.Lock()
@@ -730,9 +739,31 @@ class FollowMe:
         person = t.at(now) if now - t.last_seen() < FRESH_S else self.seen_at
         body = np.hypot(blockers[:, 0] - person[0], blockers[:, 1] - person[1]) > NEAR_END_M if len(blockers) else None
         here = (odom[0], odom[1])
-        aim, way_m, trail = plan_way(here, person, self.trail, blockers[body] if body is not None else blockers)
+        if self.route is not None and now - self.way_t >= ROUTE_S:
+            self.way_t, self.way = now, self._route(here, person, odom)
+        aim, way_m, trail = plan_way(here, person, self.way or self.trail,
+                                     blockers[body] if body is not None else blockers)
+        if self.way:
+            trail = self.trail  # the route is planned again each time; their own trail is kept for when there is none
         with self.lock:
             self.aim, self.aim_rest, self.trail = aim, max(0.0, way_m - math.dist(here, aim)), trail
+
+    def _route(self, here, person, odom) -> list[tuple[float, float]]:
+        """The planner's way from the robot to them, in the odometry frame, without its ends; [] without one."""
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return []
+
+        def on_map(p):
+            return tuple(float(v) for v in to_world(to_robot(np.array([p]), *odom), *pose)[0])
+        try:
+            pts = self.route(on_map(here), on_map(person))
+        except Exception:  # noqa: BLE001  no way this time
+            return []
+        if not pts or len(pts) < 2:
+            return []
+        odo = to_world(to_robot(np.asarray(pts, dtype=float), *pose), *odom)
+        return [(float(x), float(y)) for x, y in odo[1:-1]]
 
     def _lost(self, now: float, odom) -> bool:
         t, s = self.track, self.settings

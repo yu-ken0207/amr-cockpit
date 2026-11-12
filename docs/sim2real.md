@@ -28,8 +28,8 @@ The map shows both ways, the differing places and the stops.
 
 ## Reading it
 
-- The runs' stop photos' brightness is compared: far apart, it says so, since day set against night does not say how good the twin's looks are. Night runs of the robot want the twin's night lighting (`LIGHTING=night`).
-- Pair like with like. In November the office is light by 06:00 (dawn through the windows); a 22:00 run is night. Set the night twin (`LIGHTING=night`) against a 22:00 run with another 22:00 run as the ruler: against 06:00, on 2026-11-12, its stop photos came to 0.12-0.43 of the real sharpness, against 22:00 0.32-0.50.
+- The runs' stop photos' brightness is compared: far apart, it says so, since day set against night does not say how good the twin's looks are. Night runs of the robot want the twin's night lighting (`LIGHTING=night VISUAL=shell`: the only visual layer that takes light).
+- Pair like with like. In November the office is light by 06:00 (dawn through the windows); a 22:00 run is night. Set the night twin (`LIGHTING=night VISUAL=shell`) against a 22:00 run with another 22:00 run as the ruler: against 06:00, on 2026-11-12, its stop photos came to 0.12-0.43 of the real sharpness, against 22:00 0.32-0.50.
 - The ruler's age matters: the office changes from day to day (chairs, boxes), so a ruler from days before is lenient and one from the same night strict. The same twin run came to a lidar ratio of 3.66 with a ruler 8 hours from the real run, 0.92 with one 2 days from it. Take a ruler as far from the real run as the runs the twin's walls were made from.
 - Two real runs that see about the same are a ruler of about 0 (under 0.2 %): no ratio is worked out, and the page says so.
 - Sharpness says how much fine detail the twin's look has. On 2026-11-12 the twin's was a third of the real robot's whatever the resolution (the real photos brought down to the twin's 640 x 360 first), the contrast (evened out) or the real camera's noise (removed): its floor is a photo projected at 1 cm a pixel, where the real camera sees the wood's grain, and its walls are photos on the map's cells, with no furniture of its own.

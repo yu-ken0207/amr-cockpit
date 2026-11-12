@@ -46,6 +46,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones, draft, selected: shown, trail: ms.trail, route: ms.route, locations, shelves,
       pin: ms.pin, carrying: state?.status?.shelf,
+      found: (state?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
       person: state?.follow?.target ? [state.follow.target.x, state.follow.target.y] : null,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, labels: true, dpr,
       font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"), stops: liveStops(state?.patrol),

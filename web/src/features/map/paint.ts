@@ -94,6 +94,7 @@ export interface MapLayers {
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
   pin: Vec2 | null;
   person?: Vec2 | null; // the person it follows
+  found?: Vec2[]; // where a search found what it looks for
   pose: Pose | null;
   labels: boolean;
   dpr: number;
@@ -365,6 +366,13 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     if (st.label) label(st.label, x + 8 * dpr, y + 4 * dpr);
   }
 
+  for (const f of L.found ?? []) {
+    const [x, y] = v.toCanvas(f[0], f[1]);
+    g.fillStyle = "rgba(48,209,88,.25)";
+    g.beginPath(); g.arc(x, y, 12 * dpr, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#30d158"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+    g.beginPath(); g.arc(x, y, 5 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
   if (L.person) {
     const [x, y] = v.toCanvas(L.person[0], L.person[1]);
     g.fillStyle = "rgba(10,132,255,.22)";

@@ -35,7 +35,9 @@ export interface Protocol {
     | FollowStartMsg
     | FollowStopMsg
     | CuteTryMsg
-    | CuteStopMsg;
+    | CuteStopMsg
+    | FindStartMsg
+    | FindStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -61,6 +63,7 @@ export interface Protocol {
   capture_summary: CaptureSummary;
   capture_checks: CaptureChecks;
   ask_answer: AskAnswer;
+  find_run: FindRun;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
@@ -195,6 +198,7 @@ export interface StateMsg {
   follow: FollowLive | null;
   follow_end: FollowEnd | null;
   cute: CuteLive | null;
+  find: FindLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -323,7 +327,10 @@ export interface Note {
     | "no_map"
     | "not_docked"
     | "follow_me_running"
-    | "follow_me_unavailable";
+    | "follow_me_unavailable"
+    | "find_running"
+    | "no_agent"
+    | "find_nowhere";
   params: {
     [k: string]: number | string;
   };
@@ -518,6 +525,33 @@ export interface CutePerson {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindLive".
+ */
+export interface FindLive {
+  run: string;
+  what: string;
+  phase: "going" | "looking" | "returning";
+  place: number;
+  places: number;
+  found: FindHit[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindHit".
+ */
+export interface FindHit {
+  at: number;
+  photo: string;
+  x: number | null;
+  y: number | null;
+  from_x: number;
+  from_y: number;
+  heading: number;
+  note: string;
+  by: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -545,7 +579,9 @@ export interface ResultMsg {
     | "follow_start"
     | "follow_stop"
     | "cute_try"
-    | "cute_stop";
+    | "cute_stop"
+    | "find_start"
+    | "find_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -973,6 +1009,56 @@ export interface CuteTryMsg {
  */
 export interface CuteStopMsg {
   t: "cute_stop";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindStartMsg".
+ */
+export interface FindStartMsg {
+  t: "find_start";
+  request: FindRequest;
+}
+/**
+ * What to look for and where (finder.py, docs/find.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindRequest".
+ */
+export interface FindRequest {
+  what: string;
+  kind: "thing" | "person";
+  question: string;
+  source: "plan" | "route" | "area";
+  plan: string | null;
+  route: string | null;
+  area: CaptureArea | null;
+  first_only: boolean;
+  stay: boolean;
+  headings: number;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * The rectangle a plan tours (map frame) and how its default path is laid out (area.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureArea".
+ */
+export interface CaptureArea {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  dead_ends: boolean;
+  two_lane_m: number;
+  lane_every_m: number;
+  single_every_m: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindStopMsg".
+ */
+export interface FindStopMsg {
+  t: "find_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1451,22 +1537,6 @@ export interface CapturePlan {
   schedule: CaptureSchedule;
 }
 /**
- * The rectangle a plan tours (map frame) and how its default path is laid out (area.py).
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "CaptureArea".
- */
-export interface CaptureArea {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  dead_ends: boolean;
-  two_lane_m: number;
-  lane_every_m: number;
-  single_every_m: number;
-}
-/**
  * A stretch of a plan's path, driven along in order by the cockpit itself (docs/capture-plans.md, Editing the
  * path); the way between two legs, and to and from the dock, is the robot's own navigation.
  *
@@ -1587,6 +1657,19 @@ export interface AskAnswer {
   note: string;
   box: [number, number, number, number] | null;
   by: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FindRun".
+ */
+export interface FindRun {
+  id: string;
+  request: FindRequest;
+  started: number;
+  ended: number | null;
+  outcome: "running" | "found" | "done" | "stopped" | "failed";
+  places: number;
+  found: FindHit[];
 }
 /**
  * An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.

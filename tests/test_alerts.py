@@ -39,7 +39,7 @@ def update(store, **over):
 def test_settings_start_with_the_built_in_events_and_keep_the_webhook_apart(tmp_path):
     st = PatrolSettingsStore(tmp_path)
     s = st.get()
-    assert [e.id for e in s.events] == ["person_down", "smoke_fire", "new_object", "gone", "door_open", "after_hours"]
+    assert [e.id for e in s.events] == ["person_down", "smoke_fire", "new_object", "gone", "door_open", "after_hours", "check_failed"]
     assert s.events[0].live and s.events[0].reaction == "look_closer" and not s.discord.webhook_set
     s = update(st, webhook=HOOK, mention="@here", language="zh-TW")
     assert s.discord.webhook_set and s.discord.webhook_hint == "oken" and s.discord.mention == "@here"

@@ -71,6 +71,7 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
       paintMap(g, view, {
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
         carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
+        found: (s?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
         person: s.follow?.target ? [s.follow.target.x, s.follow.target.y] : null,
       });
     };

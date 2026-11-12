@@ -40,6 +40,7 @@ from .lights import ReversingLight
 from .discord import Discord
 from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
+from .finder import Finder, FindStore
 from .follow_me import FollowMe, FollowSettingsStore
 from .forecast import forecast as capture_forecast
 from . import maps as map_ops
@@ -56,7 +57,7 @@ from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
-          "capture_start", "follow_start"}
+          "capture_start", "follow_start", "find_start"}
 # A turn may be blocked by something the lidar saw in the latest run, again and again (15 scans at least), within
 # 0.2 m and not on the map. Against the 2026-11-11 night run's own lidar this flagged 13 of its 90 turns, among them
 # 7 of the 15 it could not make (wider or with fewer scans, far more turns that it did make). Coarse: a warning.
@@ -167,7 +168,12 @@ class Cockpit:
                              light=self._light, depart=lambda: self.teleop.depart(None),
                              busy=lambda: self.patrol.live is not None or self.capture.live is not None
                              or self.follow.live is not None or self.route.progress is not None
-                             or self.shelf_mover.shelf is not None)
+                             or self.shelf_mover.shelf is not None or self.finder.live is not None)
+        self.find_store = FindStore(cfg.data_dir)
+        self.finder = Finder(robot, self.teleop, self.find_store, self._find_places,
+                             go=lambda x, y: self.go(x, y, Finish(kind="point", yaw=None), "", reach=True),
+                             wait=self._route_done, go_home=self.go_home, asks=self.asks, people=self.people,
+                             say=(lambda text: robot.speak(text)) if "speech" in robot.features else None)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
@@ -182,7 +188,8 @@ class Cockpit:
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.patrol.live is not None
                                       or self.shelf_mover.shelf is not None or self.capture.live is not None
-                                      or self.follow.live is not None or self.cute.playing,
+                                      or self.follow.live is not None or self.cute.playing
+                                      or self.finder.live is not None,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
@@ -297,7 +304,7 @@ class Cockpit:
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
             patrol=self.patrol.live,
             capture=self.capture.live,
-            follow=follow, follow_end=follow_end, cute=self.cute.state(),
+            follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
@@ -368,6 +375,37 @@ class Cockpit:
             return P.CaptureForecast.model_validate_json(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+
+    def _find_places(self, req: P.FindRequest) -> list | str:
+        """Where to look: a capture plan's turns (checked for room now), a patrol route's stops, an area's turns."""
+        if self.map is None:
+            return "no_map"
+        if req.source == "plan":
+            try:
+                plan = self.capture_plans.plan(req.plan or "")
+            except ValueError:
+                plan = None
+            if plan is None:
+                return "unknown_plan"
+            if plan.map_id != self.map_id:
+                return "other_map"
+            return [(t.x, t.y) for t in self.prepare_plan(plan).turns if t.fits in ("full", "sector")]
+        if req.source == "route":
+            route = self.patrol_store.route(req.route or "")
+            if route is None:
+                return "unknown_route"
+            return [(s.x, s.y) for s in route.stops]
+        if req.area is None:
+            return "find_nowhere"
+        lay = self.capture_layout(req.area)
+        return [(t.x, t.y) for t in lay.turns if t.fits in ("full", "sector")] if isinstance(lay, P.CaptureLayout) else lay.code
+
+    def _route_done(self) -> str:
+        outcome, _ = self.route.wait(self.route.run_id, 180.0)
+        if outcome == "running":
+            self.route.cancel()
+            return "failed"
+        return outcome
 
     def _follow_route(self, start: tuple[float, float], goal: tuple[float, float]) -> list | None:
         """A way on the map for following someone (map frame), or None."""
@@ -713,6 +751,8 @@ class Cockpit:
             return CommandResult(ok=False, detail="capture_running")
         if self.follow.live is not None:
             return CommandResult(ok=False, detail="follow_me_running")
+        if self.finder.live is not None:
+            return CommandResult(ok=False, detail="find_running")
         route = self.patrol_store.route(route_id)
         if route is None:
             return CommandResult(ok=False, detail=f"unknown patrol route {route_id}")
@@ -743,6 +783,8 @@ class Cockpit:
             return "follow_me_running", False
         if self.cute.playing:
             return "someone_driving", False
+        if self.finder.live is not None:
+            return "find_running", False
         if t.estop is not None:
             return "estop_active", False
         if self.route.progress is not None or self.shelf_mover.shelf is not None or time.time() - t.drove_at < QUIET_S \
@@ -811,6 +853,8 @@ class Cockpit:
         """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
         if self.follow.live is not None:
             return CommandResult(ok=False, detail="follow_me_running")
+        if self.finder.live is not None:
+            return CommandResult(ok=False, detail="find_running")
         _, status = self.robot.get("status")
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
@@ -998,6 +1042,8 @@ class Cockpit:
             self.follow.stop("stopped")
         elif kind == "cute_stop":
             self.cute.stop()
+        elif kind == "find_stop":  # anyone's, like the stop button
+            self.finder.stop()
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
@@ -1039,6 +1085,7 @@ class Cockpit:
         self.capture.stop("estop_active", home=False)
         self.follow.stop("estop")
         self.cute.stop()
+        self.finder.stop()
         self.shelf_mover.cancel()
         self.route.cancel()
         self.teleop.emergency_stop(me)
@@ -1077,6 +1124,23 @@ class Cockpit:
                 return None
             if kind in MOTION:
                 return self._fail(kind, note="follow_me_running")
+        if self.finder.live is not None:
+            if kind == "cancel":
+                self.finder.stop()
+                return None
+            if kind in MOTION:
+                return self._fail(kind, note="find_running")
+        if kind == "find_start":
+            if self.patrol.live is not None or self.capture.live is not None or self.follow.live is not None:
+                return self._fail(kind, note="someone_driving")
+            self.shelf_mover.cancel()
+            self.route.cancel()
+            t.hand_over(me)
+            result = self.finder.start(msg.request)
+            if result.detail in ("find_running", "no_agent", "find_nowhere", "unknown_plan", "unknown_route", "other_map",
+                                 "no_map"):
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
         if kind == "capture_stop":
             return None
         if kind == "cute_try":
@@ -1477,6 +1541,20 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if denied := not_an_agent(request):
             return denied
         return await asyncio.to_thread(ck.annotate, run_id, body)
+
+    @app.get("/api/find/runs")
+    async def find_runs() -> list[P.FindRun]:
+        return await asyncio.to_thread(ck.find_store.runs)
+
+    @app.get("/api/find/runs/{run_id}/photos/{name}")
+    async def find_photo(run_id: str, name: str):
+        try:
+            path = ck.find_store.photo(run_id, name)
+        except ValueError:
+            path = None
+        if path is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/asks/{qid}/photo")
     async def ask_photo(qid: str, request: Request):

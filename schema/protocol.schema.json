@@ -2710,6 +2710,332 @@
       "title": "EStopReleaseMsg",
       "type": "object"
     },
+    "FindHit": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "photo": {
+          "title": "Photo",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Y"
+        },
+        "from_x": {
+          "title": "From X",
+          "type": "number"
+        },
+        "from_y": {
+          "title": "From Y",
+          "type": "number"
+        },
+        "heading": {
+          "title": "Heading",
+          "type": "number"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "by": {
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "photo",
+        "x",
+        "y",
+        "from_x",
+        "from_y",
+        "heading",
+        "note",
+        "by"
+      ],
+      "title": "FindHit",
+      "type": "object"
+    },
+    "FindLive": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "what": {
+          "title": "What",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "going",
+            "looking",
+            "returning"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "place": {
+          "title": "Place",
+          "type": "integer"
+        },
+        "places": {
+          "title": "Places",
+          "type": "integer"
+        },
+        "found": {
+          "items": {
+            "$ref": "#/$defs/FindHit"
+          },
+          "title": "Found",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run",
+        "what",
+        "phase",
+        "place",
+        "places",
+        "found"
+      ],
+      "title": "FindLive",
+      "type": "object"
+    },
+    "FindRequest": {
+      "additionalProperties": false,
+      "description": "What to look for and where (finder.py, docs/find.md).",
+      "properties": {
+        "what": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "What",
+          "type": "string"
+        },
+        "kind": {
+          "default": "thing",
+          "enum": [
+            "thing",
+            "person"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "question": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Question",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "plan",
+            "route",
+            "area"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Route"
+        },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureArea"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "first_only": {
+          "default": true,
+          "title": "First Only",
+          "type": "boolean"
+        },
+        "stay": {
+          "default": true,
+          "title": "Stay",
+          "type": "boolean"
+        },
+        "headings": {
+          "default": 8,
+          "maximum": 12,
+          "minimum": 4,
+          "title": "Headings",
+          "type": "integer"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "kind",
+        "question",
+        "source",
+        "plan",
+        "route",
+        "area",
+        "first_only",
+        "stay",
+        "headings",
+        "lang"
+      ],
+      "title": "FindRequest",
+      "type": "object"
+    },
+    "FindRun": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/FindRequest"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "outcome": {
+          "enum": [
+            "running",
+            "found",
+            "done",
+            "stopped",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "places": {
+          "title": "Places",
+          "type": "integer"
+        },
+        "found": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FindHit"
+          },
+          "title": "Found",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "request",
+        "started",
+        "ended",
+        "outcome",
+        "places",
+        "found"
+      ],
+      "title": "FindRun",
+      "type": "object"
+    },
+    "FindStartMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "find_start",
+          "title": "T",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/FindRequest"
+        }
+      },
+      "required": [
+        "t",
+        "request"
+      ],
+      "title": "FindStartMsg",
+      "type": "object"
+    },
+    "FindStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "find_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "FindStopMsg",
+      "type": "object"
+    },
     "FollowEnd": {
       "additionalProperties": false,
       "properties": {
@@ -3834,7 +4160,10 @@
             "no_map",
             "not_docked",
             "follow_me_running",
-            "follow_me_unavailable"
+            "follow_me_unavailable",
+            "find_running",
+            "no_agent",
+            "find_nowhere"
           ],
           "title": "Code",
           "type": "string"
@@ -6017,7 +6346,9 @@
             "follow_start",
             "follow_stop",
             "cute_try",
-            "cute_stop"
+            "cute_stop",
+            "find_start",
+            "find_stop"
           ],
           "title": "What",
           "type": "string"
@@ -6700,6 +7031,17 @@
             }
           ],
           "default": null
+        },
+        "find": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FindLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -6730,7 +7072,8 @@
         "capture",
         "follow",
         "follow_end",
-        "cute"
+        "cute",
+        "find"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -7211,6 +7554,8 @@
           "drop": "#/$defs/DropMsg",
           "estop": "#/$defs/EStopMsg",
           "estop_release": "#/$defs/EStopReleaseMsg",
+          "find_start": "#/$defs/FindStartMsg",
+          "find_stop": "#/$defs/FindStopMsg",
           "follow_start": "#/$defs/FollowStartMsg",
           "follow_stop": "#/$defs/FollowStopMsg",
           "goto": "#/$defs/GotoMsg",
@@ -7323,6 +7668,12 @@
         },
         {
           "$ref": "#/$defs/CuteStopMsg"
+        },
+        {
+          "$ref": "#/$defs/FindStartMsg"
+        },
+        {
+          "$ref": "#/$defs/FindStopMsg"
         }
       ],
       "title": "Client"
@@ -7402,6 +7753,9 @@
     "ask_answer": {
       "$ref": "#/$defs/AskAnswer"
     },
+    "find_run": {
+      "$ref": "#/$defs/FindRun"
+    },
     "capture_area": {
       "$ref": "#/$defs/CaptureArea"
     },
@@ -7477,6 +7831,7 @@
     "capture_summary",
     "capture_checks",
     "ask_answer",
+    "find_run",
     "capture_area",
     "capture_layout",
     "capture_clash",

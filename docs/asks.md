@@ -24,3 +24,4 @@ The model's thinking is turned off; with gemma4:12b on an RTX 5070 an answer too
 ## Used by
 
 - Patrol checks ([patrol.md](patrol.md#checks)): door, window, lights, nobody, or any question, at a stop.
+- Find ([find.md](find.md)): whether what it looks for is in view, at each step of a turn round.

@@ -46,6 +46,7 @@ NoteCode = Literal[
     "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
     "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
     "follow_me_running", "follow_me_unavailable",  # following a person (follow_me.py)
+    "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
 ]
 
 
@@ -247,13 +248,14 @@ class StateMsg(Model):
     follow: FollowLive | None = None  # following a person (follow_me.py)
     follow_end: FollowEnd | None = None  # how the last one ended, for a while after
     cute: CuteLive | None = None  # cute mode (cute.py), while it watches or plays
+    find: FindLive | None = None  # looking for something or someone (finder.py)
 
 
 CommandKind = Literal[
     "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
-    "capture_start", "capture_stop", "follow_start", "follow_stop", "cute_try", "cute_stop",
+    "capture_start", "capture_stop", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
 ]
 
 
@@ -442,6 +444,61 @@ class FollowStopMsg(Model):
     t: Literal["follow_stop"]
 
 
+class FindRequest(Model):
+    """What to look for and where (finder.py, docs/find.md)."""
+    what: str = Field(min_length=1, max_length=100)  # "a cardboard box", "someone in a red shirt"
+    kind: Literal["thing", "person"] = "thing"  # a person: only pictures with someone in them are asked about
+    question: str = Field("", max_length=300)  # what the agent is asked of each picture; empty: from `what`
+    source: Literal["plan", "route", "area"]  # where: a capture plan's turns, a patrol route's stops, or an area's
+    plan: str | None = Field(None, max_length=64)
+    route: str | None = Field(None, max_length=64)
+    area: CaptureArea | None = None
+    first_only: bool = True  # stop at the first find (otherwise look everywhere and list them)
+    stay: bool = True  # found it: stay there, facing it (otherwise home)
+    headings: int = Field(8, ge=4, le=12)  # pictures a turn round at each place
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class FindHit(Model):
+    at: float
+    photo: str  # GET /api/find/runs/{run}/photos/{photo} (people masked)
+    x: float | None  # about where it is (map frame): the lidar's distance straight ahead, when it has one
+    y: float | None
+    from_x: float  # where the robot looked from, and which way
+    from_y: float
+    heading: float
+    note: str  # what the agent saw
+    by: str
+
+
+class FindRun(Model):
+    id: str
+    request: FindRequest
+    started: float
+    ended: float | None = None
+    outcome: Literal["running", "found", "done", "stopped", "failed"]
+    places: int
+    found: list[FindHit] = []
+
+
+class FindLive(Model):
+    run: str
+    what: str
+    phase: Literal["going", "looking", "returning"]
+    place: int
+    places: int
+    found: list[FindHit]
+
+
+class FindStartMsg(Model):
+    t: Literal["find_start"]
+    request: FindRequest
+
+
+class FindStopMsg(Model):
+    t: Literal["find_stop"]
+
+
 class CuteTryMsg(Model):
     """Play cute mode's greeting now, to the person in front (or to nobody), as if they had called."""
     t: Literal["cute_try"]
@@ -455,7 +512,7 @@ ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, FollowStartMsg, FollowStopMsg,
-    CuteTryMsg, CuteStopMsg,
+    CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -1288,6 +1345,7 @@ class Protocol(Model):
     capture_summary: CaptureSummary
     capture_checks: CaptureChecks
     ask_answer: AskAnswer
+    find_run: FindRun
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash

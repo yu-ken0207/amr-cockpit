@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, FollowSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, FindRun, FollowSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -79,5 +79,7 @@ export const api = {
   captureCells: (run: string) => request<PatrolCoverageCells>(`/api/capture/runs/${encodeURIComponent(run)}/cells`),
   captureQuality: (run: string, settings: CaptureSettings) =>
     request<CaptureRun>(`/api/capture/runs/${encodeURIComponent(run)}/quality`, json("POST", settings)),
+  findRuns: () => request<FindRun[]>("/api/find/runs"),
+  findPhoto: (run: string, name: string) => `/api/find/runs/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
   patrolPhoto: (run: string, name: string) => `/api/patrol/runs/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
 };

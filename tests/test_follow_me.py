@@ -105,6 +105,27 @@ def test_steering_is_checked_like_driving_and_a_drive_key_takes_over(fake):
     assert t.steer_status() == (False, "steer_taken_over") and r.released == 1
 
 
+def test_just_off_the_dock_it_goes_on_until_it_can_turn(fake):
+    from amr_cockpit import safety
+    from amr_cockpit.geometry import to_world
+    r = fake()
+    sent = r.set_velocity
+
+    def drive_on(v, w):  # the fake robot moves as told
+        sent(v, w)
+        x, y, th = r.data["odom"]["pose"]
+        r.data["odom"]["pose"] = (x + v * teleop.TICK, y, th)
+    r.set_velocity = drive_on
+    t = teleop.Teleop(r)
+    t.dock_odom = to_world(safety.dock_outline(r.body, r.dock), -0.05, 0.0, 0.0)  # just driven off it
+    t._tick()
+    assert len(t.dock_pts) and safety.limit(0.0, 0.5, t.dock_pts, r.body, None)[2] == 0  # a turn would hit it
+    t.start()
+    fm.clear_of_dock(r, t)
+    assert any(v > 0 and w == 0 for v, w in r.sent) and not t.steer_status()[0]
+    assert safety.limit(0.0, 0.5, t.dock_pts, r.body, None)[2] > 0 and r.data["odom"]["pose"][0] < 0.5
+
+
 def test_no_steering_on_the_dock(fake):
     assert not teleop.Teleop(fake(power="charging")).start_steer(lambda now, odom: (0.1, 0.0))
 

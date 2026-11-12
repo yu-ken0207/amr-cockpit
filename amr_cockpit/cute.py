@@ -434,6 +434,7 @@ class CuteMode:
                     if status and status["power"] not in ("charging", "full") and not status["command"]:
                         on_dock = False
                         time.sleep(0.5)
+                        fm.clear_of_dock(self.robot, self.teleop, lambda: self.stop_flag)
                         break
                     time.sleep(TICK_S)
             moving = self.moving = not on_dock and self.teleop.start_steer(self._steer)

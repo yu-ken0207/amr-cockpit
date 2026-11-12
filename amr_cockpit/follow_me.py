@@ -35,6 +35,7 @@ from typing import Callable
 
 import numpy as np
 
+from . import safety
 from .adapters.base import Camera, CommandResult, DepthCamera, Intrinsics, RobotAdapter
 from .geometry import to_robot, to_world, wrap
 from .protocol import FollowEnd, FollowLive, FollowSettings, FollowTarget
@@ -69,6 +70,10 @@ LOST_WAIT_S = 1.0  # lost: stand still this long before searching
 SEARCH_W = 0.5  # rad/s
 FOUND_AGAIN_M = 1.5  # found again: at most this much farther than start_range_m
 DOCK_S = 15.0  # leaving the dock: given up after this long
+# Off the dock the robot stands so close to it that a turn on the spot would sweep over it, and the safety checks
+# hold any turn up (on 2026-11-12 it stood there unable to turn to someone beside it): it first goes on straight, at
+# CLEAR_V, until a turn either way is free, for CLEAR_S at most.
+CLEAR_V, CLEAR_S = 0.1, 6.0
 STALE_S = 3.0  # no lidar or odometry for this long: it stops
 END_SHOWN_S = 15.0  # how long the page is told how the last one ended
 SAY = {
@@ -366,6 +371,21 @@ def plan_way(robot: tuple[float, float], person: tuple[float, float], trail: lis
     return person, math.dist(robot, person), trail
 
 
+def clear_of_dock(robot: RobotAdapter, teleop, stopped: Callable[[], bool] = lambda: False) -> None:
+    """Just off the dock: straight on, slowly and with the safety checks, until a turn on the spot misses the dock."""
+    def free() -> bool:
+        pts = teleop.dock_pts
+        return not len(pts) or all(safety.limit(0.0, w, pts, robot.body, None)[2] > 0 for w in (0.5, -0.5))
+    if free() or not teleop.start_steer(lambda now, odom: (CLEAR_V, 0.0)):
+        return
+    t0 = time.time()
+    try:
+        while time.time() - t0 < CLEAR_S and not free() and not stopped() and teleop.steer_status()[0]:
+            time.sleep(TICK_S)
+    finally:
+        teleop.stop_steer()
+
+
 def drive(aim: tuple[float, float], way_m: float, straight_m: float, away: float, s: FollowSettings, max_v: float,
           max_w: float) -> tuple[float, float, bool]:
     """How fast to go and turn: toward `aim` (base_link), with the person `way_m` away along their way and
@@ -462,9 +482,11 @@ class FollowMe:
     def _run(self, on_dock: bool) -> None:
         reason = "stopped"
         try:
-            if on_dock and not self._leave_dock():
-                reason = "dock"
-                return
+            if on_dock:
+                if not self._leave_dock():
+                    reason = "dock"
+                    return
+                clear_of_dock(self.robot, self.teleop, lambda: self.stop_reason is not None)
             self._phase("looking", time.time())
             self._say("start")
             reason = self._follow()

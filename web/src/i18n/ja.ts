@@ -758,6 +758,10 @@ export const ja: Messages = {
   "capture.tofHz": "ToF 毎秒枚数",
   "capture.est.tof": "ToF {n} 枚",
   "capture.result.tof": "ToF 深度 {n} 枚と点群（tof_points.ply）",
+  "cplan.check.dark": "暗いです（前カメラ上半分の明るさ {v}／255）。ライトも消えたままなので、写真にはほとんど写りません。",
+  "cplan.check.darkLit": "暗いです（前カメラ上半分の明るさ {v}／255）。カメラと一緒に動く自前のライトだけでは再構成がうまくいきません（11/11 夜の撮影）。昼か室内灯をつけて撮るほうがよいです。",
+  "cplan.check.blocked": "最近 LiDAR が見たものが {n} か所の旋回点にあり、回れないかもしれません。",
+  "cplan.check.goAnyway": "それでも出発しますか？",
 };
 
 export const jaNotes: Record<NoteCode, string> = {

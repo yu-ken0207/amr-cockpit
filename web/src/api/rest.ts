@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureForecast, CaptureSettings, CuteSettings, FollowSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, FollowSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -37,6 +37,7 @@ export const api = {
   followSettings: () => request<FollowSettings>("/api/follow/settings"),
   cuteSettings: () => request<CuteSettings>("/api/cute/settings"),
   captureForecast: (plan: CapturePlan) => request<CaptureForecast>("/api/capture/forecast", json("POST", plan)),
+  captureChecks: (plan: CapturePlan) => request<CaptureChecks>("/api/capture/checks", json("POST", plan)),
   saveCuteSettings: (s: CuteSettings) => request<CuteSettings>("/api/cute/settings", json("PUT", s)),
   saveFollowSettings: (s: FollowSettings) => request<FollowSettings>("/api/follow/settings", json("PUT", s)),
   health: (hours: number) => request<HealthDoc>(`/api/health?hours=${hours}`),

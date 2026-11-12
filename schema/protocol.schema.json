@@ -403,6 +403,69 @@
       "title": "CaptureArea",
       "type": "object"
     },
+    "CaptureChecks": {
+      "additionalProperties": false,
+      "description": "Before a run sets off: what may spoil it (warnings, it sets off all the same).",
+      "properties": {
+        "far": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Far"
+        },
+        "dark": {
+          "title": "Dark",
+          "type": "boolean"
+        },
+        "lights": {
+          "title": "Lights",
+          "type": "boolean"
+        },
+        "blocked": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Blocked",
+          "type": "array"
+        },
+        "seen_in": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seen In"
+        }
+      },
+      "required": [
+        "far",
+        "dark",
+        "lights",
+        "blocked",
+        "seen_in"
+      ],
+      "title": "CaptureChecks",
+      "type": "object"
+    },
     "CaptureClash": {
       "additionalProperties": false,
       "description": "A start time of a plan whose run would still be going when a patrol is due (or start while one is out).",
@@ -1316,6 +1379,17 @@
           "title": "Tof Frames",
           "type": "integer"
         },
+        "checks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureChecks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "summary": {
           "anyOf": [
             {
@@ -1367,6 +1441,7 @@
         "spins_missed",
         "missed_turns",
         "tof_frames",
+        "checks",
         "summary",
         "path_m",
         "quality"
@@ -6967,6 +7042,9 @@
     "capture_summary": {
       "$ref": "#/$defs/CaptureSummary"
     },
+    "capture_checks": {
+      "$ref": "#/$defs/CaptureChecks"
+    },
     "capture_area": {
       "$ref": "#/$defs/CaptureArea"
     },
@@ -7040,6 +7118,7 @@
     "capture_plan",
     "capture_forecast",
     "capture_summary",
+    "capture_checks",
     "capture_area",
     "capture_layout",
     "capture_clash",

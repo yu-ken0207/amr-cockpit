@@ -31,12 +31,13 @@ from .alerts import Alerts
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
-from .capture import PHOTO_BYTES, CaptureRunner, CaptureStore
+from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
 from .config import Config
 from .corridor import BaselineStore
 from .health import HEALTH_DAYS, HealthLog
 from .lights import ReversingLight
 from .discord import Discord
+from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
 from .follow_me import FollowMe, FollowSettingsStore
 from .forecast import forecast as capture_forecast
@@ -313,6 +314,41 @@ class Cockpit:
             path = self.cfg.data_dir / "capture" / "plans" / plan.id / f"forecast-{plan.version}.json"
             path.write_text(f.model_dump_json(), encoding="utf-8")
         return f
+
+    def capture_checks(self, plan: P.CapturePlan) -> P.CaptureChecks:
+        """Before a plan's run: whether it is dark, and which turns something seen lately stands in the way of
+        (the lidar now, and the latest run on this map with lidar), not counting the map's own walls."""
+        front = next((c for c in self.robot.cameras if c.role == "front"), None)
+        far = None
+        if front is not None:
+            t, jpg = self.robot.get(front.id)
+            if jpg is not None and time.time() - t < 3.0:
+                far = far_brightness(jpg)
+        things, seen_in = [], None
+        run = next((r for r in self.capture_store.runs() if r.map_id == self.map_id and r.ended), None)
+        scans = self.capture_store.scans(run.id) if run is not None else None
+        if scans is not None:
+            things += [cv.centre(c) for c in scans.solid()]
+            seen_in = run.id
+        scan_t, pts = self.robot.get("scan")
+        _, pose = self.robot.get("pose")
+        if pts is not None and pose is not None and time.time() - scan_t < 1.0:
+            things += [tuple(p) for p in to_world(np.asarray(pts, dtype=float).reshape(-1, 2), *pose)]
+        blocked = []
+        if things:
+            th = np.asarray(things, dtype=float)
+            if len(self.walls):  # what the map has is the map's, and the turns were checked against it
+                walls = {cv.cell_of(x, y) for x, y in self.walls}
+                ring = [(di, dj) for di in (-2, -1, 0, 1, 2) for dj in (-2, -1, 0, 1, 2)]
+                own = np.array([any((c[0] + di, c[1] + dj) in walls for di, dj in ring)
+                                for c in (cv.cell_of(x, y) for x, y in th)], dtype=bool)
+                th = th[~own]
+            for t_ in plan.turns:
+                if t_.fits in ("full", "sector") and len(th) and \
+                        np.min(np.hypot(th[:, 0] - t_.x, th[:, 1] - t_.y)) < cv.LOOK_TURN_M:
+                    blocked.append((round(t_.x, 2), round(t_.y, 2)))
+        return P.CaptureChecks(far=far, dark=far is not None and far < FAR_DARK, lights=plan.settings.lights,
+                               blocked=blocked, seen_in=seen_in)
 
     def stored_forecast(self, plan_id: str, version: int | None) -> P.CaptureForecast | None:
         path = self.cfg.data_dir / "capture" / "plans" / plan_id / f"forecast-{version}.json"
@@ -777,8 +813,13 @@ class Cockpit:
                 return CommandResult(ok=False, detail="other_map")
             plan = self.prepare_plan(plan)
             est = self.capture.estimate(plan.settings, [], self._dock_xy(), plan=plan)
+            checks = self.capture_checks(plan)
+            if checks.dark or checks.blocked:
+                _log(f"capture {plan.name}: setting off although " + "; ".join(
+                    (["it is dark"] if checks.dark else []) + ([f"{len(checks.blocked)} turns may be blocked"]
+                                                              if checks.blocked else [])))
             return self.capture.start(plan.settings, plan.name, self.map_id, [], self._dock_xy(), eta_s=est.seconds,
-                                      plan=plan, trigger=trigger)
+                                      plan=plan, trigger=trigger, checks=checks)
         if settings is None:
             return CommandResult(ok=False, detail="unknown_route")
         route, stops, home, err = self._capture_plan(settings, points)
@@ -1276,6 +1317,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def capture_forecast_(body: P.CapturePlan) -> P.CaptureForecast:
         """A plan as edited: how well it should photograph the place for a reconstruction (takes seconds)."""
         return await asyncio.to_thread(ck.capture_forecast, body)
+
+    @app.post("/api/capture/checks")
+    async def capture_checks_(body: P.CapturePlan) -> P.CaptureChecks:
+        """Before a plan's run: what may spoil it (warnings only)."""
+        return await asyncio.to_thread(lambda: ck.capture_checks(ck.prepare_plan(body)))
 
     @app.post("/api/capture/prepare")
     async def capture_prepare(body: P.CapturePlan) -> P.CapturePlan:

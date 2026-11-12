@@ -59,6 +59,7 @@ export interface Protocol {
   capture_plan: CapturePlan;
   capture_forecast: CaptureForecast;
   capture_summary: CaptureSummary;
+  capture_checks: CaptureChecks;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
@@ -1321,6 +1322,7 @@ export interface CaptureRun {
   spins_missed: number;
   missed_turns: CaptureMissedTurn[];
   tof_frames: number;
+  checks: CaptureChecks | null;
   summary: CaptureSummary | null;
   path_m: number;
   quality: CaptureQuality | null;
@@ -1333,6 +1335,19 @@ export interface CaptureMissedTurn {
   x: number;
   y: number;
   reason: string;
+}
+/**
+ * Before a run sets off: what may spoil it (warnings, it sets off all the same).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureChecks".
+ */
+export interface CaptureChecks {
+  far: number | null;
+  dark: boolean;
+  lights: boolean;
+  blocked: [number, number][];
+  seen_in: string | null;
 }
 /**
  * What a run's photos come to for a reconstruction (capture.summarize).

@@ -311,6 +311,22 @@ def measures(jpg: bytes) -> tuple[float | None, float | None]:
     return round(float(cv2.Laplacian(small, cv2.CV_64F).var()), 1), round(float(small.mean()), 1)
 
 
+def far_brightness(jpg: bytes) -> float | None:
+    """How bright the upper half of a frame is (mean grey, 0-255): the far part of the scene, which the robot's own
+    lamp does not reach (at 22:00 the office's frames had about 40 there with the lamp on, by day 120)."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None
+    return round(float(img[: img.shape[0] // 2].mean()), 1)
+
+
+FAR_DARK = 60.0  # upper half darker than this: night, or the lights off
+
+
 # A reconstruction's photos (as office-twin's prep.py takes them): at least half their camera's median sharpness, at
 # most a tenth masked, bright enough to show something, and a step apart (moved or turned) from the last one kept.
 BLUR_SHARE, MASKED_MAX, DARK_MAX, STEP_M, STEP_DEG = 0.5, 0.10, 20.0, 0.05, 5.0
@@ -867,7 +883,8 @@ class CaptureRunner:
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
               home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None,
-              plan: P.CapturePlan | None = None, trigger: str = "manual") -> CommandResult:
+              plan: P.CapturePlan | None = None, trigger: str = "manual", checks: P.CaptureChecks | None = None
+              ) -> CommandResult:
         """A route's run (its stops), a re-shoot (`points`), or a prepared plan's (then `settings` are the plan's)."""
         with self.lock:
             if self._live is not None:
@@ -879,7 +896,7 @@ class CaptureRunner:
         run = P.CaptureRun(id=run_id, route="" if plan else settings.route, name=name, map_id=map_id,
                            plan=plan.id if plan else None, plan_version=plan.version if plan else None,
                            trigger=trigger, settings=settings, points=list(points), parent=parent, started=now, outcome="running",
-                           spins_planned=spins_in(actions), path_m=round(path_m, 1))
+                           spins_planned=spins_in(actions), path_m=round(path_m, 1), checks=checks)
         with self.lock:
             self.flags, self.note = set(), None
             self._live = P.CaptureLive(run=run_id, name=name, phase="starting", started=now, photos=0, bytes=0,

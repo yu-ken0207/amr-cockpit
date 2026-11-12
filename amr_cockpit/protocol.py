@@ -1030,6 +1030,15 @@ class CaptureSummary(Model):
     forecast: float | None = None  # the share of surfaces the plan's forecast said would be good, if worked out
 
 
+class CaptureChecks(Model):
+    """Before a run sets off: what may spoil it (warnings, it sets off all the same)."""
+    far: float | None  # how bright the upper half of the front camera's picture is (mean grey 0-255), when it sends
+    dark: bool  # too dark for a reconstruction: the robot's own lamp moves with the camera (2026-11-11 night run)
+    lights: bool  # the plan turns the robot's lights on
+    blocked: list[tuple[float, float]]  # turns with something (seen by the lidar lately) where it turns
+    seen_in: str | None = None  # the earlier run those things were seen in
+
+
 class CaptureRun(Model):
     id: str
     route: str
@@ -1053,6 +1062,7 @@ class CaptureRun(Model):
     spins_missed: int = 0  # places it could not turn at (something in the way, no route there)
     missed_turns: list[CaptureMissedTurn] = []  # which, and why
     tof_frames: int = 0  # depth frames kept (settings.tof), in tof/, with a point cloud of them (tof_points.ply)
+    checks: CaptureChecks | None = None  # what was checked as it set off
     summary: CaptureSummary | None = None
     path_m: float = 0.0
     quality: CaptureQuality | None = None
@@ -1225,6 +1235,7 @@ class Protocol(Model):
     capture_plan: CapturePlan
     capture_forecast: CaptureForecast
     capture_summary: CaptureSummary
+    capture_checks: CaptureChecks
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash

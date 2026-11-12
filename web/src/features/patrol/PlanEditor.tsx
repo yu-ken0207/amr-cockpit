@@ -388,7 +388,13 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
     }
     void api.deleteCapturePlan(draft.id).then((r) => (r ? onDeleted(draft.id) : toast(t("cplan.saveFailed"), true)));
   };
-  const start = () => {
+  const start = async () => {
+    const c = await api.captureChecks(draft); // warnings only: it sets off all the same if asked to
+    const warn = [
+      ...(c?.dark ? [t(c.lights ? "cplan.check.darkLit" : "cplan.check.dark", { v: Math.round(c.far ?? 0) })] : []),
+      ...(c && c.blocked.length ? [t("cplan.check.blocked", { n: c.blocked.length })] : []),
+    ];
+    if (warn.length && !window.confirm(`${warn.join("\n\n")}\n\n${t("cplan.check.goAnyway")}`)) return;
     if (!link.act({ t: "capture_start", plan: draft.id, settings: null, points: [], parent: null })) {
       toast(t("toast.someoneElse"), true);
     }
@@ -737,7 +743,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
               {t("cplan.save")}
             </button>
             <button className="btn primary" disabled={dirty || !draft.version || !!state?.patrol} title={dirty ? t("cplan.startNeedsSave") : ""}
-              onClick={start}>{t("cplan.start")}</button>
+              onClick={() => void start()}>{t("cplan.start")}</button>
           </div>
         )}
         {state?.patrol && <p className={styles.hint} style={{ margin: "8px 4px" }}>{note({ code: "patrol_running", params: {} })}</p>}

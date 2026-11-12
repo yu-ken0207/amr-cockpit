@@ -758,6 +758,10 @@ export const en = {
   "capture.tofHz": "Depth frames a second",
   "capture.est.tof": "{n} depth frames",
   "capture.result.tof": "{n} depth frames, and a point cloud of them (tof_points.ply)",
+  "cplan.check.dark": "It is dark (the far half of the front camera's picture: {v} of 255) and the lights stay off: the photos will show little.",
+  "cplan.check.darkLit": "It is dark (the far half of the front camera's picture: {v} of 255): lit by the robot's own lamp, which moves with the camera, a reconstruction comes out poorly (the 2026-11-11 night run). Better by day, or with the room's lights on.",
+  "cplan.check.blocked": "Something seen by the lidar lately stands where {n} turns are: they may not be made.",
+  "cplan.check.goAnyway": "Set off anyway?",
 };
 
 export type UiKey = keyof typeof en;

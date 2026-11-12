@@ -758,6 +758,10 @@ export const zhTW: Messages = {
   "capture.tofHz": "ToF 每秒張數",
   "capture.est.tof": "ToF {n} 張",
   "capture.result.tof": "ToF 深度 {n} 張，另有合成的點雲（tof_points.ply）",
+  "cplan.check.dark": "現在很暗（前鏡頭畫面上半部亮度 {v}／255），車燈又關著，照片會幾乎看不到東西。",
+  "cplan.check.darkLit": "現在很暗（前鏡頭畫面上半部亮度 {v}／255）。只靠跟著鏡頭移動的車燈照明，重建效果會很差（11/11 夜間那趟就是這樣）。建議白天或開著室內燈拍。",
+  "cplan.check.blocked": "最近光達看到有東西擋在 {n} 個轉圈點上，那些點可能轉不開。",
+  "cplan.check.goAnyway": "還是要出發嗎？",
 };
 
 export const zhTWNotes: Record<NoteCode, string> = {

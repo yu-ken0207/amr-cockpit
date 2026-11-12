@@ -48,3 +48,15 @@ def test_what_photos_a_reconstruction_would_take():
     s = cap.summarize(frames, {"front": (1280, 720)})
     assert s.usable == 11 and abs(s.blurred - 1 / 15) < 1e-3 and abs(s.dark - 1 / 15) < 1e-3 and abs(s.masked - 1 / 15) < 1e-3
     assert cap.summarize([{k: v for k, v in f.items() if k != "bright"} for f in frames], {}).dark is None
+
+
+def test_before_it_sets_off_it_says_what_may_spoil_it(tmp_path):
+    ck = cockpit(tmp_path)
+    plan = P.CapturePlan(id="p", name="P", map_id="mock-office", area=P.CaptureArea(x1=0.5, y1=0.5, x2=7.5, y2=6.0),
+                         turns=[P.CaptureTurn(x=3.0, y=2.0), P.CaptureTurn(x=6.0, y=4.0)])
+    ck.robot.people.append(__import__("amr_cockpit.adapters.mock_world", fromlist=["Person"]).Person(6.1, 4.0))
+    time.sleep(0.5)  # the simulated lidar sees them now
+    ck.robot.pose = [5.5, 4.0, 0.0]
+    time.sleep(0.5)
+    c = ck.capture_checks(ck.prepare_plan(plan))
+    assert c.blocked == [(6.0, 4.0)] and not c.dark  # someone stands where it would turn; the office is lit

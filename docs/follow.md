@@ -2,7 +2,7 @@
 
 Press **Follow** in the top bar, stand in front of the robot and press **Start**: the robot follows you wherever you go, keeps its distance, turns to face you and waits when you stop. Stop, Space, any drive key or the emergency stop ends it, and so does anyone's stop button. On the dock it leaves the dock by itself first. The server does the following (`amr_cockpit/follow_me.py`), so it goes on with the page closed and the same way for an agent.
 
-It needs the lidar, a front camera and a person detector: the robot's own (a Kachaka's) or the cockpit's (`amr-cockpit --get-people-model`). The top bar shows Follow only on a robot that has them.
+It needs the lidar, a front camera and a person detector: the robot's own (a Kachaka's) or the cockpit's (`amr-cockpit --get-people-model`). The top bar shows Follow only on a robot that has them. The same panel's other tab, Take me there, has the robot lead instead ([guide.md](guide.md)).
 
 ## What each sensor does
 

@@ -505,7 +505,8 @@
               "lights_back",
               "battery",
               "follow",
-              "cute"
+              "cute",
+              "guide"
             ],
             "type": "string"
           },
@@ -2521,6 +2522,283 @@
       "title": "CuteTryMsg",
       "type": "object"
     },
+    "DeliveryLive": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "title": "Run",
+          "type": "string"
+        },
+        "shelf_name": {
+          "title": "Shelf Name",
+          "type": "string"
+        },
+        "to_name": {
+          "title": "To Name",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "fetching",
+            "carrying",
+            "waiting",
+            "returning"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        }
+      },
+      "required": [
+        "run",
+        "shelf_name",
+        "to_name",
+        "phase",
+        "since",
+        "until"
+      ],
+      "title": "DeliveryLive",
+      "type": "object"
+    },
+    "DeliveryReceivedMsg": {
+      "additionalProperties": false,
+      "description": "Someone took what was delivered: anyone looking at the page may say so, not only the driver.",
+      "properties": {
+        "t": {
+          "const": "delivery_received",
+          "title": "T",
+          "type": "string"
+        },
+        "run": {
+          "maxLength": 32,
+          "title": "Run",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "run"
+      ],
+      "title": "DeliveryReceivedMsg",
+      "type": "object"
+    },
+    "DeliveryRequest": {
+      "additionalProperties": false,
+      "description": "Bring a shelf to a saved place and wait there, shelf on board, for someone to take what is on it; then the\nshelf goes home and the robot to its dock (delivery.py, docs/delivery.md).",
+      "properties": {
+        "shelf": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Shelf",
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "To",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Message",
+          "type": "string"
+        },
+        "wait_s": {
+          "default": 300.0,
+          "maximum": 3600.0,
+          "minimum": 10.0,
+          "title": "Wait S",
+          "type": "number"
+        },
+        "remind_s": {
+          "default": 60.0,
+          "maximum": 600.0,
+          "minimum": 0.0,
+          "title": "Remind S",
+          "type": "number"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shelf",
+        "to",
+        "message",
+        "wait_s",
+        "remind_s",
+        "lang"
+      ],
+      "title": "DeliveryRequest",
+      "type": "object"
+    },
+    "DeliveryRun": {
+      "additionalProperties": false,
+      "description": "A delivery, as kept in data/delivery/<id>.json.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/DeliveryRequest"
+        },
+        "shelf_name": {
+          "title": "Shelf Name",
+          "type": "string"
+        },
+        "to_name": {
+          "title": "To Name",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "arrived": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arrived"
+        },
+        "received": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Received"
+        },
+        "received_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Received By"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "outcome": {
+          "enum": [
+            "running",
+            "received",
+            "not_received",
+            "stopped",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "request",
+        "shelf_name",
+        "to_name",
+        "started",
+        "arrived",
+        "received",
+        "received_by",
+        "ended",
+        "outcome",
+        "why"
+      ],
+      "title": "DeliveryRun",
+      "type": "object"
+    },
+    "DeliveryStartMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "delivery_start",
+          "title": "T",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/DeliveryRequest"
+        }
+      },
+      "required": [
+        "t",
+        "request"
+      ],
+      "title": "DeliveryStartMsg",
+      "type": "object"
+    },
+    "DeliveryStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "delivery_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "DeliveryStopMsg",
+      "type": "object"
+    },
     "DepartMsg": {
       "additionalProperties": false,
       "properties": {
@@ -3430,6 +3708,297 @@
       "title": "GotoPoseMsg",
       "type": "object"
     },
+    "GuideEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "arrived",
+            "stopped",
+            "lost",
+            "nobody",
+            "no_route",
+            "route_failed",
+            "estop",
+            "robot_error",
+            "battery_low",
+            "no_sensors",
+            "dock",
+            "taken_over"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "reason",
+        "at"
+      ],
+      "title": "GuideEnd",
+      "type": "object"
+    },
+    "GuideLive": {
+      "additionalProperties": false,
+      "properties": {
+        "phase": {
+          "enum": [
+            "leaving_dock",
+            "looking",
+            "leading",
+            "waiting",
+            "searching"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "to_name": {
+          "title": "To Name",
+          "type": "string"
+        },
+        "goal": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Goal",
+          "type": "array"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Left M"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "phase",
+        "since",
+        "to_name",
+        "goal",
+        "target",
+        "left_m",
+        "note"
+      ],
+      "title": "GuideLive",
+      "type": "object"
+    },
+    "GuideSettings": {
+      "additionalProperties": false,
+      "description": "How the robot shows someone the way (guide.py, docs/guide.md); kept on the server, set on the page.",
+      "properties": {
+        "lead_m": {
+          "default": 1.5,
+          "maximum": 3.0,
+          "minimum": 0.8,
+          "title": "Lead M",
+          "type": "number"
+        },
+        "wait_m": {
+          "default": 3.0,
+          "maximum": 6.0,
+          "minimum": 1.5,
+          "title": "Wait M",
+          "type": "number"
+        },
+        "lost_after_s": {
+          "default": 4.0,
+          "maximum": 20.0,
+          "minimum": 1.0,
+          "title": "Lost After S",
+          "type": "number"
+        },
+        "give_up_s": {
+          "default": 60.0,
+          "maximum": 600.0,
+          "minimum": 10.0,
+          "title": "Give Up S",
+          "type": "number"
+        },
+        "search": {
+          "default": true,
+          "title": "Search",
+          "type": "boolean"
+        },
+        "start_range_m": {
+          "default": 2.5,
+          "maximum": 6.0,
+          "minimum": 0.8,
+          "title": "Start Range M",
+          "type": "number"
+        },
+        "start_cone_deg": {
+          "default": 30.0,
+          "maximum": 60.0,
+          "minimum": 5.0,
+          "title": "Start Cone Deg",
+          "type": "number"
+        },
+        "same_person": {
+          "default": true,
+          "title": "Same Person",
+          "type": "boolean"
+        },
+        "after": {
+          "default": "start",
+          "enum": [
+            "start",
+            "home",
+            "stay"
+          ],
+          "title": "After",
+          "type": "string"
+        },
+        "speak": {
+          "default": true,
+          "title": "Speak",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lead_m",
+        "wait_m",
+        "lost_after_s",
+        "give_up_s",
+        "search",
+        "start_range_m",
+        "start_cone_deg",
+        "same_person",
+        "after",
+        "speak"
+      ],
+      "title": "GuideSettings",
+      "type": "object"
+    },
+    "GuideStartMsg": {
+      "additionalProperties": false,
+      "description": "Show the person standing in front the way to a saved place (`place`) or a point on the map (`x`, `y`).",
+      "properties": {
+        "t": {
+          "const": "guide_start",
+          "title": "T",
+          "type": "string"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Name",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "place",
+        "x",
+        "y",
+        "name",
+        "lang"
+      ],
+      "title": "GuideStartMsg",
+      "type": "object"
+    },
+    "GuideStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "guide_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "GuideStopMsg",
+      "type": "object"
+    },
     "HealthDoc": {
       "additionalProperties": false,
       "description": "How the robot has been over a window, for finding recurring problems and measuring availability.",
@@ -4163,7 +4732,12 @@
             "follow_me_unavailable",
             "find_running",
             "no_agent",
-            "find_nowhere"
+            "find_nowhere",
+            "delivery_running",
+            "not_waiting",
+            "shelf_astray",
+            "guide_running",
+            "guide_unavailable"
           ],
           "title": "Code",
           "type": "string"
@@ -6348,7 +6922,12 @@
             "cute_try",
             "cute_stop",
             "find_start",
-            "find_stop"
+            "find_stop",
+            "delivery_start",
+            "delivery_received",
+            "delivery_stop",
+            "guide_start",
+            "guide_stop"
           ],
           "title": "What",
           "type": "string"
@@ -7042,6 +7621,39 @@
             }
           ],
           "default": null
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "guide": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuideLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "guide_end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuideEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -7073,7 +7685,10 @@
         "follow",
         "follow_end",
         "cute",
-        "find"
+        "find",
+        "delivery",
+        "guide",
+        "guide_end"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -7550,6 +8165,9 @@
           "capture_stop": "#/$defs/CaptureStopMsg",
           "cute_stop": "#/$defs/CuteStopMsg",
           "cute_try": "#/$defs/CuteTryMsg",
+          "delivery_received": "#/$defs/DeliveryReceivedMsg",
+          "delivery_start": "#/$defs/DeliveryStartMsg",
+          "delivery_stop": "#/$defs/DeliveryStopMsg",
           "depart": "#/$defs/DepartMsg",
           "drop": "#/$defs/DropMsg",
           "estop": "#/$defs/EStopMsg",
@@ -7560,6 +8178,8 @@
           "follow_stop": "#/$defs/FollowStopMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
+          "guide_start": "#/$defs/GuideStartMsg",
+          "guide_stop": "#/$defs/GuideStopMsg",
           "home": "#/$defs/HomeMsg",
           "keys": "#/$defs/KeysMsg",
           "lights": "#/$defs/LightsMsg",
@@ -7674,6 +8294,21 @@
         },
         {
           "$ref": "#/$defs/FindStopMsg"
+        },
+        {
+          "$ref": "#/$defs/DeliveryStartMsg"
+        },
+        {
+          "$ref": "#/$defs/DeliveryReceivedMsg"
+        },
+        {
+          "$ref": "#/$defs/DeliveryStopMsg"
+        },
+        {
+          "$ref": "#/$defs/GuideStartMsg"
+        },
+        {
+          "$ref": "#/$defs/GuideStopMsg"
         }
       ],
       "title": "Client"
@@ -7756,6 +8391,12 @@
     "find_run": {
       "$ref": "#/$defs/FindRun"
     },
+    "delivery_run": {
+      "$ref": "#/$defs/DeliveryRun"
+    },
+    "guide_settings": {
+      "$ref": "#/$defs/GuideSettings"
+    },
     "capture_area": {
       "$ref": "#/$defs/CaptureArea"
     },
@@ -7832,6 +8473,8 @@
     "capture_checks",
     "ask_answer",
     "find_run",
+    "delivery_run",
+    "guide_settings",
     "capture_area",
     "capture_layout",
     "capture_clash",

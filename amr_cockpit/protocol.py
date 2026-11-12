@@ -47,6 +47,8 @@ NoteCode = Literal[
     "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
     "follow_me_running", "follow_me_unavailable",  # following a person (follow_me.py)
     "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
+    "delivery_running", "not_waiting", "shelf_astray",  # bringing something to someone (delivery.py)
+    "guide_running", "guide_unavailable",  # showing someone the way (guide.py)
 ]
 
 
@@ -62,6 +64,7 @@ Feature = Literal[
     "depth_camera", "object_detection", "lights_front", "lights_back", "battery",
     "follow",  # the cockpit's: it can follow a person (lidar, a front camera and a person detector)
     "cute",  # the cockpit's: cute mode (likewise)
+    "guide",  # the cockpit's: it can show someone the way (likewise, and something that sees behind it)
 ]
 
 
@@ -249,6 +252,9 @@ class StateMsg(Model):
     follow_end: FollowEnd | None = None  # how the last one ended, for a while after
     cute: CuteLive | None = None  # cute mode (cute.py), while it watches or plays
     find: FindLive | None = None  # looking for something or someone (finder.py)
+    delivery: DeliveryLive | None = None  # bringing a shelf to someone (delivery.py)
+    guide: GuideLive | None = None  # showing someone the way (guide.py)
+    guide_end: GuideEnd | None = None  # how the last one ended, for a while after
 
 
 CommandKind = Literal[
@@ -256,6 +262,7 @@ CommandKind = Literal[
     "move_shelf", "return_shelf", "lights", "volume",
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
     "capture_start", "capture_stop", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
+    "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
 ]
 
 
@@ -499,6 +506,84 @@ class FindStopMsg(Model):
     t: Literal["find_stop"]
 
 
+class DeliveryRequest(Model):
+    """Bring a shelf to a saved place and wait there, shelf on board, for someone to take what is on it; then the
+    shelf goes home and the robot to its dock (delivery.py, docs/delivery.md)."""
+    shelf: str = Field(min_length=1, max_length=64)
+    to: str = Field(min_length=1, max_length=64)  # a saved place
+    message: str = Field("", max_length=200)  # said on arrival; empty: "Your delivery is here."
+    wait_s: float = Field(300.0, ge=10.0, le=3600.0)  # nobody pressed Received this long: back it goes all the same
+    remind_s: float = Field(60.0, ge=0.0, le=600.0)  # said again this often while it waits (0: only on arrival)
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class DeliveryRun(Model):
+    """A delivery, as kept in data/delivery/<id>.json."""
+    id: str
+    request: DeliveryRequest
+    shelf_name: str
+    to_name: str
+    started: float
+    arrived: float | None = None
+    received: float | None = None
+    received_by: str | None = None
+    ended: float | None = None
+    outcome: Literal["running", "received", "not_received", "stopped", "failed"]
+    why: Note | None = None  # failed: what went wrong
+
+
+class DeliveryLive(Model):
+    run: str
+    shelf_name: str
+    to_name: str
+    phase: Literal["fetching", "carrying", "waiting", "returning"]  # fetching: going for the shelf
+    since: float  # when this phase began
+    until: float | None = None  # waiting: when it goes back without anyone pressing Received
+
+
+class DeliveryStartMsg(Model):
+    t: Literal["delivery_start"]
+    request: DeliveryRequest
+
+
+class DeliveryReceivedMsg(Model):
+    """Someone took what was delivered: anyone looking at the page may say so, not only the driver."""
+    t: Literal["delivery_received"]
+    run: str = Field(max_length=32)
+
+
+class DeliveryStopMsg(Model):
+    t: Literal["delivery_stop"]
+
+
+class GuideSettings(Model):
+    """How the robot shows someone the way (guide.py, docs/guide.md); kept on the server, set on the page."""
+    lead_m: float = Field(default=1.5, ge=0.8, le=3.0)  # they are this close behind: it goes on (after a wait)
+    wait_m: float = Field(default=3.0, ge=1.5, le=6.0)  # they fall this far behind: it stops and waits for them
+    lost_after_s: float = Field(default=4.0, ge=1.0, le=20.0)  # seen by nothing this long: it stops and waits too
+    give_up_s: float = Field(default=60.0, ge=10.0, le=600.0)  # waited this long for them in vain: it ends
+    search: bool = True  # while it waits for someone it cannot see, it turns round once looking for them
+    start_range_m: float = Field(default=2.5, ge=0.8, le=6.0)  # who it guides stands this close in front at the start
+    start_cone_deg: float = Field(default=30.0, ge=5.0, le=60.0)  # and at most this far off straight ahead
+    same_person: bool = True  # only the person it started with (told by the colours they wear)
+    after: Literal["start", "home", "stay"] = "start"  # there: back to where it set off, to its dock, or it stays
+    speak: bool = True  # "Please follow me", "This way", "Here we are"
+
+
+class GuideStartMsg(Model):
+    """Show the person standing in front the way to a saved place (`place`) or a point on the map (`x`, `y`)."""
+    t: Literal["guide_start"]
+    place: str | None = Field(None, max_length=64)
+    x: float | None = None
+    y: float | None = None
+    name: str = Field("", max_length=100)  # a point's name, for what it says and shows
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class GuideStopMsg(Model):
+    t: Literal["guide_stop"]
+
+
 class CuteTryMsg(Model):
     """Play cute mode's greeting now, to the person in front (or to nobody), as if they had called."""
     t: Literal["cute_try"]
@@ -512,7 +597,8 @@ ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, FollowStartMsg, FollowStopMsg,
-    CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg,
+    CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
+    GuideStartMsg, GuideStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -1088,6 +1174,22 @@ class FollowEnd(Model):
     at: float
 
 
+class GuideLive(Model):
+    phase: Literal["leaving_dock", "looking", "leading", "waiting", "searching"]
+    since: float  # when this phase began (unix s)
+    to_name: str
+    goal: tuple[float, float]  # map frame
+    target: FollowTarget | None  # the person, when seen lately
+    left_m: float | None = None  # how far the way still goes
+    note: Note | None = None  # what holds the robot up
+
+
+class GuideEnd(Model):
+    reason: Literal["arrived", "stopped", "lost", "nobody", "no_route", "route_failed", "estop", "robot_error",
+                    "battery_low", "no_sensors", "dock", "taken_over"]
+    at: float
+
+
 class CaptureLive(Model):
     run: str
     name: str
@@ -1346,6 +1448,8 @@ class Protocol(Model):
     capture_checks: CaptureChecks
     ask_answer: AskAnswer
     find_run: FindRun
+    delivery_run: DeliveryRun
+    guide_settings: GuideSettings
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash

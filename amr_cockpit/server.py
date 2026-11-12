@@ -40,9 +40,11 @@ from .lights import ReversingLight
 from .discord import Discord
 from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
+from .delivery import Delivery, DeliveryStore
 from .finder import Finder, FindStore
 from .follow_me import FollowMe, FollowSettingsStore
 from .forecast import forecast as capture_forecast
+from .guide import Guide, GuideSettingsStore
 from . import maps as map_ops
 from .maps import MapArchive, Move
 from .patrol import PatrolRunner, PatrolStore, geometry
@@ -57,15 +59,17 @@ from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
-          "capture_start", "follow_start", "find_start"}
+          "capture_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # A turn may be blocked by something the lidar saw in the latest run, again and again (15 scans at least), within
 # 0.2 m and not on the map. Against the 2026-11-11 night run's own lidar this flagged 13 of its 90 turns, among them
 # 7 of the 15 it could not make (wider or with fewer scans, far more turns that it did make). Coarse: a warning.
 BLOCK_HITS, BLOCK_M = 15, 0.2
 CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknown_route", "other_map", "patrol_running",
-                 "unknown_plan", "follow_me_running"}
+                 "unknown_plan", "follow_me_running", "find_running", "delivery_running", "guide_running"}
 FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", "capture_running", "carrying_shelf",
                 "estop_active", "robot_error"}
+DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other", "shelf_astray"}
+GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 STATE_HZ = 10
@@ -166,14 +170,22 @@ class Cockpit:
         self.cute_store = CuteSettingsStore(cfg.data_dir)
         self.cute = CuteMode(robot, self.teleop, self.cute_store, people=self.people, walls=lambda: self.walls,
                              light=self._light, depart=lambda: self.teleop.depart(None),
-                             busy=lambda: self.patrol.live is not None or self.capture.live is not None
-                             or self.follow.live is not None or self.route.progress is not None
-                             or self.shelf_mover.shelf is not None or self.finder.live is not None)
+                             busy=lambda: self.busy_with() is not None or self.route.progress is not None
+                             or self.shelf_mover.shelf is not None)
+        speak = (lambda text: robot.speak(text)) if "speech" in robot.features else None
         self.find_store = FindStore(cfg.data_dir)
         self.finder = Finder(robot, self.teleop, self.find_store, self._find_places,
                              go=lambda x, y: self.go(x, y, Finish(kind="point", yaw=None), "", reach=True),
                              wait=self._route_done, go_home=self.go_home, asks=self.asks, people=self.people,
-                             say=(lambda text: robot.speak(text)) if "speech" in robot.features else None)
+                             say=speak, halt=self._halt)
+        self.delivery_store = DeliveryStore(cfg.data_dir)
+        self.delivery = Delivery(robot, self.delivery_store, move_shelf=self.move_shelf, mover=self.shelf_mover,
+                                 go_home=self.go_home, route_done=self._route_done, halt=self._halt, say=speak)
+        self.guide_store = GuideSettingsStore(cfg.data_dir)
+        self.guide = Guide(robot, self.teleop, self.guide_store, self.route, go=self.go, halt=self._halt,
+                           go_back=lambda p: self.go(p[0], p[1], Finish(kind="point", yaw=p[2]), "", reach=True),
+                           go_home=self.go_home, people=self.people, walls=lambda: self.walls,
+                           battery_floor=cfg.autohome_battery)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
@@ -186,10 +198,8 @@ class Cockpit:
         self.places_version: str | None = None
         self.places_rev = 0
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
-                                      busy=lambda: self.route.progress is not None or self.patrol.live is not None
-                                      or self.shelf_mover.shelf is not None or self.capture.live is not None
-                                      or self.follow.live is not None or self.cute.playing
-                                      or self.finder.live is not None,
+                                      busy=lambda: self.route.progress is not None or self.busy_with() is not None
+                                      or self.shelf_mover.shelf is not None or self.cute.playing,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
 
     def start(self) -> None:
@@ -265,7 +275,8 @@ class Cockpit:
                 cameras=[P.CameraSpec(id=c.id, role=c.role, x=c.x, y=c.y, z=c.z, yaw=c.yaw, pitch=c.pitch, roll=c.roll)
                          for c in r.cameras],
                 features=sorted(set(r.features) | ({"follow"} if self.follow.available else set())
-                                | ({"cute"} if self.cute.available else set())),
+                                | ({"cute"} if self.cute.available else set())
+                                | ({"guide"} if self.guide.available else set())),
             ),
         )
 
@@ -280,6 +291,7 @@ class Cockpit:
         blind = self.teleop.blind_points()
         streams = [c.id for c in r.cameras] + ["scan", "odom", "tof"]
         follow, follow_end = self.follow.state()
+        guide, guide_end = self.guide.state()
         return P.StateMsg(
             at=round(now, 3),
             status=P.Status(**status) if status else None,
@@ -305,6 +317,7 @@ class Cockpit:
             patrol=self.patrol.live,
             capture=self.capture.live,
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
+            delivery=self.delivery.state(), guide=guide, guide_end=guide_end,
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
@@ -400,12 +413,30 @@ class Cockpit:
         lay = self.capture_layout(req.area)
         return [(t.x, t.y) for t in lay.turns if t.fits in ("full", "sector")] if isinstance(lay, P.CaptureLayout) else lay.code
 
-    def _route_done(self) -> str:
-        outcome, _ = self.route.wait(self.route.run_id, 180.0)
+    def _route_done(self, timeout: float = 180.0) -> str:
+        outcome, _ = self.route.wait(self.route.run_id, timeout)
         if outcome == "running":
             self.route.cancel()
             return "failed"
         return outcome
+
+    def _halt(self) -> None:
+        """Stop what the robot drives for the cockpit now: a shelf move, a route, the robot's own command."""
+        self.shelf_mover.cancel()
+        self.route.cancel()
+        try:
+            self.robot.cancel()
+        except Exception as e:  # noqa: BLE001  whoever halts it carries on; the robot reports what it does
+            _log(f"cancel failed: {type(e).__name__}")
+
+    def busy_with(self) -> str | None:
+        """The note code of the mode that has the robot now, holding off the others, or None."""
+        for live, code in ((self.patrol.live, "patrol_running"), (self.capture.live, "capture_running"),
+                           (self.follow.live, "follow_me_running"), (self.finder.live, "find_running"),
+                           (self.delivery.live, "delivery_running"), (self.guide.live, "guide_running")):
+            if live is not None:
+                return code
+        return None
 
     def _follow_route(self, start: tuple[float, float], goal: tuple[float, float]) -> list | None:
         """A way on the map for following someone (map frame), or None."""
@@ -445,14 +476,17 @@ class Cockpit:
             return CommandResult(ok=False, detail="no_route")
         return self.route.start(route.points, finish, name, half_width)
 
-    def move_shelf(self, shelf_id: str, place_id: str | None) -> CommandResult:
+    def move_shelf(self, shelf_id: str, place_id: str | None, keep: bool = False) -> CommandResult:
         """Carry a shelf to a saved place, or home when `place_id` is None, around keep-out zones (see
-        shelf_mover.py). Without a map the robot's own command does it all."""
+        shelf_mover.py). Without a map the robot's own command does it all. `keep`: it stays on board at the place
+        (a delivery), which needs the map."""
         self.shelves = {s.id: s for s in self.robot.shelves()}  # shelves move: where they are now
         shelf = self.shelves.get(shelf_id)
         if shelf is None:
             return CommandResult(ok=False, detail=f"unknown shelf {shelf_id}")
         if self.map is None:
+            if keep:
+                return CommandResult(ok=False, detail="no_map")
             return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
         to = self._place(place_id or shelf.home)
         if to is None:
@@ -461,6 +495,8 @@ class Cockpit:
         aboard = status["shelf"] if status else None
         at = None if aboard == shelf_id else standing_at(shelf, self.places)
         if aboard != shelf_id and at is None:  # set down halfway: only the robot's own command picks it up there
+            if keep:
+                return CommandResult(ok=False, detail="shelf_astray")
             return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
         if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(*at[1])):
             return CommandResult(ok=False, detail="goal_in_zone")
@@ -470,7 +506,7 @@ class Cockpit:
                 self.plan(to.x, to.y, reach=True, start=carry_from,
                           half_width=safety.half_width(self._carrying(shelf))) is None:
             return CommandResult(ok=False, detail="no_route")
-        return self.shelf_mover.start(shelf, to, home=place_id is None, at=at)
+        return self.shelf_mover.start(shelf, to, home=place_id is None, at=at, keep=keep)
 
     def go_stop(self, stop: P.PatrolStop) -> CommandResult:
         """A patrol stop: a saved place where the robot keeps it now, or a point with its heading."""
@@ -747,12 +783,9 @@ class Cockpit:
             time.sleep(0.2)
 
     def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
-        if self.capture.live is not None:
-            return CommandResult(ok=False, detail="capture_running")
-        if self.follow.live is not None:
-            return CommandResult(ok=False, detail="follow_me_running")
-        if self.finder.live is not None:
-            return CommandResult(ok=False, detail="find_running")
+        why = self.busy_with()
+        if why is not None and why != "patrol_running":  # the patrol runner says so itself
+            return CommandResult(ok=False, detail=why)
         route = self.patrol_store.route(route_id)
         if route is None:
             return CommandResult(ok=False, detail=f"unknown patrol route {route_id}")
@@ -775,16 +808,11 @@ class Cockpit:
         """Why a scheduled patrol may not leave now: (note code, waits for charging) or None."""
         t = self.teleop
         _, status = self.robot.get("status")
-        if self.patrol.live is not None:
-            return "patrol_running", False
-        if self.capture.live is not None:
-            return "capture_running", False
-        if self.follow.live is not None:
-            return "follow_me_running", False
+        why = self.busy_with()
+        if why is not None:
+            return why, False
         if self.cute.playing:
             return "someone_driving", False
-        if self.finder.live is not None:
-            return "find_running", False
         if t.estop is not None:
             return "estop_active", False
         if self.route.progress is not None or self.shelf_mover.shelf is not None or time.time() - t.drove_at < QUIET_S \
@@ -851,10 +879,9 @@ class Cockpit:
     def start_capture(self, settings: P.CaptureSettings | None, points=(), parent: str | None = None,
                       plan_id: str | None = None, trigger: str = "manual") -> CommandResult:
         """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
-        if self.follow.live is not None:
-            return CommandResult(ok=False, detail="follow_me_running")
-        if self.finder.live is not None:
-            return CommandResult(ok=False, detail="find_running")
+        why = self.busy_with()
+        if why is not None and why not in ("patrol_running", "capture_running"):  # those two: as before, below
+            return CommandResult(ok=False, detail=why)
         _, status = self.robot.get("status")
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
@@ -1044,6 +1071,13 @@ class Cockpit:
             self.cute.stop()
         elif kind == "find_stop":  # anyone's, like the stop button
             self.finder.stop()
+        elif kind == "guide_stop":
+            self.guide.stop("stopped")
+        elif kind == "delivery_stop":
+            self.delivery.stop()
+        elif kind == "delivery_received":  # anyone's: whoever took it, not only whoever drives
+            done = self.delivery.received(msg.run, me)
+            return P.ResultMsg(what=kind, ok=True) if done.ok else self._fail(kind, note=done.detail)
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
@@ -1051,6 +1085,12 @@ class Cockpit:
                     self.capture.stop("capture_taken_over", home=False)  # a drive key takes over: the capture ends
                 elif self.patrol.live is not None:
                     self.patrol.pause("patrol_driver")  # a drive key takes over: the patrol waits
+                elif self.guide.live is not None:
+                    self.guide.stop("taken_over")  # and the others end where the robot is
+                elif self.delivery.live is not None:
+                    self.delivery.stop()
+                elif self.finder.live is not None:
+                    self.finder.stop()
                 elif self.route.progress or self.shelf_mover.shelf is not None:
                     self.shelf_mover.cancel()  # a drive key takes over from route following and shelf moves
                     self.route.cancel()
@@ -1086,6 +1126,8 @@ class Cockpit:
         self.follow.stop("estop")
         self.cute.stop()
         self.finder.stop()
+        self.delivery.stop()
+        self.guide.stop("estop")
         self.shelf_mover.cancel()
         self.route.cancel()
         self.teleop.emergency_stop(me)
@@ -1095,6 +1137,57 @@ class Cockpit:
             pass
         except Exception as e:  # noqa: BLE001  the latch holds; the control loop keeps cancelling
             _log(f"cancel during emergency stop failed: {type(e).__name__}")
+
+    def _start_delivery(self, me: str, req: P.DeliveryRequest) -> P.ResultMsg:
+        kind = "delivery_start"
+        if (why := self.busy_with()) is not None:
+            return self._fail(kind, note=why)
+        if self.map is None:
+            return self._fail(kind, note="no_map")
+        self.shelves = {s.id: s for s in self.robot.shelves()}
+        shelf, to = self.shelves.get(req.shelf), self._place(req.to)
+        if shelf is None:
+            return self._fail(kind, detail=f"unknown shelf {req.shelf}")
+        if to is None:
+            return self._fail(kind, note="place_missing")
+        self.shelf_mover.cancel()
+        self.route.cancel()
+        self.teleop.hand_over(me)
+        result = self.delivery.start(req, shelf.name, to.name)
+        if result.detail in DELIVERY_NOTES:
+            return self._fail(kind, note=result.detail)
+        return self._result(kind, result)
+
+    def _start_guide(self, me: str, msg: P.GuideStartMsg) -> P.ResultMsg:
+        kind, t = "guide_start", self.teleop
+        if (why := self.busy_with()) is not None:
+            return self._fail(kind, note=why)
+        _, status = self.robot.get("status")
+        if status and status["shelf"]:
+            return self._fail(kind, note="carrying_shelf")
+        if status and status["errors"]:
+            return self._fail(kind, note="robot_error")
+        if msg.place:
+            place = self._place(msg.place)
+            if place is None:
+                return self._fail(kind, note="place_missing")
+            goal, finish, name = (place.x, place.y), Finish(kind="place", place=place.id), place.name
+        elif msg.x is not None and msg.y is not None:
+            goal, finish, name = (msg.x, msg.y), Finish(kind="point", yaw=None), msg.name
+        else:
+            return self._fail(kind, detail="a place or a point")
+        if self.map is not None:  # the way there, before anyone is asked to follow
+            if self._goal_in_zone(*goal):
+                return self._fail(kind, note="goal_in_zone")
+            if self.plan(goal[0], goal[1], reach=finish.kind != "point") is None:
+                return self._fail(kind, note="no_route")
+        self.shelf_mover.cancel()
+        self.route.cancel()
+        t.hand_over(me)
+        result = self.guide.start(goal, finish, name, msg.lang, depart=lambda: t.depart(me))
+        if result.detail in GUIDE_NOTES:
+            return self._fail(kind, note=result.detail)
+        return self._result(kind, result)
 
     def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
         r, t, kind = self.robot, self.teleop, msg.t
@@ -1124,15 +1217,22 @@ class Cockpit:
                 return None
             if kind in MOTION:
                 return self._fail(kind, note="follow_me_running")
-        if self.finder.live is not None:
-            if kind == "cancel":
-                self.finder.stop()
-                return None
-            if kind in MOTION:
-                return self._fail(kind, note="find_running")
+        for live, stop, code in ((self.finder.live, self.finder.stop, "find_running"),
+                                 (self.delivery.live, self.delivery.stop, "delivery_running"),
+                                 (self.guide.live, lambda: self.guide.stop("stopped"), "guide_running")):
+            if live is not None:
+                if kind == "cancel":  # Stop (or Space) ends it where it is
+                    stop()
+                    return None
+                if kind in MOTION:
+                    return self._fail(kind, note=code)
+        if kind == "delivery_start":
+            return self._start_delivery(me, msg.request)
+        if kind == "guide_start":
+            return self._start_guide(me, msg)
         if kind == "find_start":
-            if self.patrol.live is not None or self.capture.live is not None or self.follow.live is not None:
-                return self._fail(kind, note="someone_driving")
+            if (why := self.busy_with()) is not None:
+                return self._fail(kind, note=why)
             self.shelf_mover.cancel()
             self.route.cancel()
             t.hand_over(me)
@@ -1144,7 +1244,7 @@ class Cockpit:
         if kind == "capture_stop":
             return None
         if kind == "cute_try":
-            if self.patrol.live is not None or self.capture.live is not None or self.follow.live is not None:
+            if self.busy_with() is not None:
                 return self._fail(kind, note="someone_driving")
             return P.ResultMsg(what=kind, ok=True) if self.cute.try_now() else self._fail(kind, note="someone_driving")
         if kind == "follow_start":
@@ -1520,6 +1620,18 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.put("/api/follow/settings")
     async def put_follow_settings(body: P.FollowSettings) -> P.FollowSettings:
         return await asyncio.to_thread(ck.follow_store.put, body)
+
+    @app.get("/api/guide/settings")
+    async def guide_settings() -> P.GuideSettings:
+        return await asyncio.to_thread(ck.guide_store.get)
+
+    @app.put("/api/guide/settings")
+    async def put_guide_settings(body: P.GuideSettings) -> P.GuideSettings:
+        return await asyncio.to_thread(ck.guide_store.put, body)
+
+    @app.get("/api/delivery/runs")
+    async def delivery_runs() -> list[P.DeliveryRun]:
+        return await asyncio.to_thread(ck.delivery_store.runs)
 
     @app.get("/api/cute/settings")
     async def cute_settings() -> P.CuteSettings:

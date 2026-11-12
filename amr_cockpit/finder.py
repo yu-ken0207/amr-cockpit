@@ -86,9 +86,10 @@ class Finder:
 
     def __init__(self, robot: RobotAdapter, teleop, store: FindStore, places: Callable[[P.FindRequest], list | str],
                  go: Callable[[float, float], CommandResult], wait: Callable[[], str], go_home: Callable[[], CommandResult],
-                 asks, people=None, say: Callable[[str], object] | None = None):
+                 asks, people=None, say: Callable[[str], object] | None = None, halt: Callable[[], None] | None = None):
+        """`halt()` stops what the robot drives now (a route, the robot's own command)."""
         self.robot, self.teleop, self.store, self.places = robot, teleop, store, places
-        self.go, self.wait, self.go_home, self.asks, self.say = go, wait, go_home, asks, say
+        self.go, self.wait, self.go_home, self.asks, self.say, self.halt = go, wait, go_home, asks, say, halt
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
         self.lock = threading.Lock()
         self.live: P.FindLive | None = None
@@ -118,9 +119,12 @@ class Finder:
         return CommandResult(ok=True)
 
     def stop(self) -> None:
+        """Ends it where the robot is: the drive to the next place stops too."""
         if self.live is not None:
             self.stop_flag = True
             self.teleop.stop_spin()
+            if self.halt is not None:
+                self.halt()
 
     def state(self) -> P.FindLive | None:
         with self.lock:

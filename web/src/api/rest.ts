@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, FindRun, FollowSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -40,6 +40,9 @@ export const api = {
   captureChecks: (plan: CapturePlan) => request<CaptureChecks>("/api/capture/checks", json("POST", plan)),
   saveCuteSettings: (s: CuteSettings) => request<CuteSettings>("/api/cute/settings", json("PUT", s)),
   saveFollowSettings: (s: FollowSettings) => request<FollowSettings>("/api/follow/settings", json("PUT", s)),
+  guideSettings: () => request<GuideSettings>("/api/guide/settings"),
+  saveGuideSettings: (s: GuideSettings) => request<GuideSettings>("/api/guide/settings", json("PUT", s)),
+  deliveryRuns: () => request<DeliveryRun[]>("/api/delivery/runs"),
   health: (hours: number) => request<HealthDoc>(`/api/health?hours=${hours}`),
   /** The saved settings, or why they were refused. */
   savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {

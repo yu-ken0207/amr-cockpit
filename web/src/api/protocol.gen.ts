@@ -37,7 +37,12 @@ export interface Protocol {
     | CuteTryMsg
     | CuteStopMsg
     | FindStartMsg
-    | FindStopMsg;
+    | FindStopMsg
+    | DeliveryStartMsg
+    | DeliveryReceivedMsg
+    | DeliveryStopMsg
+    | GuideStartMsg
+    | GuideStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -64,6 +69,8 @@ export interface Protocol {
   capture_checks: CaptureChecks;
   ask_answer: AskAnswer;
   find_run: FindRun;
+  delivery_run: DeliveryRun;
+  guide_settings: GuideSettings;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
@@ -127,6 +134,7 @@ export interface Capabilities {
     | "battery"
     | "follow"
     | "cute"
+    | "guide"
   )[];
 }
 /**
@@ -199,6 +207,9 @@ export interface StateMsg {
   follow_end: FollowEnd | null;
   cute: CuteLive | null;
   find: FindLive | null;
+  delivery: DeliveryLive | null;
+  guide: GuideLive | null;
+  guide_end: GuideEnd | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -330,7 +341,12 @@ export interface Note {
     | "follow_me_unavailable"
     | "find_running"
     | "no_agent"
-    | "find_nowhere";
+    | "find_nowhere"
+    | "delivery_running"
+    | "not_waiting"
+    | "shelf_astray"
+    | "guide_running"
+    | "guide_unavailable";
   params: {
     [k: string]: number | string;
   };
@@ -552,6 +568,55 @@ export interface FindHit {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryLive".
+ */
+export interface DeliveryLive {
+  run: string;
+  shelf_name: string;
+  to_name: string;
+  phase: "fetching" | "carrying" | "waiting" | "returning";
+  since: number;
+  until: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideLive".
+ */
+export interface GuideLive {
+  phase: "leaving_dock" | "looking" | "leading" | "waiting" | "searching";
+  since: number;
+  to_name: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  goal: [number, number];
+  target: FollowTarget | null;
+  left_m: number | null;
+  note: Note | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideEnd".
+ */
+export interface GuideEnd {
+  reason:
+    | "arrived"
+    | "stopped"
+    | "lost"
+    | "nobody"
+    | "no_route"
+    | "route_failed"
+    | "estop"
+    | "robot_error"
+    | "battery_low"
+    | "no_sensors"
+    | "dock"
+    | "taken_over";
+  at: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -581,7 +646,12 @@ export interface ResultMsg {
     | "cute_try"
     | "cute_stop"
     | "find_start"
-    | "find_stop";
+    | "find_stop"
+    | "delivery_start"
+    | "delivery_received"
+    | "delivery_stop"
+    | "guide_start"
+    | "guide_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -1059,6 +1129,67 @@ export interface CaptureArea {
  */
 export interface FindStopMsg {
   t: "find_stop";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryStartMsg".
+ */
+export interface DeliveryStartMsg {
+  t: "delivery_start";
+  request: DeliveryRequest;
+}
+/**
+ * Bring a shelf to a saved place and wait there, shelf on board, for someone to take what is on it; then the
+ * shelf goes home and the robot to its dock (delivery.py, docs/delivery.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryRequest".
+ */
+export interface DeliveryRequest {
+  shelf: string;
+  to: string;
+  message: string;
+  wait_s: number;
+  remind_s: number;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * Someone took what was delivered: anyone looking at the page may say so, not only the driver.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryReceivedMsg".
+ */
+export interface DeliveryReceivedMsg {
+  t: "delivery_received";
+  run: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryStopMsg".
+ */
+export interface DeliveryStopMsg {
+  t: "delivery_stop";
+}
+/**
+ * Show the person standing in front the way to a saved place (`place`) or a point on the map (`x`, `y`).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideStartMsg".
+ */
+export interface GuideStartMsg {
+  t: "guide_start";
+  place: string | null;
+  x: number | null;
+  y: number | null;
+  name: string;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideStopMsg".
+ */
+export interface GuideStopMsg {
+  t: "guide_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1670,6 +1801,43 @@ export interface FindRun {
   outcome: "running" | "found" | "done" | "stopped" | "failed";
   places: number;
   found: FindHit[];
+}
+/**
+ * A delivery, as kept in data/delivery/<id>.json.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DeliveryRun".
+ */
+export interface DeliveryRun {
+  id: string;
+  request: DeliveryRequest;
+  shelf_name: string;
+  to_name: string;
+  started: number;
+  arrived: number | null;
+  received: number | null;
+  received_by: string | null;
+  ended: number | null;
+  outcome: "running" | "received" | "not_received" | "stopped" | "failed";
+  why: Note | null;
+}
+/**
+ * How the robot shows someone the way (guide.py, docs/guide.md); kept on the server, set on the page.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideSettings".
+ */
+export interface GuideSettings {
+  lead_m: number;
+  wait_m: number;
+  lost_after_s: number;
+  give_up_s: number;
+  search: boolean;
+  start_range_m: number;
+  start_cone_deg: number;
+  same_person: boolean;
+  after: "start" | "home" | "stay";
+  speak: boolean;
 }
 /**
  * An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.

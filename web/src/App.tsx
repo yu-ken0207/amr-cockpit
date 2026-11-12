@@ -14,6 +14,8 @@ import { NavBanner } from "./features/map/NavBanner";
 import { CuteBanner, CutePanel } from "./features/cute/CutePanel";
 import { FollowBanner, FollowEndToast, FollowPanel } from "./features/follow/FollowPanel";
 import { FindBanner, FindPanel } from "./features/follow/FindPanel";
+import { GuideBanner, GuideEndToast } from "./features/follow/GuidePane";
+import { DeliveryBanner } from "./features/shelf/DeliveryBanner";
 import { CaptureBanner } from "./features/patrol/CaptureBanner";
 import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
@@ -127,7 +129,7 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}
@@ -136,6 +138,7 @@ function Cockpit() {
       {panel === "cute" && <CutePanel />}
       {panel === "find" && <FindPanel />}
       <FollowEndToast />
+      <GuideEndToast />
       {tofOn && <TofCard />}
       {compact ? (
         <div className={`${styles.cluster} ${styles.compactCluster}`}>

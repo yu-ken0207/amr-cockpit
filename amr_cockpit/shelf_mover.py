@@ -10,7 +10,8 @@ route, which can cross a zone. So the cockpit splits a move into three steps and
 
 A shelf already on board skips the first two steps. A shelf that stands at no saved place (set down halfway)
 can only be picked up by the robot's own shelf command, so the server leaves that move to the robot.
-Runs on the server, like routes.
+A delivery (delivery.py) keeps the shelf on board at the place: the carry ends with the cockpit's own drive onto
+the place, where the robot would have set it down, and no set down. Runs on the server, like routes.
 
 Picking up the shelf in front of the robot (driving in forwards) failed on a Kachaka on 2026-11-09: three
 tries under the shelf and no hold. The robot's own moves back under it from its place.
@@ -65,6 +66,8 @@ class ShelfMover:
         self.job = 0
         self.shelf: ShelfInfo | None = None  # the shelf being moved, while a move runs
         self._alert: tuple[Note, float] | None = None
+        self.outcomes: dict[int, tuple[bool, Note | None]] = {}  # job -> (done, why not)
+        self.done = threading.Condition(self.lock)
 
     @property
     def alert(self) -> Note | None:
@@ -73,9 +76,10 @@ class ShelfMover:
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
     def start(self, shelf: ShelfInfo, to: Place, home: bool,
-              at: tuple[Place, tuple[float, float]] | None) -> CommandResult:
+              at: tuple[Place, tuple[float, float]] | None, keep: bool = False) -> CommandResult:
         """Carry `shelf` to `to` (its home when `home`: the robot's own return then sets it down). `at` is the
-        place it stands at and where to stand beside it (see standing_at); None only when it is on board."""
+        place it stands at and where to stand beside it (see standing_at); None only when it is on board. `keep`:
+        it stays on board at the place. The move's number is `job` once it has started (see wait)."""
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
         if aboard and aboard != shelf.id:
@@ -85,15 +89,31 @@ class ShelfMover:
             job = self.job
             self.shelf = shelf
         self._alert = None
-        finish = Finish(kind="shelf", place=None if home else to.id, shelf=shelf.id)
+        finish = Finish(kind="point", yaw=to.theta) if keep else Finish(kind="shelf", place=None if home else to.id,
+                                                                         shelf=shelf.id)
         threading.Thread(target=self._run, args=(job, shelf, to, finish, None if aboard == shelf.id else at),
                          daemon=True, name="shelf").start()
         return CommandResult(ok=True)
 
     def cancel(self) -> None:
         with self.lock:
+            self._end(self.job, False, None)
             self.job += 1
             self.shelf = None
+
+    def wait(self, job: int, timeout: float | None = None) -> tuple[bool, Note | None] | None:
+        """How move `job` ended: (done, why not; None when someone cancelled it), or None while it runs."""
+        with self.done:
+            self.done.wait_for(lambda: job in self.outcomes, timeout)
+            return self.outcomes.get(job)
+
+    def _end(self, job: int, ok: bool, why: Note | None) -> None:
+        """Holds self.lock. The first word counts."""
+        if job and job not in self.outcomes:
+            self.outcomes[job] = (ok, why)
+            for old in [k for k in self.outcomes if k < job - 50]:
+                del self.outcomes[old]
+            self.done.notify_all()
 
     def _current(self, job: int) -> bool:
         with self.lock:
@@ -109,9 +129,12 @@ class ShelfMover:
                 beside = Finish(kind="point", yaw=place.theta)
                 steps.append(lambda: self._drive(job, self.go(bx, by, beside, shelf.name, reach=True)))
             steps.append(lambda: self._pick_up(job, shelf, place))
-        steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf))))
-        steps.append(lambda: self._set_down(job))
-        why: Note | None = None
+        if finish.kind == "point":  # kept on board: onto the place, where the robot would set it down
+            steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf), reach=True)))
+        else:
+            steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf))))
+            steps.append(lambda: self._set_down(job))
+        ok, why = False, None
         for step in steps:
             ok, why = step()
             if not ok or not self._current(job):
@@ -120,6 +143,7 @@ class ShelfMover:
             current = job == self.job
             if current:
                 self.shelf = None
+            self._end(job, ok and current, why)
         if current and why is not None:  # not when someone cancelled it
             _log(f"shelf move stopped: {why.code} {why.params}")
             self._alert = (why, time.time())

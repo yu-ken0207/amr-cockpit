@@ -23,6 +23,8 @@
 .switch.on::after { left: 19px; }
 .hint { font-size: 12px; color: var(--ink-2); line-height: 1.55; }
 .acts { display: flex; gap: 8px; }
+.modes { display: flex; gap: 6px; }
+.modes > button { flex: 1; height: 32px; }
 .acts > button { flex: 1; }
 .danger { background: rgba(255, 69, 58, .9) !important; color: #fff !important; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }

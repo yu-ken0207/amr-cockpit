@@ -66,6 +66,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     const tp = state.teleop, st = state.status;
     if (tp.retrace.active) return t("mode.retracing");
     if (state.follow) return t("mode.following");
+    if (state.guide) return t("mode.guiding");
+    if (state.delivery) return t(state.delivery.phase === "waiting" ? "mode.deliveryWaiting" : "mode.delivering");
     if (state.find) return t("mode.finding");
     if (state.cute?.state === "playing") return t("mode.cute");
     if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
@@ -89,12 +91,18 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           disabled={!canAct} onClick={toggleLights}>{t("chip.lights")}</button>
       )}
       {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} onClick={toggleTof}>{t("chip.tof")}</button>}
-      {hasShelves && <button className={`chip glass ${panel === "shelf" ? "on" : ""}`} onClick={() => toggle("shelf")}>{t("chip.shelf")}</button>}
+      {hasShelves && (
+        <button className={`chip glass ${panel === "shelf" || state?.delivery ? "on" : ""}`} onClick={() => toggle("shelf")}>
+          {t(state?.delivery ? "chip.shelf.delivering" : "chip.shelf")}
+        </button>
+      )}
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
       <button className="chip glass" title={t("chip.photo.hint")} onClick={takePhoto}>{t("chip.photo")}</button>
       {canFollow && (
-        <button className={`chip glass ${panel === "follow" || state?.follow ? "on" : ""}`} title={t("chip.follow.hint")}
-          onClick={() => toggle("follow")}>{t(state?.follow ? "chip.follow.live" : "chip.follow")}</button>
+        <button className={`chip glass ${panel === "follow" || state?.follow || state?.guide ? "on" : ""}`}
+          title={t("chip.follow.hint")} onClick={() => toggle("follow")}>
+          {t(state?.follow ? "chip.follow.live" : state?.guide ? "chip.guide.live" : "chip.follow")}
+        </button>
       )}
       {canCute && (
         <button className={`chip glass ${panel === "cute" || state?.cute ? "on" : ""}`} title={t("chip.cute.hint")}

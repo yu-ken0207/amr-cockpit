@@ -7,6 +7,7 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
+import { GuidePane } from "./GuidePane";
 
 type NumberKey = "distance_m" | "max_speed" | "max_turn" | "start_range_m" | "start_cone_deg" | "lost_after_s" | "lidar_only_s";
 type SwitchKey = "search" | "same_person" | "back_camera" | "tof" | "speak";
@@ -26,12 +27,15 @@ export function phaseDot(live: FollowLive | null | undefined): string {
   return `${styles.dot ?? ""} ${tone ?? ""}`;
 }
 
-/** Follow the person in front: start and stop, what it sees of them now, and how it follows (kept on the server). */
+/** Follow the person in front, or show them the way (GuidePane): start and stop, what it sees of them now, and how
+ * it does it (kept on the server). */
 export function FollowPanel() {
   const { t, lang, note } = useI18n();
   const link = useLink();
   const toast = useToast();
   const { state, hello, canAct } = useRobot();
+  const canGuide = useFeature("guide");
+  const [mode, setMode] = useState<"follow" | "guide">(state?.guide ? "guide" : "follow");
   const hasTof = useFeature("depth_camera");
   const hasSpeech = useFeature("speech");
   const hasBack = !!hello?.robot.capabilities.cameras.some((c) => c.role === "back");
@@ -89,8 +93,19 @@ export function FollowPanel() {
   );
 
   return (
-    <Panel title={t("follow.title")}>
+    <Panel title={t(mode === "guide" ? "guide.title" : "follow.title")}>
       <div className={styles.scroll}>
+        {canGuide && (
+          <div className={styles.modes} role="tablist">
+            {(["follow", "guide"] as const).map((m) => (
+              <button key={m} role="tab" aria-selected={mode === m} className={`btn ${mode === m ? "primary" : ""}`}
+                disabled={m === "follow" ? !!state?.guide : !!state?.follow} onClick={() => setMode(m)}>
+                {t(`follow.mode.${m}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === "guide" ? <GuidePane /> : <>
         <div className={styles.status} role="status">
           <div className={styles.phase}>
             <span className={phaseDot(live)} />
@@ -143,6 +158,7 @@ export function FollowPanel() {
           {hasTof && toggle("tof")}
           {hasSpeech && toggle("speak")}
         </div>
+        </>}
       </div>
     </Panel>
   );

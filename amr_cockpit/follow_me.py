@@ -41,7 +41,7 @@ import numpy as np
 from . import safety
 from .adapters.base import Camera, CommandResult, DepthCamera, Intrinsics, RobotAdapter
 from .geometry import to_robot, to_world, wrap
-from .protocol import FollowEnd, FollowLive, FollowSettings, FollowTarget
+from .protocol import FollowEnd, FollowLive, FollowSettings, FollowTarget, GuideSettings
 
 TICK_S = 0.1  # how often the sensors are looked at
 FRESH_S = 0.5  # a reading older than this is not used
@@ -289,7 +289,7 @@ class Track:
         self.vx, self.vy, self.t = self.vx * k, self.vy * k, now
 
 
-def choose_start(sightings: list[Sighting], odom, s: FollowSettings) -> Sighting | None:
+def choose_start(sightings: list[Sighting], odom, s: FollowSettings | GuideSettings) -> Sighting | None:
     """Who to follow: the nearest person in front, within start_range_m and start_cone_deg of straight ahead."""
     best, best_d = None, math.inf
     for c in sightings:
@@ -302,7 +302,7 @@ def choose_start(sightings: list[Sighting], odom, s: FollowSettings) -> Sighting
 
 
 def associate(track: Track, now: float, odom, sightings: list[Sighting], lidar: np.ndarray, tof: np.ndarray,
-              s: FollowSettings) -> tuple[tuple[float, float] | None, list[str], Sighting | None]:
+              s: FollowSettings | GuideSettings) -> tuple[tuple[float, float] | None, list[str], Sighting | None]:
     """Where the person is now, as the sensors see them: (position or None, which sensors, the camera's sighting)."""
     px, py = track.at(now)
     rel = to_robot(np.array([[px, py]]), *odom)[0]
@@ -406,6 +406,136 @@ def drive(aim: tuple[float, float], way_m: float, straight_m: float, away: float
     return max(0.0, v), w, False
 
 
+# ---------- what the sensors see of people ----------
+
+class Senses:
+    """People as every sensor sees them, for following and guiding: the cameras' sightings, the lidar's clusters and
+    the depth camera's points, in the odometry frame. `people`: the cockpit's person detector (one of its own) or
+    None; `walls`: the map's wall cells (map frame). Streams read only while someone watches are kept coming with
+    `watch`."""
+
+    def __init__(self, robot: RobotAdapter, people, walls: Callable[[], np.ndarray]):
+        self.robot, self.people, self.walls = robot, people, walls
+        self.depth: DepthCamera | None = None
+        self.depth_tried = 0.0
+        self.intrinsics: dict[str, Intrinsics | None] = {}  # per camera, read once a run
+        self.watching: list[str] = []
+
+    def reset(self) -> None:
+        """A new run: the cameras' intrinsics are read again."""
+        self.intrinsics = {}
+
+    def look(self, now: float, tof: bool, colours: bool, back: bool):
+        """(odometry pose, camera sightings, lidar people, depth camera points, what stands in the way), the last
+        four in the odometry frame, or None when the lidar or odometry is stale. `tof`: with the depth camera;
+        `colours`: the colours people wear are worked out (to tell them apart); `back`: the back camera looks too."""
+        odom_t, odom = self.robot.get("odom")
+        scan_t, pts = self.robot.get("scan")
+        if odom is None or now - odom_t > FRESH_S or (self.robot.lidar is not None and (pts is None or now - scan_t > FRESH_S)):
+            return None
+        o = tuple(odom["pose"])
+        _, pose = self.robot.get("pose")
+        walls = self.walls()
+        walls_base = np.empty((0, 2))
+        if pose is not None and len(walls):
+            near = walls[np.hypot(walls[:, 0] - pose[0], walls[:, 1] - pose[1]) < LIDAR_RANGE_M]
+            walls_base = to_robot(near, *pose) if len(near) else walls_base
+        people_base = lidar_people(pts, walls_base)
+        lidar = to_world(people_base, *o) if len(people_base) else np.empty((0, 2))
+        sightings = self._sightings(now, o, people_base, colours, back)
+        depth = np.empty((0, 2))
+        if tof and "depth_camera" in self.robot.features:
+            if self.depth is None and now - self.depth_tried > 2.0:
+                self.depth_tried, self.depth = now, self._depth_camera()
+            tof_t, frame = self.robot.get("tof")
+            if self.depth is not None and frame is not None and now - tof_t < FRESH_S:
+                body = depth_points(frame, self.depth)
+                depth = to_world(body, *o) if len(body) else depth
+        blockers = to_world(np.vstack([np.asarray(pts, dtype=float).reshape(-1, 2), walls_base]), *o) \
+            if pts is not None else to_world(walls_base, *o)
+        return o, sightings, lidar, depth, blockers
+
+    def _sightings(self, now: float, odom, people_base: np.ndarray, colours: bool, back: bool) -> list[Sighting]:
+        out: list[Sighting] = []
+        lidar_b = np.arctan2(people_base[:, 1], people_base[:, 0]) if len(people_base) else np.empty(0)
+        for cam in self.robot.cameras:
+            if cam.role == "back" and not back:
+                continue
+            intr = self.intrinsics_of(cam.id)
+            if intr is None:
+                continue
+            found, img = self._boxes(now, cam, colours)
+            for box, dist in found:
+                bearing, feet = box_ray(box, intr, cam, _undistorter(intr))
+                xy = None
+                if len(lidar_b):  # how far: the lidar's person in that direction
+                    k = int(np.argmin(np.abs(_angle(lidar_b - bearing))))
+                    if abs(wrap(float(lidar_b[k]) - bearing)) < BEARING_MATCH:
+                        xy = (float(people_base[k, 0]), float(people_base[k, 1]))
+                rng = dist if dist else feet
+                if xy is None and rng is not None:
+                    xy = (cam.x + rng * math.cos(bearing), cam.y + rng * math.sin(bearing))
+                if xy is not None:
+                    wx, wy = to_world(np.array([xy]), *odom)[0]
+                    xy = (float(wx), float(wy))
+                look = look_of(img, box) if img is not None else None
+                out.append(Sighting(bearing=bearing, xy=xy, camera="camera" if cam.role == "front" else "back_camera",
+                                    box=box if cam.role == "front" else None, look=look))
+        return out
+
+    def _boxes(self, now: float, cam: Camera, colours: bool):
+        """People in a camera's latest frame: [(box in its pixels, distance in m or 0)], and the frame (BGR) when
+        colours tell people apart."""
+        jpg_t, jpg = self.robot.get(cam.id)
+        img = _decode(jpg) if jpg is not None and colours and now - jpg_t < FRESH_S else None
+        if cam.role == "front" and "object_detection" in self.robot.features:
+            det_t, det = self.robot.get("detection")
+            if det is None or now - det_t > FRESH_S:
+                return [], img
+            return [((d["x"], d["y"], d["w"], d["h"]), d["dist"]) for d in det
+                    if d["label"] == "person" and d["camera"] == cam.id], img
+        if self.people is None or jpg is None or now - jpg_t > FRESH_S:
+            return [], img
+        return [(tuple(b), 0.0) for b in self.people(jpg)], img
+
+    def intrinsics_of(self, cam_id: str) -> Intrinsics | None:
+        if cam_id not in self.intrinsics:
+            try:
+                self.intrinsics[cam_id] = self.robot.camera_info(cam_id)
+            except Exception:  # noqa: BLE001  asked again next time
+                return None
+        return self.intrinsics[cam_id]
+
+    def _depth_camera(self) -> DepthCamera | None:
+        info = getattr(self.robot, "depth_camera", None)
+        try:
+            return info() if info is not None else None
+        except Exception:  # noqa: BLE001  not ready yet (a Kachaka's is off on the dock): tried again later
+            return None
+
+    def watch(self, what: str, on: bool) -> None:
+        """Keep a stream coming that is read only while someone watches: "tof", or "back" (the back camera)."""
+        name = what
+        if what == "back":
+            back = next((c for c in self.robot.cameras if c.role == "back" and c.on_demand), None)
+            if back is None:
+                return
+            name = back.id
+        if (name in self.watching) == on:
+            return
+        if on:
+            self.watching.append(name)
+        else:
+            self.watching.remove(name)
+        self.robot.store.watch(name, +1 if on else -1)
+
+    def unwatch(self) -> None:
+        """Every stream it kept coming is left to whoever else watches."""
+        for name in list(self.watching):
+            self.watching.remove(name)
+            self.robot.store.watch(name, -1)
+
+
 # ---------- the runner ----------
 
 class FollowMe:
@@ -421,7 +551,7 @@ class FollowMe:
         self.way: list[tuple[float, float]] = []  # the route to them, odometry frame
         self.way_t = 0.0
         self.walls, self.battery_floor = walls, battery_floor
-        self.people = people.twin() if people is not None and hasattr(people, "twin") else people
+        self.senses = Senses(robot, people.twin() if people is not None and hasattr(people, "twin") else people, walls)
         self.lock = threading.Lock()
         self.live: FollowLive | None = None
         self.end: FollowEnd | None = None
@@ -431,10 +561,6 @@ class FollowMe:
         self.settings = FollowSettings()
         self.lang = "en"
         self.stop_reason: str | None = None
-        self.depth: DepthCamera | None = None
-        self.depth_tried = 0.0
-        self.intrinsics: dict[str, Intrinsics | None] = {}  # per camera, read once a run
-        self.watching: list[str] = []
         self.mode = "hold"  # what the drive loop is told: "hold", "follow", "search"
         self.trail: list[tuple[float, float]] = []  # the way they went (odometry frame), oldest first
         self.seen_at: tuple[float, float] | None = None  # where they were last seen
@@ -448,7 +574,7 @@ class FollowMe:
         """Following needs the lidar and a front camera with a person detector (the robot's or the cockpit's)."""
         front = next((c for c in self.robot.cameras if c.role == "front"), None)
         return (self.robot.lidar is not None and front is not None
-                and ("object_detection" in self.robot.features or self.people is not None))
+                and ("object_detection" in self.robot.features or self.senses.people is not None))
 
     # ---------- called by the server ----------
     def start(self, lang: str, depart: Callable[[], CommandResult]) -> CommandResult:
@@ -461,7 +587,7 @@ class FollowMe:
                 return CommandResult(ok=False, detail="follow_running")
             self.settings, self.lang, self.stop_reason = self.store.get(), lang, None
             self.track, self.last_look, self.mode, self.still = None, None, "hold", False
-            self.intrinsics = {}
+            self.senses.reset()
             self.live = FollowLive(phase="leaving_dock" if on_dock else "looking", since=time.time(), target=None)
         if on_dock:
             r = depart()
@@ -469,7 +595,7 @@ class FollowMe:
                 with self.lock:
                     self.live = None
                 return r
-        self._watch("tof", self.settings.tof and "depth_camera" in self.robot.features)
+        self.senses.watch("tof", self.settings.tof and "depth_camera" in self.robot.features)
         threading.Thread(target=self._run, args=(on_dock,), daemon=True, name="follow").start()
         _log("started" + (", leaving the dock" if on_dock else ""))
         return CommandResult(ok=True)
@@ -504,8 +630,7 @@ class FollowMe:
             reason = "no_sensors"
         finally:
             self.teleop.stop_steer()
-            for w in list(self.watching):
-                self._watch(w, False)
+            self.senses.unwatch()
             with self.lock:
                 reason = self.stop_reason or reason
                 self.live, self.track, self.mode = None, None, "hold"
@@ -540,7 +665,8 @@ class FollowMe:
             _, status = self.robot.get("status")
             if status and status["battery"] is not None and status["battery"] < self.battery_floor:
                 return "battery_low"
-            seen = self._look(t0)
+            searching = self.live is not None and self.live.phase == "searching"
+            seen = self.senses.look(t0, tof=s.tof, colours=s.same_person, back=searching and s.back_camera)
             if seen is None:
                 stale_since = stale_since or t0
                 if t0 - stale_since > STALE_S:
@@ -565,7 +691,7 @@ class FollowMe:
                     heading, turned = odom[2], 0.0
                     self.search_dir = 1.0 if self.last_bearing >= 0 else -1.0
                     self.mode = "search"
-                    self._watch("back", s.back_camera)
+                    self.senses.watch("back", s.back_camera)
                     self._phase("searching", t0)
                 elif phase == "searching":
                     turned += abs(wrap(odom[2] - heading))
@@ -602,95 +728,6 @@ class FollowMe:
     def _pause(t0: float) -> None:
         time.sleep(max(0.0, TICK_S - (time.time() - t0)))
 
-    # ---------- seeing ----------
-    def _look(self, now: float):
-        """(odometry pose, camera sightings, lidar people, depth camera points), the last three in the odometry
-        frame, or None when the lidar or odometry is stale."""
-        odom_t, odom = self.robot.get("odom")
-        scan_t, pts = self.robot.get("scan")
-        if odom is None or now - odom_t > FRESH_S or (self.robot.lidar is not None and (pts is None or now - scan_t > FRESH_S)):
-            return None
-        o = tuple(odom["pose"])
-        _, pose = self.robot.get("pose")
-        walls = self.walls()
-        walls_base = np.empty((0, 2))
-        if pose is not None and len(walls):
-            near = walls[np.hypot(walls[:, 0] - pose[0], walls[:, 1] - pose[1]) < LIDAR_RANGE_M]
-            walls_base = to_robot(near, *pose) if len(near) else walls_base
-        people_base = lidar_people(pts, walls_base)
-        lidar = to_world(people_base, *o) if len(people_base) else np.empty((0, 2))
-        sightings = self._sightings(now, o, people_base)
-        tof = np.empty((0, 2))
-        if self.settings.tof and "depth_camera" in self.robot.features:
-            if self.depth is None and now - self.depth_tried > 2.0:
-                self.depth_tried, self.depth = now, self._depth_camera()
-            tof_t, frame = self.robot.get("tof")
-            if self.depth is not None and frame is not None and now - tof_t < FRESH_S:
-                body = depth_points(frame, self.depth)
-                tof = to_world(body, *o) if len(body) else tof
-        blockers = to_world(np.vstack([np.asarray(pts, dtype=float).reshape(-1, 2), walls_base]), *o) \
-            if pts is not None else to_world(walls_base, *o)
-        return o, sightings, lidar, tof, blockers
-
-    def _sightings(self, now: float, odom, people_base: np.ndarray) -> list[Sighting]:
-        out: list[Sighting] = []
-        searching = self.live is not None and self.live.phase == "searching"
-        lidar_b = np.arctan2(people_base[:, 1], people_base[:, 0]) if len(people_base) else np.empty(0)
-        for cam in self.robot.cameras:
-            if cam.role == "back" and not (searching and self.settings.back_camera):
-                continue
-            intr = self._intrinsics(cam.id)
-            if intr is None:
-                continue
-            found, img = self._boxes(now, cam)
-            for box, dist in found:
-                bearing, feet = box_ray(box, intr, cam, _undistorter(intr))
-                xy = None
-                if len(lidar_b):  # how far: the lidar's person in that direction
-                    k = int(np.argmin(np.abs(_angle(lidar_b - bearing))))
-                    if abs(wrap(float(lidar_b[k]) - bearing)) < BEARING_MATCH:
-                        xy = (float(people_base[k, 0]), float(people_base[k, 1]))
-                rng = dist if dist else feet
-                if xy is None and rng is not None:
-                    xy = (cam.x + rng * math.cos(bearing), cam.y + rng * math.sin(bearing))
-                if xy is not None:
-                    wx, wy = to_world(np.array([xy]), *odom)[0]
-                    xy = (float(wx), float(wy))
-                look = look_of(img, box) if img is not None else None
-                out.append(Sighting(bearing=bearing, xy=xy, camera="camera" if cam.role == "front" else "back_camera",
-                                    box=box if cam.role == "front" else None, look=look))
-        return out
-
-    def _boxes(self, now: float, cam: Camera):
-        """People in a camera's latest frame: [(box in its pixels, distance in m or 0)], and the frame (BGR) when
-        colours tell people apart."""
-        jpg_t, jpg = self.robot.get(cam.id)
-        img = _decode(jpg) if jpg is not None and self.settings.same_person and now - jpg_t < FRESH_S else None
-        if cam.role == "front" and "object_detection" in self.robot.features:
-            det_t, det = self.robot.get("detection")
-            if det is None or now - det_t > FRESH_S:
-                return [], img
-            return [((d["x"], d["y"], d["w"], d["h"]), d["dist"]) for d in det
-                    if d["label"] == "person" and d["camera"] == cam.id], img
-        if self.people is None or jpg is None or now - jpg_t > FRESH_S:
-            return [], img
-        return [(tuple(b), 0.0) for b in self.people(jpg)], img
-
-    def _intrinsics(self, cam_id: str) -> Intrinsics | None:
-        if cam_id not in self.intrinsics:
-            try:
-                self.intrinsics[cam_id] = self.robot.camera_info(cam_id)
-            except Exception:  # noqa: BLE001  asked again next time
-                return None
-        return self.intrinsics[cam_id]
-
-    def _depth_camera(self) -> DepthCamera | None:
-        info = getattr(self.robot, "depth_camera", None)
-        try:
-            return info() if info is not None else None
-        except Exception:  # noqa: BLE001  not ready yet (a Kachaka's is off on the dock): tried again later
-            return None
-
     # ---------- deciding ----------
     def _pick(self, sightings: list[Sighting], odom, again: bool) -> Sighting | None:
         if not again:
@@ -721,7 +758,7 @@ class FollowMe:
             if pick.box is not None:
                 self.track.box, self.track.box_t = pick.box, now
         self.mode = "follow"
-        self._watch("back", False)
+        self.senses.watch("back", False)
         self._say("again" if again else "found")
         _log(("found them again" if again else "following someone") + f" at ({x:.2f}, {y:.2f}) in odometry")
         self._phase("following", now)
@@ -773,7 +810,7 @@ class FollowMe:
             return True
         rel = to_robot(np.array([t.at(now)]), *odom)[0]
         front = next((c for c in self.robot.cameras if c.role == "front"), None)
-        intr = self._intrinsics(front.id) if front else None
+        intr = self.senses.intrinsics_of(front.id) if front else None
         half = math.atan(intr.width / (2 * intr.K[0])) if intr else math.radians(45)
         d = float(math.hypot(*rel))
         in_view = abs(math.atan2(rel[1], rel[0])) < half - math.radians(5) and CAMERA_SEES_M < d < 4.0
@@ -834,22 +871,6 @@ class FollowMe:
             return
         text = SAY[what].get(self.lang, SAY[what]["en"])
         threading.Thread(target=_quiet, args=(self.robot.speak, text), daemon=True, name="follow-say").start()
-
-    def _watch(self, what: str, on: bool) -> None:
-        """Keep a stream coming that is read only while someone watches: "tof", or "back" (the back camera)."""
-        name = what
-        if what == "back":
-            back = next((c for c in self.robot.cameras if c.role == "back" and c.on_demand), None)
-            if back is None:
-                return
-            name = back.id
-        if (name in self.watching) == on:
-            return
-        if on:
-            self.watching.append(name)
-        else:
-            self.watching.remove(name)
-        self.robot.store.watch(name, +1 if on else -1)
 
 
 def _quiet(fn, *a) -> None:

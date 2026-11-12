@@ -3,7 +3,8 @@
 A Kachaka-sized robot in a small office (see mock_world.py) with a dock, lidar, front and back
 cameras, lights, battery and simple navigation along the shortest path. With `walker`, someone walks round the
 office for the robot to follow (follow_me.py): the lidar and the cameras see them, and the robot's own person
-detector reports them in the front camera, as a Kachaka's does.
+detector reports them in the front camera, as a Kachaka's does. With `trailer`, someone follows the robot about,
+as a guest it shows the way does (guide.py), while `trailing` is on.
 """
 from __future__ import annotations
 
@@ -33,6 +34,8 @@ WALK = [(2.4, 1.2, 3.0), (4.5, 1.2, 0), (6.5, 2.0, 0), (7.4, 3.6, 0), (9.5, 3.6,
         (12.8, 5.0, 0), (10.0, 5.5, 0), (8.6, 3.6, 0), (7.4, 3.6, 0), (6.5, 2.0, 0), (4.5, 1.6, 0), (2.4, 1.2, 6.0)]
 WALK_SPEED, WALK_START_M, WALK_WAIT_M = 0.3, 2.0, 3.5  # as fast as the robot may follow
 DETECT_M = 6.0  # the robot's own person detector sees people this far
+# Someone following the robot: along the way it went, keeping TRAIL_GAP_M from it, at most TRAIL_SPEED.
+TRAIL_GAP_M, TRAIL_SPEED, TRAIL_STEP_M = 1.1, 0.45, 0.1
 # A depth (ToF) camera as a Kachaka Pro's (2026-11-11): 160 x 120, at the front 4 cm up, looking ahead and 45° up.
 TOF_W, TOF_H, TOF_K = 160, 120, [89.34, 0.0, 77.55, 0.0, 89.18, 58.33, 0.0, 0.0, 1.0]
 TOF_X, TOF_Z = 0.221, 0.042
@@ -53,11 +56,12 @@ class MockAdapter(RobotAdapter):
                           "lights_front", "lights_back", "battery", "depth_camera"})
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
-                 caller: list | None = None):
+                 caller: list | None = None, trailer: list | None = None):
         """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
         its frames are encoded and sent; the page makes up for it while turning. `walker`: someone walks round
         the office (True: along WALK; or a list of (x, y, seconds to stand there)); `caller`: (x, y) where someone
-        crouches and claps, calling the robot as one calls a dog (cute.py); `people` are who is there."""
+        crouches and claps, calling the robot as one calls a dog (cute.py); `trailer`: (x, y) where someone stands
+        who follows the robot about while `trailing` (guide.py); `people` are who is there."""
         super().__init__()
         self.camera_delay = max(0.0, float(camera_delay))
         self.walk = [tuple(map(float, (list(w) + [0])[:3])) for w in (WALK if walker is True else walker or [])]
@@ -65,6 +69,10 @@ class MockAdapter(RobotAdapter):
         if caller is not None:
             self.people.append(Person(float(caller[0]), float(caller[1]), shirt=(0.25, 0.55, 0.85), height=1.0,
                                       clap_hz=2.0))
+        self.trailer = Person(float(trailer[0]), float(trailer[1]), shirt=(0.30, 0.65, 0.35)) if trailer else None
+        self.trailing = True
+        if self.trailer is not None:
+            self.people.append(self.trailer)
         if self.people:
             self.features = MockAdapter.features | {"object_detection"}
         self.poses: deque = deque(maxlen=HZ * 3)  # (time, x, y, yaw)
@@ -89,6 +97,8 @@ class MockAdapter(RobotAdapter):
         threading.Thread(target=self._cameras, daemon=True, name="mock-cameras").start()
         if self.walk:
             threading.Thread(target=self._walker, daemon=True, name="mock-walker").start()
+        if self.trailer is not None:
+            threading.Thread(target=self._trail, daemon=True, name="mock-trailer").start()
 
     def _docked(self) -> bool:
         x, y, yaw = self.pose
@@ -266,6 +276,31 @@ class MockAdapter(RobotAdapter):
             else:
                 p.x += (nx - p.x) / step * WALK_SPEED * dt
                 p.y += (ny - p.y) / step * WALK_SPEED * dt
+
+    def _trail(self) -> None:
+        """Walk after the robot: toward the latest place it passed that can be seen from here (so not through a
+        wall), stopping TRAIL_GAP_M from it."""
+        dt, way = 0.05, deque(maxlen=400)
+        p = self.trailer
+        while True:
+            time.sleep(dt)
+            with self.lock:
+                rx, ry, _ = self.pose
+            if not way or math.hypot(way[-1][0] - rx, way[-1][1] - ry) >= TRAIL_STEP_M:
+                way.append((rx, ry))
+            if not self.trailing or p not in self.people or math.hypot(rx - p.x, ry - p.y) <= TRAIL_GAP_M:
+                continue
+            pts = np.array(way)[::-1]  # the latest first
+            d = np.hypot(pts[:, 0] - p.x, pts[:, 1] - p.y)
+            reach = self.world.raycast(p.x, p.y, np.arctan2(pts[:, 1] - p.y, pts[:, 0] - p.x), max_range=10.0)
+            seen = np.nonzero(reach >= d - 0.05)[0]
+            if not len(seen):
+                continue
+            tx, ty = pts[seen[0]]
+            step = math.hypot(tx - p.x, ty - p.y)
+            if step > 1e-6:
+                k = min(1.0, TRAIL_SPEED * dt / step)
+                p.x, p.y = p.x + (tx - p.x) * k, p.y + (ty - p.y) * k
 
     # ---------- manual control ----------
     def set_velocity(self, v: float, w: float) -> None:

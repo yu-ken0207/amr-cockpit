@@ -32,6 +32,7 @@ export interface Protocol {
     | PatrolControlMsg
     | CaptureStartMsg
     | CaptureStopMsg
+    | CaptureAutoStartMsg
     | FollowStartMsg
     | FollowStopMsg
     | CuteTryMsg
@@ -69,6 +70,10 @@ export interface Protocol {
   capture_checks: CaptureChecks;
   ask_answer: AskAnswer;
   find_run: FindRun;
+  sim2real_report: Sim2RealReport;
+  sim2real_request: Sim2RealRequest;
+  sim2real_info: Sim2RealInfo;
+  capture_series: CaptureSeries;
   delivery_run: DeliveryRun;
   guide_settings: GuideSettings;
   capture_area: CaptureArea;
@@ -203,6 +208,7 @@ export interface StateMsg {
   patrol: PatrolLive | null;
   shelf_move: string | null;
   capture: CaptureLive | null;
+  capture_series: CaptureSeriesLive | null;
   follow: FollowLive | null;
   follow_end: FollowEnd | null;
   cute: CuteLive | null;
@@ -346,7 +352,11 @@ export interface Note {
     | "not_waiting"
     | "shelf_astray"
     | "guide_running"
-    | "guide_unavailable";
+    | "guide_unavailable"
+    | "no_twin"
+    | "runs_missing"
+    | "routes_differ"
+    | "comparing";
   params: {
     [k: string]: number | string;
   };
@@ -474,6 +484,23 @@ export interface CaptureLive {
   spins_done: number;
   spins_planned: number;
   eta: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureSeriesLive".
+ */
+export interface CaptureSeriesLive {
+  id: string;
+  plan: string;
+  name: string;
+  round: number;
+  rounds: number;
+  share: number | null;
+  target: number;
+  phase: "capturing" | "working_out" | "charging" | "returning";
+  since: number;
+  battery: number | null;
+  charge_to: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -641,6 +668,7 @@ export interface ResultMsg {
     | "patrol_end"
     | "capture_start"
     | "capture_stop"
+    | "capture_auto_start"
     | "follow_start"
     | "follow_stop"
     | "cute_try"
@@ -1046,6 +1074,25 @@ export interface CaptureSettings {
  */
 export interface CaptureStopMsg {
   t: "capture_stop";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureAutoStartMsg".
+ */
+export interface CaptureAutoStartMsg {
+  t: "capture_auto_start";
+  plan: string;
+  auto: CaptureAuto;
+}
+/**
+ * Auto re-shoot (reshoot.py, docs/capture.md): a plan's run, then re-shoots of what is still not photographed
+ * clearly, all their photos together, until enough is or the rounds are used up.
+ */
+export interface CaptureAuto {
+  target: number;
+  rounds: number;
+  charge_below: number;
+  charge_to: number;
 }
 /**
  * Follow the person standing in front (FollowSettings say how); `lang` is what the robot says things in.
@@ -1583,6 +1630,7 @@ export interface CaptureRun {
   settings: CaptureSettings;
   points: [number, number][];
   parent: string | null;
+  merged: string[];
   started: number;
   ended: number | null;
   outcome: "running" | "completed" | "stopped" | "aborted" | "skipped" | "missed";
@@ -1801,6 +1849,121 @@ export interface FindRun {
   outcome: "running" | "found" | "done" | "stopped" | "failed";
   places: number;
   found: FindHit[];
+}
+/**
+ * A twin run set against a real one of the same route (sim2real.py, docs/sim2real.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealReport".
+ */
+export interface Sim2RealReport {
+  id: string;
+  made: number;
+  status: "working" | "done" | "failed";
+  note: string;
+  route: string;
+  name: string;
+  real: string;
+  twin: string;
+  ruler: string;
+  started: number[];
+  brightness: (number | null)[];
+  lidar: Sim2RealGap | null;
+  lidar_cells: number[];
+  look: Sim2RealGap | null;
+  look_pairs: number;
+  duration_s: (number | null)[];
+  distance_m: number[];
+  stops: Sim2RealStop[];
+  places: Sim2RealPlace[];
+}
+/**
+ * How far the twin's run is from the real one, against how far another real run is (the ruler).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealGap".
+ */
+export interface Sim2RealGap {
+  twin: number;
+  ruler: number;
+  ratio: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealStop".
+ */
+export interface Sim2RealStop {
+  id: string;
+  name: string;
+  arrived_s: (number | null)[];
+  pose_m: (number | null)[];
+  heading_deg: (number | null)[];
+  look: Sim2RealGap | null;
+  sharp: (number | null)[];
+  photos: (string | null)[];
+}
+/**
+ * Where the twin differs most from the real run.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealPlace".
+ */
+export interface Sim2RealPlace {
+  kind: "lidar_twin" | "lidar_real" | "look";
+  x: number;
+  y: number;
+  size: number;
+  photos: string[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealRequest".
+ */
+export interface Sim2RealRequest {
+  real: string;
+  twin: string;
+  ruler: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sim2RealInfo".
+ */
+export interface Sim2RealInfo {
+  twin: string | null;
+  twin_runs: PatrolRun[];
+  reports: Sim2RealReport[];
+}
+/**
+ * An auto re-shoot, as kept in data/capture/series/<id>.json.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureSeries".
+ */
+export interface CaptureSeries {
+  id: string;
+  plan: string;
+  name: string;
+  auto: CaptureAuto1;
+  started: number;
+  ended: number | null;
+  runs: string[];
+  shares: number[];
+  merged: string | null;
+  outcome: "running" | "reached" | "rounds_used" | "no_more" | "stopped" | "failed";
+  note: Note | null;
+}
+/**
+ * Auto re-shoot (reshoot.py, docs/capture.md): a plan's run, then re-shoots of what is still not photographed
+ * clearly, all their photos together, until enough is or the rounds are used up.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureAuto".
+ */
+export interface CaptureAuto1 {
+  target: number;
+  rounds: number;
+  charge_below: number;
+  charge_to: number;
 }
 /**
  * A delivery, as kept in data/delivery/<id>.json.

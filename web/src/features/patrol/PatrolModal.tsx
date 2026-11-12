@@ -8,13 +8,14 @@ import { HistoryPage } from "./HistoryPage";
 import { RecordsPage } from "./RecordsPage";
 import { RoutesPage } from "./RoutesPage";
 import { SettingsPage } from "./SettingsPage";
+import { Sim2RealPage } from "./Sim2RealPage";
 import styles from "./patrol.module.css";
 
 /** Patrol: routes (stops, options, schedule), the records of past runs, and what patrols watch for. */
 export function PatrolModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const pd = usePatrol();
-  const [tab, setTab] = useState<"routes" | "records" | "history" | "settings" | "capture">("routes");
+  const [tab, setTab] = useState<"routes" | "records" | "history" | "settings" | "capture" | "sim2real">("routes");
   const { reload } = pd;
 
   useEffect(reload, [reload]);
@@ -44,12 +45,14 @@ export function PatrolModal({ onClose }: { onClose: () => void }) {
               onClick={() => setTab("settings")}>{t("patrol.tab.settings")}</button>
             <button role="tab" aria-selected={tab === "capture"} className={tab === "capture" ? styles.on : ""}
               onClick={() => setTab("capture")}>{t("patrol.tab.capture")}</button>
+            <button role="tab" aria-selected={tab === "sim2real"} className={tab === "sim2real" ? styles.on : ""}
+              onClick={() => setTab("sim2real")}>{t("patrol.tab.sim2real")}</button>
           </div>
           <div className={styles.spacer} />
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
         {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage />
-          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage /> : <SettingsPage />}
+          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage /> : tab === "sim2real" ? <Sim2RealPage /> : <SettingsPage />}
       </div>
     </div>
   );

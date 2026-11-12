@@ -49,6 +49,7 @@ NoteCode = Literal[
     "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
     "delivery_running", "not_waiting", "shelf_astray",  # bringing something to someone (delivery.py)
     "guide_running", "guide_unavailable",  # showing someone the way (guide.py)
+    "no_twin", "runs_missing", "routes_differ", "comparing",  # comparing the twin's runs (sim2real.py)
 ]
 
 
@@ -248,6 +249,7 @@ class StateMsg(Model):
     patrol: PatrolLive | None
     shelf_move: str | None  # the shelf the cockpit is moving, from going for it until it is set down
     capture: CaptureLive | None = None  # a capture run being driven
+    capture_series: CaptureSeriesLive | None = None  # an auto re-shoot, between its runs too (reshoot.py)
     follow: FollowLive | None = None  # following a person (follow_me.py)
     follow_end: FollowEnd | None = None  # how the last one ended, for a while after
     cute: CuteLive | None = None  # cute mode (cute.py), while it watches or plays
@@ -261,7 +263,7 @@ CommandKind = Literal[
     "depart", "home", "cancel", "retrace", "goto", "goto_pose", "speak", "photo",
     "move_shelf", "return_shelf", "lights", "volume",
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
-    "capture_start", "capture_stop", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
+    "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
 ]
 
@@ -441,6 +443,21 @@ class CaptureStopMsg(Model):
     t: Literal["capture_stop"]
 
 
+class CaptureAuto(Model):
+    """Auto re-shoot (reshoot.py, docs/capture.md): a plan's run, then re-shoots of what is still not photographed
+    clearly, all their photos together, until enough is or the rounds are used up."""
+    target: float = Field(0.8, ge=0.3, le=1.0)  # share of surfaces photographed clearly, every run together
+    rounds: int = Field(3, ge=1, le=6)  # re-shoots after the plan's run, at most
+    charge_below: int = Field(40, ge=10, le=90)  # between runs: under this battery (%) it charges first...
+    charge_to: int = Field(80, ge=20, le=100)  # ...up to this, then goes on
+
+
+class CaptureAutoStartMsg(Model):
+    t: Literal["capture_auto_start"]
+    plan: str = Field(max_length=64)
+    auto: CaptureAuto = CaptureAuto()
+
+
 class FollowStartMsg(Model):
     """Follow the person standing in front (FollowSettings say how); `lang` is what the robot says things in."""
     t: Literal["follow_start"]
@@ -596,7 +613,8 @@ class CuteStopMsg(Model):
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
-    LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, FollowStartMsg, FollowStopMsg,
+    LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
+    FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
     GuideStartMsg, GuideStopMsg,
 ], Field(discriminator="t")]
@@ -1260,6 +1278,7 @@ class CaptureRun(Model):
     settings: CaptureSettings
     points: list[tuple[float, float]] = []  # a re-shoot: only these places, no stops
     parent: str | None = None  # the run it re-shoots
+    merged: list[str] = []  # an auto re-shoot's set: these runs' photos together (hard links), worked out as one
     started: float
     ended: float | None = None
     outcome: Literal["running", "completed", "stopped", "aborted", "skipped", "missed"]  # the last two: a start time
@@ -1276,6 +1295,100 @@ class CaptureRun(Model):
     summary: CaptureSummary | None = None
     path_m: float = 0.0
     quality: CaptureQuality | None = None
+
+
+class CaptureSeries(Model):
+    """An auto re-shoot, as kept in data/capture/series/<id>.json."""
+    id: str
+    plan: str
+    name: str
+    auto: CaptureAuto
+    started: float
+    ended: float | None = None
+    runs: list[str] = []  # the plan's run, then the re-shoots, in order
+    shares: list[float] = []  # photographed clearly, every run so far together, after each run
+    merged: str | None = None  # the run holding all their photos together (the plan's run while there is one)
+    outcome: Literal["running", "reached", "rounds_used", "no_more", "stopped", "failed"]
+    note: Note | None = None  # stopped or failed: why
+
+
+class CaptureSeriesLive(Model):
+    id: str
+    plan: str
+    name: str
+    round: int  # 0: the plan's run; 1 and on: the re-shoots
+    rounds: int
+    share: float | None  # photographed clearly so far, every run together
+    target: float
+    phase: Literal["capturing", "working_out", "charging", "returning"]
+    since: float
+    battery: int | None = None  # charging: now...
+    charge_to: int | None = None  # ...and up to
+
+
+class Sim2RealGap(Model):
+    """How far the twin's run is from the real one, against how far another real run is (the ruler)."""
+    twin: float  # twin against the real run
+    ruler: float  # the other real run against it
+    ratio: float | None  # twin / ruler: near 1, the twin is as close as another real run; None when the ruler is
+    # about 0 (the real runs alike), when a ratio says nothing
+
+
+class Sim2RealStop(Model):
+    id: str
+    name: str
+    arrived_s: list[float | None]  # real, twin, ruler: seconds after setting off
+    pose_m: list[float | None]  # twin, ruler: how far from where the real robot stood there
+    heading_deg: list[float | None]  # twin, ruler: how far from the way it faced
+    look: Sim2RealGap | None = None  # its photo: the share of patches unlike the real one's
+    sharp: list[float | None] = []  # twin, ruler: its photo's sharpness over the real one's
+    photos: list[str | None] = []  # real, twin, ruler
+
+
+class Sim2RealPlace(Model):
+    """Where the twin differs most from the real run."""
+    kind: Literal["lidar_twin", "lidar_real", "look"]  # something only the twin's lidar found, only the real one's,
+    # or a view that looks unlike
+    x: float  # map frame
+    y: float
+    size: float  # lidar: m across; look: the share of patches unlike
+    photos: list[str] = []  # look: the real frame, then the twin's
+
+
+class Sim2RealReport(Model):
+    """A twin run set against a real one of the same route (sim2real.py, docs/sim2real.md)."""
+    id: str
+    made: float
+    status: Literal["working", "done", "failed"]
+    note: str = ""  # failed: what went wrong
+    route: str
+    name: str
+    real: str  # run ids: the real run, the twin's, and another real run as the ruler
+    twin: str
+    ruler: str
+    started: list[float] = []  # real, twin, ruler
+    brightness: list[float | None] = []  # real, twin, ruler: the stop photos' mean grey (0-255); far apart (day
+    # against night), the looks are not comparable
+    lidar: Sim2RealGap | None = None
+    lidar_cells: list[int] = []  # occupied cells near the way, twin only, real only
+    look: Sim2RealGap | None = None  # frames along the way, paired by pose
+    look_pairs: int = 0
+    duration_s: list[float | None] = []  # real, twin, ruler
+    distance_m: list[float] = []
+    stops: list[Sim2RealStop] = []
+    places: list[Sim2RealPlace] = []  # worst first
+
+
+class Sim2RealInfo(Model):
+    twin: str | None  # the twin's cockpit's data folder, when set and there
+    twin_runs: list[PatrolRun]
+    reports: list[Sim2RealReport]
+
+
+class Sim2RealRequest(Model):
+    real: str = Field(max_length=32)
+    twin: str = Field(max_length=32)
+    ruler: str = Field(max_length=32)
 
 
 class CaptureTurn(Model):
@@ -1448,6 +1561,10 @@ class Protocol(Model):
     capture_checks: CaptureChecks
     ask_answer: AskAnswer
     find_run: FindRun
+    sim2real_report: Sim2RealReport
+    sim2real_request: Sim2RealRequest
+    sim2real_info: Sim2RealInfo
+    capture_series: CaptureSeries
     delivery_run: DeliveryRun
     guide_settings: GuideSettings
     capture_area: CaptureArea

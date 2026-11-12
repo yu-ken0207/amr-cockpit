@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -43,6 +43,10 @@ export const api = {
   guideSettings: () => request<GuideSettings>("/api/guide/settings"),
   saveGuideSettings: (s: GuideSettings) => request<GuideSettings>("/api/guide/settings", json("PUT", s)),
   deliveryRuns: () => request<DeliveryRun[]>("/api/delivery/runs"),
+  sim2real: () => request<Sim2RealInfo>("/api/sim2real"),
+  sim2realReport: (id: string) => request<Sim2RealReport>(`/api/sim2real/reports/${encodeURIComponent(id)}`),
+  sim2realMap: (id: string) => `/api/sim2real/reports/${encodeURIComponent(id)}/map.png`,
+  twinPhoto: (run: string, name: string) => `/api/sim2real/twin/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
   health: (hours: number) => request<HealthDoc>(`/api/health?hours=${hours}`),
   /** The saved settings, or why they were refused. */
   savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {

@@ -129,7 +129,7 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.patrol ? <PatrolBanner /> : state?.capture ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+        {state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}

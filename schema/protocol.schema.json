@@ -587,6 +587,79 @@
       "title": "CaptureArea",
       "type": "object"
     },
+    "CaptureAuto": {
+      "additionalProperties": false,
+      "description": "Auto re-shoot (reshoot.py, docs/capture.md): a plan's run, then re-shoots of what is still not photographed\nclearly, all their photos together, until enough is or the rounds are used up.",
+      "properties": {
+        "target": {
+          "default": 0.8,
+          "maximum": 1.0,
+          "minimum": 0.3,
+          "title": "Target",
+          "type": "number"
+        },
+        "rounds": {
+          "default": 3,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Rounds",
+          "type": "integer"
+        },
+        "charge_below": {
+          "default": 40,
+          "maximum": 90,
+          "minimum": 10,
+          "title": "Charge Below",
+          "type": "integer"
+        },
+        "charge_to": {
+          "default": 80,
+          "maximum": 100,
+          "minimum": 20,
+          "title": "Charge To",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "target",
+        "rounds",
+        "charge_below",
+        "charge_to"
+      ],
+      "title": "CaptureAuto",
+      "type": "object"
+    },
+    "CaptureAutoStartMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "capture_auto_start",
+          "title": "T",
+          "type": "string"
+        },
+        "plan": {
+          "maxLength": 64,
+          "title": "Plan",
+          "type": "string"
+        },
+        "auto": {
+          "$ref": "#/$defs/CaptureAuto",
+          "default": {
+            "target": 0.8,
+            "rounds": 3,
+            "charge_below": 40,
+            "charge_to": 80
+          }
+        }
+      },
+      "required": [
+        "t",
+        "plan",
+        "auto"
+      ],
+      "title": "CaptureAutoStartMsg",
+      "type": "object"
+    },
     "CaptureChecks": {
       "additionalProperties": false,
       "description": "Before a run sets off: what may spoil it (warnings, it sets off all the same).",
@@ -1481,6 +1554,14 @@
           "default": null,
           "title": "Parent"
         },
+        "merged": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Merged",
+          "type": "array"
+        },
         "started": {
           "title": "Started",
           "type": "number"
@@ -1613,6 +1694,7 @@
         "settings",
         "points",
         "parent",
+        "merged",
         "started",
         "ended",
         "outcome",
@@ -1695,6 +1777,202 @@
         "skip"
       ],
       "title": "CaptureSchedule",
+      "type": "object"
+    },
+    "CaptureSeries": {
+      "additionalProperties": false,
+      "description": "An auto re-shoot, as kept in data/capture/series/<id>.json.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "plan": {
+          "title": "Plan",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "auto": {
+          "$ref": "#/$defs/CaptureAuto"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "runs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "shares": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Shares",
+          "type": "array"
+        },
+        "merged": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Merged"
+        },
+        "outcome": {
+          "enum": [
+            "running",
+            "reached",
+            "rounds_used",
+            "no_more",
+            "stopped",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "plan",
+        "name",
+        "auto",
+        "started",
+        "ended",
+        "runs",
+        "shares",
+        "merged",
+        "outcome",
+        "note"
+      ],
+      "title": "CaptureSeries",
+      "type": "object"
+    },
+    "CaptureSeriesLive": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "plan": {
+          "title": "Plan",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "round": {
+          "title": "Round",
+          "type": "integer"
+        },
+        "rounds": {
+          "title": "Rounds",
+          "type": "integer"
+        },
+        "share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Share"
+        },
+        "target": {
+          "title": "Target",
+          "type": "number"
+        },
+        "phase": {
+          "enum": [
+            "capturing",
+            "working_out",
+            "charging",
+            "returning"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Battery"
+        },
+        "charge_to": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Charge To"
+        }
+      },
+      "required": [
+        "id",
+        "plan",
+        "name",
+        "round",
+        "rounds",
+        "share",
+        "target",
+        "phase",
+        "since",
+        "battery",
+        "charge_to"
+      ],
+      "title": "CaptureSeriesLive",
       "type": "object"
     },
     "CaptureSettings": {
@@ -4737,7 +5015,11 @@
             "not_waiting",
             "shelf_astray",
             "guide_running",
-            "guide_unavailable"
+            "guide_unavailable",
+            "no_twin",
+            "runs_missing",
+            "routes_differ",
+            "comparing"
           ],
           "title": "Code",
           "type": "string"
@@ -6917,6 +7199,7 @@
             "patrol_end",
             "capture_start",
             "capture_stop",
+            "capture_auto_start",
             "follow_start",
             "follow_stop",
             "cute_try",
@@ -7303,6 +7586,422 @@
       "title": "Shelf",
       "type": "object"
     },
+    "Sim2RealGap": {
+      "additionalProperties": false,
+      "description": "How far the twin's run is from the real one, against how far another real run is (the ruler).",
+      "properties": {
+        "twin": {
+          "title": "Twin",
+          "type": "number"
+        },
+        "ruler": {
+          "title": "Ruler",
+          "type": "number"
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ratio"
+        }
+      },
+      "required": [
+        "twin",
+        "ruler",
+        "ratio"
+      ],
+      "title": "Sim2RealGap",
+      "type": "object"
+    },
+    "Sim2RealInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "twin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Twin"
+        },
+        "twin_runs": {
+          "items": {
+            "$ref": "#/$defs/PatrolRun"
+          },
+          "title": "Twin Runs",
+          "type": "array"
+        },
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/Sim2RealReport"
+          },
+          "title": "Reports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "twin",
+        "twin_runs",
+        "reports"
+      ],
+      "title": "Sim2RealInfo",
+      "type": "object"
+    },
+    "Sim2RealPlace": {
+      "additionalProperties": false,
+      "description": "Where the twin differs most from the real run.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "lidar_twin",
+            "lidar_real",
+            "look"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "size": {
+          "title": "Size",
+          "type": "number"
+        },
+        "photos": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "x",
+        "y",
+        "size",
+        "photos"
+      ],
+      "title": "Sim2RealPlace",
+      "type": "object"
+    },
+    "Sim2RealReport": {
+      "additionalProperties": false,
+      "description": "A twin run set against a real one of the same route (sim2real.py, docs/sim2real.md).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "made": {
+          "title": "Made",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "working",
+            "done",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "real": {
+          "title": "Real",
+          "type": "string"
+        },
+        "twin": {
+          "title": "Twin",
+          "type": "string"
+        },
+        "ruler": {
+          "title": "Ruler",
+          "type": "string"
+        },
+        "started": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Started",
+          "type": "array"
+        },
+        "brightness": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Brightness",
+          "type": "array"
+        },
+        "lidar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sim2RealGap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lidar_cells": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Lidar Cells",
+          "type": "array"
+        },
+        "look": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sim2RealGap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "look_pairs": {
+          "default": 0,
+          "title": "Look Pairs",
+          "type": "integer"
+        },
+        "duration_s": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Duration S",
+          "type": "array"
+        },
+        "distance_m": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Distance M",
+          "type": "array"
+        },
+        "stops": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Sim2RealStop"
+          },
+          "title": "Stops",
+          "type": "array"
+        },
+        "places": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Sim2RealPlace"
+          },
+          "title": "Places",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "made",
+        "status",
+        "note",
+        "route",
+        "name",
+        "real",
+        "twin",
+        "ruler",
+        "started",
+        "brightness",
+        "lidar",
+        "lidar_cells",
+        "look",
+        "look_pairs",
+        "duration_s",
+        "distance_m",
+        "stops",
+        "places"
+      ],
+      "title": "Sim2RealReport",
+      "type": "object"
+    },
+    "Sim2RealRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "real": {
+          "maxLength": 32,
+          "title": "Real",
+          "type": "string"
+        },
+        "twin": {
+          "maxLength": 32,
+          "title": "Twin",
+          "type": "string"
+        },
+        "ruler": {
+          "maxLength": 32,
+          "title": "Ruler",
+          "type": "string"
+        }
+      },
+      "required": [
+        "real",
+        "twin",
+        "ruler"
+      ],
+      "title": "Sim2RealRequest",
+      "type": "object"
+    },
+    "Sim2RealStop": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "arrived_s": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Arrived S",
+          "type": "array"
+        },
+        "pose_m": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Pose M",
+          "type": "array"
+        },
+        "heading_deg": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Heading Deg",
+          "type": "array"
+        },
+        "look": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sim2RealGap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sharp": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Sharp",
+          "type": "array"
+        },
+        "photos": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Photos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "arrived_s",
+        "pose_m",
+        "heading_deg",
+        "look",
+        "sharp",
+        "photos"
+      ],
+      "title": "Sim2RealStop",
+      "type": "object"
+    },
     "SpeakMsg": {
       "additionalProperties": false,
       "properties": {
@@ -7578,6 +8277,17 @@
           ],
           "default": null
         },
+        "capture_series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureSeriesLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "follow": {
           "anyOf": [
             {
@@ -7682,6 +8392,7 @@
         "patrol",
         "shelf_move",
         "capture",
+        "capture_series",
         "follow",
         "follow_end",
         "cute",
@@ -8161,6 +8872,7 @@
         "mapping": {
           "cancel": "#/$defs/CancelMsg",
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
+          "capture_auto_start": "#/$defs/CaptureAutoStartMsg",
           "capture_start": "#/$defs/CaptureStartMsg",
           "capture_stop": "#/$defs/CaptureStopMsg",
           "cute_stop": "#/$defs/CuteStopMsg",
@@ -8278,6 +8990,9 @@
           "$ref": "#/$defs/CaptureStopMsg"
         },
         {
+          "$ref": "#/$defs/CaptureAutoStartMsg"
+        },
+        {
           "$ref": "#/$defs/FollowStartMsg"
         },
         {
@@ -8391,6 +9106,18 @@
     "find_run": {
       "$ref": "#/$defs/FindRun"
     },
+    "sim2real_report": {
+      "$ref": "#/$defs/Sim2RealReport"
+    },
+    "sim2real_request": {
+      "$ref": "#/$defs/Sim2RealRequest"
+    },
+    "sim2real_info": {
+      "$ref": "#/$defs/Sim2RealInfo"
+    },
+    "capture_series": {
+      "$ref": "#/$defs/CaptureSeries"
+    },
     "delivery_run": {
       "$ref": "#/$defs/DeliveryRun"
     },
@@ -8473,6 +9200,10 @@
     "capture_checks",
     "ask_answer",
     "find_run",
+    "sim2real_report",
+    "sim2real_request",
+    "sim2real_info",
+    "capture_series",
     "delivery_run",
     "guide_settings",
     "capture_area",

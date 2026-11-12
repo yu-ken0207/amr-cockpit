@@ -77,6 +77,20 @@ class Scans:
         self.hits = np.zeros((i1 - self.i0 + 1, j1 - self.j0 + 1), dtype=np.uint16)
         self.free = np.zeros_like(self.hits)
 
+    @classmethod
+    def merged(cls, many: list["Scans"]) -> "Scans":
+        """Several runs' lidar as one: the counts added up, over a box holding all of theirs."""
+        i0, j0 = min(s.i0 for s in many), min(s.j0 for s in many)
+        i1 = max(s.i0 + s.hits.shape[0] - 1 for s in many)
+        j1 = max(s.j0 + s.hits.shape[1] - 1 for s in many)
+        out = cls((i0, j0, i1, j1))
+        for s in many:
+            di, dj = s.i0 - i0, s.j0 - j0
+            for mine, theirs in ((out.hits, s.hits), (out.free, s.free)):
+                part = mine[di:di + theirs.shape[0], dj:dj + theirs.shape[1]]
+                part[...] = np.minimum(part.astype(np.int64) + theirs, 65535)
+        return out
+
     def _flat(self, i: np.ndarray, j: np.ndarray) -> np.ndarray:
         i, j = i - self.i0, j - self.j0
         ok = (i >= 0) & (i < self.hits.shape[0]) & (j >= 0) & (j < self.hits.shape[1])

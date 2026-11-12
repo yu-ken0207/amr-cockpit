@@ -58,6 +58,7 @@ ROOM_M = cv.LOOK_TURN_M  # free room a turn needs (no map wall nearer)
 ZONE_M = cv.LOOK_ZONE_M  # and its distance from keep-out zones
 DOCK_M = ROOM_M + 0.3  # and from the dock, which may sit below the lidar
 RESPIN_STEP_M = 0.5
+MISSED_M = 0.5  # no re-shoot point this close to a turn the run could not make
 RESPIN_MIN_GAIN = 10  # cells (half a metre of surface)
 RESPIN_MAX = 12
 RESPIN_MERGE_M = 0.6
@@ -459,6 +460,17 @@ def plan_respins(grid: cv.Grid, unclear: set, masks: dict, path: np.ndarray, mou
 
 
 # ---------- on disk ----------
+def _link(src: Path, dst: Path) -> None:
+    """dst as a hard link to src (a copy where links cannot be made); kept when it is there already."""
+    if dst.exists() or not src.exists():
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dst.hardlink_to(src)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 class CaptureStore:
     """data/capture/runs/<id>/: run.json, track.json (the way and every frame), cells.json (what is clear),
     scans.npz (the lidar, to work it out again with other settings), photos/."""
@@ -883,9 +895,11 @@ class CaptureRunner:
     # ---------- running ----------
     def start(self, settings: P.CaptureSettings, name: str, map_id: str | None, stops: list[P.PatrolStop],
               home: tuple[float, float] | None, points=(), parent: str | None = None, eta_s: float | None = None,
-              plan: P.CapturePlan | None = None, trigger: str = "manual", checks: P.CaptureChecks | None = None
-              ) -> CommandResult:
-        """A route's run (its stops), a re-shoot (`points`), or a prepared plan's (then `settings` are the plan's)."""
+              plan: P.CapturePlan | None = None, trigger: str = "manual", checks: P.CaptureChecks | None = None,
+              stay: bool = False) -> CommandResult:
+        """A route's run (its stops), a re-shoot (`points`), or a prepared plan's (then `settings` are the plan's).
+        `stay`: done, it stays where it is (an auto re-shoot goes on from there) instead of going home; stopped from
+        the page it goes home all the same."""
         with self.lock:
             if self._live is not None:
                 return CommandResult(ok=False, detail="capture_running")
@@ -904,7 +918,7 @@ class CaptureRunner:
                                        eta=now + eta_s if eta_s else None)
         self.store.save_run(run)
         _log(f"{name} ({run_id}) started: {run.spins_planned} turns, {path_m:.1f} m")
-        threading.Thread(target=self._drive, args=(run, actions, stops, plan is not None), daemon=True,
+        threading.Thread(target=self._drive, args=(run, actions, stops, plan is not None, stay), daemon=True,
                          name="capture").start()
         return CommandResult(ok=True)
 
@@ -1024,7 +1038,8 @@ class CaptureRunner:
             return False
         return True
 
-    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop], plan_run: bool = False) -> None:
+    def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop], plan_run: bool = False,
+               stay: bool = False) -> None:
         """`plan_run`: frames are kept only along legs and at turns that photograph, none on the way between."""
         settings = run.settings
         cams = [c.id for c in self.robot.cameras if c.id in settings.cameras]
@@ -1108,7 +1123,7 @@ class CaptureRunner:
                         missed += 1
                         missed_at.append(P.CaptureMissedTurn(x=round(a.x, 2), y=round(a.y, 2), reason=how))
                 self._phase("driving", done)
-            if not self._has("halt"):
+            if not self._has("halt") and (not stay or self._has("stop")):
                 self._phase("returning", done)
                 for attempt in range(HOME_TRIES):  # as a patrol does: home again after a hold-up
                     if self._has("halt") or (self.go_home().ok and self._follow(HOME_TIMEOUT_S) == "arrived"):
@@ -1155,6 +1170,57 @@ class CaptureRunner:
         _log(f"{run.name} ({run.id}) {outcome}: {run.photos} photos, {run.bytes / 1e9:.2f} GB, {done} turns"
              + (f", {missed} missed" if missed else "") + (f", {run.dropped} frames dropped" if run.dropped else ""))
 
+    def merge(self, runs: list[P.CaptureRun], into: str | None = None) -> P.CaptureRun:
+        """`runs` (a plan's run and its re-shoots) as one set, worked out together: a run of its own (`into`, or a
+        new one) whose photos and depth frames are the runs' own, hard linked (copied where links cannot be made)
+        under names with the run's id in front, with their way, frames, lidar and turns put together."""
+        first = runs[0]
+        rid = into or self.store.new_id()
+        out = self.store.dir(rid)
+        frames, points, tof, tof_camera = [], [], [], None
+        scans = []
+        for r in runs:
+            src = self.store.dir(r.id)
+            track = self.store.load_json(r.id, "track.json") or {}
+            for f in track.get("frames", []):
+                name = f"{r.id}-{f['photo']}"
+                _link(src / "photos" / f["photo"], out / "photos" / name)
+                frames.append({**f, "photo": name})
+            points += track.get("points", [])
+            for d in track.get("tof") or []:
+                name = f"{r.id}-{d['file']}"
+                _link(src / "tof" / d["file"], out / "tof" / name)
+                tof.append({**d, "file": name})
+            tof_camera = tof_camera or track.get("tof_camera")
+            if (sc := self.store.scans(r.id)) is not None:
+                scans.append(sc)
+        track = {"points": points, "frames": sorted(frames, key=lambda f: f["t"])}
+        if tof:
+            track["tof"], track["tof_camera"] = tof, tof_camera
+        self.store.save_json(rid, "track.json", track)
+        merged_scans = cv.Scans.merged(scans) if scans else None
+        if merged_scans is not None:
+            self.store.save_scans(rid, merged_scans)
+        if tof:
+            try:
+                depth_cloud(track, out)
+            except Exception:  # noqa: BLE001  the depth frames are there whatever this says
+                _log("the depth point cloud failed:\n" + traceback.format_exc())
+        run = P.CaptureRun(
+            id=rid, route=first.route, name=first.name, plan=first.plan, plan_version=first.plan_version,
+            trigger=first.trigger, map_id=first.map_id, settings=first.settings, merged=[r.id for r in runs],
+            started=first.started, ended=runs[-1].ended or time.time(), outcome="completed",
+            photos=len(frames), bytes=sum(r.bytes for r in runs), dropped=sum(r.dropped for r in runs),
+            spins_done=sum(r.spins_done for r in runs), spins_planned=sum(r.spins_planned for r in runs),
+            spins_missed=sum(r.spins_missed for r in runs), missed_turns=[m for r in runs for m in r.missed_turns],
+            tof_frames=len(tof), path_m=round(sum(r.path_m for r in runs), 1))
+        try:
+            run = self.work_out(run, track, merged_scans)
+        except Exception:  # noqa: BLE001  the set is there whatever this says
+            _log("working out the set failed:\n" + traceback.format_exc())
+        self.store.save_run(run)
+        return run
+
     def _mask(self, jpg: bytes, cam: str, tiles: bool = False, detector=None) -> tuple[bytes, list]:
         """People masked, as in every patrol photo: those the robot saw in this camera, and those the cockpit's own
         detector (`detector`, or the shared one) finds in this very frame (with `tiles`, in each tile of it too)."""
@@ -1188,9 +1254,11 @@ class CaptureRunner:
             path = path[[inside(x, y) for x, y in path]].reshape(-1, 2)
         cams = sorted({f["camera"] for f in track["frames"]})
         zones, home = self.zones(), self.home()
+        missed = [(m.x, m.y) for m in run.missed_turns]
 
-        def clear(x, y):
-            return clear_of_zones(x, y, zones) and (home is None or math.hypot(x - home[0], y - home[1]) > DOCK_M)
+        def clear(x, y):  # nor where it could not turn this time (or get to)
+            return clear_of_zones(x, y, zones) and (home is None or math.hypot(x - home[0], y - home[1]) > DOCK_M) \
+                and all(math.hypot(x - mx, y - my) > MISSED_M for mx, my in missed)
 
         q, cells = quality(track["frames"], {c: m.fov for c, m in mounts.items()}, scans, wall_cells, path,
                            [mounts[c] for c in cams if c in mounts], run.settings, clear)

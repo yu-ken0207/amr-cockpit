@@ -49,17 +49,19 @@ from . import maps as map_ops
 from .maps import MapArchive, Move
 from .patrol import PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
+from .reshoot import AutoReshoot, SeriesStore
 from .patrol_settings import PatrolSettingsStore, SettingsError
 from .planner import Planner
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
 from .shelf_mover import ShelfMover, standing_at
+from .sim2real import Sim2Real
 from .teleop import Teleop
 from .zones import ZoneStore
 
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
-          "capture_start", "follow_start", "find_start", "delivery_start", "guide_start"}
+          "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # A turn may be blocked by something the lidar saw in the latest run, again and again (15 scans at least), within
 # 0.2 m and not on the map. Against the 2026-11-11 night run's own lidar this flagged 13 of its 90 turns, among them
 # 7 of the 15 it could not make (wider or with fewer scans, far more turns that it did make). Coarse: a warning.
@@ -164,6 +166,12 @@ class Cockpit:
                                          run.plan or "", run.plan_version)) else None),
                                      forecast=lambda run: (f.share if run.plan and (f := self.stored_forecast(
                                          run.plan, run.plan_version)) else None))
+        self.sim2real = Sim2Real(cfg.data_dir, self.patrol_store, cfg.twin_data, look_model=self.look_model,
+                                 leave_out=self._shelf_spots)
+        self.series_store = SeriesStore(cfg.data_dir)
+        self.series_store.close_unfinished()
+        self.reshoot = AutoReshoot(robot, self.capture, self.series_store, start_capture=self.start_capture,
+                                   go_home=self.go_home, route_done=self._route_done)
         self.follow_store = FollowSettingsStore(cfg.data_dir)
         self.follow = FollowMe(robot, self.teleop, self.follow_store, people=self.people, walls=lambda: self.walls,
                                battery_floor=cfg.autohome_battery, route=self._follow_route)
@@ -315,7 +323,7 @@ class Cockpit:
             route_alert=self.route.alert or self.shelf_mover.alert,
             estop=P.EStop(**self.teleop.estop) if self.teleop.estop else None,
             patrol=self.patrol.live,
-            capture=self.capture.live,
+            capture=self.capture.live, capture_series=self.reshoot.state(),
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end,
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
@@ -420,6 +428,15 @@ class Cockpit:
             return "failed"
         return outcome
 
+    def _shelf_spots(self) -> list[tuple[float, float]]:
+        """Where shelves stand now and go home: the robot moves them about, so they are not the room."""
+        out = [(s.x, s.y) for s in self.shelves.values()]
+        for s in self.shelves.values():
+            home = next((p for p in self.places if p.id == s.home), None)
+            if home is not None:
+                out.append((home.x, home.y))
+        return out
+
     def _halt(self) -> None:
         """Stop what the robot drives for the cockpit now: a shelf move, a route, the robot's own command."""
         self.shelf_mover.cancel()
@@ -432,6 +449,7 @@ class Cockpit:
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""
         for live, code in ((self.patrol.live, "patrol_running"), (self.capture.live, "capture_running"),
+                           (self.reshoot.live, "capture_running"),
                            (self.follow.live, "follow_me_running"), (self.finder.live, "find_running"),
                            (self.delivery.live, "delivery_running"), (self.guide.live, "guide_running")):
             if live is not None:
@@ -877,8 +895,9 @@ class Cockpit:
         return self.capture.estimate(settings, stops, home, points, photos, size)
 
     def start_capture(self, settings: P.CaptureSettings | None, points=(), parent: str | None = None,
-                      plan_id: str | None = None, trigger: str = "manual") -> CommandResult:
-        """A plan's latest version (checked for room against the zones as they are now), or a route's run."""
+                      plan_id: str | None = None, trigger: str = "manual", stay: bool = False) -> CommandResult:
+        """A plan's latest version (checked for room against the zones as they are now), or a route's run.
+        `stay`: it stays where the run ends (an auto re-shoot goes on from there)."""
         why = self.busy_with()
         if why is not None and why not in ("patrol_running", "capture_running"):  # those two: as before, below
             return CommandResult(ok=False, detail=why)
@@ -902,7 +921,7 @@ class Cockpit:
                     (["it is dark"] if checks.dark else []) + ([f"{len(checks.blocked)} turns may be blocked"]
                                                               if checks.blocked else [])))
             return self.capture.start(plan.settings, plan.name, self.map_id, [], self._dock_xy(), eta_s=est.seconds,
-                                      plan=plan, trigger=trigger, checks=checks)
+                                      plan=plan, trigger=trigger, checks=checks, stay=stay)
         if settings is None:
             return CommandResult(ok=False, detail="unknown_route")
         route, stops, home, err = self._capture_plan(settings, points)
@@ -912,7 +931,7 @@ class Cockpit:
         name = route.name if route is not None else (self.capture_store.run(parent).name if parent
                                                      and self.capture_store.run(parent) else "")
         return self.capture.start(settings, name, self.map_id, stops, home, points, parent,
-                                  eta_s=est.seconds if isinstance(est, P.CaptureEstimate) else None)
+                                  eta_s=est.seconds if isinstance(est, P.CaptureEstimate) else None, stay=stay)
 
     # ---------- capture plans (capture_plans.py) ----------
     def _reach(self):
@@ -1081,8 +1100,9 @@ class Cockpit:
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
-                if self.capture.live is not None:
-                    self.capture.stop("capture_taken_over", home=False)  # a drive key takes over: the capture ends
+                if self.capture.live is not None or self.reshoot.live is not None:
+                    self.reshoot.stop(home=False)  # a drive key takes over: the capture ends, an auto re-shoot too
+                    self.capture.stop("capture_taken_over", home=False)
                 elif self.patrol.live is not None:
                     self.patrol.pause("patrol_driver")  # a drive key takes over: the patrol waits
                 elif self.guide.live is not None:
@@ -1122,6 +1142,7 @@ class Cockpit:
         """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
         _log(f"EMERGENCY STOP by {me}")
         self.patrol.abort("estop_active")
+        self.reshoot.stop(home=False)
         self.capture.stop("estop_active", home=False)
         self.follow.stop("estop")
         self.cute.stop()
@@ -1205,8 +1226,9 @@ class Cockpit:
                 self.reversing_light.taken()  # the driver's choice from now on
             self._set_light(msg.which, msg.intensity)
             return None
-        if self.capture.live is not None:
+        if self.capture.live is not None or self.reshoot.live is not None:
             if kind in ("cancel", "capture_stop"):  # Stop (or Space) stops it where it is; the page's end goes home
+                self.reshoot.stop(home=kind == "capture_stop")
                 self.capture.stop("capture_stopped", home=kind == "capture_stop")
                 return None
             if kind in MOTION:
@@ -1259,6 +1281,16 @@ class Cockpit:
             t.hand_over(me)
             result = self.follow.start(msg.lang, depart=lambda: t.depart(me))
             if result.detail in FOLLOW_NOTES:
+                return self._fail(kind, note=result.detail)
+            return self._result(kind, result)
+        if kind == "capture_auto_start":
+            if (why := self.busy_with()) is not None:
+                return self._fail(kind, note=why)
+            self.shelf_mover.cancel()
+            self.route.cancel()
+            t.hand_over(me)
+            result = self.reshoot.start(msg.plan, msg.auto)
+            if result.detail in CAPTURE_NOTES:
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
         if kind == "capture_start":
@@ -1528,6 +1560,42 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         except ValueError:
             gone = False
         return {"ok": True} if gone else JSONResponse({"detail": "unknown plan"}, status_code=404)
+
+    @app.get("/api/sim2real")
+    async def sim2real_info() -> P.Sim2RealInfo:
+        s = ck.sim2real
+        return P.Sim2RealInfo(twin=str(s.twin_data) if s.twin is not None else None,
+                              twin_runs=await asyncio.to_thread(s.twin_runs), reports=await asyncio.to_thread(s.reports))
+
+    @app.post("/api/sim2real")
+    async def sim2real_start(body: P.Sim2RealRequest):
+        r = await asyncio.to_thread(ck.sim2real.start, body)
+        if isinstance(r, str):
+            return JSONResponse({"detail": r}, status_code=409)
+        return r
+
+    @app.get("/api/sim2real/reports/{report_id}")
+    async def sim2real_report(report_id: str):
+        r = await asyncio.to_thread(ck.sim2real.report, report_id)
+        return r if r is not None else JSONResponse({"detail": "unknown report"}, status_code=404)
+
+    @app.get("/api/sim2real/reports/{report_id}/map.png")
+    async def sim2real_map(report_id: str):
+        r = await asyncio.to_thread(ck.sim2real.report, report_id)
+        png = await asyncio.to_thread(ck.sim2real.map_png, r, ck.map) if r is not None else None
+        return Response(png, media_type="image/png") if png else JSONResponse({"detail": "no map"}, status_code=404)
+
+    @app.get("/api/sim2real/twin/{run_id}/photos/{name}")
+    async def sim2real_twin_photo(run_id: str, name: str):
+        try:
+            path = await asyncio.to_thread(ck.sim2real.twin_photo, run_id, name)
+        except ValueError:
+            path = None
+        return FileResponse(path, media_type="image/jpeg") if path else JSONResponse({"detail": "no photo"}, status_code=404)
+
+    @app.get("/api/capture/series")
+    async def capture_series() -> list[P.CaptureSeries]:
+        return await asyncio.to_thread(ck.series_store.all)
 
     @app.get("/api/capture/runs/{run_id}")
     async def capture_run(run_id: str):

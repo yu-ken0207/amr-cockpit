@@ -55,3 +55,8 @@ host = "192.0.2.10"      # the robot's IP address
 [autohome]
 battery = 15               # go home below this battery percentage when nobody drives; 0 turns it off
 idle_sec = 60
+
+# [sim2real]
+# twin_data = "../novacarter-agent-sim/assets/office/cockpit/data"
+#                          # the office twin's cockpit's data folder: its runs are set against this robot's
+#                          # (Patrol > Twin, docs/sim2real.md); relative to this file

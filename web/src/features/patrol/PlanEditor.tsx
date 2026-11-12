@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
-  CaptureArea, CaptureClash, CaptureEstimate, CaptureForecast, CaptureLeg, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
+  CaptureArea, CaptureAuto, CaptureClash, CaptureEstimate, CaptureForecast, CaptureLeg, CapturePlan, CaptureSettings,
+  CaptureTurn, Vec2, Zone,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
@@ -14,6 +15,7 @@ import mapStyles from "../map/map.module.css";
 import {
   insertPoint, jumps, lengthOf, movePoint, nearest, newLeg, removePoint, reverse, shift, splitAt,
 } from "./planPath";
+import { useSeriesLine } from "./CaptureBanner";
 import styles from "./patrol.module.css";
 
 type Tool = "move" | "add" | "area" | "line" | "zigzag";
@@ -57,6 +59,26 @@ const NUMBERS = {
 const clamp = (k: keyof typeof NUMBERS, v: number) =>
   Math.min(NUMBERS[k].max, Math.max(NUMBERS[k].min, Number.isFinite(v) ? v : NUMBERS[k].min));
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p[0] === b[i]![0] && p[1] === b[i]![1]);
+
+const AUTO_KEY = "cockpit.captureAuto"; // how this viewer last set an auto re-shoot
+const AUTO: CaptureAuto = { target: 0.8, rounds: 3, charge_below: 40, charge_to: 80 };
+
+function loadAuto(): CaptureAuto {
+  try {
+    const v = JSON.parse(localStorage.getItem(AUTO_KEY) ?? "null") as Partial<CaptureAuto> | null;
+    return v ? { ...AUTO, ...v } : AUTO;
+  } catch {
+    return AUTO;
+  }
+}
+
+function saveAuto(a: CaptureAuto): void {
+  try {
+    localStorage.setItem(AUTO_KEY, JSON.stringify(a));
+  } catch {
+    // a convenience only
+  }
+}
 
 interface Props {
   initial: CapturePlan;
@@ -110,6 +132,9 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const drag = useRef<Drag | null>(null);
   const asked = useRef(0); // the newest prepare asked for: an older answer is dropped
   const live = state?.capture ?? null;
+  const series = state?.capture_series ?? null;
+  const [auto, setAuto] = useState<CaptureAuto>(() => loadAuto());
+  const seriesLine = useSeriesLine();
   const dirty = JSON.stringify(draft) !== savedJson;
   const sch = draft.schedule;
   const anything = draft.turns.length > 0 || draft.path.length > 0;
@@ -388,17 +413,34 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
     }
     void api.deleteCapturePlan(draft.id).then((r) => (r ? onDeleted(draft.id) : toast(t("cplan.saveFailed"), true)));
   };
-  const start = async () => {
+  const start = async (withAuto = false) => {
     const c = await api.captureChecks(draft); // warnings only: it sets off all the same if asked to
     const warn = [
       ...(c?.dark ? [t(c.lights ? "cplan.check.darkLit" : "cplan.check.dark", { v: Math.round(c.far ?? 0) })] : []),
       ...(c && c.blocked.length ? [t("cplan.check.blocked", { n: c.blocked.length })] : []),
     ];
     if (warn.length && !window.confirm(`${warn.join("\n\n")}\n\n${t("cplan.check.goAnyway")}`)) return;
-    if (!link.act({ t: "capture_start", plan: draft.id, settings: null, points: [], parent: null })) {
-      toast(t("toast.someoneElse"), true);
-    }
+    const sent = withAuto
+      ? link.act({ t: "capture_auto_start", plan: draft.id, auto })
+      : link.act({ t: "capture_start", plan: draft.id, settings: null, points: [], parent: null });
+    if (!sent) toast(t("toast.someoneElse"), true);
   };
+  const changeAuto = (next: CaptureAuto) => { setAuto(next); saveAuto(next); };
+  const autoNum = (k: keyof CaptureAuto, min: number, max: number, step: number, unit: string, scale = 1) => (
+    <div className={styles.row} key={k}>
+      <div className={styles.main}>
+        <div className={styles.name}>{t(`cplan.auto.${k}`)}</div>
+        <div className={styles.sub}>{t(`cplan.auto.${k}.hint`)}</div>
+      </div>
+      <input className="field" type="number" style={{ width: 70 }} aria-label={t(`cplan.auto.${k}`)} min={min} max={max}
+        step={step} value={Math.round(auto[k] * scale)}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) changeAuto({ ...auto, [k]: Math.min(max, Math.max(min, Math.round(v))) / scale });
+        }} />
+      <span className={styles.sub} style={{ width: 22 }}>{unit}</span>
+    </div>
+  );
 
   const num = (value: number, k: keyof typeof NUMBERS, label: UiKey, onChange: (v: number) => void, sub?: string) => (
     <div className={styles.row}>
@@ -717,6 +759,38 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
           </div>
         </div>
 
+        {!live && !series && (
+          <div className={styles.card} style={{ marginTop: 12 }}>
+            <div className={styles.row}>
+              <div className={styles.main}>
+                <div className={styles.name}>{t("cplan.auto.title")}</div>
+                <div className={styles.sub}>{t("cplan.auto.hint")}</div>
+              </div>
+            </div>
+            {autoNum("target", 30, 100, 5, "%", 100)}
+            {autoNum("rounds", 1, 6, 1, "")}
+            {autoNum("charge_below", 10, 90, 5, "%")}
+            {autoNum("charge_to", 20, 100, 5, "%")}
+            <div className={styles.row}>
+              <span style={{ flex: 1 }} />
+              <button className="btn" disabled={dirty || !draft.version || !!state?.patrol || auto.charge_to <= auto.charge_below}
+                title={dirty ? t("cplan.startNeedsSave") : ""} onClick={() => void start(true)}>{t("cplan.auto.start")}</button>
+            </div>
+          </div>
+        )}
+        {series && !live && (
+          <div className={styles.card} style={{ marginTop: 12 }}>
+            <div className={styles.row}>
+              <div className={styles.main}>
+                <div className={styles.name}>{t(`capture.series.phase.${series.phase}`, { b: series.battery ?? "?", to: series.charge_to ?? "?" })}</div>
+                <div className={styles.sub}>{seriesLine(series)}</div>
+              </div>
+              <button className={`btn ${styles.danger}`} onClick={() => { if (!link.act({ t: "capture_stop" })) toast(t("toast.someoneElse"), true); }}>
+                {t("capture.stop")}
+              </button>
+            </div>
+          </div>
+        )}
         {live ? (
           <div className={styles.card} style={{ marginTop: 12 }}>
             <div className={styles.row}>
@@ -725,6 +799,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 <div className={styles.sub}>
                   {t("capture.banner.line", { n: live.photos, gb: gb(live.bytes), a: live.spins_done, b: live.spins_planned })}
                 </div>
+                {series && <div className={styles.sub}>{seriesLine(series)}</div>}
               </div>
               <button className={`btn ${styles.danger}`} onClick={() => { if (!link.act({ t: "capture_stop" })) toast(t("toast.someoneElse"), true); }}>
                 {t("capture.stop")}

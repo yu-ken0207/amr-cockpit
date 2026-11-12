@@ -37,6 +37,20 @@ The run's lidar marks the surfaces near the way (cells hit in at least 3 scans, 
 
 Re-shoot points are places along the way where a turn would show unclear surfaces from directions not seen yet. They are picked greedily while one adds at least half a metre of surface, at most 12, with the same room rules as turns. **Re-shoot these places** drives a capture that only turns there and goes home. It is stored as its own run, marked as a re-shoot of the first.
 
+## Auto re-shoot
+
+From a capture plan, **Auto re-shoot** drives the whole plan, then re-shoots what is still not photographed clearly, again and again, until enough is (code: `amr_cockpit/reshoot.py`):
+
+1. The plan's run, as any. Done, the robot stays where it ends instead of going home.
+2. The runs so far are put together as one set, a run of its own marked as theirs together: their photos and depth frames hard linked (no second copy), their way, frames, lidar and turns put together, and worked out as one. That set's share of surfaces photographed clearly is what counts.
+3. Enough (the target, 80 % by default), or the re-shoots used up (3 by default), or nowhere left to turn that would show anything new: it goes home and that is it.
+4. Otherwise it re-shoots: it turns only at the set's re-shoot points, nearest first, never within 0.5 m of a turn a run could not make (something in the way, or no way there). Every run's own re-shoot points keep clear of its missed turns that way too.
+5. Between runs it goes straight on from where it is, unless the battery is under 40 % (by default): then it charges on its dock up to 80 % first.
+
+The banner says which round it is on and how much is clear so far, between runs too (putting the set together, charging). Stop (or Space) ends it where the robot is; **End capture** ends it and drives home; a drive key or the emergency stop ends it and the robot stays. Patrols, captures and the other modes wait until it is over. The target, the re-shoots and the two battery levels are set beside the button; the page remembers them for whoever looks. Each series is kept in `data/capture/series/<id>.json`: its runs in order, the share clear after each, the set and how it ended (enough, re-shoots used up, nothing left to re-shoot, stopped, failed). `GET /api/capture/series` lists them.
+
+For a reconstruction, the set is the run to use: `photos/` holds every run's photos under names with the run's id in front, and `track.json` all their frames with where each camera stood.
+
 ## On disk
 
 `data/capture/runs/<id>/`, kept 30 days like trail photos:

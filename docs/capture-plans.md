@@ -30,6 +30,7 @@ A plan starts from a rectangle drawn on the map. The path is laid out inside it 
 - Whether a turn fits is checked heading by heading, every 5°, with the robot's footprint: the rules for a full turn (35 cm free from the map's walls, 50 cm from keep-out zones, the dock as a 30 cm disc) less the footprint's own reach. Where a full turn does not fit, the turn becomes the widest safe sector of at least 30° (the one the path's direction lies in, when it is wide enough), and the map shows it as a fan. It is dropped only where no such sector fits. A sector chosen by hand is kept within itself. The dock's corner thus gets photographed too.
 - A sector is driven by facing its start, sweeping counter-clockwise to its end, and back again for each further round.
 - A run's suggested re-shoot points (see capture.md) can be added to its plan as turns from the run's record, and edited like the others.
+- **Auto re-shoot** drives the plan, then re-shoots what is still unclear until a target share is clear, every run's photos taken together as one set (see capture.md, Auto re-shoot).
 
 ## The estimate
 

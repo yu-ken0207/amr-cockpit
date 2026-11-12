@@ -27,14 +27,15 @@ class Config:
     adapter_options: dict = field(default_factory=dict)
     autohome_battery: int = 15  # 0 turns it off
     autohome_idle_sec: float = 60
+    twin_data: Path | None = None  # the office twin's cockpit's data folder, for comparing its runs (sim2real.py)
 
 
 def load(path: Path | None) -> Config:
     cfg = Config()
     if path is not None:
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        sections = ("server", "auth", "agent", "robot", "autohome")
-        server, auth, agent, robot, autohome = (raw.get(k, {}) for k in sections)
+        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real")
+        server, auth, agent, robot, autohome, s2r = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
@@ -47,5 +48,7 @@ def load(path: Path | None) -> Config:
         cfg.adapter_options = dict(robot.get(cfg.adapter, {}))
         cfg.autohome_battery = int(autohome.get("battery", cfg.autohome_battery))
         cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
+        if "twin_data" in s2r:
+            cfg.twin_data = (Path(path).parent / Path(s2r["twin_data"]).expanduser()).resolve()
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
     return cfg

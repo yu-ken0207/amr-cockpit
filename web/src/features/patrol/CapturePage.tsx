@@ -210,7 +210,7 @@ export function CapturePage() {
             <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
               <div className={styles.itemTitle}>
                 {`${Number(r.id.slice(4, 6))}/${Number(r.id.slice(6, 8))} ${hhmm(r.started)}`}{" "}
-                <small>{r.name}{r.parent ? `・${t("capture.reshootTag")}` : ""}{r.trigger === "schedule" ? `・${t("capture.trigger.schedule")}` : ""}</small>
+                <small>{r.name}{r.parent ? `・${t("capture.reshootTag")}` : ""}{r.merged.length ? `・${t("capture.mergedTag", { n: r.merged.length })}` : ""}{r.trigger === "schedule" ? `・${t("capture.trigger.schedule")}` : ""}</small>
               </div>
               {r.outcome !== "skipped" && r.outcome !== "missed" && (
                 <div className={styles.itemSub}>
@@ -255,7 +255,7 @@ export function CapturePage() {
         </div>
         {run && (
           <div className={styles.toggles}>
-            <h4>{run.name}{run.parent ? `・${t("capture.reshootTag")}` : ""}</h4>
+            <h4>{run.name}{run.parent ? `・${t("capture.reshootTag")}` : ""}{run.merged.length ? `・${t("capture.mergedTag", { n: run.merged.length })}` : ""}</h4>
             <div className={styles.row} style={{ gridColumn: "1 / -1" }}>
               {run.outcome === "skipped" || run.outcome === "missed" ? (
                 <div className={styles.main}>

@@ -39,6 +39,7 @@ from .lights import ReversingLight
 from .discord import Discord
 from .cute import CuteMode, CuteSettingsStore
 from .follow_me import FollowMe, FollowSettingsStore
+from .forecast import forecast as capture_forecast
 from . import maps as map_ops
 from .maps import MapArchive, Move
 from .patrol import PatrolRunner, PatrolStore, geometry
@@ -142,7 +143,9 @@ class Cockpit:
                                      lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
                                      battery_floor=cfg.autohome_battery, home=self._dock_xy,
                                      plan_area=lambda run: (cplans.extent(p) if (p := self.capture_plans.plan(
-                                         run.plan or "", run.plan_version)) else None))
+                                         run.plan or "", run.plan_version)) else None),
+                                     forecast=lambda run: (f.share if run.plan and (f := self.stored_forecast(
+                                         run.plan, run.plan_version)) else None))
         self.follow_store = FollowSettingsStore(cfg.data_dir)
         self.follow = FollowMe(robot, self.teleop, self.follow_store, people=self.people, walls=lambda: self.walls,
                                battery_floor=cfg.autohome_battery, route=self._follow_route)
@@ -296,6 +299,27 @@ class Cockpit:
                 return None
             start = (pose[0], pose[1])
         return self.planner.plan(start, (x, y), self.current_zones(), reach, half_width)
+
+    def capture_forecast(self, plan: P.CapturePlan) -> P.CaptureForecast:
+        """How well a plan (as edited) should photograph the place; kept beside it when it is its saved version."""
+        prepared = self.prepare_plan(plan)
+        f = capture_forecast(prepared, self.walls, self.capture.mounts(), prepared.settings)
+        try:
+            saved = self.capture_plans.plan(plan.id)
+        except ValueError:
+            saved = None
+        if saved is not None and saved.version == plan.version and saved.model_dump(exclude={"saved"}) == \
+                plan.model_dump(exclude={"saved"}):
+            path = self.cfg.data_dir / "capture" / "plans" / plan.id / f"forecast-{plan.version}.json"
+            path.write_text(f.model_dump_json(), encoding="utf-8")
+        return f
+
+    def stored_forecast(self, plan_id: str, version: int | None) -> P.CaptureForecast | None:
+        path = self.cfg.data_dir / "capture" / "plans" / plan_id / f"forecast-{version}.json"
+        try:
+            return P.CaptureForecast.model_validate_json(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
     def _follow_route(self, start: tuple[float, float], goal: tuple[float, float]) -> list | None:
         """A way on the map for following someone (map frame), or None."""
@@ -1247,6 +1271,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "id does not match"}, status_code=422)
         out = await asyncio.to_thread(ck.save_capture_plan, body)
         return out if isinstance(out, P.CapturePlan) else JSONResponse({"detail": out.code}, status_code=409)
+
+    @app.post("/api/capture/forecast")
+    async def capture_forecast_(body: P.CapturePlan) -> P.CaptureForecast:
+        """A plan as edited: how well it should photograph the place for a reconstruction (takes seconds)."""
+        return await asyncio.to_thread(ck.capture_forecast, body)
 
     @app.post("/api/capture/prepare")
     async def capture_prepare(body: P.CapturePlan) -> P.CapturePlan:

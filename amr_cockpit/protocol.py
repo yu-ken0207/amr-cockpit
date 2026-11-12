@@ -998,6 +998,35 @@ class CaptureQuality(Model):
     respins: list[tuple[float, float]] = []  # where a re-shoot should turn (map frame)
 
 
+class CaptureForecast(Model):
+    """How well a plan should photograph the place for a reconstruction, before it runs (forecast.py): the surfaces
+    near its way, by map cell, good (from enough directions and two places at least), weak (seen, not both) or
+    missed; and the turns that share nothing with any place near them."""
+    version: int | None  # of the plan it was worked out for
+    cell: float  # m
+    good: list[tuple[int, int]]
+    weak: list[tuple[int, int]]
+    missed: list[tuple[int, int]]
+    share: float  # good, of all
+    lonely: list[tuple[float, float]]  # turns (map frame)
+    seconds: float  # how long it took
+
+
+class CaptureMissedTurn(Model):
+    x: float  # map frame
+    y: float
+    reason: str  # "spin_blocked" (something in the way), "no_way" (it could not get there), ...
+
+
+class CaptureSummary(Model):
+    """What a run's photos come to for a reconstruction (capture.summarize)."""
+    usable: int  # photos a reconstruction would take: sharp enough, not masked much, not too dark, a step apart
+    blurred: float  # shares of the photos: less sharp than half their camera's median...
+    masked: float  # ...over a tenth masked for people...
+    dark: float | None  # ...too dark to show anything (None: not measured, before 2026-11-12)
+    forecast: float | None = None  # the share of surfaces the plan's forecast said would be good, if worked out
+
+
 class CaptureRun(Model):
     id: str
     route: str
@@ -1019,6 +1048,8 @@ class CaptureRun(Model):
     spins_done: int = 0
     spins_planned: int = 0
     spins_missed: int = 0  # places it could not turn at (something in the way, no route there)
+    missed_turns: list[CaptureMissedTurn] = []  # which, and why
+    summary: CaptureSummary | None = None
     path_m: float = 0.0
     quality: CaptureQuality | None = None
 
@@ -1188,6 +1219,8 @@ class Protocol(Model):
     capture_estimate: CaptureEstimate
     capture_estimate_request: CaptureEstimateRequest
     capture_plan: CapturePlan
+    capture_forecast: CaptureForecast
+    capture_summary: CaptureSummary
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash

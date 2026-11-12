@@ -253,6 +253,8 @@ def test_a_capture_run_with_the_simulated_robot(tmp_path):
     track = ck.capture_store.load_json(run.id, "track.json")
     assert len(track["frames"]) == run.photos and len(track["points"]) > 5
     assert {"front", "back"} <= {f["camera"] for f in track["frames"]}
+    assert all(f["bright"] is not None for f in track["frames"])  # how dark each one is, for the summary
+    assert run.summary is not None and 0 < run.summary.usable <= run.photos and run.summary.dark == 0.0
     assert run.quality is not None and (folder / "cells.json").exists() and (folder / "scans.npz").exists()
     assert ck.patrol_store.runs() == []  # not a patrol, and not the route's trial
     assert not ck.route_view(ck.patrol_store.route("r")).validated

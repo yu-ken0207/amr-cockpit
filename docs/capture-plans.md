@@ -1,6 +1,6 @@
 # Capture plans
 
-Steps 1 and 2 are built (2026-11-11); step 3 is designed, not built. It extends [capture.md](capture.md), which describes capture runs that drive a patrol route and turn on the spot along it; those still work as before.
+Steps 1 and 2 are built (2026-11-11); step 3's forecast and summary are built (2026-11-12), its checks before setting off not yet. It extends [capture.md](capture.md), which describes capture runs that drive a patrol route and turn on the spot along it; those still work as before.
 
 A reconstruction ties photos together only where the same surface is seen from different places. A turn on the spot gives none of that: its photos all stand within centimetres of each other. Two turns half a metre apart that look at the same wall do. The first office captures (2026-11-10) showed it: once photos taken from nearby that looked at the same place were matched, the reconstruction went from smeared to sharp at middle distance, from the same photos. They also showed that quality follows where the robot was: the area by the dock, where no turn is allowed, came out worst. So a capture should be planned by where it turns and which ways it drives, and that is what a plan is.
 
@@ -64,8 +64,11 @@ How a leg is driven: the cockpit steers the robot along the line itself, aiming 
 
 ## Planning for the reconstruction (step 3)
 
-- Besides from how many directions each surface is seen, the map shows from how many places it is seen. Before a run, a warning where two neighbouring turns see nothing in common, since their photos will not tie together.
-- After a run, a summary: photos kept, the share blurred, the share masked, and the coverage map.
+A reconstruction ties photos together where the same surface is seen from different places, and is sharp where it is seen from several directions. On the office's captures (2026-11-10/11) the first came out smeared where turns half a metre apart saw nothing in common, and a night run failed for its light: the robot's own lamp, moving with the camera, was baked into the floor.
+
+- **Forecast** (a button in the plan editor; `forecast.py`, `POST /api/capture/forecast`, a few seconds): for each surface near the way (the map's occupied cells within 3 m), from how many directions (as a run's "clear": 3 of 12 within 2.5 m unless set) and from how many places (a turn is a place, a leg one every 0.5 m) the plan's cameras will see it, turns looked at every 15°, legs every 10 cm. Green: enough directions and two places at least; orange: seen, not both; red: not seen. A turn that shares under 5% of what it sees with every other place within 2 m is lonely, marked with a yellow "!": its photos will not tie to the rest. The share of green is given, and kept beside the plan's saved version for its runs.
+- **After a run, a summary**: about how many photos a reconstruction would take (as office-twin's prep.py takes them: sharper than half their camera's median, at most a tenth masked, mean grey 20 of 255 at least, and 5 cm or 5° from the last one kept), the shares blurred, masked and too dark (with a warning past a fifth dark), the turns it could not make and why (shown on the map as red ✕), and the forecast's share next to what was photographed clearly. Frames now record how bright they are.
+- Still to come: before it sets off, a warning when the front camera is too dark with the lights off, and where the lidar sees something now in the way of a turn (warnings only).
 
 ## Any robot
 

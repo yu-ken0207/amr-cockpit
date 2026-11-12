@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
-  CaptureArea, CaptureClash, CaptureEstimate, CaptureLeg, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
+  CaptureArea, CaptureClash, CaptureEstimate, CaptureForecast, CaptureLeg, CapturePlan, CaptureSettings, CaptureTurn, Vec2, Zone,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState } from "../map/mapState";
 import type { MapView } from "../map/mapView";
-import type { PaintLeg, PaintStop } from "../map/paint";
+import type { PaintCover, PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import {
@@ -96,6 +96,9 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const [lineDraft, setLineDraft] = useState<Vec2[]>([]);
   const [spacing, setSpacing] = useState(1.0);
   const [est, setEst] = useState<CaptureEstimate | null>(null);
+  const [fc, setFc] = useState<{ f: CaptureForecast; of: string } | null>(null); // the forecast, and the plan it was for
+  const [fcBusy, setFcBusy] = useState(false);
+  const [fcShow, setFcShow] = useState(true);
   const [clashes, setClashes] = useState<CaptureClash[]>([]);
   const [lanes, setLanes] = useState<[number, number] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -211,6 +214,20 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
     return null;
   };
 
+  const planKey = JSON.stringify({ p: draft.path, t: draft.turns, s: draft.settings, a: draft.area });
+  const fcFresh = !!fc && fc.of === planKey;
+  const cover: PaintCover | null = fc && fcShow ? {
+    cell: fc.f.cell, target: [...fc.f.good, ...fc.f.weak, ...fc.f.missed],
+    covered: new Set(fc.f.good.map(([i, j]) => `${i},${j}`)), weak: new Set(fc.f.weak.map(([i, j]) => `${i},${j}`)),
+  } : null;
+  const lonely: PaintStop[] = fc && fcShow ? fc.f.lonely.map(([x, y]) => ({ x, y, text: "!", color: "#ffd60a" })) : [];
+  const runForecast = async () => {
+    setFcBusy(true);
+    const key = planKey;
+    const f = await api.captureForecast(draft);
+    setFcBusy(false);
+    if (f) { setFc({ f, of: key }); setFcShow(true); } else toast(t("cplan.fc.failed"), true);
+  };
   const stops: PaintStop[] = draft.turns.map((tu, i) => ({
     x: tu.x, y: tu.y, selected: i === sel,
     text: tu.fits === "none" || tu.fits === "cut_off" ? "✕" : "↻",
@@ -231,9 +248,9 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const mc = useMapCanvas({
     map,
     layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops, legs, area, box: boxDraft, shelves: [], pin: null,
+      map, image: ms.image, zones: ms.zones, trail: [], route: null, stops: [...stops, ...lonely], legs, area, box: boxDraft, shelves: [], pin: null,
       vertices: selLeg != null ? draft.path[selLeg]?.points ?? [] : lineDraft, vertex: selPt,
-      locations: locations.filter((l) => l.id === "home"), cover: null, looks: [], pose: state?.pose ?? null,
+      locations: locations.filter((l) => l.id === "home"), cover, quietZones: !!cover, looks: [], pose: state?.pose ?? null,
       labels: true, dpr, font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
     } : null,
     onGrab: (p, view, px) => {
@@ -666,6 +683,26 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 </>
               ) : <div className={styles.sub}>{anything ? "…" : t("cplan.drawFirst")}</div>}
             </div>
+          </div>
+          <div className={styles.row}>
+            <div className={styles.main}>
+              <div className={styles.name}>{t("cplan.fc.title")}</div>
+              {fc ? (
+                <>
+                  <div className={styles.sub}>
+                    {t("cplan.fc.share", { pct: Math.round(fc.f.share * 100) })}
+                    {" · "}{t("cplan.fc.cells", { good: fc.f.good.length, weak: fc.f.weak.length, missed: fc.f.missed.length })}
+                  </div>
+                  {fc.f.lonely.length > 0 && <div className={`${styles.sub} ${styles.bad}`}>{t("cplan.fc.lonely", { n: fc.f.lonely.length })}</div>}
+                  {!fcFresh && <div className={styles.sub}>{t("cplan.fc.stale")}</div>}
+                  <div className={styles.sub}>{t("cplan.fc.legend")}</div>
+                </>
+              ) : <div className={styles.sub}>{t("cplan.fc.hint")}</div>}
+            </div>
+            {fc && <button className="btn" onClick={() => setFcShow(!fcShow)}>{t(fcShow ? "cplan.fc.hide" : "cplan.fc.show")}</button>}
+            <button className="btn" disabled={fcBusy || !anything} onClick={() => void runForecast()}>
+              {t(fcBusy ? "cplan.fc.busy" : fc ? "cplan.fc.again" : "cplan.fc.run")}
+            </button>
           </div>
         </div>
 

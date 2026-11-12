@@ -57,6 +57,8 @@ export interface Protocol {
   capture_estimate: CaptureEstimate;
   capture_estimate_request: CaptureEstimateRequest;
   capture_plan: CapturePlan;
+  capture_forecast: CaptureForecast;
+  capture_summary: CaptureSummary;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
@@ -1315,8 +1317,32 @@ export interface CaptureRun {
   spins_done: number;
   spins_planned: number;
   spins_missed: number;
+  missed_turns: CaptureMissedTurn[];
+  summary: CaptureSummary | null;
   path_m: number;
   quality: CaptureQuality | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureMissedTurn".
+ */
+export interface CaptureMissedTurn {
+  x: number;
+  y: number;
+  reason: string;
+}
+/**
+ * What a run's photos come to for a reconstruction (capture.summarize).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureSummary".
+ */
+export interface CaptureSummary {
+  usable: number;
+  blurred: number;
+  masked: number;
+  dark: number | null;
+  forecast: number | null;
 }
 /**
  * Which surfaces the lidar saw near the way are photographed clearly enough, and where to turn for the rest.
@@ -1453,6 +1479,24 @@ export interface CaptureEstimateRequest {
   plan: CapturePlan | null;
   settings: CaptureSettings | null;
   points: [number, number][];
+}
+/**
+ * How well a plan should photograph the place for a reconstruction, before it runs (forecast.py): the surfaces
+ * near its way, by map cell, good (from enough directions and two places at least), weak (seen, not both) or
+ * missed; and the turns that share nothing with any place near them.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaptureForecast".
+ */
+export interface CaptureForecast {
+  version: number | null;
+  cell: number;
+  good: [number, number][];
+  weak: [number, number][];
+  missed: [number, number][];
+  share: number;
+  lonely: [number, number][];
+  seconds: number;
 }
 /**
  * An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.

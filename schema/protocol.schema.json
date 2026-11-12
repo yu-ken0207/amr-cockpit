@@ -580,6 +580,115 @@
       "title": "CaptureEstimateRequest",
       "type": "object"
     },
+    "CaptureForecast": {
+      "additionalProperties": false,
+      "description": "How well a plan should photograph the place for a reconstruction, before it runs (forecast.py): the surfaces\nnear its way, by map cell, good (from enough directions and two places at least), weak (seen, not both) or\nmissed; and the turns that share nothing with any place near them.",
+      "properties": {
+        "version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "cell": {
+          "title": "Cell",
+          "type": "number"
+        },
+        "good": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Good",
+          "type": "array"
+        },
+        "weak": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Weak",
+          "type": "array"
+        },
+        "missed": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Missed",
+          "type": "array"
+        },
+        "share": {
+          "title": "Share",
+          "type": "number"
+        },
+        "lonely": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Lonely",
+          "type": "array"
+        },
+        "seconds": {
+          "title": "Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "cell",
+        "good",
+        "weak",
+        "missed",
+        "share",
+        "lonely",
+        "seconds"
+      ],
+      "title": "CaptureForecast",
+      "type": "object"
+    },
     "CaptureInfo": {
       "additionalProperties": false,
       "properties": {
@@ -822,6 +931,30 @@
         "eta"
       ],
       "title": "CaptureLive",
+      "type": "object"
+    },
+    "CaptureMissedTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "reason"
+      ],
+      "title": "CaptureMissedTurn",
       "type": "object"
     },
     "CapturePlan": {
@@ -1162,6 +1295,25 @@
           "title": "Spins Missed",
           "type": "integer"
         },
+        "missed_turns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CaptureMissedTurn"
+          },
+          "title": "Missed Turns",
+          "type": "array"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "path_m": {
           "default": 0.0,
           "title": "Path M",
@@ -1200,6 +1352,8 @@
         "spins_done",
         "spins_planned",
         "spins_missed",
+        "missed_turns",
+        "summary",
         "path_m",
         "quality"
       ],
@@ -1470,6 +1624,56 @@
         "t"
       ],
       "title": "CaptureStopMsg",
+      "type": "object"
+    },
+    "CaptureSummary": {
+      "additionalProperties": false,
+      "description": "What a run's photos come to for a reconstruction (capture.summarize).",
+      "properties": {
+        "usable": {
+          "title": "Usable",
+          "type": "integer"
+        },
+        "blurred": {
+          "title": "Blurred",
+          "type": "number"
+        },
+        "masked": {
+          "title": "Masked",
+          "type": "number"
+        },
+        "dark": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dark"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast"
+        }
+      },
+      "required": [
+        "usable",
+        "blurred",
+        "masked",
+        "dark",
+        "forecast"
+      ],
+      "title": "CaptureSummary",
       "type": "object"
     },
     "CaptureTurn": {
@@ -6729,6 +6933,12 @@
     "capture_plan": {
       "$ref": "#/$defs/CapturePlan"
     },
+    "capture_forecast": {
+      "$ref": "#/$defs/CaptureForecast"
+    },
+    "capture_summary": {
+      "$ref": "#/$defs/CaptureSummary"
+    },
     "capture_area": {
       "$ref": "#/$defs/CaptureArea"
     },
@@ -6800,6 +7010,8 @@
     "capture_estimate",
     "capture_estimate_request",
     "capture_plan",
+    "capture_forecast",
+    "capture_summary",
     "capture_area",
     "capture_layout",
     "capture_clash",

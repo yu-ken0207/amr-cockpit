@@ -120,6 +120,7 @@ export function CapturePage() {
     ...(run
       ? (run.quality?.respins ?? []).map(([x, y]) => ({ x, y, text: "↻", color: "#ff9f0a" }))
       : (est && est !== "none" ? est.places : []).map(([x, y]) => ({ x, y, text: "↻", color: "#0a84ff" }))),
+    ...(run?.missed_turns ?? []).map((m) => ({ x: m.x, y: m.y, text: "✕", color: "#ff453a" })), // turns it could not make
   ];
   const legs: PaintLeg[] = track && track.points.length > 1 ? [{ points: track.points.map((p) => [p.x, p.y]), kind: "driven" }] : [];
   const mc = useMapCanvas({
@@ -264,11 +265,22 @@ export function CapturePage() {
                 <div className={styles.name}>
                   {t("capture.result.photos", { n: run.photos, gb: gb(run.bytes), a: run.spins_done, b: run.spins_planned })}
                 </div>
-                {run.spins_missed > 0 && <div className={styles.sub}>{t("capture.result.missed", { n: run.spins_missed })}</div>}
+                {run.spins_missed > 0 && <div className={styles.sub}>{t("capture.result.missed", { n: run.spins_missed })}
+                  {run.missed_turns.length > 0 && ` (${[...new Set(run.missed_turns.map((m) => t(m.reason === "no_way" ? "capture.miss.noWay" : m.reason === "spin_blocked" ? "capture.miss.blocked" : "capture.miss.other")))].join("、")})`}</div>}
+                {run.summary && (
+                  <div className={styles.sub}>
+                    {t("capture.sum.usable", { n: run.summary.usable.toLocaleString() })}
+                    {" · "}{t("capture.sum.blurred", { pct: Math.round(run.summary.blurred * 100) })}
+                    {" · "}{t("capture.sum.masked", { pct: Math.round(run.summary.masked * 100) })}
+                    {run.summary.dark != null && <>{" · "}{t("capture.sum.dark", { pct: Math.round(run.summary.dark * 100) })}</>}
+                  </div>
+                )}
+                {run.summary && run.summary.dark != null && run.summary.dark > 0.2 && <div className={`${styles.sub} ${styles.bad}`}>{t("capture.sum.tooDark")}</div>}
                 {run.dropped > 0 && <div className={styles.sub}>{t("capture.result.dropped", { n: run.dropped })}</div>}
                 {q && q.targets ? (
                   <>
-                    <div className={styles.sub}>{t("capture.result.clear", { pct: Math.round((q.clear / q.targets) * 100) })}</div>
+                    <div className={styles.sub}>{t("capture.result.clear", { pct: Math.round((q.clear / q.targets) * 100) })}
+                      {run.summary?.forecast != null && ` · ${t("capture.sum.forecast", { pct: Math.round(run.summary.forecast * 100) })}`}</div>
                     {q.blind.length > 0 && <div className={styles.sub}>{t("capture.result.unclear", { n: q.blind.length })}</div>}
                   </>
                 ) : <div className={styles.sub}>{t("capture.result.noQuality")}</div>}

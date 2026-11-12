@@ -288,16 +288,58 @@ def light_levels(settings: P.CaptureSettings, lights: tuple[str, ...], cams: lis
 
 def sharpness(jpg: bytes) -> float | None:
     """How sharp a frame is: the variance of its Laplacian at 320 pixels wide (higher is sharper); None without OpenCV."""
+    return measures(jpg)[0]
+
+
+def measures(jpg: bytes) -> tuple[float | None, float | None]:
+    """(how sharp, how bright) a frame is: the variance of its Laplacian and its mean grey (0-255) at 320 pixels
+    wide; None without OpenCV."""
     try:
         import cv2
     except ImportError:
-        return None
+        return None, None
     img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_GRAYSCALE)
     if img is None:
-        return None
+        return None, None
     h, w = img.shape
     small = cv2.resize(img, (320, max(1, round(h * 320 / w))), interpolation=cv2.INTER_AREA)
-    return round(float(cv2.Laplacian(small, cv2.CV_64F).var()), 1)
+    return round(float(cv2.Laplacian(small, cv2.CV_64F).var()), 1), round(float(small.mean()), 1)
+
+
+# A reconstruction's photos (as office-twin's prep.py takes them): at least half their camera's median sharpness, at
+# most a tenth masked, bright enough to show something, and a step apart (moved or turned) from the last one kept.
+BLUR_SHARE, MASKED_MAX, DARK_MAX, STEP_M, STEP_DEG = 0.5, 0.10, 20.0, 0.05, 5.0
+
+
+def summarize(frames: list[dict], sizes: dict[str, tuple[int, int]]) -> P.CaptureSummary:
+    """What a run's photos come to: `sizes` per camera (width, height), for the share masked."""
+    if not frames:
+        return P.CaptureSummary(usable=0, blurred=0.0, masked=0.0, dark=None)
+    medians = {}
+    for cam in {f["camera"] for f in frames}:
+        v = [f["sharp"] for f in frames if f["camera"] == cam and f.get("sharp") is not None]
+        medians[cam] = float(np.median(v)) if v else None
+
+    def masked_share(f):
+        w, h = sizes.get(f["camera"], (1280, 720))
+        return sum(max(0, x1 - x0) * max(0, y1 - y0) for x0, y0, x1, y1 in f.get("masked") or []) / float(w * h)
+    blurred = [f.get("sharp") is not None and medians[f["camera"]] is not None
+               and f["sharp"] < BLUR_SHARE * medians[f["camera"]] for f in frames]
+    masked = [masked_share(f) > MASKED_MAX for f in frames]
+    known = [f for f in frames if f.get("bright") is not None]
+    dark = [f.get("bright") is not None and f["bright"] < DARK_MAX for f in frames]
+    usable, last = 0, {}
+    for f, b, m, d in sorted(zip(frames, blurred, masked, dark), key=lambda o: o[0]["t"]):
+        if b or m or d:
+            continue
+        prev = last.get(f["camera"])
+        if prev is None or math.hypot(f["x"] - prev["x"], f["y"] - prev["y"]) >= STEP_M or \
+                abs(math.degrees(math.remainder(f["yaw"] - prev["yaw"], math.tau))) >= STEP_DEG:
+            usable += 1
+            last[f["camera"]] = f
+    n = len(frames)
+    return P.CaptureSummary(usable=usable, blurred=round(sum(blurred) / n, 3), masked=round(sum(masked) / n, 3),
+                            dark=round(sum(dark) / len(known), 3) if known else None)
 
 
 def _bins(cells: np.ndarray, x: float, y: float) -> np.ndarray:
@@ -609,7 +651,7 @@ class Frames:
                 return
             cam, taken, jpg, v = item
             try:
-                sharp = sharpness(jpg)  # of the frame as taken: masked areas would add edges of their own
+                sharp, bright = measures(jpg)  # of the frame as taken: masked areas would add edges of their own
                 masked, regions = mask(jpg, cam)
                 with self.lock:
                     self.n += 1
@@ -619,7 +661,7 @@ class Frames:
                     self.bytes += len(masked)
                     self.frames.append({"t": round(taken, 3), "camera": cam, "x": round(v.x, 3), "y": round(v.y, 3),
                                         "yaw": round(math.remainder(v.yaw, math.tau), 4), "photo": name,
-                                        "masked": [list(r) for r in regions], "sharp": sharp})
+                                        "masked": [list(r) for r in regions], "sharp": sharp, "bright": bright})
             except Exception:  # noqa: BLE001  one frame that fails is only one frame missing
                 _log("a frame failed:\n" + traceback.format_exc())
                 with self.lock:
@@ -640,12 +682,14 @@ class CaptureRunner:
                  plan: Callable, walls: Callable[[], np.ndarray], zones: Callable[[], list[P.Zone]],
                  people=None, set_light: Callable[[str, int], int] | None = None, lights: tuple[str, ...] = (),
                  battery_floor: float = 0.0, home: Callable[[], tuple[float, float] | None] = lambda: None,
-                 plan_area: Callable[[P.CaptureRun], P.CaptureArea | None] = lambda run: None):
+                 plan_area: Callable[[P.CaptureRun], P.CaptureArea | None] = lambda run: None,
+                 forecast: Callable[[P.CaptureRun], float | None] = lambda run: None):
         self.robot, self.store, self.route, self.teleop = robot, store, route, teleop
         self.go_point, self.go_stop, self.go_home, self.plan = go_point, go_stop, go_home, plan
         self.walls, self.zones, self.people = walls, zones, people
         self.set_light, self.lights, self.battery_floor, self.home = set_light, lights, battery_floor, home
         self.plan_area = plan_area  # a plan's run: the area of the version it drove
+        self.forecast = forecast  # a plan's run: the good share its version's forecast said
         self.lock = threading.Lock()
         self._live: P.CaptureLive | None = None
         self.flags: set[str] = set()
@@ -872,6 +916,7 @@ class CaptureRunner:
             self.robot.store.watch(w, +1)
         restore: dict[str, int] = {}
         done = missed = 0
+        missed_at: list[P.CaptureMissedTurn] = []
         walls = self.walls()
         box = cv.Grid.around(walls, 3.0) if len(walls) else None
         detectors = [self.people] if self.people is not None else [None]
@@ -916,7 +961,9 @@ class CaptureRunner:
                 if outcome != "arrived":
                     if not self._has("stop", "halt"):
                         _log(f"could not get to ({a.x:.2f}, {a.y:.2f}): {result.detail or outcome}")
-                        missed += 1 if (a.kind == "spin" or a.turn) else 0
+                        if a.kind == "spin" or a.turn:
+                            missed += 1
+                            missed_at.append(P.CaptureMissedTurn(x=round(a.x, 2), y=round(a.y, 2), reason="no_way"))
                     continue
                 if a.kind == "spin" or a.turn:
                     if not self._checks():
@@ -936,6 +983,7 @@ class CaptureRunner:
                     else:
                         _log(f"turn at ({a.x:.2f}, {a.y:.2f}) did not finish: {how}")
                         missed += 1
+                        missed_at.append(P.CaptureMissedTurn(x=round(a.x, 2), y=round(a.y, 2), reason=how))
                 self._phase("driving", done)
             if not self._has("halt"):
                 self._phase("returning", done)
@@ -967,7 +1015,7 @@ class CaptureRunner:
                                                  else "stopped")
         run = run.model_copy(update={"ended": time.time(), "outcome": outcome, "note": note, "photos": len(track["frames"]),
                                      "bytes": frames.bytes, "dropped": frames.dropped, "spins_done": done,
-                                     "spins_missed": missed})
+                                     "spins_missed": missed, "missed_turns": missed_at})
         try:
             run = self.work_out(run, track, frames.scans, mounts)
         except Exception:  # noqa: BLE001  the photos are kept whatever this says
@@ -1018,4 +1066,13 @@ class CaptureRunner:
         q, cells = quality(track["frames"], {c: m.fov for c, m in mounts.items()}, scans, wall_cells, path,
                            [mounts[c] for c in cams if c in mounts], run.settings, clear)
         self.store.save_json(run.id, "cells.json", cells.model_dump())
-        return run.model_copy(update={"quality": q})
+        sizes = {}
+        for c in cams:
+            try:
+                info = self.robot.camera_info(c)
+            except Exception:  # noqa: BLE001  the usual size
+                info = None
+            if info is not None:
+                sizes[c] = (info.width, info.height)
+        summary = summarize(track["frames"], sizes).model_copy(update={"forecast": self.forecast(run)})
+        return run.model_copy(update={"quality": q, "summary": summary})

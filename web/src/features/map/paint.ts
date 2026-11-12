@@ -57,6 +57,7 @@ export const HEADING_PX = 26; // the heading arrow's tip, from the stop's centre
 
 /** A run's coverage: what the lidar saw near the path, and which of it the cameras photographed. */
 export interface PaintCover {
+  weak?: Set<string>; // "i,j": seen, but not well enough (orange)
   cell: number; // m; cell (i, j) holds x from i * cell to (i + 1) * cell
   target: [number, number][];
   covered: Set<string>; // "i,j"
@@ -194,7 +195,8 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     const c = L.cover, side = Math.max(2 * dpr, c.cell * v.ppm);
     for (const [i, j] of c.target) {
       const [x, y] = v.toCanvas((i + 0.5) * c.cell, (j + 0.5) * c.cell);
-      g.fillStyle = c.covered.has(`${i},${j}`) ? "rgba(48,209,88,.9)" : "rgba(255,69,58,.95)";
+      const k = `${i},${j}`;
+      g.fillStyle = c.covered.has(k) ? "rgba(48,209,88,.9)" : c.weak?.has(k) ? "rgba(255,159,10,.9)" : "rgba(255,69,58,.95)";
       g.fillRect(x - side / 2, y - side / 2, side, side);
     }
   }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
-import type { MapAlignment, MapMoving, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
+import type { MapAlignment, MapMoving, PatrolCheck, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
@@ -139,7 +139,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     const prev: Vec2 | null = last ? [last.x, last.y] : home ? [home.x, home.y] : null;
     const s: PatrolStop = {
       id: newId("s"), name: t("patrol.stopName", { n: stops.length + 1 }), place: null, x: p[0], y: p[1],
-      yaw: facing(prev, p), cameras: ["front"], dwell: 2, note: "",
+      yaw: facing(prev, p), cameras: ["front"], dwell: 2, note: "", checks: [],
     };
     setStops((ss) => [...ss, s]);
     setSelStop(s.id);
@@ -147,7 +147,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const addPlace = (id: string) => {
     const l = locations.find((x) => x.id === id);
     if (!l) return;
-    const s: PatrolStop = { id: newId("s"), name: l.name, place: l.id, x: l.x, y: l.y, yaw: null, cameras: ["front"], dwell: 2, note: "" };
+    const s: PatrolStop = { id: newId("s"), name: l.name, place: l.id, x: l.x, y: l.y, yaw: null, cameras: ["front"], dwell: 2, note: "", checks: [] };
     setStops((ss) => [...ss, s]);
     setSelStop(s.id);
   };
@@ -392,6 +392,12 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                       <input className={`field ${styles.noteField}`} value={s.note} maxLength={500} placeholder={t("patrol.note")}
                         aria-label={t("patrol.note")} onChange={(e) => patchStop(i, { note: e.target.value })} />
                     )}
+                    {s.id === selStop && (
+                      <StopChecks checks={s.checks} onChange={(checks) => patchStop(i, { checks })} />
+                    )}
+                    {s.id !== selStop && s.checks.length > 0 && (
+                      <div className={styles.sub}>{t("check.count", { n: s.checks.length })}</div>
+                    )}
                   </div>
                   <button className={styles.icon} title={t("patrol.remove")} aria-label={t("patrol.remove")}
                     onClick={(e) => { e.stopPropagation(); setStops((ss) => ss.filter((_, k) => k !== i)); }}>✕</button>
@@ -482,6 +488,48 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+const CHECK_KINDS = ["door_closed", "window_closed", "lights_off", "nobody", "custom"] as const;
+type CheckKind = (typeof CHECK_KINDS)[number];
+
+/** A stop's checks: what to look at (door, window, lights, nobody, or anything), asked of an agent with a photo. */
+function StopChecks({ checks, onChange }: { checks: PatrolCheck[]; onChange: (c: PatrolCheck[]) => void }) {
+  const { t } = useI18n();
+  const add = (kind: CheckKind) => onChange([...checks, {
+    id: `c${Date.now().toString(36)}`, kind, question: kind === "custom" ? "" : t(`check.q.${kind}`), yaw: null,
+    light: kind !== "lights_off",
+  }]);
+  const patch = (k: number, p: Partial<PatrolCheck>) => onChange(checks.map((c, j) => (j === k ? { ...c, ...p } : c)));
+  return (
+    <div className={styles.checks} onClick={(e) => e.stopPropagation()}>
+      <div className={styles.sub}>{t("check.title")}</div>
+      {checks.map((c, k) => (
+        <div key={c.id} className={styles.checkRow}>
+          <span className={styles.tag}>{t(`check.kind.${c.kind}`)}</span>
+          <input className="field" style={{ flex: 1, minWidth: 0 }} value={c.question} maxLength={300}
+            placeholder={t("check.q.custom")} aria-label={t("check.question")}
+            onChange={(e) => patch(k, { question: e.target.value })} />
+          <label className={styles.sub} title={t("check.yaw.hint")}>
+            {t("check.yaw")}{" "}
+            <input className={styles.seconds} type="number" min={-180} max={180} step={5}
+              value={c.yaw == null ? "" : Math.round((c.yaw * 180) / Math.PI)} placeholder="—"
+              onChange={(e) => patch(k, { yaw: e.target.value === "" ? null : (Number(e.target.value) * Math.PI) / 180 })} />°
+          </label>
+          <label className={styles.sub} title={t("check.light.hint")}>
+            <input type="checkbox" checked={c.light} onChange={(e) => patch(k, { light: e.target.checked })} /> {t("check.light")}
+          </label>
+          <button className={styles.icon} aria-label={t("patrol.remove")} onClick={() => onChange(checks.filter((_, j) => j !== k))}>✕</button>
+        </div>
+      ))}
+      <div className={`row ${styles.wrap}`}>
+        {CHECK_KINDS.map((k) => (
+          <button key={k} className="btn" style={{ height: 28, fontSize: 12.5 }} disabled={checks.length >= 12}
+            onClick={() => add(k)}>+ {t(`check.kind.${k}`)}</button>
+        ))}
       </div>
     </div>
   );

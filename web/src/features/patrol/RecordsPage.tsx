@@ -376,9 +376,16 @@ export function RecordsPage() {
                           {s.state === "skipped" ? note(s.reason) : s.at ? t("patrol.records.at", { time: hhmmss(s.at) }) : ""}
                         </div>
                         <Verdicts items={run.annotations.filter((a) => a.target === s.id)} />
+                        {(s.checks ?? []).map((c) => (
+                          <div key={c.id} className={`${styles.sub} ${c.ok === false ? styles.bad : ""}`}>
+                            {c.ok === true ? "✓" : c.ok === false ? "✕" : "?"} {c.question}
+                            {c.note ? ` — ${c.note}` : ""}
+                            {c.answer == null && c.ok == null ? ` (${t("check.noAgent")})` : ""}
+                          </div>
+                        ))}
                       </div>
                       <div className={styles.thumbs}>
-                        {s.photos.map((p) => (
+                        {[...s.photos, ...(s.checks ?? []).flatMap((c) => (c.photo ? [c.photo] : []))].map((p) => (
                           <button key={p} className={styles.thumb} onClick={() => show(p, `${i + 1} ${s.name}`)}>
                             <img src={api.patrolPhoto(run.id, p)} alt={`${s.name} ${p}`} loading="lazy" />
                           </button>

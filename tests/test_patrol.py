@@ -617,3 +617,44 @@ def test_changes_the_minute_has_no_room_for_wait_and_the_ones_in_the_way_go_firs
     clock[0] += 61
     runner._live_check()
     assert len(hooks.changes) == 2  # each once
+
+
+def test_a_stops_checks_are_photographed_asked_and_a_no_is_an_alert(fake, tmp_path):
+    from amr_cockpit.protocol import AskAnswer, PatrolCheck, PatrolOptions
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, stops=("Exit",))
+    asked, failed = [], []
+
+    def ask(kind, question, jpg, camera, pose, context, timeout):
+        asked.append((kind, question, context["check"]))
+        return AskAnswer(answer="no" if "door" in question else "yes", note="it stands open" if "door" in question else "")
+    runner.ask = ask
+    runner.hooks = SimpleNamespace(events=lambda: [], finding=lambda *a: None, look_done=lambda *a: None,
+                                   change=lambda *a, **k: None, ended=lambda *a: None,
+                                   check_failed=lambda run, stop, res: failed.append((stop.id, res.id)))
+    stop = route.stops[0].model_copy(update={"checks": [
+        PatrolCheck(id="c1", kind="door_closed", question="Is the door shut?"),
+        PatrolCheck(id="c2", kind="lights_off", question="Are the lights off?", light=False)]})
+    route = route.model_copy(update={"stops": [stop], "options": PatrolOptions(light=False)})
+    store.save_route(route)
+    assert runner.start(route).ok
+    run = finish(runner)
+    got = run.stops[0].checks
+    assert [(c.id, c.answer, c.ok) for c in got] == [("c1", "no", False), ("c2", "yes", True)]
+    assert got[0].photo == "01-check1-front.jpg" and store.photo(run.id, got[0].photo) is not None
+    assert asked == [("check", "Is the door shut?", "c1"), ("check", "Are the lights off?", "c2")]
+    assert failed == [("s0", "c1")]
+    assert ("front", 255) in lights  # the light for the door's photo, not for the lights' one
+    assert lights.count(("front", 255)) == 1
+
+
+def test_without_an_agent_a_check_is_unknown_but_a_person_seen_is_not_nobody(fake, tmp_path):
+    from amr_cockpit.protocol import PatrolCheck
+    r, store, routes, runner, route, calls, lights = setup(fake, tmp_path, stops=("Office",))
+    r.data["detection"] = [{"label": "person", "score": 0.9, "dist": 2.0, "camera": "front", "x": 10, "y": 10, "w": 40, "h": 80}]
+    stop = route.stops[0].model_copy(update={"checks": [
+        PatrolCheck(id="c1", kind="nobody", question="Is nobody there?"),
+        PatrolCheck(id="c2", kind="window_closed", question="Is the window shut?")]})
+    route = route.model_copy(update={"stops": [stop]})
+    assert runner.start(route).ok
+    run = finish(runner)
+    assert [(c.id, c.answer, c.ok) for c in run.stops[0].checks] == [("c1", None, False), ("c2", None, None)]

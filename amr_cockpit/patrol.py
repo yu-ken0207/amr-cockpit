@@ -56,6 +56,7 @@ POLL_S = 0.2
 FRAME_WAIT_S = 1.5  # how long to wait for a fresh camera frame at a stop
 FRAME_MAX_AGE_S = 1.0
 LIGHT_ON = 255
+CHECK_LIGHT_S, CHECK_TIMEOUT_S = 1.0, 40.0  # a check's light, before its photo; how long its agent may take
 RAW_KEEP_S = 600  # unmasked frames stay in memory this long after a run ends, for agents still reviewing it
 TRAIL_KEEP_DAYS = 30
 RUN_KEEP_DAYS = 365
@@ -87,6 +88,9 @@ class PatrolHooks:
         pass
 
     def ended(self, run: PatrolRun) -> None:
+        pass
+
+    def check_failed(self, run: PatrolRun, stop: PatrolStop, result) -> None:
         pass
 
 
@@ -349,7 +353,8 @@ class PatrolRunner:
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
                  hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: [],
                  compare_settings: Callable[[], CompareSettings] = CompareSettings,
-                 map_move: Callable[[str, str], object | None] = lambda old, new: None, look_model=None):
+                 map_move: Callable[[str, str], object | None] = lambda old, new: None, look_model=None,
+                 ask: Callable[..., object] | None = None):
         self.robot, self.store, self.route = robot, store, route
         self.map_move = map_move  # maps.Move from an old map to a new one, for records made before a map was redone
         self.look_model = look_model  # look.py, when its weights are installed
@@ -361,6 +366,7 @@ class PatrolRunner:
         self.zones = zones  # today's keep-out zones, which look points keep away from
         self.compare_settings = compare_settings
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
+        self.ask = ask  # asks.Asks.ask: a question about a photo for an agent, for a stop's checks
         self.hooks = hooks or PatrolHooks()
         self.wanted: list[tuple[str, str, float | None, float | None]] = []  # looks asked for: event, target, x, y
         self.looked: set[tuple[str, str]] = set()
@@ -590,7 +596,8 @@ class PatrolRunner:
             self._event("arrived", stop=_event_stop(stop))
             if not self._sleep(stop.dwell):
                 continue
-            self._reach(i, self._photos(i, stop.cameras, "stop", stop))
+            photos = self._photos(i, stop.cameras, "stop", stop)
+            self._reach(i, photos, self._checks(i, stop, route) if stop.checks else [])
             i += 1
 
     def _home(self, index: int, route: PatrolRoute) -> None:
@@ -901,9 +908,51 @@ class PatrolRunner:
         self._stop_state(i, "skipped", why)
         self._record(i, state="skipped", reason=why, photos=photos)
 
-    def _reach(self, i: int, photos: list[str]) -> None:
+    def _reach(self, i: int, photos: list[str], checks: list | None = None) -> None:
         self._stop_state(i, "reached")
-        self._record(i, state="reached", photos=photos)
+        self._record(i, state="reached", photos=photos, checks=checks or [])
+
+    def _checks(self, i: int, stop: PatrolStop, route: PatrolRoute) -> list:
+        """A stop's checks: for each, face its way, light the front if it wants and the lights are not on anyway,
+        photograph it, and ask an agent. A "no" is an alert (hooks.check_failed)."""
+        from .protocol import PatrolCheckResult
+        out = []
+        for k, c in enumerate(stop.checks):
+            if self._interrupted():
+                break
+            _, pose = self.robot.get("pose")
+            if c.yaw is not None and pose is not None and self.go_look is not None:
+                self._go_look(pose[0], pose[1], c.yaw)
+            restore = None
+            if c.light and not route.options.light and self.set_light is not None and "front" in self.lights:
+                restore = self.set_light("front", LIGHT_ON)
+                time.sleep(CHECK_LIGHT_S)  # the camera's exposure settles
+            jpg = self._frame("front")
+            if restore is not None:
+                self.set_light("front", restore)
+            name = None
+            if jpg is not None:
+                _, det = self.robot.get("detection")
+                boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == "front"]
+                name = f"{i + 1:02d}-check{k + 1}-front.jpg"
+                self._save_photo(name, jpg, boxes, True)
+            _, pose = self.robot.get("pose")
+            ans = None
+            if jpg is not None and self.ask is not None:
+                ans = self.ask("check", c.question, jpg, "front", tuple(pose) if pose is not None else None,
+                               {"run": self.run.id, "stop": stop.id, "check": c.id}, CHECK_TIMEOUT_S)
+            seen_person = c.kind == "nobody" and jpg is not None and bool(boxes)
+            ok = False if seen_person else (None if ans is None or ans.answer == "unsure" else ans.answer == "yes")
+            r = PatrolCheckResult(id=c.id, kind=c.kind, question=c.question, photo=name,
+                                  answer=ans.answer if ans else None, note=(ans.note if ans else "")
+                                  or ("person detected" if seen_person else ""), by=ans.by if ans else None, ok=ok)
+            out.append(r)
+            _log(f"patrol stop {i + 1} check {c.kind}: {r.answer or 'no answer'}" + (f" ({r.note})" if r.note else ""))
+            if ok is False:
+                with self.lock:
+                    run = self.run
+                self.hooks.check_failed(run, stop, r)
+        return out
 
     def _note_home(self, docked: bool) -> None:
         with self.lock:

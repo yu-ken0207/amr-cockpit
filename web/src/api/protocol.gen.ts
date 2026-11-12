@@ -5,7 +5,7 @@
  */
 export interface Protocol {
   protocol_version: 1;
-  server: HelloMsg | StateMsg | ResultMsg | PongMsg | PatrolEventMsg;
+  server: HelloMsg | StateMsg | ResultMsg | PongMsg | PatrolEventMsg | AskMsg;
   client:
     | EStopMsg
     | EStopReleaseMsg
@@ -60,6 +60,7 @@ export interface Protocol {
   capture_forecast: CaptureForecast;
   capture_summary: CaptureSummary;
   capture_checks: CaptureChecks;
+  ask_answer: AskAnswer;
   capture_area: CaptureArea;
   capture_layout: CaptureLayout;
   capture_clash: CaptureClash;
@@ -684,6 +685,29 @@ export interface PatrolAnnotation {
   at: number;
 }
 /**
+ * A question about what a camera sees, for an agent to answer (asks.py). The photo: GET /api/asks/{id}/photo
+ * (unmasked, agent hosts only); the answer: POST /api/asks/{id}/answer, within timeout_s.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AskMsg".
+ */
+export interface AskMsg {
+  t: "ask";
+  seq: number;
+  id: string;
+  at: number;
+  kind: "check" | "find" | "other";
+  question: string;
+  camera: string;
+  x: number | null;
+  y: number | null;
+  yaw: number | null;
+  context: {
+    [k: string]: unknown;
+  };
+  timeout_s: number;
+}
+/**
  * Anyone may press it, also without control.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1103,6 +1127,21 @@ export interface PatrolStop {
   cameras: string[];
   dwell: number;
   note: string;
+  checks: PatrolCheck[];
+}
+/**
+ * Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),
+ * asked of an agent with a photo (asks.py): `question` is answered yes when all is as it should be.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolCheck".
+ */
+export interface PatrolCheck {
+  id: string;
+  kind: "door_closed" | "window_closed" | "lights_off" | "nobody" | "custom";
+  question: string;
+  yaw: number | null;
+  light: boolean;
 }
 export interface PatrolOptions {
   trail: boolean;
@@ -1195,6 +1234,21 @@ export interface PatrolRunStop {
   at: number | null;
   reason: Note | null;
   photos: string[];
+  checks: PatrolCheckResult[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolCheckResult".
+ */
+export interface PatrolCheckResult {
+  id: string;
+  kind: string;
+  question: string;
+  photo: string | null;
+  answer: ("yes" | "no" | "unsure") | null;
+  note: string;
+  by: string | null;
+  ok: boolean | null;
 }
 /**
  * A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it.
@@ -1518,6 +1572,19 @@ export interface CaptureForecast {
   share: number;
   lonely: [number, number][];
   seconds: number;
+}
+/**
+ * An agent's answer to an AskMsg.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AskAnswer".
+ */
+export interface AskAnswer {
+  answer: "yes" | "no" | "unsure";
+  confidence: number | null;
+  note: string;
+  box: [number, number, number, number] | null;
+  by: string;
 }
 /**
  * An area's default tour, laid out (area.py) and not saved: the page puts it in a plan.

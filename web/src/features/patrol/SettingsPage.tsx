@@ -11,6 +11,7 @@ const REACTIONS = ["notify", "look_closer"] as const;
 const BUILTIN = {
   person_down: "patrol.event.person_down", smoke_fire: "patrol.event.smoke_fire", new_object: "patrol.event.new_object",
   gone: "patrol.event.gone", door_open: "patrol.event.door_open", after_hours: "patrol.event.after_hours",
+  check_failed: "patrol.event.check_failed",
 } as const;
 
 /** What patrols watch for, how the robot reacts, and where the alerts go (docs/patrol-v2.md). */

@@ -142,3 +142,8 @@ A **Patrol** tab beside the driving view, with two pages: **Routes** (list, map 
 ## Storage note
 
 Everything is files under `data/`, which is not under version control. If trend views over many runs later need an index, it is built from these files; the files stay the record.
+
+
+## Checks
+
+A stop can carry checks, for an end-of-day round: the door shut, the windows shut, the lights off, nobody there, or any question answered yes when all is right. At the stop, after its photos, for each check the robot faces the check's way (if set; otherwise as the stop faces), turns the front light on for that photo only if the check wants it and the run's lights are off (not for "lights off", whose photo it would spoil), photographs it and asks an agent ([asks.md](asks.md)). The answer, its note and the photo go into the run's record beside the stop: ✓ as it should be, ✕ not, ? unknown (no agent, or unsure). A ✕ raises the built-in *check failed* event (Discord on by default). For "nobody", a person the robot's or the cockpit's detector sees in that photo is a ✕ whatever the agent says. Checks do not change what a trial run proves: the route stays validated.

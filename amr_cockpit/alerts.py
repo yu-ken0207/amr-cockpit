@@ -29,7 +29,7 @@ TEXT = {
         "sev": {"low": "Low", "medium": "Medium", "high": "High"},
         "event": {"person_down": "Someone lying on the floor", "smoke_fire": "Smoke or flames",
                   "new_object": "Something new in the way", "gone": "Something gone", "door_open": "Door left open",
-                  "after_hours": "Somebody there after hours"},
+                  "after_hours": "Somebody there after hours", "check_failed": "Check failed"},
         "route": "Route", "where": "Where", "time": "Time", "between": "between {a} and {b}", "dock": "the dock",
         "map": "map ({x:.1f}, {y:.1f})", "looking": "The robot stops to take a closer look.",
         "looked": "Closer look taken: {event}, {where}", "open": "Open the cockpit",
@@ -54,7 +54,7 @@ TEXT = {
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
         "event": {"person_down": "有人倒地", "smoke_fire": "冒煙或火光", "new_object": "走道多了東西",
-                  "gone": "東西不見了", "door_open": "門沒關", "after_hours": "下班後有人"},
+                  "gone": "東西不見了", "door_open": "門沒關", "after_hours": "下班後有人", "check_failed": "檢查沒過"},
         "route": "路線", "where": "地點", "time": "時間", "between": "{a} 到 {b} 之間", "dock": "充電座",
         "map": "地圖 ({x:.1f}, {y:.1f})", "looking": "機器人會停下來靠近補拍。",
         "looked": "補拍完成：{event}，{where}", "open": "打開駕駛台",
@@ -77,7 +77,7 @@ TEXT = {
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
         "event": {"person_down": "人が倒れている", "smoke_fire": "煙や火", "new_object": "通路に新しい物",
-                  "gone": "物がなくなった", "door_open": "ドアが開いたまま", "after_hours": "時間外に人がいる"},
+                  "gone": "物がなくなった", "door_open": "ドアが開いたまま", "after_hours": "時間外に人がいる", "check_failed": "点検で異常"},
         "route": "ルート", "where": "場所", "time": "時刻", "between": "{a}と{b}の間", "dock": "充電ドック",
         "map": "地図 ({x:.1f}, {y:.1f})", "looking": "ロボットが止まって近くから撮り直します。",
         "looked": "撮り直し完了：{event}、{where}", "open": "コックピットを開く",
@@ -157,6 +157,13 @@ class Alerts(PatrolHooks):
         if ev is not None:
             t = self._t()
             self._raise(run, ev, c.id, f"{t['new_here']} ({c.size:.1f} m)", self._where(run, c.id), c.photo, live_run)
+
+    def check_failed(self, run: PatrolRun, stop, result) -> None:
+        """A stop's check came out "no" (a door left open, the lights on...): alerted as the check_failed event."""
+        ev = self.settings.event("check_failed")
+        if ev is not None:
+            note = f"{result.question} {result.note}".strip()
+            self._raise(run, ev, f"{stop.id}/{result.id}", note, stop.name, result.photo, True)
 
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
         ev = self.settings.event(look.event)

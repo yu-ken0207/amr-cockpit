@@ -97,6 +97,189 @@
       "title": "AnnotationRequest",
       "type": "object"
     },
+    "AskAnswer": {
+      "additionalProperties": false,
+      "description": "An agent's answer to an AskMsg.",
+      "properties": {
+        "answer": {
+          "enum": [
+            "yes",
+            "no",
+            "unsure"
+          ],
+          "title": "Answer",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        },
+        "box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Box"
+        },
+        "by": {
+          "default": "agent",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answer",
+        "confidence",
+        "note",
+        "box",
+        "by"
+      ],
+      "title": "AskAnswer",
+      "type": "object"
+    },
+    "AskMsg": {
+      "additionalProperties": false,
+      "description": "A question about what a camera sees, for an agent to answer (asks.py). The photo: GET /api/asks/{id}/photo\n(unmasked, agent hosts only); the answer: POST /api/asks/{id}/answer, within timeout_s.",
+      "properties": {
+        "t": {
+          "const": "ask",
+          "default": "ask",
+          "title": "T",
+          "type": "string"
+        },
+        "seq": {
+          "default": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "check",
+            "find",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "camera": {
+          "title": "Camera",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "context": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Context",
+          "type": "object"
+        },
+        "timeout_s": {
+          "title": "Timeout S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "seq",
+        "id",
+        "at",
+        "kind",
+        "question",
+        "camera",
+        "x",
+        "y",
+        "yaw",
+        "context",
+        "timeout_s"
+      ],
+      "title": "AskMsg",
+      "type": "object"
+    },
     "AutoHome": {
       "additionalProperties": false,
       "properties": {
@@ -3956,6 +4139,144 @@
       "title": "PatrolChange",
       "type": "object"
     },
+    "PatrolCheck": {
+      "additionalProperties": false,
+      "description": "Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),\nasked of an agent with a photo (asks.py): `question` is answered yes when all is as it should be.",
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "door_closed",
+            "window_closed",
+            "lights_off",
+            "nobody",
+            "custom"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "light": {
+          "default": true,
+          "title": "Light",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "question",
+        "yaw",
+        "light"
+      ],
+      "title": "PatrolCheck",
+      "type": "object"
+    },
+    "PatrolCheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Photo"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "enum": [
+                "yes",
+                "no",
+                "unsure"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "By"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ok"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "question",
+        "photo",
+        "answer",
+        "note",
+        "by",
+        "ok"
+      ],
+      "title": "PatrolCheckResult",
+      "type": "object"
+    },
     "PatrolControlMsg": {
       "additionalProperties": false,
       "description": "Pause, go on, skip the stop it is heading for, or end the run and go home.",
@@ -5191,6 +5512,14 @@
           },
           "title": "Photos",
           "type": "array"
+        },
+        "checks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolCheckResult"
+          },
+          "title": "Checks",
+          "type": "array"
         }
       },
       "required": [
@@ -5202,7 +5531,8 @@
         "state",
         "at",
         "reason",
-        "photos"
+        "photos",
+        "checks"
       ],
       "title": "PatrolRunStop",
       "type": "object"
@@ -5456,6 +5786,15 @@
           "maxLength": 500,
           "title": "Note",
           "type": "string"
+        },
+        "checks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolCheck"
+          },
+          "maxItems": 12,
+          "title": "Checks",
+          "type": "array"
         }
       },
       "required": [
@@ -5467,7 +5806,8 @@
         "yaw",
         "cameras",
         "dwell",
-        "note"
+        "note",
+        "checks"
       ],
       "title": "PatrolStop",
       "type": "object"
@@ -6817,6 +7157,7 @@
     "server": {
       "discriminator": {
         "mapping": {
+          "ask": "#/$defs/AskMsg",
           "hello": "#/$defs/HelloMsg",
           "patrol_event": "#/$defs/PatrolEventMsg",
           "pong": "#/$defs/PongMsg",
@@ -6840,6 +7181,9 @@
         },
         {
           "$ref": "#/$defs/PatrolEventMsg"
+        },
+        {
+          "$ref": "#/$defs/AskMsg"
         }
       ],
       "title": "Server"
@@ -7045,6 +7389,9 @@
     "capture_checks": {
       "$ref": "#/$defs/CaptureChecks"
     },
+    "ask_answer": {
+      "$ref": "#/$defs/AskAnswer"
+    },
     "capture_area": {
       "$ref": "#/$defs/CaptureArea"
     },
@@ -7119,6 +7466,7 @@
     "capture_forecast",
     "capture_summary",
     "capture_checks",
+    "ask_answer",
     "capture_area",
     "capture_layout",
     "capture_clash",

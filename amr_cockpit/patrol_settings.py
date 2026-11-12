@@ -24,6 +24,8 @@ DEFAULT_EVENTS = [
     PatrolEventType(id="gone", look_for="something that was there is gone", severity="low", builtin=True),
     PatrolEventType(id="door_open", look_for="a door left open", severity="medium", builtin=True),
     PatrolEventType(id="after_hours", look_for="somebody there after hours", severity="low", builtin=True),
+    PatrolEventType(id="check_failed", look_for="a stop's check not as it should be (door, window, lights, nobody)",
+                    live=True, severity="medium", discord=True, builtin=True),
 ]
 BUILTIN = {e.id: e for e in DEFAULT_EVENTS}
 END_ONLY = {"gone"}  # found from the whole run's lidar: reported when the run ends (compare.LiveShape says why)

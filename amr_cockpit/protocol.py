@@ -583,6 +583,27 @@ class VolumeInfo(Model):
 ID = r"^[A-Za-z0-9_-]{1,64}$"
 
 
+class PatrolCheck(Model):
+    """Something to check at a stop (a door shut, a window shut, the lights off, nobody there, or anything else),
+    asked of an agent with a photo (asks.py): `question` is answered yes when all is as it should be."""
+    id: str = Field(pattern=ID)
+    kind: Literal["door_closed", "window_closed", "lights_off", "nobody", "custom"]
+    question: str = Field(min_length=1, max_length=300)
+    yaw: float | None = None  # face this way (map frame) for the photo; None: as the stop faces
+    light: bool = True  # the front light on for this photo only (off for "lights_off": it would light the room)
+
+
+class PatrolCheckResult(Model):
+    id: str
+    kind: str
+    question: str
+    photo: str | None  # the photo it was asked about (masked, as stored)
+    answer: Literal["yes", "no", "unsure"] | None  # None: no agent answered
+    note: str = ""
+    by: str | None = None
+    ok: bool | None  # yes: as it should be; no: not; None: unknown
+
+
 class PatrolStop(Model):
     """A stop: a saved place on the robot (its position follows the robot's own copy) or a point with a heading."""
     id: str = Field(pattern=ID)
@@ -594,6 +615,7 @@ class PatrolStop(Model):
     cameras: list[str] = Field(default=["front"], max_length=8)
     dwell: float = Field(default=2.0, ge=0, le=120)  # seconds to stand still before the photos
     note: str = Field(default="", max_length=500)  # what to check here
+    checks: list[PatrolCheck] = Field(default=[], max_length=12)  # door, window, lights, nobody... (docs/patrol.md)
 
 
 class PatrolOptions(Model):
@@ -658,6 +680,7 @@ class PatrolRunStop(Model):
     at: float | None = None  # when it was reached or given up
     reason: Note | None = None  # why it was skipped
     photos: list[str] = []
+    checks: list[PatrolCheckResult] = []
 
 
 class PatrolFinding(Model):
@@ -880,7 +903,33 @@ class PatrolEventMsg(Model):
     annotation: PatrolAnnotation | None = None  # annotated
 
 
-ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg, PatrolEventMsg], Field(discriminator="t")]
+class AskMsg(Model):
+    """A question about what a camera sees, for an agent to answer (asks.py). The photo: GET /api/asks/{id}/photo
+    (unmasked, agent hosts only); the answer: POST /api/asks/{id}/answer, within timeout_s."""
+    t: Literal["ask"] = "ask"
+    seq: int = 0  # counts up with patrol events, for agents picking up where they were
+    id: str
+    at: float
+    kind: Literal["check", "find", "other"]  # a checkpoint's condition (yes: as it should be), something sought (yes: in view)
+    question: str  # in plain words, answerable yes or no from the photo
+    camera: str
+    x: float | None = None  # where the camera stood and looked (map frame)
+    y: float | None = None
+    yaw: float | None = None
+    context: dict = {}  # what asked: a run, a point
+    timeout_s: float
+
+
+class AskAnswer(Model):
+    """An agent's answer to an AskMsg."""
+    answer: Literal["yes", "no", "unsure"]
+    confidence: float | None = Field(None, ge=0.0, le=1.0)
+    note: str = Field("", max_length=200)  # one line: what it saw
+    box: tuple[float, float, float, float] | None = None  # where in the photo (x, y, w, h, pixels), for a find
+    by: str = Field("agent", min_length=1, max_length=40)
+
+
+ServerMsg = Annotated[Union[HelloMsg, StateMsg, ResultMsg, PongMsg, PatrolEventMsg, AskMsg], Field(discriminator="t")]
 
 
 class CaptureEstimate(Model):
@@ -1236,6 +1285,7 @@ class Protocol(Model):
     capture_forecast: CaptureForecast
     capture_summary: CaptureSummary
     capture_checks: CaptureChecks
+    ask_answer: AskAnswer
     capture_area: CaptureArea
     capture_layout: CaptureLayout
     capture_clash: CaptureClash

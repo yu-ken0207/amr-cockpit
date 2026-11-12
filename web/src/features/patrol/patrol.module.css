@@ -231,3 +231,7 @@
   .settings { grid-template-columns: minmax(0, 1fr); }
   .addEvent { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* a stop's checks */
+.checks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.checkRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

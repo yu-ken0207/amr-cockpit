@@ -28,6 +28,7 @@ from . import webrtc as rtc
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import Alerts
+from .asks import Asks
 from .auth import COOKIE, COOKIE_MAX_AGE, Auth
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
@@ -77,11 +78,12 @@ def _log(msg: str) -> None:
 
 
 class Events:
-    """The latest patrol events, numbered, for every open connection to pick up (agents watch runs this way)."""
+    """The latest patrol events and questions (asks.py), numbered, for every open connection to pick up (agents
+    watch runs and answer questions this way)."""
 
     def __init__(self, keep: int = 200):
         self.lock = threading.Lock()
-        self.items: collections.deque[P.PatrolEventMsg] = collections.deque(maxlen=keep)
+        self.items: collections.deque = collections.deque(maxlen=keep)
         self.seq = 0
 
     def add(self, **fields) -> None:
@@ -89,7 +91,12 @@ class Events:
             self.seq += 1
             self.items.append(P.PatrolEventMsg(seq=self.seq, **fields))
 
-    def since(self, seq: int) -> list[P.PatrolEventMsg]:
+    def add_ask(self, msg: P.AskMsg) -> None:
+        with self.lock:
+            self.seq += 1
+            self.items.append(msg.model_copy(update={"seq": self.seq}))
+
+    def since(self, seq: int) -> list:
         with self.lock:
             return [e for e in self.items if e.seq > seq]
 
@@ -121,6 +128,7 @@ class Cockpit:
         self.patrol_store.close_unfinished()
         self.baselines = BaselineStore(cfg.data_dir)
         self.events = Events()
+        self.asks = Asks(self.events.add_ask)
         self.records_rev = 0
         self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
         self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
@@ -134,7 +142,7 @@ class Cockpit:
                                    people=self.people, hooks=self.alerts, zones=self.current_zones,
                                    compare_settings=self.patrol_settings.compare,
                                    map_move=lambda old, new: self.map_archive.move_between(old, new),
-                                   look_model=self.look_model,
+                                   look_model=self.look_model, ask=lambda *a: self.asks.ask(*a),
                                    go_look=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True))
         self.capture_store = CaptureStore(cfg.data_dir)
         self.capture_store.close_unfinished()
@@ -1470,6 +1478,23 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return denied
         return await asyncio.to_thread(ck.annotate, run_id, body)
 
+    @app.get("/api/asks/{qid}/photo")
+    async def ask_photo(qid: str, request: Request):
+        if denied := not_an_agent(request):
+            return denied
+        jpg = ck.asks.photo(qid)
+        if jpg is None:
+            return JSONResponse({"detail": "unknown question"}, status_code=404)
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/asks/{qid}/answer")
+    async def ask_answer(qid: str, body: P.AskAnswer, request: Request):
+        if denied := not_an_agent(request):
+            return denied
+        if not ck.asks.answer(qid, body):
+            return JSONResponse({"detail": "unknown question"}, status_code=404)
+        return {"ok": True}
+
     @app.get("/api/patrol/runs/{run_id}/photos/{name}")
     async def patrol_photo(run_id: str, name: str, request: Request, raw: bool = False):
         if raw:  # the frame before people were masked: from memory, while the run is live or just ended
@@ -1599,6 +1624,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         page = sock.query_params.get("listen") != "events"
         if page:
             robot.store.watch("page", +1)
+        agent = not page and ck.agents.authorized(sock.client.host if sock.client else None, None)
+        if agent:
+            ck.asks.agents(+1)  # it may answer questions (asks.py)
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None).model_dump_json())
 
@@ -1655,6 +1683,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             pusher.cancel()
             if page:
                 robot.store.watch("page", -1)
+            if agent:
+                ck.asks.agents(-1)
             if tof["on"]:
                 robot.store.watch("tof", -1)
             await asyncio.to_thread(ck.teleop.drop, me)

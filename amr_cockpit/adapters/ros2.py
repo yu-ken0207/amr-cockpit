@@ -307,17 +307,17 @@ class Ros2Adapter(RobotAdapter):
             threading.Thread(target=self._camera_loop, args=(cam,), daemon=True, name=f"ros2-{cam.id}").start()
 
     def _status_loop(self) -> None:
-        while True:
+        while not self.closed.is_set():
             with self.lock:
                 command, manual, remaining = self.command, self.manual, self.remaining
             self.store.put("status", {"battery": None, "power": "unknown", "command": command, "manual": manual,
                                       "shelf": None, "errors": [], "remaining": remaining if command else None})
-            time.sleep(0.2)
+            self.closed.wait(0.2)
 
     def _camera_loop(self, cam: Camera) -> None:
         """Encode the newest frame, at most `fps` a second; a camera shown on demand only while someone watches."""
         seen = None
-        while True:
+        while not self.closed.is_set():
             t0 = time.time()
             msg = self.latest.get(cam.id)
             if msg is not None and msg is not seen and (not cam.on_demand or self.store.viewers[cam.id] > 0):
@@ -333,7 +333,7 @@ class Ros2Adapter(RobotAdapter):
                         self.store.put(cam.id, jpg)
                 except Exception as e:  # noqa: BLE001  a bad frame: the next one comes
                     self.store.set_error(cam.id, f"{type(e).__name__}: {e}")
-            time.sleep(max(0.005, self.period - (time.time() - t0)))
+            self.closed.wait(max(0.005, self.period - (time.time() - t0)))
 
     # ---------- manual control ----------
     def _twist(self, v: float, w: float):

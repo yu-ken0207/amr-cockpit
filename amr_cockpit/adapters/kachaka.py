@@ -134,15 +134,15 @@ class KachakaAdapter(RobotAdapter):
 
     def _stream(self, name, rpc, pick, gate, stamp) -> None:
         cursor, resting = 0, False
-        while True:
+        while not self.closed.is_set():
             if gate and self.store.viewers[gate] <= 0:
-                time.sleep(0.2)
+                self.closed.wait(0.2)
                 continue
             if name in RESTING and self._resting():
                 if not resting:  # what it showed last is no longer what is there
                     self.store.drop(name)
                     resting = True
-                time.sleep(0.2)
+                self.closed.wait(0.2)
                 continue
             resting = False
             try:
@@ -150,7 +150,7 @@ class KachakaAdapter(RobotAdapter):
             except grpc.RpcError as e:
                 if e.code() not in NOTHING_NEW:
                     self.store.set_error(name, e.code().name)
-                    time.sleep(1)
+                    self.closed.wait(1)
                 continue
             cursor = resp.metadata.cursor
             value = pick(resp)
@@ -186,7 +186,7 @@ class KachakaAdapter(RobotAdapter):
     def _poll_status(self) -> None:
         last_codes = last_power = None
         last_rest = False
-        while True:
+        while not self.closed.is_set():
             try:
                 g = pb2.GetRequest()
                 b = self.stub.GetBatteryInfo(g, timeout=2)
@@ -223,13 +223,13 @@ class KachakaAdapter(RobotAdapter):
                     last_rest = rest
             except grpc.RpcError as e:
                 self.store.set_error("status", e.code().name)
-            time.sleep(1)
+            self.closed.wait(1)
 
     def _keep_laser_on(self) -> None:
         # The robot may stop the lidar on the dock. Off the dock, while a page is open, keep it on.
         # Never force it on the dock: on 2026-11-06 doing so for ~15 min ended in error 21004 (lidar fault).
         last = 0.0
-        while True:
+        while not self.closed.is_set():
             _, status = self.get("status")
             on_dock = status is None or status["power"] in ON_DOCK
             scan_t, _ = self.get("scan")
@@ -240,7 +240,7 @@ class KachakaAdapter(RobotAdapter):
                     last = now
                 except grpc.RpcError:
                     pass
-            time.sleep(0.5)
+            self.closed.wait(0.5)
 
     # ---------- manual control ----------
     def set_velocity(self, v: float, w: float) -> None:

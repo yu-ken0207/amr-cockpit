@@ -18,18 +18,23 @@ class AutoHomeWatch:
 
     def __init__(self, robot: RobotAdapter, teleop: Teleop, go_home: Callable[[], CommandResult],
                  busy: Callable[[], bool] = lambda: False, threshold: int = 15, idle_sec: float = 60):
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot, self.teleop, self.go_home, self.busy = robot, teleop, go_home, busy
         self.threshold, self.idle_sec = threshold, idle_sec
         self.enabled = {"battery", "docking"} <= set(robot.features) and threshold > 0
         self.state = AutoHome(state="idle" if self.enabled else "off", threshold=threshold)
+
+    def close(self) -> None:
+        """End the loops start() began, within a round (the server's shutdown, and tests)."""
+        self.closed.set()
 
     def start(self) -> None:
         if self.enabled:
             threading.Thread(target=self._loop, daemon=True, name="autohome").start()
 
     def _loop(self) -> None:
-        while True:
-            time.sleep(5)
+        while not self.closed.is_set():
+            self.closed.wait(5)
             self.check()
 
     def check(self) -> None:

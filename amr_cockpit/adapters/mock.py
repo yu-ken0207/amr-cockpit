@@ -106,7 +106,7 @@ class MockAdapter(RobotAdapter):
 
     def _physics(self) -> None:
         dt = 1 / HZ
-        while True:
+        while not self.closed.is_set():
             t0 = time.time()
             with self.lock:
                 tv, tw = self._target(t0)
@@ -123,7 +123,7 @@ class MockAdapter(RobotAdapter):
                 self.poses.append((t0, *self.pose))
                 charging = self._docked() and abs(self.v) < 1e-3
                 self.battery = min(100.0, self.battery + dt * 2 / 60) if charging else max(0.0, self.battery - dt * 0.5 / 60)
-            time.sleep(max(0.0, dt - (time.time() - t0)))
+            self.closed.wait(max(0.0, dt - (time.time() - t0)))
 
     def _target(self, now: float) -> tuple[float, float]:
         if self.goal is None:
@@ -158,7 +158,7 @@ class MockAdapter(RobotAdapter):
 
     def _sensors(self) -> None:
         angles = np.radians(np.arange(0, 360, 1.0))
-        while True:
+        while not self.closed.is_set():
             with self.lock:
                 x, y, yaw = self.pose
                 v, w, docked = self.v, self.w, self._docked()
@@ -175,7 +175,7 @@ class MockAdapter(RobotAdapter):
             power = ("full" if battery >= 99.5 else "charging") if docked and abs(v) < 1e-3 else "discharging"
             self.store.put("status", {"battery": int(round(battery)), "power": power, "command": command,
                                       "manual": manual, "shelf": aboard, "errors": []})
-            time.sleep(0.1)
+            self.closed.wait(0.1)
 
     def _pose_at(self, t: float) -> tuple[float, float, float]:
         """Where the robot was at time t (the latest pose recorded by then); call with the lock held."""
@@ -185,7 +185,7 @@ class MockAdapter(RobotAdapter):
         return tuple(self.pose)
 
     def _cameras(self) -> None:
-        while True:
+        while not self.closed.is_set():
             t0 = time.time()
             taken = t0 - self.camera_delay
             with self.lock:
@@ -204,7 +204,7 @@ class MockAdapter(RobotAdapter):
                     self.store.put("tof", self._depth(x, y, yaw, people))
                 if cam.role == "front" and "object_detection" in self.features:
                     self.store.put("detection", self._detect(cx, cy, yaw + cam.yaw, cam, people), taken=taken)
-            time.sleep(max(0.02, 0.125 - (time.time() - t0)))
+            self.closed.wait(max(0.02, 0.125 - (time.time() - t0)))
 
     def depth_camera(self) -> DepthCamera:
         return DepthCamera(Intrinsics(width=TOF_W, height=TOF_H, K=list(TOF_K), D=[0.0] * 5), TOF_R.copy(),
@@ -252,8 +252,8 @@ class MockAdapter(RobotAdapter):
 
     def _walker(self) -> None:
         dt, i, wait_until, out = 0.05, 0, None, False
-        while True:
-            time.sleep(dt)
+        while not self.closed.is_set():
+            self.closed.wait(dt)
             if not self.people:
                 continue
             p = self.people[0]
@@ -282,8 +282,8 @@ class MockAdapter(RobotAdapter):
         wall), stopping TRAIL_GAP_M from it."""
         dt, way = 0.05, deque(maxlen=400)
         p = self.trailer
-        while True:
-            time.sleep(dt)
+        while not self.closed.is_set():
+            self.closed.wait(dt)
             with self.lock:
                 rx, ry, _ = self.pose
             if not way or math.hypot(way[-1][0] - rx, way[-1][1] - ry) >= TRAIL_STEP_M:

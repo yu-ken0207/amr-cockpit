@@ -180,6 +180,7 @@ class CuteMode:
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)),
                  light: Callable[[str, int], int] | None = None, busy: Callable[[], bool] = lambda: False,
                  depart: Callable[[], object] = lambda: None):
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot, self.teleop, self.store = robot, teleop, store
         self.walls, self.light, self.busy, self.depart = walls, light, busy, depart
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
@@ -212,6 +213,10 @@ class CuteMode:
         front = next((c for c in self.robot.cameras if c.role == "front"), None)
         return (self.robot.lidar is not None and front is not None
                 and ("object_detection" in self.robot.features or self.people is not None))
+
+    def close(self) -> None:
+        """End the loops start() began, within a round (the server's shutdown, and tests)."""
+        self.closed.set()
 
     def start(self) -> None:
         if self.available:
@@ -248,13 +253,13 @@ class CuteMode:
 
     # ---------- watching ----------
     def _watch_loop(self) -> None:
-        while True:
+        while not self.closed.is_set():
             t0 = time.time()
             try:
                 self._watch_tick(t0)
             except Exception as e:  # noqa: BLE001  watching must go on
                 _log(f"watching failed: {type(e).__name__}: {e}")
-            time.sleep(max(0.0, TICK_S - (time.time() - t0)))
+            self.closed.wait(max(0.0, TICK_S - (time.time() - t0)))
 
     def _watch_tick(self, now: float) -> None:
         s = self.settings

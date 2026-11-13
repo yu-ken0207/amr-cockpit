@@ -83,6 +83,7 @@ class Teleop:
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)),
                  nav_goal: Callable[[], tuple[float, float] | None] = lambda: None,
                  shelf_body: Callable[[str], safety.Body | None] = lambda shelf: None):
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot = robot
         self.shelf_body = shelf_body  # the footprint with that shelf on board, when known
         self.zones = zones
@@ -382,17 +383,21 @@ class Teleop:
         return np.vstack([seen, self._walls_behind(pose)])
 
     # ---------- loop ----------
+    def close(self) -> None:
+        """End the loops start() began, within a round (the server's shutdown, and tests)."""
+        self.closed.set()
+
     def start(self) -> None:
         threading.Thread(target=self._loop, daemon=True, name="teleop").start()
 
     def _loop(self) -> None:
-        while True:
+        while not self.closed.is_set():
             t0 = time.time()
             try:
                 self._tick()
             except Exception as e:  # noqa: BLE001  a failed send must not kill the loop
                 self.note = Note(code="send_failed", params={"error": type(e).__name__})
-            time.sleep(max(0.0, TICK - (time.time() - t0)))
+            self.closed.wait(max(0.0, TICK - (time.time() - t0)))
 
     def _tick(self) -> None:
         now = time.time()

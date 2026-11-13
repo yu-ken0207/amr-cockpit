@@ -31,12 +31,17 @@ DRAIN_DEFAULT = 1.0  # % a minute: a Kachaka Pro patrolling or driving to a plac
 
 class HealthLog:
     def __init__(self, data_dir: Path, robot, patrolling: Callable[[], bool]):
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.dir = Path(data_dir) / "health"
         self.robot = robot
         self.patrolling = patrolling
         self.lock = threading.Lock()
         self.last: dict | None = None  # what the last check saw
         self.texts: dict[int, dict[str, str]] = {}
+
+    def close(self) -> None:
+        """End the loops start() began, within a round (the server's shutdown, and tests)."""
+        self.closed.set()
 
     def start(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -46,9 +51,9 @@ class HealthLog:
 
     # ---------- recording ----------
     def _loop(self) -> None:
-        time.sleep(STARTUP_S)  # not yet heard from is not out of reach
+        self.closed.wait(STARTUP_S)  # not yet heard from is not out of reach
         next_sample, day = 0.0, date.today()
-        while True:
+        while not self.closed.is_set():
             now = time.time()
             try:
                 seen = self.check(now)
@@ -60,7 +65,7 @@ class HealthLog:
                     self._prune()
             except Exception as e:  # noqa: BLE001  a bad read must not end the record
                 print(f"{time.strftime('%H:%M:%S')} health: {type(e).__name__}: {e}", flush=True)
-            time.sleep(CHECK_S)
+            self.closed.wait(CHECK_S)
 
     def check(self, now: float) -> dict:
         """What the robot looks like now; changes since the last check are written down as events."""

@@ -92,6 +92,7 @@ class Scheduler:
 
     def __init__(self, state_path: Path, jobs: list[Jobs], prune: list[Callable[[], None]] = (),
                  now: Callable[[], datetime] = datetime.now):
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.jobs, self.prune, self.now = list(jobs), list(prune), now
         self.path = Path(state_path)
         self.pending: list[Pending] = []
@@ -123,12 +124,16 @@ class Scheduler:
         del keys[:-KEEP_DONE]
 
     # ---------- the clock ----------
+    def close(self) -> None:
+        """End the loops start() began, within a round (the server's shutdown, and tests)."""
+        self.closed.set()
+
     def start(self) -> None:
         threading.Thread(target=self._loop, daemon=True, name="scheduler").start()
 
     def _loop(self) -> None:
         pruned = 0.0
-        while True:
+        while not self.closed.is_set():
             try:
                 self.tick()
                 if time.time() - pruned >= PRUNE_S:  # old photos and records go, once an hour
@@ -137,7 +142,7 @@ class Scheduler:
                         prune()
             except Exception:  # noqa: BLE001  a bad tick must not stop the schedule
                 _log("scheduler tick failed:\n" + traceback.format_exc())
-            time.sleep(TICK_S)
+            self.closed.wait(TICK_S)
 
     def tick(self) -> None:
         now = self.now()

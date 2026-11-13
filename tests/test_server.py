@@ -365,7 +365,8 @@ def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_
     ck, c = make(tmp_path)
     c.post("/api/login", json={"token": "tok"})
     first = b"\xff\xd8one\r\n\r\nstill the same image\xff\xd9"
-    ck.robot.store.put("front", first, taken=time.time() - 0.2)
+    put_at = time.time()
+    ck.robot.store.put("front", first, taken=put_at - 0.2)
     with c.stream("GET", "/stream/front") as r:
         chunks, buf = r.iter_bytes(), b""
         while first not in buf:
@@ -373,7 +374,8 @@ def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_
         head = buf[:buf.index(first)].decode()
         assert f"Content-Length: {len(first)}\r\n" in head
         taken = float(re.search(r"X-Taken: ([\d.]+)", head).group(1))
-        assert abs(taken - (time.time() - 0.2)) < 0.1  # the state messages' clock, less how old the frame was
+        # the state messages' clock, less how old the frame was when it was stored (not how long the stream took)
+        assert abs(taken - (put_at - 0.2)) < 0.05
         second = b"\xff\xd8two\xff\xd9"
         threading.Timer(0.05, ck.robot.store.put, ("front", second)).start()
         t0 = time.time()

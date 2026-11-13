@@ -197,6 +197,7 @@ class RobotAdapter(ABC):
 
     def __init__(self) -> None:
         self.store = StreamStore()
+        self.closed = threading.Event()  # set by close(): the threads start() began end
 
     # data
     def get(self, name: str):
@@ -211,6 +212,10 @@ class RobotAdapter(ABC):
     @abstractmethod
     def start(self) -> None:
         """Start background threads that fill the store."""
+
+    def close(self) -> None:
+        """End the threads start() began, within a round of theirs (the server's shutdown, and tests)."""
+        self.closed.set()
 
     # manual control
     @abstractmethod

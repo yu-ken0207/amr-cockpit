@@ -49,6 +49,7 @@ def main() -> None:
     # proxy_headers off: the app reads forwarded addresses itself (server.TRUSTED_PROXIES).
     uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2,
                 proxy_headers=False)
+    cockpit.close()  # background loops end before the interpreter does, not while it tears down
 
 
 if __name__ == "__main__":

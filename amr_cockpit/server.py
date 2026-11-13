@@ -113,6 +113,7 @@ class Cockpit:
 
     def __init__(self, cfg: Config, robot: RobotAdapter):
         self.cfg, self.robot = cfg, robot
+        self.closed = threading.Event()  # set by close(): the loops start() began end
         self.auth = Auth(cfg.token, cfg.allow_networks)
         self.agents = Auth(None, cfg.agent_networks)  # network only: no token opens the agent calls
         self.zone_store = ZoneStore(cfg.data_dir)
@@ -226,6 +227,13 @@ class Cockpit:
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
 
+    def close(self) -> None:
+        """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
+        shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
+        self.closed.set()
+        for part in (self.scheduler, self.health, self.cute, self.autohome, self.teleop, self.robot):
+            part.close()
+
     # ---------- map and zones ----------
     @property
     def map_id(self) -> str | None:
@@ -251,7 +259,7 @@ class Cockpit:
             self.shelves = {s.id: s for s in self.robot.shelves()}
 
     def _watch_map(self) -> None:
-        while True:
+        while not self.closed.is_set():
             try:
                 if self.map is None or self.robot.map_id() != self.map_id:
                     self.refresh_map()
@@ -259,7 +267,7 @@ class Cockpit:
                 self._sync_places()
             except Exception as e:  # noqa: BLE001  robot offline: try again
                 _log(f"map refresh failed: {type(e).__name__}: {e}")
-            time.sleep(5)
+            self.closed.wait(5)
 
     def _sync_places(self) -> None:
         """Places saved on the robot (added, moved or removed there): reload them and tell the pages."""
@@ -801,13 +809,13 @@ class Cockpit:
         return before
 
     def _reversing_light_loop(self) -> None:
-        while True:
+        while not self.closed.is_set():
             try:
                 backing = self.teleop.sent[0] < -0.005 and self.patrol.live is None  # a patrol sets its own lights
                 self.reversing_light.tick(backing, time.time())
             except Exception as e:  # noqa: BLE001  the robot did not answer: try again on the next round
                 _log(f"reversing light: {type(e).__name__}")
-            time.sleep(0.2)
+            self.closed.wait(0.2)
 
     def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
         why = self.busy_with()

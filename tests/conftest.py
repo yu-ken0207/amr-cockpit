@@ -6,6 +6,8 @@ import pytest
 
 from amr_cockpit.adapters.base import CommandResult, RobotAdapter
 from amr_cockpit.adapters.kachaka import KachakaAdapter
+from amr_cockpit.adapters.mock import MockAdapter
+from amr_cockpit.server import Cockpit
 
 
 class FakeRobot(RobotAdapter):
@@ -52,3 +54,19 @@ class FakeRobot(RobotAdapter):
 @pytest.fixture
 def fake():
     return FakeRobot
+
+
+@pytest.fixture(autouse=True)
+def _close_what_was_started(monkeypatch):
+    """Close each cockpit and simulated robot a test started. Their loops never end on their own: left running
+    they pile up over the session (each simulated robot draws camera frames and casts lidar rays), slowing the
+    later tests down, and some are still inside native code when the interpreter ends."""
+    started = []
+    for cls in (Cockpit, MockAdapter):
+        def start(self, *a, _start=cls.start, **k):
+            started.append(self)
+            return _start(self, *a, **k)
+        monkeypatch.setattr(cls, "start", start)
+    yield
+    for thing in reversed(started):
+        thing.close()

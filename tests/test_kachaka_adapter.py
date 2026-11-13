@@ -9,13 +9,17 @@ from kachaka_api.generated import kachaka_api_pb2 as pb2
 from pytest import approx
 
 from amr_cockpit.adapters import kachaka
+from amr_cockpit.adapters.base import RobotAdapter
 
 # Static transforms read from a Kachaka Pro on 2026-11-08 (child: parent, xyz, quaternion xyzw).
 TF = pathlib.Path(__file__).parent / "fixtures" / "kachaka_static_tf.json"
 
 
 def bare():
-    return kachaka.KachakaAdapter.__new__(kachaka.KachakaAdapter)
+    """An adapter without its robot: the base's store and stop signal, but no connection and no calibration read."""
+    r = kachaka.KachakaAdapter.__new__(kachaka.KachakaAdapter)
+    RobotAdapter.__init__(r)
+    return r
 
 
 def test_depart_turns_on_manual_mode():

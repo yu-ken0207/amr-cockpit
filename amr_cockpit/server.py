@@ -251,12 +251,14 @@ class Cockpit:
             walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
         if m is not None:
             self.map_archive.keep(m)  # for lining it up with the next map made on the robot
-        with self.map_lock:
-            self.map, self.walls = m, walls
         self.planner.set_map(m)
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
         if "shelves" in self.robot.features:  # their sizes, for the footprint while one is on board
             self.shelves = {s.id: s for s in self.robot.shelves()}
+        # The map last: whoever sees it may plan a way and look up a place at once (on a slow machine a guide
+        # asked for right after the map came got no route, the planner and the places not yet set).
+        with self.map_lock:
+            self.map, self.walls = m, walls
 
     def _watch_map(self) -> None:
         while not self.closed.is_set():

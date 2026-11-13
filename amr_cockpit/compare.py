@@ -165,9 +165,14 @@ def _groups(mask: np.ndarray, box: Box) -> list[list[cv.Cell]]:
     return out
 
 
+OTHER_CAMERA_M = 1.0  # matching another run's frame: a different camera counts as standing this much farther away
+
+
 def best_frame(frames, x: float, y: float, fovs: dict[str, float], near_to=None):
     """The frame that shows (x, y) best: inside its field of view and within light range, the closest and most
-    head-on; with `near_to` (a frame of another run), the one taken from the most similar spot and heading."""
+    head-on; with `near_to` (a frame of another run), the one taken from the most similar spot and heading, by the
+    same camera when one took a near enough view (cameras differ in exposure and light: on 2026-11-13 a front photo
+    lit by the headlight against a back one in the dark showed nothing an agent could compare)."""
     best, score = None, float("inf")
     for f in frames:
         if not f.photo or f.camera not in fovs:
@@ -179,6 +184,7 @@ def best_frame(frames, x: float, y: float, fovs: dict[str, float], near_to=None)
         if near_to is not None:
             turn = abs(float(np.remainder(f.yaw - near_to.yaw + np.pi, 2 * np.pi) - np.pi))
             s = float(np.hypot(f.x - near_to.x, f.y - near_to.y)) + 0.6 * turn
+            s += OTHER_CAMERA_M if f.camera != near_to.camera else 0.0
         else:
             s = d + 0.6 * off
         if s < score:

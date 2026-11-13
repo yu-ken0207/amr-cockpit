@@ -284,3 +284,41 @@ def test_somebody_met_on_the_way_is_news_only_after_hours(tmp_path):
     al.finding(run_with_a_stop(id="r2", started=local(1, "22:00")), met, live_run=True)
     assert len(d.posts) == 1 and d.posts[0][1]["title"] == "[Medium] Somebody there after hours"
     assert "closer look" in d.posts[0][1]["description"]
+
+
+def test_what_the_lidar_found_and_an_agent_judged_normal_leaves_the_findings_for_a_line_of_its_own(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    d = FakeDiscord()
+    said = {}
+    al = Alerts(st, d, lambda run, name: b"jpg", verdicts=lambda run_id: said)
+    bin_ = PatrolChange(id="c7", kind="new", x=0.5, y=0.2, size=0.3, in_way=True, photo="trail-back-0288.jpg")
+    box = PatrolChange(id="c8", kind="new", x=1.5, y=0.2, size=0.4, in_way=True, photo="trail-front-0100.jpg")
+    run = run_with_a_stop(compared=4, changes=[bin_, box])
+    al.change(run, bin_)
+    al.change(run, box)
+    said.update(c7="normal", c8="unclear")
+    al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
+    desc = d.posts[-1][1]["description"]
+    assert desc.count("[Medium] Something new in the way") == 1  # c8 stays, c7 does not
+    assert "the photos do not show it well enough" in desc
+    assert "The lidar also marked 1, judged normal by the agent from the photos: near Printer" in desc
+    al.cleared(run, "c7", "the same bin as before")
+    assert len(d.posts) == 1  # c7 was never told as a finding: nothing to take back
+    al.cleared(run, "c8", "a chair")  # c8 was, in the summary: a short follow-up
+    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "Judged normal by the agent from the photos: Something new in the way"
+    assert d.posts[1][1]["description"] == "a chair"
+
+
+def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    update(st, webhook=HOOK)
+    d = FakeDiscord()
+    al = Alerts(st, d, lambda run, name: None, verdicts=lambda run_id: {"f1": "normal"})
+    run = run_with_a_stop(started=local(1, "22:00"))
+    al.finding(run, PatrolFinding(id="f1", kind="person", at=1, x=2, y=3, after="Printer", before=""), live_run=True)
+    al.cleared(run, "f1", "a coat on a chair")
+    assert [p[1]["title"] for p in d.posts] == ["[Medium] Somebody there after hours",
+                                               "Judged normal by the agent from the photos: Somebody there after hours"]
+    al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
+    assert "judged normal by the agent from the photos" in d.posts[-1][1]["description"]
+    assert "Found:" not in d.posts[-1][1]["description"]

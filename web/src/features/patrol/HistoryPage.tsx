@@ -119,8 +119,8 @@ export function HistoryPage() {
           </div>
           {selected.verdict?.note && (
             <p className={styles.verdict}>
-              <span className={`${styles.mark} ${selected.verdict.abnormal ? styles.markBad : styles.markOk}`}>
-                {t(selected.verdict.abnormal ? "history.abnormal" : "history.normal")}
+              <span className={`${styles.mark} ${selected.verdict.abnormal ? styles.markBad : selected.verdict.unclear ? styles.markSkip : styles.markOk}`}>
+                {t(selected.verdict.abnormal ? "history.abnormal" : selected.verdict.unclear ? "history.unclear" : "history.normal")}
               </span>
               {selected.verdict.note}
             </p>

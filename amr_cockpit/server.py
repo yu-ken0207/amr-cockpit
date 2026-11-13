@@ -142,7 +142,7 @@ class Cockpit:
         self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
-                             settled=self._verdicts_in)
+                             settled=self._verdicts_in, verdicts=self._latest_verdicts)
         if robot.foreign is not None:
             robot.foreign.notify = self._someone_else
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
@@ -755,6 +755,8 @@ class Cockpit:
         self.events.add(event="annotated", at=a.at, run=run_id, route=run.route, annotation=a)
         if a.verdict == "abnormal":
             self._react(run, a)
+        elif a.verdict == "normal":
+            self.alerts.cleared(run, a.target, a.note)
         return a
 
     def _react(self, run: P.PatrolRun, a: P.PatrolAnnotation) -> None:
@@ -775,6 +777,10 @@ class Cockpit:
         if (x is None or y is None) and f is not None:
             x, y = f.x, f.y
         self.patrol.look(ev.id, a.target, x, y)
+
+    def _latest_verdicts(self, run_id: str) -> dict[str, str]:
+        """The agents' latest verdict on each target of a run."""
+        return {a.target: a.verdict for a in sorted(self.patrol_store.annotations(run_id), key=lambda a: a.at)}
 
     def _verdicts_in(self, run_id: str) -> bool:
         """Whether an ended run still waits for agents' verdicts: not when none came for it at all (no agent judges

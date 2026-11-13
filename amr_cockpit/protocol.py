@@ -928,7 +928,7 @@ class PatrolSettingsUpdate(Model):
 class AnnotationRequest(Model):
     """An agent's verdict on one stop, finding or change of a run (experimental)."""
     target: str  # a stop, finding or change id of the run
-    verdict: Literal["normal", "abnormal"]
+    verdict: Literal["normal", "abnormal", "unclear"]  # unclear: the photos do not show it well enough to tell
     severity: Severity | None = None  # for abnormal
     note: str = Field("", max_length=200)  # one line
     by: str = Field("agent", min_length=1, max_length=40)  # who said it; a new verdict from the same one replaces the old

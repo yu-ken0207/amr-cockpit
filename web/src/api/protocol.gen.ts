@@ -808,7 +808,7 @@ export interface PatrolChange {
  */
 export interface PatrolAnnotation {
   target: string;
-  verdict: "normal" | "abnormal";
+  verdict: "normal" | "abnormal" | "unclear";
   severity: ("low" | "medium" | "high") | null;
   note: string;
   by: string;
@@ -2082,7 +2082,7 @@ export interface MapMoveRequest {
  */
 export interface AnnotationRequest {
   target: string;
-  verdict: "normal" | "abnormal";
+  verdict: "normal" | "abnormal" | "unclear";
   severity: ("low" | "medium" | "high") | null;
   note: string;
   by: string;

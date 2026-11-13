@@ -93,6 +93,16 @@ def test_the_photo_that_shows_a_change_best_and_the_matching_one_from_the_refere
     assert compare.best_frame(theirs, 9.0, 9.0, fov) is None  # out of light range
 
 
+def test_the_matching_photo_from_the_reference_run_is_by_the_same_camera_when_one_is_near_enough():
+    fov = {"front": math.radians(100), "back": math.radians(100)}
+    mine = PatrolFrame(t=1, camera="back", x=0.0, y=0.0, yaw=0.0, photo="mine.jpg")
+    front_here = PatrolFrame(t=1, camera="front", x=0.0, y=0.0, yaw=0.0, photo="front.jpg")  # the same spot
+    back_near = PatrolFrame(t=2, camera="back", x=0.5, y=0.1, yaw=0.1, photo="back.jpg")  # half a metre off
+    back_far = PatrolFrame(t=3, camera="back", x=-1.5, y=0.0, yaw=0.0, photo="far.jpg")  # too far to prefer
+    assert compare.best_frame([front_here, back_near], 2.0, 0.0, fov, near_to=mine).photo == "back.jpg"
+    assert compare.best_frame([front_here, back_far], 2.0, 0.0, fov, near_to=mine).photo == "front.jpg"
+
+
 def test_region_is_the_cells_within_reach_of_the_path():
     box, near = compare.region(np.array([[0.0, 0.0], [2.0, 0.0]]), 1.0)
     i0, j0 = box[0], box[1]

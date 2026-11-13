@@ -20,7 +20,7 @@ describe("a stop in a run, for the history", () => {
   it("takes the last verdict and counts the changes near it that are not marked normal", () => {
     const a = cellOf(run, "a");
     expect(a.photo).toBe("01-stop-front.jpg");
-    expect(a.verdict).toEqual({ abnormal: false, note: "on a second look, nothing", event: null });
+    expect(a.verdict).toEqual({ abnormal: false, unclear: false, note: "on a second look, nothing", event: null });
     expect(a.changes).toBe(1);
   });
   it("shows what was ahead of a stop it could not reach", () => {

@@ -11,7 +11,8 @@
         "verdict": {
           "enum": [
             "normal",
-            "abnormal"
+            "abnormal",
+            "unclear"
           ],
           "title": "Verdict",
           "type": "string"
@@ -5085,7 +5086,8 @@
         "verdict": {
           "enum": [
             "normal",
-            "abnormal"
+            "abnormal",
+            "unclear"
           ],
           "title": "Verdict",
           "type": "string"

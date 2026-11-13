@@ -5,7 +5,9 @@ on the way: somebody there after hours; a confirmed new obstacle in the corridor
 Live events are posted the moment they come in; the rest go into one summary when the run ends, which also lists
 the live ones. Each event is posted once per run and spot. When agents judge a run's photos, the summary waits for
 their verdicts on the last stops (up to SUMMARY_WAIT_S); a verdict that comes in even later is posted on its own.
-Messages are written in the language the settings page last used.
+What the lidar alone found and an agent then judged normal from the photos leaves the summary's findings for a line
+of its own; one already posted gets a short follow-up saying so. Messages are written in the language the settings
+page last used.
 """
 from __future__ import annotations
 
@@ -38,6 +40,9 @@ TEXT = {
         "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
         "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
+        "cleared": "The lidar also marked {n}, judged normal by the agent from the photos: {where}", "sep": ", ",
+        "cleared_title": "Judged normal by the agent from the photos: {event}",
+        "unclear": " (agent: the photos do not show it well enough)",
         "late": "Judged after the run ended.",
         "coverage": "Photos show {pct:.0f}% of what the lidar saw within {m:g} m of the way",
         "compared": "Against the last {n} runs at this time: {a} new, {b} gone", "near": "near {name}",
@@ -77,6 +82,9 @@ TEXT = {
         "nothing": "沒有發現異常。", "found": "發現：", "obstacle": "光達發現走道上多了東西",
         "person": "路上遇到人", "test": "AMR Cockpit 測試通知：巡檢的通知會發到這裡。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
+        "cleared": "光達另外標了 {n} 處，AI 看過照片判正常：{where}", "sep": "、",
+        "cleared_title": "AI 看過照片判正常：{event}",
+        "unclear": "（AI：照片看不出來）",
         "late": "巡檢結束後才判讀完。",
         "coverage": "光達在路線 {m:g} 公尺內看到的地方，照片拍到 {pct:.0f}%",
         "compared": "跟前 {n} 趟同時段的巡檢比：多了 {a} 處、少了 {b} 處", "near": "{name}附近",
@@ -113,6 +121,9 @@ TEXT = {
         "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
+        "cleared": "LiDAR がほかに {n} か所を検知、AI が写真を見て異常なしと判定：{where}", "sep": "、",
+        "cleared_title": "AI が写真を見て異常なしと判定：{event}",
+        "unclear": "（AI：写真では判断できません）",
         "late": "巡回の終了後に判定されました。",
         "coverage": "経路から {m:g} m 以内で LiDAR が捉えた所のうち、写真に写ったのは {pct:.0f}%",
         "compared": "同じ時間帯の前 {n} 回と比べて：増えた所 {a}、減った所 {b}", "near": "{name}付近",
@@ -151,13 +162,17 @@ class Alerts(PatrolHooks):
     verdicts still expected for an ended run are in; without it the summary goes out as soon as the run ends."""
 
     def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo,
-                 settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S):
+                 settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
+                 verdicts: Callable[[str], dict[str, str]] | None = None):
+        """`verdicts(run_id)`: the agents' latest verdict on each target of a run (normal, abnormal, unclear)."""
         self.settings, self.discord, self.photo = settings, discord, photo
-        self.settled, self.wait_s = settled, wait_s
+        self.settled, self.wait_s, self.verdicts = settled, wait_s, verdicts
         self.lock = threading.Lock()
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
         self.later: dict[str, list] = {}  # run id -> items for the summary: event, where, note, photo, posted live
         self.summed: collections.OrderedDict[str, None] = collections.OrderedDict()  # runs whose summary went out
+        # run id -> target -> (event, where) for what Discord was told is a finding: live, late or in the summary
+        self.told: collections.OrderedDict[str, dict] = collections.OrderedDict()
 
     def _t(self) -> dict:
         return TEXT.get(self.settings.get().discord.language, TEXT["en"])
@@ -237,6 +252,9 @@ class Alerts(PatrolHooks):
             self.summed[run.id] = None
             while len(self.summed) > KEEP_RUNS:
                 self.summed.popitem(last=False)
+        said = self.verdicts(run.id) if self.verdicts is not None else {}
+        cleared = [i for i in items if said.get(i[5]) == "normal"]
+        items = [i for i in items if said.get(i[5]) != "normal"]
         s = self.settings.get().discord
         if not items and not s.summary:
             return
@@ -256,16 +274,44 @@ class Alerts(PatrolHooks):
             lines.append(t["found"])
             lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")
                       + (t["note"].format(note=note) if note else "") + (t["notified"] if live else "")
-                      for ev, where, note, _, live in items]
+                      + (t["unclear"] if said.get(target) == "unclear" else "")
+                      for ev, where, note, _, live, target in items]
         else:
             lines.append(t["nothing"])
+        if cleared:
+            lines.append(t["cleared"].format(n=len(cleared), where=t["sep"].join(where or "-" for _, where, *_ in cleared)))
         worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity), default=None)
         # a photo the channel has not seen yet: live alerts already came with theirs
-        image = next((self.photo(run.id, p) for _, _, _, p, live in items if p and not live), None)
+        image = next((self.photo(run.id, p) for _, _, _, p, live, _ in items if p and not live), None)
         title = t["summary"].format(name=run.name, outcome=t["outcome"].get(run.outcome, run.outcome))
         color = COLOR[worst.severity] if worst else COLOR["ok"]
         self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
                           image)
+        with self.lock:
+            told = self._told(run.id)
+            for ev, where, *_, target in items:
+                told[target] = (ev, where)
+
+    def cleared(self, run: PatrolRun, target: str, note: str) -> None:
+        """An agent judged a target normal: if Discord was already told it is a finding, say it was not."""
+        with self.lock:
+            was = self.told.get(run.id, {}).pop(target, None)
+        if was is None:
+            return
+        ev, where = was
+        t = self._t()
+        fields = [{"name": t["route"], "value": run.name, "inline": True},
+                  {"name": t["where"], "value": where or "-", "inline": True},
+                  {"name": t["time"], "value": _hhmm(time.time()), "inline": True}]
+        self.discord.post("", {"title": t["cleared_title"].format(event=self.name(ev)), "description": note,
+                               "color": COLOR["ok"], "fields": fields, **self._link()})
+
+    def _told(self, run_id: str) -> dict:
+        """What Discord was told about a run (call with the lock held)."""
+        told = self.told.setdefault(run_id, {})
+        while len(self.told) > KEEP_RUNS:
+            self.told.popitem(last=False)
+        return told
 
     def capture_skipped(self, name: str, at: float, code: str) -> None:
         """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""
@@ -304,7 +350,9 @@ class Alerts(PatrolHooks):
             now = ev.discord and ev.live and live_run
             late = ev.discord and run.id in self.summed  # the summary has gone out: this one goes on its own
             if ev.discord and not late:
-                self.later.setdefault(run.id, []).append((ev, where, note, photo, now))
+                self.later.setdefault(run.id, []).append((ev, where, note, photo, now, target))
+            if now or late:
+                self._told(run.id)[target] = (ev, where)
         if now or late:
             t = self._t()
             fields = [{"name": t["route"], "value": run.name, "inline": True},

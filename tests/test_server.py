@@ -267,6 +267,10 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         got = c.get(f"/api/patrol/runs/{run.id}").json()["annotations"]
         assert [(a["target"], a["verdict"], a["severity"]) for a in got] == [("a", "abnormal", "high")]
         assert ck.records_rev == rev + 1
+        unclear = {"target": "b", "verdict": "unclear", "severity": "low", "note": "too dark", "by": "vlm"}
+        assert agent.post(f"/api/patrol/runs/{run.id}/annotations", json=unclear).status_code == 200
+        assert ck._latest_verdicts(run.id) == {"a": "abnormal", "b": "unclear"}
+        assert [a.severity for a in ck.patrol_store.annotations(run.id) if a.target == "b"] == [None]
         assert agent.get(f"/api/patrol/runs/{run.id}/photos/nothing.jpg?raw=1").status_code == 404
     finally:
         ck.patrol.abort("estop_active")

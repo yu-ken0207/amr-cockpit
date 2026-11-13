@@ -6,7 +6,7 @@ export interface Cell {
   run: PatrolRun;
   stop: PatrolRunStop | undefined;
   photo: string | null;
-  verdict: { abnormal: boolean; note: string; event: string | null } | null;
+  verdict: { abnormal: boolean; unclear: boolean; note: string; event: string | null } | null;
   changes: number;
 }
 
@@ -19,6 +19,7 @@ export function cellOf(run: PatrolRun, stopId: string): Cell {
   const changes = stop ? (run.changes ?? []).filter((c) => !c.normal && Math.hypot(c.x - stop.x, c.y - stop.y) <= NEAR_M).length : 0;
   return {
     run, stop, photo: stop?.photos?.[0] ?? null, changes,
-    verdict: last ? { abnormal: last.verdict === "abnormal", note: last.note ?? "", event: last.event ?? null } : null,
+    verdict: last ? { abnormal: last.verdict === "abnormal", unclear: last.verdict === "unclear", note: last.note ?? "",
+      event: last.event ?? null } : null,
   };
 }

@@ -598,6 +598,7 @@ export const ja: Messages = {
   "patrol.set.mentionHint": "@here、または <@&ロール ID>",
   "patrol.set.link": "メッセージのリンク先",
   "patrol.set.summary": "毎回の巡回後にまとめを送る（何もなくても）",
+  "patrol.set.foreign": "コックピット以外からロボットが操作されたら通知（Kachaka アプリ、本体のボタン、別のプログラム）",
   "patrol.set.discordHint": "通知にはモザイク後の写真が付き、この画面の言語で書かれます。",
   "patrol.set.compare": "前回までとの比較",
   "patrol.set.minSize": "知らせる変化の最小サイズ",

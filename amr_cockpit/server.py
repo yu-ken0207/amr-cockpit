@@ -142,6 +142,8 @@ class Cockpit:
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
                              settled=self._verdicts_in)
+        if robot.foreign is not None:
+            robot.foreign.notify = self._someone_else
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),
@@ -773,6 +775,13 @@ class Cockpit:
             return True
         judged = {a.target for a in notes}
         return all(s.id in judged for s in run.stops if s.photos) and all(c.id in judged for c in run.changes if c.judged)
+
+    def _someone_else(self, kind: str, command: str | None) -> None:
+        """Somebody other than this cockpit started a command on the robot or took manual control (foreign.py)."""
+        print(f"{time.strftime('%H:%M:%S')} someone else at the controls: {kind} {command or ''}".rstrip(), flush=True)
+        if self.patrol_settings.get().discord.foreign:
+            _, pose = self.robot.get("pose")
+            self.alerts.someone_else(kind, command, pose)
 
     def _stored_photo(self, run_id: str, name: str) -> bytes | None:
         path = self.patrol_store.photo(run_id, name)

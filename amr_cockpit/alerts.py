@@ -50,6 +50,20 @@ TEXT = {
                 "battery_low": "not enough battery for the plan and the way back",
                 "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
                 "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running"},
+        "foreign": {
+            "title": "Someone else is controlling the robot",
+            "command": "The robot is running \u201c{what}\u201d, which this cockpit did not start.",
+            "manual": "Manual control was switched on, and not by this cockpit.",
+            "who": "It may be the Kachaka app, the button on the robot, or another program on the robot's API.",
+            "home": "If the robot went back to its dock by itself, this can be ignored.",
+            "cmd": {"move_to_location_command": "go to a place", "move_to_pose_command": "go to a point",
+                    "return_home_command": "go back to the dock", "move_shelf_command": "carry a shelf",
+                    "return_shelf_command": "put a shelf back", "dock_shelf_command": "pick up a shelf",
+                    "undock_shelf_command": "set a shelf down", "dock_any_shelf_with_registration_command": "pick up a shelf",
+                    "move_forward_command": "move forward", "rotate_in_place_command": "turn on the spot",
+                    "lock_command": "lock", "localize_command": "find itself on the map",
+                    "move_by_velocity_with_muted_sensors_command": "drive with its sensors muted"},
+        },
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -73,6 +87,19 @@ TEXT = {
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
                 "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行"},
+        "foreign": {
+            "title": "有人不是透過駕駛台在控制機器人",
+            "command": "機器人正在執行「{what}」，這個指令不是駕駛台發的。",
+            "manual": "機器人被切到手動操控，不是駕駛台切的。",
+            "who": "可能是 Kachaka App、機器人上的按鈕，或其他連到機器人 API 的程式。",
+            "home": "如果是機器人自己回充電座，可以不用理會。",
+            "cmd": {"move_to_location_command": "移動到地點", "move_to_pose_command": "移動到座標",
+                    "return_home_command": "回充電座", "move_shelf_command": "搬架子", "return_shelf_command": "把架子放回去",
+                    "dock_shelf_command": "對接架子", "undock_shelf_command": "放下架子",
+                    "dock_any_shelf_with_registration_command": "對接架子", "move_forward_command": "往前移動",
+                    "rotate_in_place_command": "原地轉向", "lock_command": "鎖定", "localize_command": "在地圖上重新定位",
+                    "move_by_velocity_with_muted_sensors_command": "關掉感測器直接移動"},
+        },
     },
     "ja": {
         "sev": {"low": "低", "medium": "中", "high": "高"},
@@ -98,6 +125,19 @@ TEXT = {
                 "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
                 "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
                 "server_down": "コックピットが動いていなかった"},
+        "foreign": {
+            "title": "コックピット以外からロボットが操作されています",
+            "command": "ロボットが「{what}」を実行中です。このコックピットが出した指示ではありません。",
+            "manual": "手動操作がオンになりました。このコックピットの操作ではありません。",
+            "who": "Kachaka アプリ、ロボットのボタン、またはロボットの API につながる別のプログラムかもしれません。",
+            "home": "ロボットが自分で充電ドックに戻った場合は、気にしなくて大丈夫です。",
+            "cmd": {"move_to_location_command": "場所へ移動", "move_to_pose_command": "座標へ移動",
+                    "return_home_command": "充電ドックへ戻る", "move_shelf_command": "棚を運ぶ", "return_shelf_command": "棚を戻す",
+                    "dock_shelf_command": "棚とドッキング", "undock_shelf_command": "棚を降ろす",
+                    "dock_any_shelf_with_registration_command": "棚とドッキング", "move_forward_command": "前進",
+                    "rotate_in_place_command": "その場で回転", "lock_command": "ロック", "localize_command": "地図上で位置合わせ",
+                    "move_by_velocity_with_muted_sensors_command": "センサーを止めて移動"},
+        },
     },
 }
 
@@ -233,6 +273,20 @@ class Alerts(PatrolHooks):
         self.discord.post("", {"title": t["capture_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
                                                                                                 time.localtime(at))),
                                "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
+
+    def someone_else(self, kind: str, command: str | None, pose) -> None:
+        """Somebody other than this cockpit started a command on the robot ("command") or took manual control
+        ("manual"); `pose` is the robot's (x, y, yaw) on the map, or None (foreign.py)."""
+        t = self._t()
+        f = t["foreign"]
+        lines = [f["command"].format(what=f["cmd"].get(command, command)) if kind == "command" else f["manual"], f["who"]]
+        if command == "return_home_command":
+            lines.append(f["home"])
+        if pose is not None:
+            lines.append(f"{t['where']}: " + t["map"].format(x=pose[0], y=pose[1]))
+        lines.append(f"{t['time']}: " + time.strftime("%m-%d %H:%M:%S"))
+        self.discord.post(self.settings.get().discord.mention, {"title": f["title"], "description": "\n".join(lines),
+                                                                 "color": COLOR["medium"], **self._link()})
 
     def test(self) -> tuple[bool, str]:
         return self.discord.send_now(self._t()["test"])

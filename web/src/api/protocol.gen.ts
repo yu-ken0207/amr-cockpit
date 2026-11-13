@@ -2109,6 +2109,7 @@ export interface DiscordSettings {
   mention: string;
   link: string;
   summary: boolean;
+  foreign: boolean;
   language: "en" | "zh-TW" | "ja";
 }
 /**
@@ -2130,6 +2131,7 @@ export interface PatrolSettingsUpdate {
   mention: string;
   link: string;
   summary: boolean;
+  foreign: boolean;
   language: "en" | "zh-TW" | "ja";
   webhook: string | null;
 }

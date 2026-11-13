@@ -78,7 +78,7 @@ class PatrolSettingsStore:
         raw = self._load().get("discord", {})
         hook = self.webhook()
         discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
-                                  **{k: raw[k] for k in ("mention", "link", "summary", "language") if k in raw})
+                                  **{k: raw[k] for k in ("mention", "link", "summary", "foreign", "language") if k in raw})
         return PatrolSettings(events=self.events(), discord=discord, compare=self.compare())
 
     def compare(self) -> CompareSettings:
@@ -108,7 +108,7 @@ class PatrolSettingsStore:
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
-                                                 "language": u.language}, "compare": compare}
+                                                 "foreign": u.foreign, "language": u.language}, "compare": compare}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)

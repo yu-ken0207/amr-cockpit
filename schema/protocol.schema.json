@@ -3178,6 +3178,11 @@
           "title": "Summary",
           "type": "boolean"
         },
+        "foreign": {
+          "default": true,
+          "title": "Foreign",
+          "type": "boolean"
+        },
         "language": {
           "default": "en",
           "enum": [
@@ -3195,6 +3200,7 @@
         "mention",
         "link",
         "summary",
+        "foreign",
         "language"
       ],
       "title": "DiscordSettings",
@@ -6852,6 +6858,11 @@
           "title": "Summary",
           "type": "boolean"
         },
+        "foreign": {
+          "default": true,
+          "title": "Foreign",
+          "type": "boolean"
+        },
         "language": {
           "default": "en",
           "enum": [
@@ -6882,6 +6893,7 @@
         "mention",
         "link",
         "summary",
+        "foreign",
         "language",
         "webhook"
       ],

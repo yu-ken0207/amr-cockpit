@@ -191,6 +191,9 @@ class RobotAdapter(ABC):
     max_angular: float = 1.0
     nav_speed: float = 0.3
     features: frozenset[Feature] = frozenset()
+    # Notices commands and manual control that are not this cockpit's (foreign.py), on robots that others can
+    # command too; None where nobody else can.
+    foreign = None
 
     def __init__(self) -> None:
         self.store = StreamStore()

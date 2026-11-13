@@ -27,6 +27,7 @@ import numpy as np
 from kachaka_api.generated import kachaka_api_pb2 as pb2
 from PIL import Image
 
+from ..foreign import ForeignWatch
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
 from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
@@ -73,10 +74,12 @@ class KachakaAdapter(RobotAdapter):
                           "depth_camera", "object_detection", "lights_front", "lights_back", "battery"})
 
     rest_on_dock = False
+    foreign: ForeignWatch | None = None  # who else drives the robot (foreign.py); the server sets where it tells
 
     def __init__(self, host: str, port: int = 26400, rest_on_dock: bool = False):
         super().__init__()
         self.rest_on_dock = rest_on_dock
+        self.foreign = ForeignWatch()
         self.stub = kachaka_api.KachakaApiClient(f"{host}:{port}").stub
         self.error_catalog: dict[int, dict[str, str]] = {}
         self._tree: dict = {}
@@ -200,13 +203,16 @@ class KachakaAdapter(RobotAdapter):
                 if power != last_power:
                     print(f"{time.strftime('%H:%M:%S')} power {last_power} -> {power}", flush=True)
                     last_power = power
+                # Speaking is a command to a Kachaka too, but it does not move the robot: not one that holds up
+                # driving (on 2026-11-12 following someone ended each time the robot said something).
+                running = (None if cmd.state != pb2.COMMAND_STATE_RUNNING
+                           or (which := cmd.command.WhichOneof("command")) == "speak_command" else which)
+                if self.foreign:
+                    self.foreign.look(cmd.command_id, running, manual.enabled)
                 self.store.put("status", {
                     "battery": round(b.remaining_percentage),
                     "power": power,
-                    # Speaking is a command to a Kachaka too, but it does not move the robot: not one that holds up
-                    # driving (on 2026-11-12 following someone ended each time the robot said something).
-                    "command": (None if cmd.state != pb2.COMMAND_STATE_RUNNING
-                                or (which := cmd.command.WhichOneof("command")) == "speak_command" else which),
+                    "command": running,
                     "manual": manual.enabled,
                     "shelf": shelf or None,
                     "errors": [{"code": c, "texts": self.error_texts(c)} for c in codes],
@@ -238,6 +244,8 @@ class KachakaAdapter(RobotAdapter):
 
     # ---------- manual control ----------
     def set_velocity(self, v: float, w: float) -> None:
+        if self.foreign:
+            self.foreign.driving()
         req = pb2.SetRobotVelocityRequest(linear=v / MAX_LINEAR, angular=w / MAX_ANGULAR)
         if not self.stub.SetRobotVelocity(req, timeout=1).result.success:
             self.stub.SetManualControlEnabled(pb2.SetManualControlEnabledRequest(enable=True), timeout=1)
@@ -249,7 +257,12 @@ class KachakaAdapter(RobotAdapter):
 
     # ---------- commands ----------
     def _start(self, command, cancel_all: bool = True) -> CommandResult:
-        r = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=cancel_all), timeout=3).result
+        if self.foreign:
+            self.foreign.starting()
+        resp = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=cancel_all), timeout=3)
+        if self.foreign:
+            self.foreign.issued(resp.command_id)
+        r = resp.result
         code = r.error_code
         if not r.success and code == 0:
             # StartCommand often reports 0; the real reason is in the last command result
@@ -261,7 +274,11 @@ class KachakaAdapter(RobotAdapter):
         # Turning manual mode on while docked makes the robot drive off the dock by itself (official docs);
         # it needs no map. The call returns only after it has left (about 4-5 s measured), hence the long timeout.
         # Firmware 3.18 has DepartFromChargerCommand but the PyPI SDK 3.17.5 does not.
+        if self.foreign:
+            self.foreign.driving()
         r = self.stub.SetManualControlEnabled(pb2.SetManualControlEnabledRequest(enable=True), timeout=15).result
+        if self.foreign:  # the call returns only once the robot is off the dock
+            self.foreign.driving()
         return CommandResult(ok=r.success, code=r.error_code)
 
     def return_home(self) -> CommandResult:

@@ -598,6 +598,7 @@ export const zhTW: Messages = {
   "patrol.set.mentionHint": "例如 @here，或 <@&身分組 ID>",
   "patrol.set.link": "訊息裡的駕駛台連結",
   "patrol.set.summary": "每趟結束都發摘要（沒事也發）",
+  "patrol.set.foreign": "有人不是透過駕駛台控制機器人時通知（Kachaka App、機器人按鈕或其他程式）",
   "patrol.set.discordHint": "通知會附打碼後的照片，用這個頁面現在的語言寫。",
   "patrol.set.compare": "跟前幾趟比",
   "patrol.set.minSize": "多大的變化才報",

@@ -598,6 +598,7 @@ export const en = {
   "patrol.set.mentionHint": "@here, or <@&role id>",
   "patrol.set.link": "Link in messages",
   "patrol.set.summary": "A summary after every run, also when nothing was found",
+  "patrol.set.foreign": "When someone else controls the robot (the Kachaka app, its button or another program)",
   "patrol.set.discordHint": "Messages carry masked photos and are written in this page's language.",
   "patrol.set.compare": "Comparing with earlier runs",
   "patrol.set.minSize": "Smallest change reported",

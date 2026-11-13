@@ -883,6 +883,7 @@ class DiscordSettings(Model):
     mention: str = Field("", max_length=100)  # put in front of each message, e.g. @here or <@&role id>
     link: str = Field("", max_length=200)  # this cockpit's address as people open it, for links in messages
     summary: bool = True  # a message at the end of every run, also when nothing was found
+    foreign: bool = True  # a message when somebody else starts a command on the robot or takes manual control
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
 
 
@@ -906,6 +907,7 @@ class PatrolSettingsUpdate(Model):
     mention: str = Field("", max_length=100)
     link: str = Field("", max_length=200)
     summary: bool = True
+    foreign: bool = True
     language: Literal["en", "zh-TW", "ja"] = "en"
     webhook: str | None = Field(None, max_length=300)  # None keeps the stored one, "" removes it
 

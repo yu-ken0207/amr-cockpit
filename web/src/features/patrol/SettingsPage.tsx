@@ -23,6 +23,7 @@ export function SettingsPage() {
   const [mention, setMention] = useState("");
   const [link, setLink] = useState("");
   const [summary, setSummary] = useState(true);
+  const [foreign, setForeign] = useState(true);
   const [webhook, setWebhook] = useState<string | null>(null); // null keeps the stored one, "" removes it
   const [draft, setDraft] = useState({ name: "", look_for: "" });
   const [minCm, setMinCm] = useState(15);
@@ -33,7 +34,7 @@ export function SettingsPage() {
 
   const show = (s: PatrolSettings) => {
     setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
-    setSummary(s.discord.summary); setWebhook(null); setDirty(false);
+    setSummary(s.discord.summary); setForeign(s.discord.foreign); setWebhook(null); setDirty(false);
     setMinCm(Math.round(s.compare.min_size * 100)); setJudged(s.compare.judged); setLooks(s.compare.looks);
     setLiveCmp(s.compare.live);
   };
@@ -45,7 +46,7 @@ export function SettingsPage() {
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const save = async () => {
     const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp };
-    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, language: lang, webhook, compare });
+    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, language: lang, webhook, compare });
     if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
   };
   const test = async () => {
@@ -134,6 +135,11 @@ export function SettingsPage() {
           <span className={styles.main}>{t("patrol.set.summary")}</span>
           <button className={`${styles.switch} ${summary ? styles.on : ""}`} aria-pressed={summary}
             onClick={() => { setSummary(!summary); setDirty(true); }} />
+        </div>
+        <div className={styles.setRow}>
+          <span className={styles.main}>{t("patrol.set.foreign")}</span>
+          <button className={`${styles.switch} ${foreign ? styles.on : ""}`} aria-pressed={foreign}
+            onClick={() => { setForeign(!foreign); setDirty(true); }} />
         </div>
         <p className={styles.hint}>{t("patrol.set.discordHint")}</p>
         <div className={styles.secHead}><span>{t("patrol.set.compare")}</span></div>

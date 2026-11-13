@@ -32,6 +32,7 @@ Any event but *something gone* can be switched to live or back (that one is foun
 - A message per event: what, severity, where (stop or map position), time, the masked photo, and a link to the run's record.
 - Live events are posted when they are confirmed; the others in one summary when the run ends, which lists the live ones too. One message per event per run, so a person standing in view for a minute is one message.
 - When an agent judges a run, the summary waits for its verdicts on the stops that took photos, up to a minute after the run ends; a verdict that comes in later still is posted on its own.
+- **Someone else at the controls** (on by default, a switch on the settings page): a Kachaka's API has no password, so anybody on its network can command it. The cockpit keeps the ids of the commands it starts and notes when it takes manual control; a running command with another id, or manual control switched on with nothing of ours behind it, is posted with what the robot runs, where it is and when, and that it may be the Kachaka app, the button on the robot or another program. Each such command is posted once, each kind at most once a minute (`foreign.py`). It cannot stop anyone: it only tells. Speaking is left out, and a return to the dock says it may be the robot's own.
 
 ## Recording everything on the way
 

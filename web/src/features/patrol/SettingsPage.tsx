@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { PatrolEventType, PatrolSettings } from "../../api/protocol";
+import type { PatrolEventType, PatrolSettings, WorkHours } from "../../api/protocol";
 import { api } from "../../api/rest";
-import { useI18n } from "../../i18n";
+import { useI18n, type UiKey } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { newId } from "./patrolState";
 import styles from "./patrol.module.css";
@@ -30,23 +30,25 @@ export function SettingsPage() {
   const [judged, setJudged] = useState(10);
   const [looks, setLooks] = useState(false);
   const [liveCmp, setLiveCmp] = useState(false);
+  const [hours, setHours] = useState<WorkHours>({ days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00" });
   const [dirty, setDirty] = useState(false);
 
   const show = (s: PatrolSettings) => {
     setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
     setSummary(s.discord.summary); setForeign(s.discord.foreign); setWebhook(null); setDirty(false);
     setMinCm(Math.round(s.compare.min_size * 100)); setJudged(s.compare.judged); setLooks(s.compare.looks);
-    setLiveCmp(s.compare.live);
+    setLiveCmp(s.compare.live); setHours(s.hours);
   };
   useEffect(() => { void api.patrolSettings().then((s) => s && show(s)); }, []);
 
   const change = (id: string, upd: Partial<PatrolEventType>) => {
     setEvents((es) => es.map((e) => (e.id === id ? { ...e, ...upd } : e))); setDirty(true);
   };
+  const hoursTo = (upd: Partial<WorkHours>) => { setHours((h) => ({ ...h, ...upd })); setDirty(true); };
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const save = async () => {
     const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp };
-    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, language: lang, webhook, compare });
+    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, language: lang, webhook, compare, hours });
     if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
   };
   const test = async () => {
@@ -167,6 +169,27 @@ export function SettingsPage() {
             onClick={() => { setLiveCmp(!liveCmp); setDirty(true); }} />
         </div>
         <p className={styles.hint}>{t("patrol.set.compareHint")} {t("patrol.set.looksHint")} {t("patrol.set.liveCmpHint")}</p>
+        <div className={styles.secHead}><span>{t("patrol.set.hours")}</span></div>
+        <div className={styles.days}>
+          {[0, 1, 2, 3, 4, 5, 6].map((d) => {
+            const on = hours.days.includes(d);
+            return (
+              <button key={d} className={`${styles.day} ${on ? styles.on : ""}`} aria-pressed={on}
+                onClick={() => hoursTo({ days: on ? hours.days.filter((x) => x !== d) : [...hours.days, d].sort() })}>
+                {t(`day.${d}` as UiKey)}
+              </button>
+            );
+          })}
+        </div>
+        <div className={styles.setRow}>
+          <input type="time" className={styles.picker} value={hours.start} aria-label={t("patrol.set.hoursFrom")}
+            onChange={(e) => /^\d\d:\d\d$/.test(e.target.value) && hoursTo({ start: e.target.value })} />
+          <span>–</span>
+          <input type="time" className={styles.picker} value={hours.end} aria-label={t("patrol.set.hoursTo")}
+            onChange={(e) => /^\d\d:\d\d$/.test(e.target.value) && hoursTo({ end: e.target.value })} />
+          <span className={styles.main} />
+        </div>
+        <p className={styles.hint}>{t("patrol.set.hoursHint")}</p>
         <div className={styles.setRow}>
           <button className="btn" disabled={dirty || !loaded.discord.webhook_set} onClick={test}>{t("patrol.set.test")}</button>
           <span className={styles.main} />

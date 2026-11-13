@@ -12,9 +12,9 @@ from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.discord import Discord
-from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError
+from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError, at_work
 from amr_cockpit.protocol import (PatrolAnnotation, PatrolChange, PatrolCoverage, PatrolEventType, PatrolFinding,
-                                  PatrolLook, PatrolRun, PatrolRunStop, PatrolSettingsUpdate)
+                                  PatrolLook, PatrolRun, PatrolRunStop, PatrolSettingsUpdate, WorkHours)
 from amr_cockpit.server import Cockpit, create_app
 
 HOOK = "https://discord.com/api/webhooks/0/example-token"
@@ -240,3 +240,47 @@ def test_something_new_in_the_way_since_earlier_runs_alerts_and_the_summary_coun
     assert "Something new in the way: near Printer" in desc and "map (4.0, 4.0)" not in desc
     assert "Against the last 3 runs at this time: 1 new, 1 gone" in desc
 
+
+
+def local(day: int, hhmm: str) -> float:
+    """Epoch seconds of a local time in the week of Monday 2026-11-09 (day 0 is that Monday)."""
+    return time.mktime((2026, 11, 9 + day, int(hhmm[:2]), int(hhmm[3:]), 0, 0, 0, -1))
+
+
+def test_work_hours_are_weekdays_from_seven_to_eight_unless_set_otherwise():
+    h = WorkHours()
+    assert at_work(h, local(0, "07:00")) and at_work(h, local(4, "19:59"))
+    assert not at_work(h, local(0, "06:00")) and not at_work(h, local(0, "20:00")) and not at_work(h, local(2, "22:00"))
+    assert not at_work(h, local(5, "12:00")) and not at_work(h, local(6, "12:00"))  # the weekend
+    night = WorkHours(days=[4], start="22:00", end="06:00")  # a Friday night shift runs into Saturday
+    assert at_work(night, local(4, "23:00")) and at_work(night, local(5, "05:59"))
+    assert not at_work(night, local(5, "06:00")) and not at_work(night, local(3, "23:00"))
+    with pytest.raises(ValueError):
+        WorkHours(start="25:00")
+
+
+def test_somebody_there_is_watched_for_only_by_runs_that_start_after_hours(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    assert "after_hours" not in [e.id for e in st.events_for(local(0, "10:00"))]
+    late = st.event("after_hours", local(0, "22:00"))
+    assert late.live and late.discord and late.reaction == "look_closer" and late.severity == "medium"
+    assert st.event("after_hours", local(5, "10:00")) is not None  # Saturday
+    assert st.event("after_hours", local(0, "10:00")) is None and st.event("after_hours") is not None
+    s = update(st, hours=WorkHours(days=[0, 1, 2, 3, 4, 5], start="08:00", end="18:00"))
+    assert s.hours.days[-1] == 5 and s.hours.start == "08:00"
+    assert st.event("after_hours", local(5, "10:00")) is None and st.event("after_hours", local(0, "19:00"))
+    assert update(st).hours.end == "18:00"  # no hours in the update: the stored ones stay
+
+
+def test_somebody_met_on_the_way_is_news_only_after_hours(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    update(st, webhook=HOOK)
+    d = FakeDiscord()
+    al = Alerts(st, d, lambda run, name: None)
+    met = PatrolFinding(id="f1", kind="person", at=1, x=2, y=3, after="Printer", before="")
+    al.finding(run_with_a_stop(started=local(1, "10:00")), met, live_run=True)
+    al.verdict(run_with_a_stop(started=local(1, "10:00")), "f1", "after_hours", "somebody", live_run=True)
+    assert d.posts == []
+    al.finding(run_with_a_stop(id="r2", started=local(1, "22:00")), met, live_run=True)
+    assert len(d.posts) == 1 and d.posts[0][1]["title"] == "[Medium] Somebody there after hours"
+    assert "closer look" in d.posts[0][1]["description"]

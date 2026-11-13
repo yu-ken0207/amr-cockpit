@@ -20,7 +20,9 @@ A settings page lists the events the patrol watches for. Each event has:
 | Something new in the way | no | medium | notify |
 | Something gone | no (reported when the run ends) | low | notify |
 | Door left open | no | medium | notify |
-| Somebody there after hours | no | low | notify |
+| Somebody there after hours | yes | medium | stop and take a closer look |
+
+**Work hours** (settings page; weekdays 07:00–20:00 by default, server's local time): people are expected then. A run that starts outside them watches for *somebody there after hours*, and anybody it meets, on the way or at a stop, counts as that event; a run that starts inside them does not watch for it at all (it is left out of the events the run hands to agents, and a person met on the way is not alerted).
 
 Any event but *something gone* can be switched to live or back (that one is found from the whole run's lidar, see the fast layer), and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; the Discord webhook URL in a file of its own that only the server's user can read).
 

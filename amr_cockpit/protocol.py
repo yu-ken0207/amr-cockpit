@@ -895,15 +895,28 @@ class CompareSettings(Model):
     live: bool = False  # compare the lidar while driving too, handing changes to agents at once (the fast layer)
 
 
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class WorkHours(Model):
+    """When people are expected. A run that starts outside these hours watches for "somebody there after hours";
+    one that starts inside them does not, since people there are no news. Local time of the server."""
+    days: list[Annotated[int, Field(ge=0, le=6)]] = [0, 1, 2, 3, 4]  # 0 Monday ... 6 Sunday
+    start: str = Field("07:00", pattern=HHMM)
+    end: str = Field("20:00", pattern=HHMM)  # not included; an end at or before the start ends the next day
+
+
 class PatrolSettings(Model):
     events: list[PatrolEventType]
     discord: DiscordSettings
     compare: CompareSettings = CompareSettings()
+    hours: WorkHours = WorkHours()
 
 
 class PatrolSettingsUpdate(Model):
     events: list[PatrolEventType]
     compare: CompareSettings | None = None  # None keeps the stored ones
+    hours: WorkHours | None = None  # None keeps the stored ones
     mention: str = Field("", max_length=100)
     link: str = Field("", max_length=200)
     summary: bool = True

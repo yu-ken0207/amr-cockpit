@@ -2098,6 +2098,7 @@ export interface PatrolSettings {
   events: PatrolEventType[];
   discord: DiscordSettings;
   compare: CompareSettings;
+  hours: WorkHours;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2122,12 +2123,22 @@ export interface CompareSettings {
   live: boolean;
 }
 /**
+ * When people are expected. A run that starts outside these hours watches for "somebody there after hours";
+ * one that starts inside them does not, since people there are no news. Local time of the server.
+ */
+export interface WorkHours {
+  days: number[];
+  start: string;
+  end: string;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolSettingsUpdate".
  */
 export interface PatrolSettingsUpdate {
   events: PatrolEventType[];
   compare: CompareSettings1 | null;
+  hours: WorkHours1 | null;
   mention: string;
   link: string;
   summary: boolean;
@@ -2146,6 +2157,18 @@ export interface CompareSettings1 {
   judged: number;
   looks: boolean;
   live: boolean;
+}
+/**
+ * When people are expected. A run that starts outside these hours watches for "somebody there after hours";
+ * one that starts inside them does not, since people there are no news. Local time of the server.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WorkHours".
+ */
+export interface WorkHours1 {
+  days: number[];
+  start: string;
+  end: string;
 }
 /**
  * How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.

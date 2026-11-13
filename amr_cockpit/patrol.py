@@ -75,7 +75,8 @@ SETTLE_S = 0.6  # at a look point, wait this long after turning so the frames ar
 class PatrolHooks:
     """What the cockpit hears from a run (its alerts); nothing by default."""
 
-    def events(self) -> list[PatrolEventType]:
+    def events(self, started: float) -> list[PatrolEventType]:
+        """What a run that starts at `started` watches for."""
         return []
 
     def finding(self, run: PatrolRun, f: PatrolFinding, live_run: bool) -> None:
@@ -418,7 +419,7 @@ class PatrolRunner:
         self.store.save_run(self.run)
         self.stop_refs = self._stop_refs(route, now)
         _log(f"patrol {route.name} ({run_id}) started, {trigger}{', trial' if trial else ''}")
-        self._event("started", stops=[_event_stop(s) for s in route.stops], events=self.hooks.events())
+        self._event("started", stops=[_event_stop(s) for s in route.stops], events=self.hooks.events(self.run.started))
         threading.Thread(target=self._drive, args=(route,), daemon=True, name="patrol").start()
         return CommandResult(ok=True)
 
@@ -1052,7 +1053,7 @@ class PatrolRunner:
         settings = self.compare_settings()
         if not settings.live:
             return None
-        if not any(e.id == "new_object" and e.live for e in self.hooks.events()):
+        if not any(e.id == "new_object" and e.live for e in self.hooks.events(run.started)):
             _log(f"patrol {run.name}: not comparing while driving: something new in the way is not looked for "
                  "while driving")
             return None

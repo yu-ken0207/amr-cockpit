@@ -10,9 +10,10 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
-from .protocol import CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate
+from .protocol import CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate, WorkHours
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
@@ -23,12 +24,14 @@ DEFAULT_EVENTS = [
                     builtin=True),
     PatrolEventType(id="gone", look_for="something that was there is gone", severity="low", builtin=True),
     PatrolEventType(id="door_open", look_for="a door left open", severity="medium", builtin=True),
-    PatrolEventType(id="after_hours", look_for="somebody there after hours", severity="low", builtin=True),
+    PatrolEventType(id="after_hours", look_for="somebody there after hours", live=True, severity="medium",
+                    reaction="look_closer", discord=True, builtin=True),
     PatrolEventType(id="check_failed", look_for="a stop's check not as it should be (door, window, lights, nobody)",
                     live=True, severity="medium", discord=True, builtin=True),
 ]
 BUILTIN = {e.id: e for e in DEFAULT_EVENTS}
 END_ONLY = {"gone"}  # found from the whole run's lidar: reported when the run ends (compare.LiveShape says why)
+AFTER_HOURS = "after_hours"  # watched for only by runs that start outside the work hours
 WEBHOOK = re.compile(r"^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$")
 
 
@@ -65,8 +68,10 @@ class PatrolSettingsStore:
                 continue
         return out
 
-    def event(self, event_id: str | None) -> PatrolEventType | None:
-        return next((e for e in self.events() if e.id == event_id), None) if event_id else None
+    def event(self, event_id: str | None, started: float | None = None) -> PatrolEventType | None:
+        """One event; with `started`, as a run that started then watches for it (None when it does not)."""
+        events = self.events() if started is None else self.events_for(started)
+        return next((e for e in events if e.id == event_id), None) if event_id else None
 
     def webhook(self) -> str | None:
         try:
@@ -79,13 +84,28 @@ class PatrolSettingsStore:
         hook = self.webhook()
         discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
                                   **{k: raw[k] for k in ("mention", "link", "summary", "foreign", "language") if k in raw})
-        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare())
+        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare(), hours=self.hours())
 
     def compare(self) -> CompareSettings:
         try:
             return CompareSettings.model_validate(self._load().get("compare", {}))
         except ValueError:
             return CompareSettings()
+
+    def hours(self) -> WorkHours:
+        try:
+            return WorkHours.model_validate(self._load().get("hours", {}))
+        except ValueError:
+            return WorkHours()
+
+    def after_hours(self, t: float) -> bool:
+        """Whether time `t` (epoch seconds) is outside the work hours."""
+        return not at_work(self.hours(), t)
+
+    def events_for(self, started: float) -> list[PatrolEventType]:
+        """The events a run that starts at `started` watches for: people are news only outside the work hours."""
+        late = self.after_hours(started)
+        return [e for e in self.events() if e.id != AFTER_HOURS or late]
 
     def update(self, u: PatrolSettingsUpdate) -> PatrolSettings:
         ids = [e.id for e in u.events]
@@ -105,10 +125,12 @@ class PatrolSettingsStore:
         if u.link and not re.match(r"^https?://", u.link):
             raise SettingsError("the link must start with http:// or https://")
         compare = (u.compare or self.compare()).model_dump()
+        hours = (u.hours or self.hours()).model_dump()
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
-                                                 "foreign": u.foreign, "language": u.language}, "compare": compare}
+                                                 "foreign": u.foreign, "language": u.language}, "compare": compare,
+                   "hours": hours}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)
@@ -119,3 +141,14 @@ class PatrolSettingsStore:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(u.webhook.strip())
         return self.get()
+
+
+def at_work(h: WorkHours, t: float) -> bool:
+    """Whether local time `t` falls in the work hours. Hours that end at or before they start run past midnight
+    and belong to the day they started on."""
+    lt = time.localtime(t)
+    now = lt.tm_hour * 60 + lt.tm_min
+    start, end = (int(x[:2]) * 60 + int(x[3:]) for x in (h.start, h.end))
+    if start < end:
+        return lt.tm_wday in h.days and start <= now < end
+    return (lt.tm_wday in h.days and now >= start) or ((lt.tm_wday - 1) % 7 in h.days and now < end)

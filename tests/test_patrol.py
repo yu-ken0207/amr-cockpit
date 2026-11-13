@@ -535,7 +535,7 @@ class LiveHooks(Hooks):
         super().__init__()
         self.live = live
 
-    def events(self):
+    def events(self, started):
         return [PatrolEventType(id="new_object", live=self.live, reaction="look_closer", builtin=True)]
 
 
@@ -628,7 +628,7 @@ def test_a_stops_checks_are_photographed_asked_and_a_no_is_an_alert(fake, tmp_pa
         asked.append((kind, question, context["check"]))
         return AskAnswer(answer="no" if "door" in question else "yes", note="it stands open" if "door" in question else "")
     runner.ask = ask
-    runner.hooks = SimpleNamespace(events=lambda: [], finding=lambda *a: None, look_done=lambda *a: None,
+    runner.hooks = SimpleNamespace(events=lambda started: [], finding=lambda *a: None, look_done=lambda *a: None,
                                    change=lambda *a, **k: None, ended=lambda *a: None,
                                    check_failed=lambda run, stop, res: failed.append((stop.id, res.id)))
     stop = route.stops[0].model_copy(update={"checks": [

@@ -6810,12 +6810,27 @@
             "looks": false,
             "live": false
           }
+        },
+        "hours": {
+          "$ref": "#/$defs/WorkHours",
+          "default": {
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "start": "07:00",
+            "end": "20:00"
+          }
         }
       },
       "required": [
         "events",
         "discord",
-        "compare"
+        "compare",
+        "hours"
       ],
       "title": "PatrolSettings",
       "type": "object"
@@ -6834,6 +6849,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/CompareSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hours": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkHours"
             },
             {
               "type": "null"
@@ -6890,6 +6916,7 @@
       "required": [
         "events",
         "compare",
+        "hours",
         "mention",
         "link",
         "summary",
@@ -8745,6 +8772,47 @@
         "type"
       ],
       "title": "WebRTCOffer",
+      "type": "object"
+    },
+    "WorkHours": {
+      "additionalProperties": false,
+      "description": "When people are expected. A run that starts outside these hours watches for \"somebody there after hours\";\none that starts inside them does not, since people there are no news. Local time of the server.",
+      "properties": {
+        "days": {
+          "default": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "items": {
+            "maximum": 6,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Days",
+          "type": "array"
+        },
+        "start": {
+          "default": "07:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "default": "20:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "days",
+        "start",
+        "end"
+      ],
+      "title": "WorkHours",
       "type": "object"
     },
     "Zone": {

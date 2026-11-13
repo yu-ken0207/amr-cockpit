@@ -767,7 +767,7 @@ class Cockpit:
         changes = run.changes or self.patrol.live_changes_of(run.id)
         view = run.model_copy(update={"findings": findings, "changes": changes})
         self.alerts.verdict(view, a.target, a.event, a.note, live)
-        ev = self.patrol_settings.event(a.event)
+        ev = self.patrol_settings.event(a.event, run.started)
         if ev is None or not (live and ev.live and ev.reaction == "look_closer"):
             return
         x, y = a.x, a.y

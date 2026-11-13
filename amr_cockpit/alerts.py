@@ -166,12 +166,12 @@ class Alerts(PatrolHooks):
         return ev.name if not ev.builtin else self._t()["event"].get(ev.id, ev.id)
 
     # ---------- hooks from runs and verdicts ----------
-    def events(self) -> list[PatrolEventType]:
-        return self.settings.events()
+    def events(self, started: float) -> list[PatrolEventType]:
+        return self.settings.events_for(started)
 
     def verdict(self, run: PatrolRun, target: str, event: str | None, note: str, live_run: bool) -> None:
         """An agent found something abnormal: alert as its event says, once per event and spot of a run."""
-        ev = self.settings.event(event)
+        ev = self.settings.event(event, run.started)
         if ev is not None:
             self._raise(run, ev, target, note, self._where(run, target), self._photo_of(run, target), live_run)
 
@@ -183,7 +183,7 @@ class Alerts(PatrolHooks):
             event, note = "new_object", t["obstacle"] + (f" ({f.size:.1f} m)" if f.size else "")
         else:
             return
-        ev = self.settings.event(event)
+        ev = self.settings.event(event, run.started)  # somebody met in the work hours is no news
         if ev is not None:
             self._raise(run, ev, f.id, note, self._between(f.after, f.before), f.photo, live_run)
 

@@ -193,6 +193,22 @@ class MapArchive:
         except (OSError, ValueError, KeyError):
             return None
 
+    def mark_current(self, map_id: str) -> None:
+        """The map the robot is on now, for when it cannot be asked (current.json)."""
+        if map_id == self.current():
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / "current.json.tmp"
+        tmp.write_text(json.dumps({"map_id": map_id, "at": time.time()}), encoding="utf-8")
+        tmp.replace(self.dir / "current.json")
+
+    def current(self) -> str | None:
+        """The map the robot was on when it last answered."""
+        try:
+            return json.loads((self.dir / "current.json").read_text(encoding="utf-8")).get("map_id") or None
+        except (OSError, ValueError, AttributeError):
+            return None
+
     def moves(self) -> list[dict]:
         try:
             return json.loads((self.dir / "moves.json").read_text(encoding="utf-8"))

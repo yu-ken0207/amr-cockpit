@@ -28,14 +28,18 @@ class Config:
     autohome_battery: int = 15  # 0 turns it off
     autohome_idle_sec: float = 60
     twin_data: Path | None = None  # the office twin's cockpit's data folder, for comparing its runs (sim2real.py)
+    twin_url: str = "http://127.0.0.1:8974"  # the twin's cockpit, for Patrol > Twin sync (twin_sync.py)
+    twin_up: list[str] = field(default_factory=list)  # the command that starts the twin following this robot
+    twin_down: list[str] = field(default_factory=list)  # and the one that stops it
+    scene_build: list[str] = field(default_factory=list)  # [capture] build: makes a capture run into a scene
 
 
 def load(path: Path | None) -> Config:
     cfg = Config()
     if path is not None:
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real")
-        server, auth, agent, robot, autohome, s2r = (raw.get(k, {}) for k in sections)
+        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture")
+        server, auth, agent, robot, autohome, s2r, capture = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
@@ -50,5 +54,12 @@ def load(path: Path | None) -> Config:
         cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
         if "twin_data" in s2r:
             cfg.twin_data = (Path(path).parent / Path(s2r["twin_data"]).expanduser()).resolve()
+        cfg.twin_url = str(s2r.get("twin_url", cfg.twin_url)).rstrip("/")
+        for key, section, name in (("twin_up", s2r, "twin_up"), ("twin_down", s2r, "twin_down"),
+                                   ("scene_build", capture, "build")):  # a command: its program relative to this file
+            cmd = list(section.get(name) or [])
+            if cmd and "/" in cmd[0]:
+                cmd[0] = str((Path(path).parent / Path(cmd[0]).expanduser()).resolve())
+            setattr(cfg, key, cmd)
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
     return cfg

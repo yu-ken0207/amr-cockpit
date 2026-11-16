@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Zone } from "../api/protocol";
+import type { Zone, ZonesDoc } from "../api/protocol";
 import { api } from "../api/rest";
 import { useRobot } from "./robot";
 
@@ -12,22 +12,31 @@ function newId(): string {
 /** Keep-out zones live on the server (per map); reload whenever someone changes them. */
 export function useZones() {
   const { state } = useRobot();
-  const rev = state?.zones_rev;
-  const mapId = state?.map_id;
+  return useRects(api.zones, api.saveZones, state?.map_id, state?.zones_rev);
+}
+
+/** Record-only areas (per map): what patrols find changed there is written down, never alerted. */
+export function useRecordOnly() {
+  const { state } = useRobot();
+  return useRects(api.recordOnly, api.saveRecordOnly, state?.map_id, undefined);
+}
+
+function useRects(load: () => Promise<ZonesDoc | null>, store: (z: Zone[]) => Promise<ZonesDoc | null>,
+  mapId: string | null | undefined, rev: number | undefined) {
   const [zones, setZones] = useState<Zone[]>([]);
 
   useEffect(() => {
     if (!mapId) return;
-    void api.zones().then((doc) => { if (doc) setZones(doc.zones); });
-  }, [rev, mapId]);
+    void load().then((doc) => { if (doc) setZones(doc.zones); });
+  }, [rev, mapId, load]);
 
   const save = useCallback(async (next: Zone[]) => {
     setZones(next); // shown at once (a zone let go after resizing stays put); the server's copy then replaces it
-    const doc = await api.saveZones(next);
+    const doc = await store(next);
     if (doc) setZones(doc.zones);
-    else void api.zones().then((d) => { if (d) setZones(d.zones); });
+    else void load().then((d) => { if (d) setZones(d.zones); });
     return !!doc;
-  }, []);
+  }, [load, store]);
 
   return {
     zones,

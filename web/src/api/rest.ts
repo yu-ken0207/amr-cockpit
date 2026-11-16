@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -28,6 +28,8 @@ export const api = {
   volume: () => request<VolumeInfo>("/api/volume"),
   zones: () => request<ZonesDoc>("/api/zones"),
   saveZones: (zones: Zone[]) => request<ZonesDoc>("/api/zones", json("PUT", { zones })),
+  recordOnly: () => request<ZonesDoc>("/api/patrol/record-only"),
+  saveRecordOnly: (zones: Zone[]) => request<ZonesDoc>("/api/patrol/record-only", json("PUT", { zones })),
   route: (body: RouteRequest) => request<RoutePlan>("/api/route", json("POST", body)),
   patrolRoutes: () => request<PatrolRoute[]>("/api/patrol/routes"),
   savePatrolRoute: (r: PatrolRoute) => request<PatrolRoute>(`/api/patrol/routes/${encodeURIComponent(r.id)}`, json("PUT", r)),
@@ -44,6 +46,8 @@ export const api = {
   saveGuideSettings: (s: GuideSettings) => request<GuideSettings>("/api/guide/settings", json("PUT", s)),
   deliveryRuns: () => request<DeliveryRun[]>("/api/delivery/runs"),
   sim2real: () => request<Sim2RealInfo>("/api/sim2real"),
+  twinSync: () => request<TwinSyncState>("/api/twin/sync"),
+  twinSyncAction: (a: "up" | "down") => request<TwinSyncState>(`/api/twin/sync/${a}`, { method: "POST" }),
   sim2realReport: (id: string) => request<Sim2RealReport>(`/api/sim2real/reports/${encodeURIComponent(id)}`),
   sim2realMap: (id: string) => `/api/sim2real/reports/${encodeURIComponent(id)}/map.png`,
   twinPhoto: (run: string, name: string) => `/api/sim2real/twin/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
@@ -84,6 +88,7 @@ export const api = {
   deleteCapturePlan: (id: string) => request<unknown>(`/api/capture/plans/${encodeURIComponent(id)}`, { method: "DELETE" }),
   captureTrack: (run: string) => request<PatrolTrack>(`/api/capture/runs/${encodeURIComponent(run)}/track`),
   captureCells: (run: string) => request<PatrolCoverageCells>(`/api/capture/runs/${encodeURIComponent(run)}/cells`),
+  captureBuild: (run: string) => request<{ ok: boolean }>(`/api/capture/runs/${encodeURIComponent(run)}/build`, { method: "POST" }),
   captureQuality: (run: string, settings: CaptureSettings) =>
     request<CaptureRun>(`/api/capture/runs/${encodeURIComponent(run)}/quality`, json("POST", settings)),
   findRuns: () => request<FindRun[]>("/api/find/runs"),

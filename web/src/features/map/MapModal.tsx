@@ -7,6 +7,7 @@ import { useToast } from "../../ui/Toast";
 import { liveStops } from "../patrol/PatrolModal";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
+import { useRecordOnly } from "../../state/zones";
 import { useMapCanvas } from "./useMapCanvas";
 import { GRIP_PX, gripAt, gripCursor, normalized, resized, sameZone, zoneAt, type Grip } from "./zoneEdit";
 import styles from "./map.module.css";
@@ -25,6 +26,11 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const canNavigate = useFeature("navigation");
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Omit<Zone, "id"> | null>(null);
+  // record-only areas: what patrols find changed in them is written down, never alerted
+  const record = useRecordOnly();
+  const [drawRecord, setDrawRecord] = useState(false);
+  const [recordDraft, setRecordDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [recordSel, setRecordSel] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // a resize under way: the zone as it is now, the grip held, and where on the grip the pointer took it
   const [edit, setEdit] = useState<{ zone: Zone; grip: Grip; offset: Vec2 } | null>(null);
@@ -44,7 +50,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const mc = useMapCanvas({
     map,
     layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones, draft, selected: shown, trail: ms.trail, route: ms.route, locations, shelves,
+      map, image: ms.image, zones, draft, selected: shown, recordOnly: record.zones, recordDraft, trail: ms.trail, route: ms.route, locations, shelves,
       pin: ms.pin, carrying: state?.status?.shelf,
       found: (state?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
       person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(state?.follow?.target ?? state?.guide?.target),
@@ -53,8 +59,11 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     } : null,
     onClick: (p) => {
       const hit = zoneAt(ms.zones, p);
-      if (hit) { setSelected(hit.id); return; } // a pin inside a zone could not be driven to anyway
+      if (hit) { setSelected(hit.id); setRecordSel(null); return; } // a pin inside a zone could not be driven to anyway
       if (selected) { setSelected(null); return; }
+      const quiet = zoneAt(record.zones, p);
+      if (quiet) { setRecordSel(quiet.id); return; }
+      if (recordSel) { setRecordSel(null); return; }
       if (!canNavigate) return;
       ms.setPin(p);
       toast(t("toast.pinDropped"));
@@ -64,6 +73,10 @@ export function MapModal({ onClose }: { onClose: () => void }) {
         setDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
         return true;
       }
+      if (drawRecord) {
+        setRecordDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+        return true;
+      }
       const hit = chosen && gripAt(chosen, view, px, GRIP_PX * (devicePixelRatio || 1));
       if (!hit) return false;
       setEdit({ zone: normalized(chosen), grip: hit.grip, offset: [hit.at[0] - p[0], hit.at[1] - p[1]] });
@@ -71,11 +84,18 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     },
     onGrabMove: (p) => {
       setDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
+      setRecordDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setEdit((e) => e && { ...e, zone: resized(e.zone, e.grip, [p[0] + e.offset[0], p[1] + e.offset[1]]) });
     },
     onGrabEnd: () => {
       if (draft && Math.abs(draft.x2 - draft.x1) > 0.1 && Math.abs(draft.y2 - draft.y1) > 0.1) ms.addZone(draft);
       setDraft(null);
+      const r = recordDraft;
+      if (r && Math.abs(r.x2 - r.x1) > 0.1 && Math.abs(r.y2 - r.y1) > 0.1) {
+        void record.add({ x1: cm(r.x1), y1: cm(r.y1), x2: cm(r.x2), y2: cm(r.y2) })
+          .then((ok) => toast(t(ok ? "toast.recordAdded" : "toast.zoneSaveFailed"), !ok));
+      }
+      setRecordDraft(null);
       if (edit && chosen && !sameZone(edit.zone, chosen)) {
         const z = edit.zone;
         ms.updateZone({ id: z.id, x1: cm(z.x1), y1: cm(z.y1), x2: cm(z.x2), y2: cm(z.y2) });
@@ -110,7 +130,12 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   }, []);
 
   const follow = () => { if (state?.pose) mc.focus([state.pose[0], state.pose[1]], 3); };
-  const cursor = drawing ? "crosshair" : edit ? gripCursor(edit.grip, mc.view.current?.rot ?? 0)
+  const removeRecord = () => {
+    if (!recordSel) return;
+    void record.remove(recordSel).then((ok) => toast(t(ok ? "toast.recordRemoved" : "toast.zoneSaveFailed"), !ok));
+    setRecordSel(null);
+  };
+  const cursor = drawing || drawRecord ? "crosshair" : edit ? gripCursor(edit.grip, mc.view.current?.rot ?? 0)
     : mc.panning ? "grabbing" : hoverCursor ?? "pointer";
 
   return (
@@ -126,8 +151,13 @@ export function MapModal({ onClose }: { onClose: () => void }) {
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>
           )}
-          <button className={`btn ${drawing ? "on" : ""}`} onClick={() => { setDrawing(!drawing); setSelected(null); }}>
+          <button className={`btn ${drawing ? "on" : ""}`}
+            onClick={() => { setDrawing(!drawing); setDrawRecord(false); setSelected(null); }}>
             {t(drawing ? "map.drawing" : "map.drawZone")}
+          </button>
+          <button className={`btn ${drawRecord ? "on" : ""}`} title={t("map.record.hint")}
+            onClick={() => { setDrawRecord(!drawRecord); setDrawing(false); setRecordSel(null); }}>
+            {t(drawRecord ? "map.drawing" : "map.drawRecord")}
           </button>
           <button className="btn" onClick={ms.clearZones}>{t("map.clearZones")}</button>
           <button className="btn" onClick={ms.clearTrail}>{t("map.clearTrail")}</button>
@@ -140,6 +170,13 @@ export function MapModal({ onClose }: { onClose: () => void }) {
               <span>{t("map.zone.hint")}</span>
               <button className="btn danger" onClick={remove}>{t("map.zone.delete")}</button>
               <button className="btn" onClick={() => setSelected(null)}>{t("map.zone.done")}</button>
+            </div>
+          )}
+          {recordSel && (
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawRecord")}>
+              <span>{t("map.record.hint")}</span>
+              <button className="btn danger" onClick={removeRecord}>{t("map.zone.delete")}</button>
+              <button className="btn" onClick={() => setRecordSel(null)}>{t("map.zone.done")}</button>
             </div>
           )}
           {(drawing || chosen) && trialNote && <p className={styles.mapNote} role="note">⚠︎ {trialNote}</p>}

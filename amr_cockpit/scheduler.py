@@ -201,13 +201,16 @@ class Scheduler:
 
 # ---------- patrols ----------
 def patrol_jobs(store: PatrolStore, routes: Callable[[], list[PatrolRoute]], start: Callable[[str], CommandResult],
-                blocker: Callable[[], tuple[str, bool] | None], now: Callable[[], datetime] = datetime.now) -> Jobs:
+                blocker: Callable[[], tuple[str, bool] | None], now: Callable[[], datetime] = datetime.now,
+                told: Callable[[PatrolRoute, datetime, str], None] = lambda route, slot, code: None) -> Jobs:
     """Patrol routes as scheduled jobs: `routes()` as the page sees them (with `validated`), `start(route_id)`.
-    A schedule stays on only while the route's trial run matches; one that no longer does is switched off."""
+    A schedule stays on only while the route's trial run matches; one that no longer does is switched off.
+    `told(route, slot, code)`: a time that came and went without its patrol (not a schedule switched off)."""
 
     def record(route: PatrolRoute, slot: datetime, outcome: str, code: str) -> None:
         if outcome != "skipped" or code != "trial_needed":
             _log(f"patrol {route.name} ({slot:%Y-%m-%d %H:%M}) {outcome}: {code}")
+            told(route, slot, code)
         run = PatrolRun(id=store.new_run_id(at=slot.timestamp()), route=route.id, name=route.name, trial=False,
                         trigger="schedule", started=slot.timestamp(), ended=time.time(), outcome=outcome,
                         reason=Note(code=code),

@@ -24,20 +24,22 @@ export function SettingsPage() {
   const [link, setLink] = useState("");
   const [summary, setSummary] = useState(true);
   const [foreign, setForeign] = useState(true);
+  const [offline, setOffline] = useState(true);
   const [webhook, setWebhook] = useState<string | null>(null); // null keeps the stored one, "" removes it
   const [draft, setDraft] = useState({ name: "", look_for: "" });
   const [minCm, setMinCm] = useState(15);
   const [judged, setJudged] = useState(10);
   const [looks, setLooks] = useState(false);
   const [liveCmp, setLiveCmp] = useState(false);
+  const [persist, setPersist] = useState(true);
   const [hours, setHours] = useState<WorkHours>({ days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00" });
   const [dirty, setDirty] = useState(false);
 
   const show = (s: PatrolSettings) => {
     setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
-    setSummary(s.discord.summary); setForeign(s.discord.foreign); setWebhook(null); setDirty(false);
+    setSummary(s.discord.summary); setForeign(s.discord.foreign); setOffline(s.discord.offline); setWebhook(null); setDirty(false);
     setMinCm(Math.round(s.compare.min_size * 100)); setJudged(s.compare.judged); setLooks(s.compare.looks);
-    setLiveCmp(s.compare.live); setHours(s.hours);
+    setLiveCmp(s.compare.live); setPersist(s.compare.persist); setHours(s.hours);
   };
   useEffect(() => { void api.patrolSettings().then((s) => s && show(s)); }, []);
 
@@ -47,8 +49,8 @@ export function SettingsPage() {
   const hoursTo = (upd: Partial<WorkHours>) => { setHours((h) => ({ ...h, ...upd })); setDirty(true); };
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const save = async () => {
-    const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp };
-    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, language: lang, webhook, compare, hours });
+    const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp, persist };
+    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, offline, language: lang, webhook, compare, hours });
     if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
   };
   const test = async () => {
@@ -143,6 +145,11 @@ export function SettingsPage() {
           <button className={`${styles.switch} ${foreign ? styles.on : ""}`} aria-pressed={foreign}
             onClick={() => { setForeign(!foreign); setDirty(true); }} />
         </div>
+        <div className={styles.setRow}>
+          <span className={styles.main}>{t("patrol.set.offline")}</span>
+          <button className={`${styles.switch} ${offline ? styles.on : ""}`} aria-pressed={offline}
+            onClick={() => { setOffline(!offline); setDirty(true); }} />
+        </div>
         <p className={styles.hint}>{t("patrol.set.discordHint")}</p>
         <div className={styles.secHead}><span>{t("patrol.set.compare")}</span></div>
         <label className={styles.setField}>
@@ -168,7 +175,12 @@ export function SettingsPage() {
           <button className={`${styles.switch} ${liveCmp ? styles.on : ""}`} aria-pressed={liveCmp} aria-label={t("patrol.set.liveCmp")}
             onClick={() => { setLiveCmp(!liveCmp); setDirty(true); }} />
         </div>
-        <p className={styles.hint}>{t("patrol.set.compareHint")} {t("patrol.set.looksHint")} {t("patrol.set.liveCmpHint")}</p>
+        <div className={styles.setRow}>
+          <span className={styles.main}>{t("patrol.set.persist")}</span>
+          <button className={`${styles.switch} ${persist ? styles.on : ""}`} aria-pressed={persist} aria-label={t("patrol.set.persist")}
+            onClick={() => { setPersist(!persist); setDirty(true); }} />
+        </div>
+        <p className={styles.hint}>{t("patrol.set.compareHint")} {t("patrol.set.looksHint")} {t("patrol.set.liveCmpHint")} {t("patrol.set.persistHint")}</p>
         <div className={styles.secHead}><span>{t("patrol.set.hours")}</span></div>
         <div className={styles.days}>
           {[0, 1, 2, 3, 4, 5, 6].map((d) => {

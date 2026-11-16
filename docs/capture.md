@@ -61,3 +61,9 @@ For a reconstruction, the set is the run to use: `photos/` holds every run's pho
 - `photos/<camera>-<n>.jpg`: masked frames
 - `cells.json`: the surfaces and which are clear, for the map
 - `scans.npz`: the lidar counts, to work the clearness out again
+
+## Making a scene
+
+**Make a scene** on a capture record sends the run off to be made into a 3DGRUT scene for the office twin, when `[capture] build` is set in the config: a command given the run's folder, started on its own so that it outlives the server (lingbot-map's `recon/patrol/3dgrut/remote_build.sh`). It copies the run to a GPU machine, runs `build_scene.sh` there (the photos sorted and masked, the poses refined in two stages, the training with PPISP; about 8 hours, most of it the refinement on the CPU) and fetches the scene into the twin's assets as `nurec_<run>.usdz`. It needs 40 GB free there. A run's depth points (`tof_points.ply`, with the `tof` setting on) join the start points, where the photos alone give few (chair legs, desk undersides); `TOF=0` leaves them out, to compare.
+
+Its progress is kept in the run's folder (`reconstruct.json`: running at step n, done with where the scene landed and its numbers, or failed with why) and shown on the record; the page looks again every half minute while one runs. One build at a time per run.

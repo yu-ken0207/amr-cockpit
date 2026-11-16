@@ -5,6 +5,8 @@ import asyncio
 import base64
 import collections
 import math
+import re
+import subprocess
 import typing
 import gzip
 import threading
@@ -35,7 +37,7 @@ from . import capture_plans as cplans
 from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
 from .config import Config
 from .corridor import BaselineStore
-from .health import HEALTH_DAYS, HealthLog
+from .health import HEALTH_DAYS, STALE_S, HealthLog
 from .lights import ReversingLight
 from .discord import Discord
 from .geometry import to_world
@@ -56,6 +58,7 @@ from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
 from .shelf_mover import ShelfMover, standing_at
 from .sim2real import Sim2Real
+from .twin_sync import TwinSync
 from .teleop import Teleop
 from .zones import ZoneStore
 
@@ -74,6 +77,7 @@ DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "pla
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
+PERSIST_M = 0.5  # a change counts as still there when the last compared run had one of its kind this close
 STATE_HZ = 10
 
 
@@ -117,6 +121,8 @@ class Cockpit:
         self.auth = Auth(cfg.token, cfg.allow_networks)
         self.agents = Auth(None, cfg.agent_networks)  # network only: no token opens the agent calls
         self.zone_store = ZoneStore(cfg.data_dir)
+        # record-only areas: what patrols find changed in them is written down, never alerted (desks, a meeting room)
+        self.record_only = ZoneStore(cfg.data_dir / "patrol", folder="record_only")
         self.map_archive = MapArchive(cfg.data_dir)
         self.map: MapData | None = None
         self.walls = np.empty((0, 2))  # occupied map cells (map frame), for what the lidar cannot see
@@ -142,7 +148,7 @@ class Cockpit:
         self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
-                             settled=self._verdicts_in, verdicts=self._latest_verdicts)
+                             settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held)
         if robot.foreign is not None:
             robot.foreign.notify = self._someone_else
         if hasattr(robot, "moved"):
@@ -171,6 +177,7 @@ class Cockpit:
                                          run.plan or "", run.plan_version)) else None),
                                      forecast=lambda run: (f.share if run.plan and (f := self.stored_forecast(
                                          run.plan, run.plan_version)) else None))
+        self.twin = TwinSync(cfg.twin_url, cfg.twin_up, cfg.twin_down, cfg.data_dir)
         self.sim2real = Sim2Real(cfg.data_dir, self.patrol_store, cfg.twin_data, look_model=self.look_model,
                                  leave_out=self._shelf_spots)
         self.series_store = SeriesStore(cfg.data_dir)
@@ -199,12 +206,15 @@ class Cockpit:
                            go_back=lambda p: self.go(p[0], p[1], Finish(kind="point", yaw=p[2]), "", reach=True),
                            go_home=self.go_home, people=self.people, walls=lambda: self.walls,
                            battery_floor=cfg.autohome_battery)
-        self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None)
+        self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None,
+                                offline=lambda back, since: self.alerts.offline(back, since))
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
             patrol_jobs(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
-                        self.departure_blocker),
-            Jobs("capture", items=lambda: [p for p in self.capture_plans.plans(self.map_id) if p.schedule.enabled],
+                        self.departure_blocker,
+                        told=lambda route, slot, code: self.alerts.patrol_skipped(route.name, slot.timestamp(), code)),
+            Jobs("capture", items=lambda: [p for p in self.capture_plans.plans(self.map_id or self.map_archive.current())
+                                           if p.schedule.enabled],
                  start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
                  blocker=self.capture_blocker, record=self._capture_not_started),
         ], prune=[self.patrol_store.prune, self.capture_store.prune])
@@ -253,6 +263,7 @@ class Cockpit:
             walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
         if m is not None:
             self.map_archive.keep(m)  # for lining it up with the next map made on the robot
+            self.map_archive.mark_current(m.map_id)  # for the schedule while the robot cannot be asked
         self.planner.set_map(m)
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
         if "shelves" in self.robot.features:  # their sizes, for the footprint while one is on board
@@ -780,6 +791,22 @@ class Cockpit:
             x, y = f.x, f.y
         self.patrol.look(ev.id, a.target, x, y)
 
+    def _held(self, run: P.PatrolRun, c: P.PatrolChange) -> str | None:
+        """Why a change is only recorded, not alerted: "quiet" in a record-only area, "first" when the route's last
+        compared run did not have it (with `persist` on), or None."""
+        if any(min(z.x1, z.x2) <= c.x <= max(z.x1, z.x2) and min(z.y1, z.y2) <= c.y <= max(z.y1, z.y2)
+               for z in self.record_only.get(run.map_id)):
+            return "quiet"
+        if not self.patrol_settings.compare().persist:
+            return None
+        before = next((r for r in self.patrol_store.runs() if r.route == run.route and r.started < run.started
+                       and not r.trial and r.compared), None)
+        if before is None:  # nothing compared before it: nothing to wait for
+            return None
+        again = any(b.kind == c.kind and math.hypot(b.x - c.x, b.y - c.y) <= max(PERSIST_M, (b.size + c.size) / 2)
+                    for b in before.changes)
+        return None if again else "first"
+
     def _latest_verdicts(self, run_id: str) -> dict[str, str]:
         """The agents' latest verdict on each target of a run."""
         return {a.target: a.verdict for a in sorted(self.patrol_store.annotations(run_id), key=lambda a: a.at)}
@@ -847,10 +874,24 @@ class Cockpit:
         return self.patrol.start(self.route_view(route.model_copy(update={"stops": stops})), trigger)
 
     def _schedulable(self) -> list[P.PatrolRoute]:
-        return [self.route_view(r) for r in self.patrol_store.routes() if r.map_id == self.map_id]
+        if self.map is not None:
+            return [self.route_view(r) for r in self.patrol_store.routes() if r.map_id == self.map_id]
+        # The robot has not answered since the cockpit started: the routes of the map it was on, as last checked,
+        # so that their times are still due, wait for it and are recorded when it does not come back (2026-11-14:
+        # four patrols went by unrecorded while the office Wi-Fi was down). Nothing is switched off unchecked.
+        last = self.map_archive.current()
+        return [r.model_copy(update={"validated": r.trial is not None}) for r in self.patrol_store.routes()
+                if r.map_id == last]
+
+    def robot_up(self) -> bool:
+        """Whether the robot answered lately (as the health log tells it)."""
+        t, status = self.robot.get("status")
+        return status is not None and time.time() - t <= STALE_S
 
     def departure_blocker(self) -> tuple[str, bool] | None:
         """Why a scheduled patrol may not leave now: (note code, waits for charging) or None."""
+        if not self.robot_up():
+            return "robot_unreachable", False
         t = self.teleop
         _, status = self.robot.get("status")
         why = self.busy_with()
@@ -1524,7 +1565,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         here = [r for r in routes if r.map_id == ck.map_id] or routes
         runs = await asyncio.to_thread(ck.capture_store.runs)
         plans = await asyncio.to_thread(ck.capture_plans_now)
-        return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs, plans=plans)
+        return P.CaptureInfo(defaults=P.CaptureSettings(route=here[0].id if here else ""), runs=runs, plans=plans,
+                             can_build=bool(ck.cfg.scene_build))
 
     @app.post("/api/capture/estimate")
     async def capture_estimate(body: P.CaptureEstimateRequest):
@@ -1588,6 +1630,46 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             gone = False
         return {"ok": True} if gone else JSONResponse({"detail": "unknown plan"}, status_code=404)
 
+    def twin_state() -> P.TwinSyncState:
+        tw = ck.twin
+        state = tw.busy or ("on" if tw.running() else "off")
+        return P.TwinSyncState(configured=tw.configured, state=state, failed=tw.failed)
+
+    @app.get("/api/twin/sync")
+    async def twin_sync() -> P.TwinSyncState:
+        return await asyncio.to_thread(twin_state)
+
+    @app.post("/api/twin/sync/{action}")
+    async def twin_sync_action(action: str):
+        if action not in ("up", "down"):
+            return JSONResponse({"detail": "up or down"}, status_code=404)
+        if not ck.twin.configured:
+            return JSONResponse({"detail": "set twin_up and twin_down under [sim2real]"}, status_code=409)
+        (ck.twin.up if action == "up" else ck.twin.down)()
+        return await asyncio.to_thread(twin_state)
+
+    @app.get("/api/twin/stream/{camera_id}")
+    async def twin_stream(camera_id: str):
+        """The twin cockpit's MJPEG stream of a camera, passed through (Patrol > Twin sync)."""
+        if not re.fullmatch(r"[\w-]{1,32}", camera_id):
+            return PlainTextResponse("unknown camera", status_code=404)
+        try:
+            up = await asyncio.to_thread(ck.twin.camera, camera_id)
+        except OSError:
+            return PlainTextResponse("the twin is not running", status_code=503)
+
+        async def parts():
+            try:
+                while True:
+                    chunk = await asyncio.to_thread(up.read1, 65536)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                up.close()
+        return StreamingResponse(parts(), media_type=up.headers.get("Content-Type", "multipart/x-mixed-replace; boundary=frame"),
+                                 headers={"Cache-Control": "no-store"})
+
     @app.get("/api/sim2real")
     async def sim2real_info() -> P.Sim2RealInfo:
         s = ck.sim2real
@@ -1631,6 +1713,26 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         except ValueError:
             run = None
         return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
+
+    @app.post("/api/capture/runs/{run_id}/build")
+    async def capture_build(run_id: str):
+        """Send a capture run off to be made into a scene: the [capture] build command, given the run's folder, runs
+        on its own (hours) and keeps its progress in the folder's reconstruct.json, which the run then shows."""
+        if not ck.cfg.scene_build:
+            return JSONResponse({"detail": "set build under [capture] in the config"}, status_code=409)
+        try:
+            run = await asyncio.to_thread(ck.capture_store.run, run_id)
+        except ValueError:
+            run = None
+        if run is None:
+            return JSONResponse({"detail": "unknown run"}, status_code=404)
+        if run.outcome == "running" or (run.build and run.build.state == "running" and time.time() - run.build.updated < 600):
+            return JSONResponse({"detail": "running"}, status_code=409)
+        folder = ck.capture_store.dir(run_id)
+        with open(folder / "reconstruct.log", "a", encoding="utf-8") as log:
+            subprocess.Popen([*ck.cfg.scene_build, str(folder)], stdout=log, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, start_new_session=True)  # it outlives this server
+        return {"ok": True}
 
     @app.get("/api/capture/runs/{run_id}/track")
     async def capture_track(run_id: str) -> P.PatrolTrack:
@@ -1829,6 +1931,17 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "no map"}, status_code=409)
         rev = ck.zone_store.save(ck.map_id, body.zones)
         return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.current_zones())
+
+    @app.get("/api/patrol/record-only")
+    async def get_record_only() -> P.ZonesDoc:
+        return P.ZonesDoc(map_id=ck.map_id, rev=ck.record_only.rev, zones=ck.record_only.get(ck.map_id))
+
+    @app.put("/api/patrol/record-only")
+    async def put_record_only(body: P.ZonesUpdate):
+        if ck.map_id is None:
+            return JSONResponse({"detail": "no map"}, status_code=409)
+        rev = ck.record_only.save(ck.map_id, body.zones)
+        return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.record_only.get(ck.map_id))
 
     @app.post("/api/webrtc/{camera_id}")
     async def webrtc_offer(camera_id: str, body: P.WebRTCOffer):

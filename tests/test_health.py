@@ -76,3 +76,53 @@ def test_the_page_gets_a_window(tmp_path):
                       "patrol": False, "command": False})
     doc = c.get("/api/health?hours=2").json()
     assert doc["samples"] == 1 and doc["points"][0]["battery"] == 55 and doc["up_share"] == 1
+
+
+def test_a_robot_silent_for_a_while_is_told_and_so_is_its_return(tmp_path):
+    r, told = Robot(), []
+    log = health.HealthLog(tmp_path, r, lambda: False, offline=lambda back, since: told.append((back, since)))
+    t = 1_000_000.0
+    r.set(t)
+    log.check(t)
+    log.check(t + 30)  # silent from here on
+    log.check(t + 30 + health.OFFLINE_TELL_S - 1)
+    assert told == []  # not long enough: a reboot or a short Wi-Fi drop
+    log.check(t + 30 + health.OFFLINE_TELL_S)
+    log.check(t + 30 + health.OFFLINE_TELL_S + 60)
+    assert told == [(False, t + 30)]  # once
+    r.set(t + 2000)
+    log.check(t + 2000)
+    assert told == [(False, t + 30), (True, t + 30)]
+
+
+def test_a_robot_that_never_answered_since_the_start_is_told_too(tmp_path):
+    r, told = Robot(), []
+    log = health.HealthLog(tmp_path, r, lambda: False, offline=lambda back, since: told.append((back, since)))
+    t = 1_000_000.0
+    log.check(t)
+    log.check(t + health.OFFLINE_TELL_S)
+    assert told == [(False, t)]
+
+
+def test_a_short_drop_is_not_told_when_it_comes_back(tmp_path):
+    r, told = Robot(), []
+    log = health.HealthLog(tmp_path, r, lambda: False, offline=lambda back, since: told.append((back, since)))
+    t = 1_000_000.0
+    r.set(t)
+    log.check(t)
+    log.check(t + 60)
+    r.set(t + 120)
+    log.check(t + 120)
+    assert told == []
+
+
+def test_while_the_robot_is_silent_the_schedule_keeps_its_routes_and_waits_for_it(tmp_path):
+    from amr_cockpit import protocol as P
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())  # not started: silent
+    ck.map_archive.mark_current("office-map")
+    stop = P.PatrolStop(id="a", name="A", x=1.0, y=2.0)
+    trial = P.PatrolTrial(run="r0", at=0.0, geometry="g")
+    ck.patrol_store.save_route(P.PatrolRoute(id="night", name="Night", map_id="office-map", stops=[stop], trial=trial))
+    ck.patrol_store.save_route(P.PatrolRoute(id="other", name="Other", map_id="another-map", stops=[stop]))
+    assert ck.map is None and [(r.id, r.validated) for r in ck._schedulable()] == [("night", True)]
+    assert ck.departure_blocker() == ("robot_unreachable", False)

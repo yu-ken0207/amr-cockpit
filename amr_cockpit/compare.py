@@ -192,6 +192,56 @@ def best_frame(frames, x: float, y: float, fovs: dict[str, float], near_to=None)
     return best
 
 
+BOX_HEIGHT_M = (0.02, 0.3, 0.6)  # a change is marked from just above the floor up to about its width, within these
+# (the lidar sees no heights: a bin 0.3 m across stood 0.3 m high, a chair 0.65 m across needs the most)
+BOX_PAD_PX = 12
+
+
+def box_in_photo(frame, x: float, y: float, size: float, cam, intr, photo_size: tuple[int, int] | None = None):
+    """Where a change at (x, y), `size` m across, stands in a frame's photo: (x0, y0, x1, y1) pixels, or None when it
+    is not in view. `frame` has where the camera stood and looked on the map (x, y, yaw); `cam` its height and tilt
+    (adapters.base.Camera); `intr` its intrinsics, or None for a typical field of view. On 2026-11-13 agents
+    comparing two photos of a change named the wrong thing (a chair for a bin): nothing said where to look."""
+    w, h = photo_size or ((intr.width, intr.height) if intr else (1280, 720))
+    if intr is not None:
+        sx, sy = w / intr.width, h / intr.height
+        fx, cx, fy, cy = intr.K[0] * sx, intr.K[2] * sx, intr.K[4] * sy, intr.K[5] * sy
+        dist = np.array(intr.D, dtype=np.float64) if any(intr.D) else None
+    else:
+        fx = fy = w / (2 * math.tan(math.radians(103) / 2))
+        cx, cy, dist = w / 2, h / 2, None
+    th = getattr(cam, "pitch", 0.0)  # tilted down
+    c, s = math.cos(frame.yaw), math.sin(frame.yaw)
+    pts = []
+    top = min(max(size, BOX_HEIGHT_M[1]), BOX_HEIGHT_M[2])
+    for side in (-size / 2, size / 2):
+        for z in (BOX_HEIGHT_M[0], top):
+            dx, dy = x - frame.x, y - frame.y
+            fwd, left = c * dx + s * dy, -s * dx + c * dy
+            left += side
+            up = z - getattr(cam, "z", 0.07)
+            zo = fwd * math.cos(th) - up * math.sin(th)
+            if zo < 0.1:  # behind the camera or right at it
+                return None
+            pts.append((-left / zo, (-fwd * math.sin(th) - up * math.cos(th)) / zo))
+    xy = np.array(pts, dtype=np.float64)
+    if dist is not None:
+        try:
+            import cv2
+            k = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float64)
+            obj = np.column_stack([xy, np.ones(len(xy))])
+            uv = cv2.projectPoints(obj, np.zeros(3), np.zeros(3), k, dist)[0].reshape(-1, 2)
+        except ImportError:
+            uv = np.column_stack([xy[:, 0] * fx + cx, xy[:, 1] * fy + cy])
+    else:
+        uv = np.column_stack([xy[:, 0] * fx + cx, xy[:, 1] * fy + cy])
+    x0, y0 = uv.min(axis=0) - BOX_PAD_PX
+    x1, y1 = uv.max(axis=0) + BOX_PAD_PX
+    if x1 < 0 or y1 < 0 or x0 > w or y0 > h:
+        return None
+    return (int(max(0, x0)), int(max(0, y0)), int(min(w, x1)), int(min(h, y1)))
+
+
 def moved_rows(rows: dict[str, np.ndarray], move) -> dict[str, np.ndarray]:
     """A run's lidar rows (i, j, n) from the map it ran on onto another one (maps.Move); cells that land together
     keep the larger count."""

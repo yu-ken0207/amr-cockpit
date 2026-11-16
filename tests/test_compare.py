@@ -3,6 +3,7 @@ import math
 import time
 
 import numpy as np
+from pytest import approx
 
 from amr_cockpit import compare
 from amr_cockpit import coverage as cv
@@ -214,3 +215,21 @@ def test_the_fast_layer_leaves_something_gone_to_the_end_of_the_run():
     scans = live_scans()
     scans.free[10:14, 30:34] = 10 * cv.FREE_MIN
     assert live.check(scans, 0.6, 1.6) == []
+
+
+def test_a_change_straight_ahead_is_boxed_in_the_middle_of_the_photo_and_one_behind_is_not():
+    from types import SimpleNamespace as NS
+
+    from amr_cockpit.adapters.base import Intrinsics
+    cam = NS(z=0.075, pitch=0.0)
+    intr = Intrinsics(width=1280, height=720, K=[500.0, 0, 640.0, 0, 500.0, 360.0, 0, 0, 1], D=[0, 0, 0, 0, 0])
+    frame = NS(x=0.0, y=0.0, yaw=0.0)
+    x0, y0, x1, y1 = compare.box_in_photo(frame, 2.0, 0.0, 0.4, cam, intr)
+    assert abs((x0 + x1) / 2 - 640) < 2  # centred
+    assert x1 - x0 == approx(500 * 0.4 / 2 + 2 * compare.BOX_PAD_PX, abs=2)  # 0.4 m at 2 m
+    assert y1 > 360  # reaches below the horizon, down to the floor
+    left = compare.box_in_photo(frame, 2.0, 0.5, 0.4, cam, intr)
+    assert left[2] < x1  # to the left of the robot: further left in the photo
+    assert compare.box_in_photo(frame, -2.0, 0.0, 0.4, cam, intr) is None  # behind the camera
+    turned = NS(x=0.0, y=0.0, yaw=math.pi / 2)  # looking along +y: the same spot is now to its right, out of view
+    assert compare.box_in_photo(turned, 2.0, 0.0, 0.4, cam, intr) is None

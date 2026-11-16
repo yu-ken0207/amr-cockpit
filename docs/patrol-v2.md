@@ -35,6 +35,8 @@ Any event but *something gone* can be switched to live or back (that one is foun
 - Live events are posted when they are confirmed; the others in one summary when the run ends, which lists the live ones too. One message per event per run, so a person standing in view for a minute is one message.
 - When an agent judges a run, the summary waits for its verdicts on the stops that took photos, up to a minute after the run ends; a verdict that comes in later still is posted on its own.
 - **Someone else at the controls** (on by default, a switch on the settings page): a Kachaka's API has no password, so anybody on its network can command it. The cockpit keeps the ids of the commands it starts and notes when it takes manual control; a running command with another id, or manual control switched on with nothing of ours behind it, is posted with what the robot runs, where it is and when, and that it may be the Kachaka app, the button on the robot or another program. Each such command is posted once, each kind at most once a minute (`foreign.py`). It cannot stop anyone: it only tells. Speaking is left out, and a return to the dock says it may be the robot's own.
+- **The robot offline** (on by default, a switch on the settings page): a message when it has not answered for 10 minutes (with the mention), and one when it answers again, saying for how long it was gone (`health.py`). A shorter drop, such as a reboot, is not posted.
+- **Waiting for the network**: messages that cannot go out because the network is down wait in order and are sent once it is back, for up to three days; each carries the time it was made, so a late one shows when it happened (`discord.py`). A message Discord turns down is not tried again.
 
 ## Recording everything on the way
 
@@ -80,6 +82,10 @@ Two additions to what a run records:
 ### Full layer, when the run ends
 
 Changes are worked out against the reference, largest first. Each gets this run's best frame of it and the reference run's best frame from the closest pose, and goes to the agent as a `change` event, at most 10 a run (set on the settings page); the rest are listed in the report without a verdict. The agent sees the two frames side by side and says what appeared, what is gone, and whether it matters; a verdict that names an event brings that event's Discord setting. The report lists the changes since last night and since the last seven runs, each with a before and after view, the blind spots, and the live events that happened. The Discord summary counts the changes.
+
+- **Where to look**: each change carries where it stands in both photos (`box`, `ref_box`: the change's map position and width, from the floor up to about its width, through the frame's camera pose, height, tilt and intrinsics with their distortion; `compare.box_in_photo`). The agent draws them as red boxes before comparing. On 2026-11-13 agents named the wrong thing in 2 of 10 changes (a chair for a bin) with nothing to say where to look; with the boxes all ten were named right.
+- **Seen twice before told** (`persist`, on by default, a switch on the settings page): a change is alerted only when the route's last compared run had one of its kind within 0.5 m (or half their widths); the first time it is only recorded, and the summary lists it. Someone lying on the floor, smoke and people after hours are told at once.
+- **Record-only areas** (drawn on the map page, per map, `data/patrol/record_only/`): changes found in them are recorded and listed in the summary, never alerted (desks, a meeting room). Urgent events are told there too.
 
 ### Fast layer, while driving (last)
 

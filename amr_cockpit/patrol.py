@@ -99,6 +99,15 @@ def _log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
+def _boxes(rec, mine, ref, c) -> tuple:
+    """Where a change stands in its photo and in the reference photo (compare.box_in_photo), each or None."""
+    def box(f):
+        view = rec.cams.get(f.camera) if f is not None else None
+        return compare.box_in_photo(f, c.x, c.y, c.size, *view) if view else None
+
+    return box(mine), box(ref)
+
+
 def geometry(route: PatrolRoute, zones: list[Zone], places: list[Place]) -> str:
     """Fingerprint of what a trial run proves: where the stops are, the keep-out zones, the saved places used."""
     where = {p.id: (round(p.x, 2), round(p.y, 2), round(p.theta, 2)) for p in places}
@@ -1110,9 +1119,10 @@ class PatrolRunner:
             self.live_times.append(now)
             mine = compare.best_frame(frames, c.x, c.y, fovs)
             ref = compare.best_frame(ref_frames, c.x, c.y, fovs, near_to=mine) if mine is not None else None
+            box, ref_box = _boxes(rec, mine, ref, c)
             ch = PatrolChange(id=f"l{len(self.live_changes) + 1}", kind=c.kind, x=c.x, y=c.y, size=c.size, in_way=in_way,
                               photo=mine.photo if mine else None, ref_run=ref_run if ref else None,
-                              ref_photo=ref.photo if ref else None, judged=True, live=True)
+                              ref_photo=ref.photo if ref else None, box=box, ref_box=ref_box, judged=True, live=True)
             with self.lock:
                 self.live_changes.append(ch)
                 run = self.run.model_copy(update={"changes": list(self.live_changes)})
@@ -1156,9 +1166,11 @@ class PatrolRunner:
                 ref = compare.best_frame(tracks[ref_run].frames if tracks[ref_run] else [], c.x, c.y, fovs, near_to=mine)
             in_way = c.kind == "new" and float(cv.path_distance(c.cells, path).min()) <= BAND  # its near edge counts
             cid = f"c{k + 1}"
+            box, ref_box = _boxes(rec, mine, ref, c)
             out.append(PatrolChange(id=cid, kind=c.kind, x=c.x, y=c.y, size=c.size, in_way=in_way, varies=c.varies,
                                     photo=mine.photo if mine else None, ref_run=ref_run,
-                                    ref_photo=ref.photo if ref else None, judged=k < settings.judged))
+                                    ref_photo=ref.photo if ref else None, box=box, ref_box=ref_box,
+                                    judged=k < settings.judged))
             cells[cid] = [list(x) for x in c.cells]
         out += self._look_changes(route, run, rec, refs, moves, [(c.x, c.y) for c in out], settings, len(out))
         live = list(self.live_changes)

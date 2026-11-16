@@ -33,8 +33,9 @@ Changing cameras, dwell times, on-the-way options or schedule times does not req
 
 ## Leaving the dock
 
-A scheduled run starts only when all of these hold; otherwise it waits (up to the limit) and is then recorded as skipped with the reason:
+A scheduled run starts only when all of these hold; otherwise it waits (up to the limit) and is then recorded as skipped with the reason, and Discord is told:
 
+- the robot answers (waits up to 5 minutes). While it has not answered since the server started, the schedule goes by the map it was last on (`data/maps/current.json`), so its times still come and are recorded; a route's trial is taken as it was last checked, and nothing is switched off unchecked. On 2026-11-14 a power cut left the office Wi-Fi down for two days, and four patrols went by with no record and no message
 - battery at least 30 % (waits up to 30 minutes for charging)
 - nothing docked to the robot (no shelf or cart)
 - nobody driving: a person who stopped driving gets one minute of quiet first; if someone is still driving after 5 minutes the run is skipped

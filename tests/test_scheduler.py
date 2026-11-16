@@ -148,3 +148,20 @@ def test_a_capture_plan_waits_long_for_a_patrol_still_out_then_says_why(tmp_path
     clock.go(minutes=11)
     s.tick()
     assert skipped == [("skipped", "not_docked")] and started == []
+
+
+def test_a_patrol_that_could_not_set_off_is_told_but_a_switched_off_schedule_is_not(tmp_path):
+    store = PatrolStore(tmp_path)
+    r = route()
+    store.save_route(r)
+    told, clock = [], Clock(FRI)
+    jobs = patrol_jobs(store, routes=lambda: [store.route("night").model_copy(update={"validated": True})],
+                       start=lambda rid: CommandResult(ok=True), blocker=lambda: ("robot_unreachable", False),
+                       now=clock, told=lambda route, slot, code: told.append((route.id, slot, code)))
+    s = Scheduler(tmp_path / "patrol" / "schedule.json", [jobs], now=clock)
+    clock.go(seconds=40)
+    s.tick()
+    clock.go(minutes=6)
+    s.tick()
+    assert records(store) == [("skipped", "robot_unreachable")]
+    assert told == [("night", datetime(2026, 11, 13, 22, 0), "robot_unreachable")]

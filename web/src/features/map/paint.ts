@@ -88,6 +88,8 @@ export interface MapLayers {
   cover?: PaintCover | null;
   looks?: PaintLook[];
   quietZones?: boolean; // keep-out zones in grey: under a coverage layer, red means missed
+  recordOnly?: Zone[]; // record-only areas: blue, dashed
+  recordDraft?: Omit<Zone, "id"> | null;
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
   shelves: Shelf[];
@@ -161,6 +163,17 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.strokeStyle = L.quietZones ? "rgba(99,99,102,.8)" : "rgba(255,69,58,.9)";
     g.lineWidth = (L.quietZones ? 1.5 : 2) * dpr;
     if (L.quietZones) g.setLineDash([6 * dpr, 4 * dpr]);
+    g.fill();
+    g.stroke();
+    g.setLineDash([]);
+  }
+  for (const z of L.recordDraft ? [...(L.recordOnly ?? []), L.recordDraft] : L.recordOnly ?? []) {
+    polyline(g, v, [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]);
+    g.closePath();
+    g.fillStyle = "rgba(10,132,255,.12)";
+    g.strokeStyle = "rgba(10,132,255,.9)";
+    g.lineWidth = 2 * dpr;
+    g.setLineDash([7 * dpr, 4 * dpr]);
     g.fill();
     g.stroke();
     g.setLineDash([]);

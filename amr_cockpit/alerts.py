@@ -40,6 +40,8 @@ TEXT = {
         "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
         "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
+        "held_first": "Seen for the first time, told if still there on the next run: {n} ({where})",
+        "held_quiet": "In record-only areas, not told: {n} ({where})",
         "cleared": "The lidar also marked {n}, judged normal by the agent from the photos: {where}", "sep": ", ",
         "cleared_title": "Judged normal by the agent from the photos: {event}",
         "unclear": " (agent: the photos do not show it well enough)",
@@ -49,12 +51,17 @@ TEXT = {
         "new_here": "Something new in the way since the last runs at this time",
         "looks": "Looks different in {n} places",
         "capture_skipped": "Capture plan {name} did not set off at {at}",
+        "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
+        "offline": {"down": "The robot has not answered since {since}",
+                    "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
+                    "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
         "why": {"patrol_running": "a patrol was still out", "capture_running": "another capture was running",
                 "someone_driving": "someone was driving the robot", "estop_active": "the emergency stop was on",
                 "carrying_shelf": "a shelf was docked to the robot", "robot_error": "the robot reported an error",
                 "battery_low": "not enough battery for the plan and the way back",
                 "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
-                "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running"},
+                "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running",
+                "robot_unreachable": "the robot did not answer"},
         "moved": {"title": "The robot has a new network address",
                   "body": "It answers at {new} now, not at {old}: probably the router gave it another address. The cockpit found it by its serial number and uses the new address. To keep it from changing, reserve an address for the robot on the router."},
         "foreign": {
@@ -84,6 +91,8 @@ TEXT = {
         "nothing": "沒有發現異常。", "found": "發現：", "obstacle": "光達發現走道上多了東西",
         "person": "路上遇到人", "test": "AMR Cockpit 測試通知：巡檢的通知會發到這裡。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
+        "held_first": "第一次出現，下一趟還在才通知：{n} 處（{where}）",
+        "held_quiet": "在只記錄區裡，不通知：{n} 處（{where}）",
         "cleared": "光達另外標了 {n} 處，AI 看過照片判正常：{where}", "sep": "、",
         "cleared_title": "AI 看過照片判正常：{event}",
         "unclear": "（AI：照片看不出來）",
@@ -93,10 +102,15 @@ TEXT = {
         "new_here": "跟前幾趟同時段比，走道上多了東西",
         "looks": "外觀不一樣的有 {n} 處",
         "capture_skipped": "拍攝計畫「{name}」{at} 沒有出發",
+        "patrol_skipped": "排程巡檢「{name}」{at} 沒有出發",
+        "offline": {"down": "機器人從 {since} 起連不上",
+                    "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
+                    "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
         "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人",
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
-                "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行"},
+                "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行",
+                "robot_unreachable": "機器人連不上"},
         "moved": {"title": "機器人的網路位址換了",
                   "body": "現在在 {new}，不是原本的 {old}，多半是路由器重新分配了位址。駕駛台用序號找到它，已改連新位址。要避免再換，可以在路由器幫機器人保留固定位址。"},
         "foreign": {
@@ -125,6 +139,8 @@ TEXT = {
         "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
+        "held_first": "初めて見つかったもの、次の巡回でもあれば通知：{n} か所（{where}）",
+        "held_quiet": "記録のみのエリア内、通知なし：{n} か所（{where}）",
         "cleared": "LiDAR がほかに {n} か所を検知、AI が写真を見て異常なしと判定：{where}", "sep": "、",
         "cleared_title": "AI が写真を見て異常なしと判定：{event}",
         "unclear": "（AI：写真では判断できません）",
@@ -134,12 +150,17 @@ TEXT = {
         "new_here": "同じ時間帯の前回までと比べて、通路に物が増えています",
         "looks": "見た目が変わった所 {n}",
         "capture_skipped": "撮影計画「{name}」は {at} に出発しませんでした",
+        "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
+        "offline": {"down": "ロボットが {since} から応答しません",
+                    "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
+                    "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
         "why": {"patrol_running": "巡回がまだ終わっていなかった", "capture_running": "別の撮影が実行中だった",
                 "someone_driving": "誰かがロボットを操作していた", "estop_active": "非常停止が解除されていなかった",
                 "carrying_shelf": "ロボットが棚を載せていた", "robot_error": "ロボットがエラーを報告した",
                 "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
                 "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
-                "server_down": "コックピットが動いていなかった"},
+                "server_down": "コックピットが動いていなかった",
+                "robot_unreachable": "ロボットが応答しなかった"},
         "moved": {"title": "ロボットのネットワークアドレスが変わりました",
                   "body": "今は {new} で応答しています（以前は {old}）。ルーターが別のアドレスを割り当てたようです。コックピットはシリアル番号で見つけ、新しいアドレスにつなぎ直しました。変わらないようにするには、ルーターでロボットのアドレスを固定してください。"},
         "foreign": {
@@ -169,10 +190,14 @@ class Alerts(PatrolHooks):
 
     def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo,
                  settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
-                 verdicts: Callable[[str], dict[str, str]] | None = None):
-        """`verdicts(run_id)`: the agents' latest verdict on each target of a run (normal, abnormal, unclear)."""
+                 verdicts: Callable[[str], dict[str, str]] | None = None,
+                 held: Callable[[PatrolRun, PatrolChange], str | None] | None = None):
+        """`verdicts(run_id)`: the agents' latest verdict on each target of a run (normal, abnormal, unclear).
+        `held(run, change)`: why a change is only recorded, not told: "quiet" (in a record-only area), "first" (the
+        route's last compared run did not have it), or None."""
         self.settings, self.discord, self.photo = settings, discord, photo
-        self.settled, self.wait_s, self.verdicts = settled, wait_s, verdicts
+        self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
+        self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
         self.lock = threading.Lock()
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
         self.later: dict[str, list] = {}  # run id -> items for the summary: event, where, note, photo, posted live
@@ -193,8 +218,22 @@ class Alerts(PatrolHooks):
     def verdict(self, run: PatrolRun, target: str, event: str | None, note: str, live_run: bool) -> None:
         """An agent found something abnormal: alert as its event says, once per event and spot of a run."""
         ev = self.settings.event(event, run.started)
-        if ev is not None:
+        if ev is not None and not self._keep(run, ev, target):
             self._raise(run, ev, target, note, self._where(run, target), self._photo_of(run, target), live_run)
+
+    URGENT = frozenset({"person_down", "smoke_fire", "after_hours"})  # told at once, wherever and however often
+
+    def _keep(self, run: PatrolRun, ev: PatrolEventType, target: str) -> bool:
+        """A change that is only recorded (`held`): noted for the summary, not alerted."""
+        c = next((c for c in run.changes if c.id == target), None)
+        why = self.held(run, c) if c is not None and self.held is not None and ev.id not in self.URGENT else None
+        if why is None:
+            return False
+        with self.lock:
+            kept = self.kept.setdefault(run.id, [])
+            if all(k[2] != target for k in kept):
+                kept.append((why, self._where(run, target), target))
+        return True
 
     def finding(self, run: PatrolRun, f: PatrolFinding, live_run: bool) -> None:
         t = self._t()
@@ -215,6 +254,8 @@ class Alerts(PatrolHooks):
         if c.kind != "new" or not c.in_way or c.normal or c.trial:
             return
         ev = self.settings.event("new_object")
+        if ev is not None and self._keep(run.model_copy(update={"changes": [c, *run.changes]}), ev, c.id):
+            return
         if ev is not None:
             t = self._t()
             self._raise(run, ev, c.id, f"{t['new_here']} ({c.size:.1f} m)", self._where(run, c.id), c.photo, live_run)
@@ -255,6 +296,7 @@ class Alerts(PatrolHooks):
     def _summary(self, run: PatrolRun) -> None:
         with self.lock:
             items = self.later.pop(run.id, [])
+            kept = self.kept.pop(run.id, [])
             self.summed[run.id] = None
             while len(self.summed) > KEEP_RUNS:
                 self.summed.popitem(last=False)
@@ -286,6 +328,10 @@ class Alerts(PatrolHooks):
             lines.append(t["nothing"])
         if cleared:
             lines.append(t["cleared"].format(n=len(cleared), where=t["sep"].join(where or "-" for _, where, *_ in cleared)))
+        for why in ("first", "quiet"):
+            mine = [where or "-" for w, where, target in kept if w == why and said.get(target) != "normal"]
+            if mine:
+                lines.append(t[f"held_{why}"].format(n=len(mine), where=t["sep"].join(mine)))
         worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity), default=None)
         # a photo the channel has not seen yet: live alerts already came with theirs
         image = next((self.photo(run.id, p) for _, _, _, p, live, _ in items if p and not live), None)
@@ -318,6 +364,26 @@ class Alerts(PatrolHooks):
         while len(self.told) > KEEP_RUNS:
             self.told.popitem(last=False)
         return told
+
+    def patrol_skipped(self, name: str, at: float, code: str) -> None:
+        """A scheduled patrol's time that came and went without it (scheduler.patrol_jobs)."""
+        t = self._t()
+        self.discord.post("", {"title": t["patrol_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
+                                                                                              time.localtime(at))),
+                               "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
+
+    def offline(self, back: bool, since: float) -> None:
+        """The robot has not answered for a while (health.py), or answers again after that."""
+        if not self.settings.get().discord.offline:
+            return
+        t = self._t()["offline"]
+        when = time.strftime("%m-%d %H:%M", time.localtime(since))
+        if back:
+            embed = {"title": t["back"], "description": t["back_body"].format(
+                since=when, minutes=round((time.time() - since) / 60)), "color": COLOR["ok"]}
+        else:
+            embed = {"title": t["down"].format(since=when), "description": t["down_body"], "color": COLOR["medium"]}
+        self.discord.post(self.settings.get().discord.mention if not back else "", {**embed, **self._link()})
 
     def capture_skipped(self, name: str, at: float, code: str) -> None:
         """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""

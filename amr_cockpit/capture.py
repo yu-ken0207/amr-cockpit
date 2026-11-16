@@ -504,9 +504,14 @@ class CaptureStore:
 
     def run(self, run_id: str) -> P.CaptureRun | None:
         try:
-            return P.CaptureRun.model_validate_json((self.dir(run_id) / "run.json").read_text(encoding="utf-8"))
+            run = P.CaptureRun.model_validate_json((self.dir(run_id) / "run.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        try:  # sent off to be made into a scene: the build command keeps its progress beside the run
+            build = P.SceneBuild.model_validate_json((self.dir(run_id) / "reconstruct.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return run
+        return run.model_copy(update={"build": build})
 
     def runs(self, limit: int = 50) -> list[P.CaptureRun]:
         if not self.root.exists():

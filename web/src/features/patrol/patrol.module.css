@@ -235,3 +235,12 @@
 /* a stop's checks */
 .checks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .checkRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* Patrol > Twin sync */
+.sync { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; overflow: auto; }
+.syncViews { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.syncViews figure { margin: 0; }
+.syncViews img, .syncEmpty { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: rgba(255, 255, 255, .06); object-fit: cover; display: block; }
+.syncEmpty { display: flex; align-items: center; justify-content: center; color: var(--ink-3); font-size: 14px; }
+.syncViews figcaption { font-size: 13px; color: var(--ink-3); margin-top: 4px; }
+.syncLog { font-size: 12px; white-space: pre-wrap; max-height: 160px; overflow: auto; background: rgba(255, 69, 58, .08); border-radius: 8px; padding: 8px; }

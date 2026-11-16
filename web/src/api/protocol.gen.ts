@@ -73,6 +73,7 @@ export interface Protocol {
   sim2real_report: Sim2RealReport;
   sim2real_request: Sim2RealRequest;
   sim2real_info: Sim2RealInfo;
+  twin_sync_state: TwinSyncState;
   capture_series: CaptureSeries;
   delivery_run: DeliveryRun;
   guide_settings: GuideSettings;
@@ -315,6 +316,7 @@ export interface Note {
     | "trial_needed"
     | "someone_driving"
     | "server_down"
+    | "robot_unreachable"
     | "wrong_map"
     | "spin_running"
     | "spin_done"
@@ -797,6 +799,8 @@ export interface PatrolChange {
   photo: string | null;
   ref_run: string | null;
   ref_photo: string | null;
+  box: [number, number, number, number] | null;
+  ref_box: [number, number, number, number] | null;
   judged: boolean;
   trial: boolean;
   live: boolean;
@@ -1614,6 +1618,7 @@ export interface CaptureInfo {
   defaults: CaptureSettings;
   runs: CaptureRun[];
   plans: CapturePlan[];
+  can_build: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1647,6 +1652,7 @@ export interface CaptureRun {
   summary: CaptureSummary | null;
   path_m: number;
   quality: CaptureQuality | null;
+  build: SceneBuild | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1694,6 +1700,20 @@ export interface CaptureQuality {
   clear: number;
   blind: PatrolBlindSpot[];
   respins: [number, number][];
+}
+/**
+ * A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SceneBuild".
+ */
+export interface SceneBuild {
+  state: "running" | "done" | "failed";
+  stage: string;
+  detail: string;
+  usdz: string | null;
+  started: number;
+  updated: number;
 }
 /**
  * A capture plan (docs/capture-plans.md): an area, the tour over it and where it turns, what it records, when.
@@ -1934,6 +1954,17 @@ export interface Sim2RealInfo {
   reports: Sim2RealReport[];
 }
 /**
+ * Patrol > Twin sync (twin_sync.py): whether the twin can be started here, and how it is now.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TwinSyncState".
+ */
+export interface TwinSyncState {
+  configured: boolean;
+  state: "off" | "starting" | "on" | "stopping";
+  failed: string | null;
+}
+/**
  * An auto re-shoot, as kept in data/capture/series/<id>.json.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2111,6 +2142,7 @@ export interface DiscordSettings {
   link: string;
   summary: boolean;
   foreign: boolean;
+  offline: boolean;
   language: "en" | "zh-TW" | "ja";
 }
 /**
@@ -2121,6 +2153,7 @@ export interface CompareSettings {
   judged: number;
   looks: boolean;
   live: boolean;
+  persist: boolean;
 }
 /**
  * When people are expected. A run that starts outside these hours watches for "somebody there after hours";
@@ -2143,6 +2176,7 @@ export interface PatrolSettingsUpdate {
   link: string;
   summary: boolean;
   foreign: boolean;
+  offline: boolean;
   language: "en" | "zh-TW" | "ja";
   webhook: string | null;
 }
@@ -2157,6 +2191,7 @@ export interface CompareSettings1 {
   judged: number;
   looks: boolean;
   live: boolean;
+  persist: boolean;
 }
 /**
  * When people are expected. A run that starts outside these hours watches for "somebody there after hours";

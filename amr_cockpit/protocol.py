@@ -40,7 +40,7 @@ NoteCode = Literal[
     "no_route", "estop_active", "shelf_other", "shelf_not_docked", "shelf_not_set_down",
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
-    "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "wrong_map",
+    "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "robot_unreachable", "wrong_map",
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
     "spin_stale", "follow_running", "follow_done", "follow_blocked", "follow_cancelled", "follow_estop", "follow_busy",
     "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
@@ -884,6 +884,7 @@ class DiscordSettings(Model):
     link: str = Field("", max_length=200)  # this cockpit's address as people open it, for links in messages
     summary: bool = True  # a message at the end of every run, also when nothing was found
     foreign: bool = True  # a message when somebody else starts a command on the robot or takes manual control
+    offline: bool = True  # a message when the robot stops answering for a while, and when it is back
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
 
 
@@ -893,6 +894,8 @@ class CompareSettings(Model):
     judged: int = Field(10, ge=0, le=50)  # changes a run hands to agents, largest first
     looks: bool = False  # compare photos too (with the look model); off: looks are only listed, on trial
     live: bool = False  # compare the lidar while driving too, handing changes to agents at once (the fast layer)
+    persist: bool = True  # a change is told only when the route's last compared run had it too; the first time it is
+    # only recorded (the summary lists it). Someone lying down, smoke and people after hours are told at once
 
 
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
@@ -921,6 +924,7 @@ class PatrolSettingsUpdate(Model):
     link: str = Field("", max_length=200)
     summary: bool = True
     foreign: bool = True
+    offline: bool = True
     language: Literal["en", "zh-TW", "ja"] = "en"
     webhook: str | None = Field(None, max_length=300)  # None keeps the stored one, "" removes it
 
@@ -1013,6 +1017,8 @@ class PatrolChange(Model):
     photo: str | None = None
     ref_run: str | None = None
     ref_photo: str | None = None
+    box: tuple[int, int, int, int] | None = None  # where it is in the photo (x0, y0, x1, y1 pixels), when known
+    ref_box: tuple[int, int, int, int] | None = None  # and in the reference photo
     judged: bool = False  # handed to agents (the largest few)
     trial: bool = False  # a look change while comparing looks is on trial: listed only, no alert, no agent
     live: bool = False  # noticed while driving (the fast layer) and handed to agents then
@@ -1282,6 +1288,16 @@ class CaptureChecks(Model):
     seen_in: str | None = None  # the earlier run those things were seen in
 
 
+class SceneBuild(Model):
+    """A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh)."""
+    state: Literal["running", "done", "failed"]
+    stage: str = ""  # the step it is on, as "4 refine-first"
+    detail: str = ""  # why it failed, or the result's numbers
+    usdz: str | None = None  # where the scene landed
+    started: float = 0.0
+    updated: float = 0.0
+
+
 class CaptureRun(Model):
     id: str
     route: str
@@ -1310,6 +1326,7 @@ class CaptureRun(Model):
     summary: CaptureSummary | None = None
     path_m: float = 0.0
     quality: CaptureQuality | None = None
+    build: SceneBuild | None = None  # its photos made into a scene (reconstruct.json, written by the build command)
 
 
 class CaptureSeries(Model):
@@ -1398,6 +1415,13 @@ class Sim2RealInfo(Model):
     twin: str | None  # the twin's cockpit's data folder, when set and there
     twin_runs: list[PatrolRun]
     reports: list[Sim2RealReport]
+
+
+class TwinSyncState(Model):
+    """Patrol > Twin sync (twin_sync.py): whether the twin can be started here, and how it is now."""
+    configured: bool  # [sim2real] twin_up and twin_down are set
+    state: Literal["off", "starting", "on", "stopping"]
+    failed: str | None = None  # the last start or stop's error (the end of its log)
 
 
 class Sim2RealRequest(Model):
@@ -1506,6 +1530,7 @@ class CaptureInfo(Model):
     defaults: CaptureSettings
     runs: list[CaptureRun]
     plans: list[CapturePlan]  # every plan on the current map, as last saved
+    can_build: bool = False  # [capture] build is set: a run can be sent off to be made into a scene
 
 
 class RouteRequest(Model):
@@ -1579,6 +1604,7 @@ class Protocol(Model):
     sim2real_report: Sim2RealReport
     sim2real_request: Sim2RealRequest
     sim2real_info: Sim2RealInfo
+    twin_sync_state: TwinSyncState
     capture_series: CaptureSeries
     delivery_run: DeliveryRun
     guide_settings: GuideSettings

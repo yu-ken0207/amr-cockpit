@@ -34,3 +34,12 @@ The map shows both ways, the differing places and the stops.
 - Two real runs that see about the same are a ruler of about 0 (under 0.2 %): no ratio is worked out, and the page says so.
 - Sharpness says how much fine detail the twin's look has. On 2026-11-12 the twin's was a third of the real robot's whatever the resolution (the real photos brought down to the twin's 640 x 360 first), the contrast (evened out) or the real camera's noise (removed): its floor is a photo projected at 1 cm a pixel, where the real camera sees the wood's grain, and its walls are photos on the map's cells, with no furniture of its own.
 - The twin drives its own way with its own navigation, so the lidar sees a little of different places. For the lidar on exactly the real run's way, office_twin's `lidar_gap.py` replays a real run's track in the twin.
+
+## Twin sync
+
+**Patrol > Twin sync** shows the robot's front camera and the twin's side by side while the twin stands wherever the robot stands: drive the robot (or let it patrol) and both views move together. It is for seeing at a glance where the twin looks like the office and where it does not, from the robot's own point of view.
+
+- **Start the twin** runs `twin_up` from `[sim2real]` (novacarter-agent-sim's `twin.sh sync`): the Isaac container if it is down, the scene with `FOLLOW_UDP` (the robot is put at each pose it is sent, standing still; nothing drives it), its camera relays and cockpit, and `twin_mirror.py`, which reads this cockpit's state messages and sends the robot's map pose to the twin, up to 15 times a second. Isaac takes 2 to 3 minutes. **Stop the twin** runs `twin_down`. Without the two commands the tab only shows the robot.
+- The twin's camera comes through this server (`/api/twin/stream/<camera>`, from `twin_url`, after a login like the rest), so the page needs nothing else.
+- Only the daytime scene looks alike (the 3DGRUT scene was photographed by day). Isaac uses the graphics card: stop the twin when done.
+- Next (not built yet): before a move, run it in the twin first and say whether it got there (it only tells, it never holds the robot back).

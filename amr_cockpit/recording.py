@@ -50,6 +50,7 @@ class Recorder:
         if look is not None and stored is not None:
             threading.Thread(target=self._look_loop, daemon=True, name="looks").start()
         self.mounts: dict[str, cv.Mount] = {}
+        self.cams: dict[str, tuple] = {}  # camera id -> (Camera, Intrinsics or None): to find a spot in its photos
         for c in robot.cameras:
             try:
                 info = robot.camera_info(c.id)
@@ -57,6 +58,7 @@ class Recorder:
                 info = None
             fov = 2 * math.atan(info.width / (2 * info.K[0])) if info and info.K and info.K[0] > 0 else DEFAULT_FOV
             self.mounts[c.id] = cv.Mount(c.x, c.y, c.yaw, fov)
+            self.cams[c.id] = (c, info)
         self.wall_cells = {cv.cell_of(x, y) for x, y in walls} if len(walls) else set()
         box = cv.Grid.around(walls, 3.0) if len(walls) else None
         self.grid = cv.Grid(box, self.wall_cells) if box else None

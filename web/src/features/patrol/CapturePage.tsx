@@ -64,6 +64,7 @@ export function CapturePage() {
   const [defaults, setDefaults] = useState<CaptureSettings | null>(null);
   const [settings, setSettings] = useState<CaptureSettings | null>(null);
   const [runs, setRuns] = useState<CaptureRun[]>([]);
+  const [canBuild, setCanBuild] = useState(false);
   const [plans, setPlans] = useState<CapturePlan[]>([]);
   const [fresh, setFresh] = useState<CapturePlan | null>(null); // a new plan not saved yet
   const [extra, setExtra] = useState<{ plan: string; points: [number, number][] } | null>(null); // re-shoot points to add
@@ -80,8 +81,15 @@ export function CapturePage() {
     setSettings((s) => s ?? info.defaults);
     setRuns(info.runs);
     setPlans(info.plans);
+    setCanBuild(info.can_build);
   });
   useEffect(load, []);
+  const building = runs.some((r) => r.build?.state === "running");
+  useEffect(() => { // a scene being made: its progress is written by the build command, every minute or so
+    if (!building) return;
+    const id = setInterval(load, 30000);
+    return () => clearInterval(id);
+  }, [building]);
   const runKey = `${live?.run ?? ""}|${live?.phase ?? ""}`;
   const was = useRef(runKey);
   useEffect(() => { // a capture started, moved on or ended: its record changed
@@ -287,7 +295,21 @@ export function CapturePage() {
                     {q.blind.length > 0 && <div className={styles.sub}>{t("capture.result.unclear", { n: q.blind.length })}</div>}
                   </>
                 ) : <div className={styles.sub}>{t("capture.result.noQuality")}</div>}
+                {run.build && (
+                  <div className={`${styles.sub} ${run.build.state === "failed" ? styles.bad : ""}`}>
+                    {run.build.state === "running" ? t("capture.build.running", {
+                      stage: run.build.stage, h: ((Date.now() / 1000 - run.build.started) / 3600).toFixed(1) })
+                      : run.build.state === "done" ? t("capture.build.done", { file: (run.build.usdz ?? "").split("/").pop() ?? "" })
+                      : t("capture.build.failed", { stage: run.build.stage, detail: run.build.detail })}
+                  </div>
+                )}
               </div>
+              {canBuild && run.outcome !== "running" && run.build?.state !== "running" && (
+                <button className="btn" onClick={() => void api.captureBuild(run.id).then((r) => {
+                  toast(t(r ? "capture.build.sent" : "capture.build.notSent"), !r);
+                  setTimeout(load, 3000);
+                })}>{t("capture.build.button")}</button>
+              )}
               {q && q.respins.length > 0 && run.plan && plans.some((p) => p.id === run.plan) && (
                 <button className="btn" onClick={() => {
                   setExtra({ plan: run.plan!, points: q.respins });

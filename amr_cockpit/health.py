@@ -20,6 +20,7 @@ from . import protocol as P
 SAMPLE_S = 60.0
 CHECK_S = 2.0
 STALE_S = 10.0  # no status from the robot for this long: it cannot be reached
+OFFLINE_TELL_S = 600.0  # unreachable this long, it is told (a reboot or a short Wi-Fi drop is not)
 STARTUP_S = 15.0  # the robot gets this long to report after the cockpit starts, before anything is written down
 HEALTH_DAYS = 90
 MAX_POINTS = 1500  # a window is shown in at most this many steps
@@ -30,14 +31,21 @@ DRAIN_DEFAULT = 1.0  # % a minute: a Kachaka Pro patrolling or driving to a plac
 
 
 class HealthLog:
-    def __init__(self, data_dir: Path, robot, patrolling: Callable[[], bool]):
+    def __init__(self, data_dir: Path, robot, patrolling: Callable[[], bool],
+                 offline: Callable[[bool, float], None] = lambda back, since: None):
+        """`offline(back, since)`: told when the robot has been unreachable for OFFLINE_TELL_S since `since`
+        (back False), and when it answers again after that (back True). On 2026-11-14 a power cut left the office
+        Wi-Fi down for two days, and four scheduled patrols went by with nobody told."""
         self.closed = threading.Event()  # set by close(): the loops start() began end
         self.dir = Path(data_dir) / "health"
         self.robot = robot
         self.patrolling = patrolling
+        self.offline = offline
         self.lock = threading.Lock()
         self.last: dict | None = None  # what the last check saw
         self.texts: dict[int, dict[str, str]] = {}
+        self.down_since: float | None = None  # unreachable since (the cockpit's start, when it never answered)
+        self.down_told = False
 
     def close(self) -> None:
         """End the loops start() began, within a round (the server's shutdown, and tests)."""
@@ -82,6 +90,7 @@ class HealthLog:
         }
         before = self.last
         self.last = seen
+        self._tell_offline(up, now)
         if before is None:
             return seen
         if before["up"] != up:
@@ -98,6 +107,18 @@ class HealthLog:
         if before["up"] and before["power"] is not None and (before["power"] in ("charging", "full")) != charging:
             self._write({"t": now, "event": "charging" if charging else "discharging", "battery": seen["battery"]})
         return seen
+
+    def _tell_offline(self, up: bool, now: float) -> None:
+        if not up:
+            if self.down_since is None:
+                self.down_since = now
+            if not self.down_told and now - self.down_since >= OFFLINE_TELL_S:
+                self.down_told = True
+                self.offline(False, self.down_since)
+            return
+        if self.down_told:
+            self.offline(True, self.down_since)
+        self.down_since, self.down_told = None, False
 
     def _texts(self, code: int) -> dict[str, str]:
         if code not in self.texts:

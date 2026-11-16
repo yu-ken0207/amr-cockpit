@@ -1035,12 +1035,18 @@
           },
           "title": "Plans",
           "type": "array"
+        },
+        "can_build": {
+          "default": false,
+          "title": "Can Build",
+          "type": "boolean"
         }
       },
       "required": [
         "defaults",
         "runs",
-        "plans"
+        "plans",
+        "can_build"
       ],
       "title": "CaptureInfo",
       "type": "object"
@@ -1682,6 +1688,17 @@
             }
           ],
           "default": null
+        },
+        "build": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SceneBuild"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1711,7 +1728,8 @@
         "checks",
         "summary",
         "path_m",
-        "quality"
+        "quality",
+        "build"
       ],
       "title": "CaptureRun",
       "type": "object"
@@ -2452,13 +2470,19 @@
           "default": false,
           "title": "Live",
           "type": "boolean"
+        },
+        "persist": {
+          "default": true,
+          "title": "Persist",
+          "type": "boolean"
         }
       },
       "required": [
         "min_size",
         "judged",
         "looks",
-        "live"
+        "live",
+        "persist"
       ],
       "title": "CompareSettings",
       "type": "object"
@@ -3184,6 +3208,11 @@
           "title": "Foreign",
           "type": "boolean"
         },
+        "offline": {
+          "default": true,
+          "title": "Offline",
+          "type": "boolean"
+        },
         "language": {
           "default": "en",
           "enum": [
@@ -3202,6 +3231,7 @@
         "link",
         "summary",
         "foreign",
+        "offline",
         "language"
       ],
       "title": "DiscordSettings",
@@ -4985,6 +5015,7 @@
             "trial_needed",
             "someone_driving",
             "server_down",
+            "robot_unreachable",
             "wrong_map",
             "spin_running",
             "spin_done",
@@ -5292,6 +5323,62 @@
           "default": null,
           "title": "Ref Photo"
         },
+        "box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Box"
+        },
+        "ref_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref Box"
+        },
         "judged": {
           "default": false,
           "title": "Judged",
@@ -5324,6 +5411,8 @@
         "photo",
         "ref_run",
         "ref_photo",
+        "box",
+        "ref_box",
         "judged",
         "trial",
         "live",
@@ -6810,7 +6899,8 @@
             "min_size": 0.15,
             "judged": 10,
             "looks": false,
-            "live": false
+            "live": false,
+            "persist": true
           }
         },
         "hours": {
@@ -6891,6 +6981,11 @@
           "title": "Foreign",
           "type": "boolean"
         },
+        "offline": {
+          "default": true,
+          "title": "Offline",
+          "type": "boolean"
+        },
         "language": {
           "default": "en",
           "enum": [
@@ -6923,6 +7018,7 @@
         "link",
         "summary",
         "foreign",
+        "offline",
         "language",
         "webhook"
       ],
@@ -7554,6 +7650,63 @@
         "start"
       ],
       "title": "RouteRequest",
+      "type": "object"
+    },
+    "SceneBuild": {
+      "additionalProperties": false,
+      "description": "A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh).",
+      "properties": {
+        "state": {
+          "enum": [
+            "running",
+            "done",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "stage": {
+          "default": "",
+          "title": "Stage",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "usdz": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usdz"
+        },
+        "started": {
+          "default": 0.0,
+          "title": "Started",
+          "type": "number"
+        },
+        "updated": {
+          "default": 0.0,
+          "title": "Updated",
+          "type": "number"
+        }
+      },
+      "required": [
+        "state",
+        "stage",
+        "detail",
+        "usdz",
+        "started",
+        "updated"
+      ],
+      "title": "SceneBuild",
       "type": "object"
     },
     "SessionInfo": {
@@ -8699,6 +8852,45 @@
       "title": "TrailPoint",
       "type": "object"
     },
+    "TwinSyncState": {
+      "additionalProperties": false,
+      "description": "Patrol > Twin sync (twin_sync.py): whether the twin can be started here, and how it is now.",
+      "properties": {
+        "configured": {
+          "title": "Configured",
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "off",
+            "starting",
+            "on",
+            "stopping"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failed"
+        }
+      },
+      "required": [
+        "configured",
+        "state",
+        "failed"
+      ],
+      "title": "TwinSyncState",
+      "type": "object"
+    },
     "VolumeInfo": {
       "additionalProperties": false,
       "properties": {
@@ -9197,6 +9389,9 @@
     "sim2real_info": {
       "$ref": "#/$defs/Sim2RealInfo"
     },
+    "twin_sync_state": {
+      "$ref": "#/$defs/TwinSyncState"
+    },
     "capture_series": {
       "$ref": "#/$defs/CaptureSeries"
     },
@@ -9285,6 +9480,7 @@
     "sim2real_report",
     "sim2real_request",
     "sim2real_info",
+    "twin_sync_state",
     "capture_series",
     "delivery_run",
     "guide_settings",

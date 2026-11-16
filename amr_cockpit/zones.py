@@ -60,10 +60,10 @@ def clearance(z: Zone, pose, body: Body) -> float:
 
 
 class ZoneStore:
-    """One JSON file per map id under data_dir/zones/. `rev` changes on every save."""
+    """One JSON file per map id under data_dir/<folder>/ (zones/: keep-out zones). `rev` changes on every save."""
 
-    def __init__(self, data_dir: Path):
-        self.dir = Path(data_dir) / "zones"
+    def __init__(self, data_dir: Path, folder: str = "zones"):
+        self.dir = Path(data_dir) / folder
         self.lock = threading.Lock()
         self.cache: dict[str, list[Zone]] = {}
         self.rev = 0

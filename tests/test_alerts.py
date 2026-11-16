@@ -331,3 +331,106 @@ def test_a_robot_at_a_new_address_is_told_with_both_addresses(tmp_path):
     embed = d.posts[0][1]
     assert embed["title"] == "The robot has a new network address"
     assert "192.0.2.84" in embed["description"] and "192.0.2.168" in embed["description"]
+
+
+def test_messages_wait_for_the_network_and_go_out_in_order_with_their_time(monkeypatch):
+    import threading
+    sent, fails = [], {"left": 2}
+    done = threading.Event()
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout):
+        if fails["left"]:
+            fails["left"] -= 1
+            raise urllib.error.URLError(OSError("Network is unreachable"))
+        sent.append(req.data)
+        if len(sent) == 2:
+            done.set()
+        return Reply()
+
+    monkeypatch.setattr(discord_mod.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(discord_mod, "RETRY_S", (0.01, 0.02))
+    d = Discord(lambda: HOOK)
+    d.post("", {"title": "first"})
+    d.post("", {"title": "second"})
+    assert done.wait(5)
+    assert b'"first"' in sent[0] and b'"second"' in sent[1]  # in order, once the network was back
+    assert b'"timestamp"' in sent[0]  # stamped when it was made, so a late one shows its own time
+
+
+def test_a_message_discord_turns_down_is_not_tried_again(monkeypatch):
+    import threading
+    calls, gone = [], threading.Event()
+
+    def urlopen(req, timeout):
+        calls.append(1)
+        gone.set()
+        raise urllib.error.HTTPError(HOOK, 400, "bad", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(discord_mod.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(discord_mod, "RETRY_S", (0.01, 0.02))
+    Discord(lambda: HOOK).post("", {"title": "x"})
+    assert gone.wait(5)
+    time.sleep(0.2)
+    assert len(calls) == 1
+
+
+def test_offline_and_back_messages_follow_the_switch(tmp_path):
+    st = PatrolSettingsStore(tmp_path)
+    d = FakeDiscord()
+    al = Alerts(st, d, lambda run, name: None)
+    since = time.time() - 900
+    al.offline(False, since)
+    al.offline(True, since)
+    assert [p[1]["title"].split(" since")[0] for p in d.posts] == ["The robot has not answered", "The robot answers again"]
+    assert "15 minutes" in d.posts[1][1]["description"]
+    update(st, offline=False)
+    al.offline(False, since)
+    assert len(d.posts) == 2
+    al.patrol_skipped("Night round", since, "robot_unreachable")
+    assert d.posts[-1][1]["description"] == "the robot did not answer"
+
+
+def test_a_first_seen_change_waits_a_run_and_one_in_a_record_only_area_is_only_recorded(tmp_path):
+    from amr_cockpit import protocol as P
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    d = FakeDiscord()
+    ck.alerts.discord = d
+    stop = P.PatrolStop(id="a", name="A", x=1.0, y=2.0)
+    ck.patrol_store.save_route(P.PatrolRoute(id="r", name="Night", map_id="m", stops=[stop]))
+    box = P.PatrolChange(id="c1", kind="new", x=3.0, y=1.0, size=0.4, in_way=True, judged=True)
+    desk = P.PatrolChange(id="c2", kind="new", x=8.0, y=1.0, size=0.4, in_way=True, judged=True)
+    ck.record_only.save("m", [P.Zone(id="desks", x1=7.0, y1=0.0, x2=9.0, y2=2.0)])
+
+    def run(rid, started, changes):
+        r = P.PatrolRun(id=rid, route="r", name="Night", map_id="m", trial=False, trigger="schedule", started=started,
+                        outcome="completed", ended=started + 60, compared=3, changes=changes,
+                        stops=[P.PatrolRunStop(id="a", name="A", x=1.0, y=2.0, note="", state="reached")])
+        ck.patrol_store.save_run(r)
+        return r
+
+    first = run("r1", 1000.0, [box, desk])
+    assert ck._held(first, box) is None  # nothing compared before it
+    second = run("r2", 2000.0, [box.model_copy(update={"x": 3.2}), desk])
+    third = run("r3", 3000.0, [P.PatrolChange(id="c1", kind="new", x=5.0, y=1.0, size=0.4, in_way=True), desk])
+    assert ck._held(second, second.changes[0]) is None  # the last run had it, 20 cm off: still there
+    assert ck._held(third, third.changes[0]) == "first"  # a new one
+    assert ck._held(third, desk) == "quiet"  # among the desks
+    ck.alerts.change(third, third.changes[0])
+    ck.alerts.verdict(third, "c2", "new_object", "a bag by a desk", True)
+    ck.alerts.verdict(third, "c2", "person_down", "someone on the floor", True)  # urgent: told wherever it is
+    ck.alerts._summary(third)  # the summary itself (ended() waits for agents on a thread of its own)
+    titles = [p[1]["title"] for p in d.posts]
+    assert titles[0] == "[High] Someone lying on the floor"
+    summary = d.posts[-1][1]["description"]
+    assert "Seen for the first time, told if still there on the next run: 1" in summary
+    assert "Something new in the way" not in summary and "In record-only areas, not told: 1" in summary
+    ck.patrol_settings.update(P.PatrolSettingsUpdate(events=ck.patrol_settings.events(),
+                                                     compare=P.CompareSettings(persist=False)))
+    assert ck._held(third, third.changes[0]) is None  # switched off: told at once

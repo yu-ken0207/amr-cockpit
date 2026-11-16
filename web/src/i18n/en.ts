@@ -674,7 +674,7 @@ export const en = {
   "patrol.look.replanned": "Look points worked out again",
   "patrol.look.replanFailed": "No completed run with a trail to work them out from",
   "patrol.move.title": "This is a new map",
-  "patrol.move.what": "The old map has {routes} patrol routes ({names}) and {zones} keep-out zones. Line it up with this one to bring them over.",
+  "patrol.move.what": "The old map has {routes} patrol routes ({names}) and {zones} keep-out zones. Line it up with this one to bring them over. Record-only areas and capture plans come along.",
   "patrol.move.check": "The old map's walls are in red where the alignment puts them: {pct}% land on a wall here. Check they match before bringing things over; routes then need a new trial run.",
   "patrol.move.align": "Line up",
   "patrol.move.go": "Bring them over",

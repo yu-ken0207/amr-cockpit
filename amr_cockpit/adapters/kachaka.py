@@ -408,11 +408,17 @@ class KachakaAdapter(RobotAdapter):
         return self.stub.GetCurrentMapId(pb2.GetRequest(), timeout=3).id or None
 
     def map(self) -> MapData | None:
-        m = self.stub.GetPngMap(pb2.GetRequest(), timeout=5).map
+        r = self.stub.GetPngMap(pb2.GetRequest(), timeout=5)
+        m = r.map
         rgb = np.asarray(Image.open(io.BytesIO(m.data)).convert("RGB"), dtype=np.int32)
         nearest = np.argmin(((rgb[:, :, None, :] - PALETTE[None, None]) ** 2).sum(-1), axis=2)
         return MapData(map_id=self.map_id() or m.name, png=m.data, occupancy=nearest.astype(np.uint8),
-                       resolution=m.resolution, origin_x=m.origin.x, origin_y=m.origin.y)
+                       resolution=m.resolution, origin_x=m.origin.x, origin_y=m.origin.y,
+                       version=str(r.metadata.cursor))
+
+    def map_version(self) -> str | None:
+        # The map's cursor stays put until the map is drawn again (60 kB a call, checked every half minute).
+        return str(self.stub.GetPngMap(pb2.GetRequest(), timeout=5).metadata.cursor)
 
     def places_version(self) -> str | None:
         # The digest call is the light one (no poses); its cursor moves whenever places are added, moved or removed.

@@ -78,6 +78,8 @@ GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
 PERSIST_M = 0.5  # a change counts as still there when the last compared run had one of its kind this close
+SAME_FRAME = 0.8  # a map drawn again with this share of its old walls still in place kept its frame
+MAP_VERSION_S = 30.0  # how often the server asks whether the map was drawn again under the same id
 STATE_HZ = 10
 
 
@@ -262,6 +264,9 @@ class Cockpit:
             h = m.occupancy.shape[0]
             walls = np.column_stack((m.origin_x + (cols + 0.5) * m.resolution, m.origin_y + (h - rows - 0.5) * m.resolution))
         if m is not None:
+            kept = self.map_archive.load(m.map_id)
+            if kept is not None and kept.version != m.version:
+                self._map_redrawn(kept, m)
             self.map_archive.keep(m)  # for lining it up with the next map made on the robot
             self.map_archive.mark_current(m.map_id)  # for the schedule while the robot cannot be asked
         self.planner.set_map(m)
@@ -273,10 +278,48 @@ class Cockpit:
         with self.map_lock:
             self.map, self.walls = m, walls
 
+    def _map_redrawn(self, old: MapData, new: MapData) -> None:
+        """The robot's map was drawn again under the same id (a Kachaka updated in its app keeps the id). Drawn
+        further in the same frame: the new one is just kept. In a frame of its own (2026-11-16: 1.4 m and 1.8 degrees
+        over), what stands on the map is moved aside to the old drawing, kept as `<id>.v<version>`: routes, keep-out
+        zones, record-only areas, capture plans and the runs. The page then offers to bring them over through an
+        alignment someone looks at (map_moving, move_maps), as for a new map; until then nothing is driven by stale
+        coordinates (on that day keep-out zones a metre off cancelled the robot's way home again and again)."""
+        ow, nw = map_ops.surfaces(old), map_ops.surfaces(new)
+        same = map_ops.share_near(Move(0.0, 0.0, 0.0), ow, nw)
+        self.map_archive.keep(new, again=True)
+        if same >= SAME_FRAME:
+            _log(f"map {new.map_id} drawn again in the same frame ({same:.0%} of its walls in place)")
+            return
+        key = f"{old.map_id}.v{old.version or int(time.time())}"
+        self.map_archive.keep(old, as_id=key, again=True)
+        for r in self.patrol_store.routes():
+            if r.map_id == old.map_id:
+                self.patrol_store.save_route(r.model_copy(update={"map_id": key}))
+        for store in (self.zone_store, self.record_only):
+            if store.get(old.map_id):
+                store.save(key, store.get(old.map_id))
+                store.save(old.map_id, [])
+        for p in self.capture_plans.plans(old.map_id):
+            self.capture_plans.save(p.model_copy(update={"map_id": key}))
+        for run in self.patrol_store.runs(limit=10000):
+            if run.map_id == old.map_id:
+                self.patrol_store.save_run(run.model_copy(update={"map_id": key, "annotations": []}))
+        self.records_rev += 1
+        _log(f"map {new.map_id} drawn again in a frame of its own ({same:.0%} of its walls in place): routes, zones "
+             f"and plans set aside on {key} until they are brought over")
+        self.alerts.map_redrawn([r.name for r in self.patrol_store.routes() if r.map_id == key])
+
     def _watch_map(self) -> None:
+        asked = 0.0
         while not self.closed.is_set():
             try:
-                if self.map is None or self.robot.map_id() != self.map_id:
+                again = False
+                if self.map is not None and time.time() - asked >= MAP_VERSION_S:
+                    asked = time.time()
+                    v = self.robot.map_version()
+                    again = v is not None and v != self.map.version
+                if again or self.map is None or self.robot.map_id() != self.map_id:
                     self.refresh_map()
                     _log(f"map loaded: {self.map_id}")
                 self._sync_places()
@@ -623,16 +666,31 @@ class Cockpit:
         if self.patrol.live is not None:
             return JSONResponse({"detail": "a patrol is running"}, status_code=409)
         move = Move(req.x, req.y, req.theta)
-        zones = []
-        for z in self.zone_store.get(old_id):
+
+        def boxed(z):  # a turned rectangle: the box around it
             c = move.points(np.array([[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]))
-            lo, hi = c.min(axis=0), c.max(axis=0)  # a turned rectangle: the box around it
-            zones.append(P.Zone(id=z.id, x1=round(float(lo[0]), 2), y1=round(float(lo[1]), 2),
-                                x2=round(float(hi[0]), 2), y2=round(float(hi[1]), 2)))
-        if zones:
-            here = self.current_zones()
-            self.zone_store.save(new_id, here + [z for z in zones if z.id not in {h.id for h in here}])
-            self.zone_store.save(old_id, [])
+            lo, hi = c.min(axis=0), c.max(axis=0)
+            return z.model_copy(update={"x1": round(float(lo[0]), 2), "y1": round(float(lo[1]), 2),
+                                        "x2": round(float(hi[0]), 2), "y2": round(float(hi[1]), 2)})
+
+        zones = []
+        for store in (self.zone_store, self.record_only):  # keep-out zones, record-only areas
+            moved_here = [boxed(z) for z in store.get(old_id)]
+            if moved_here:
+                here = store.get(new_id)
+                store.save(new_id, here + [z for z in moved_here if z.id not in {h.id for h in here}])
+                store.save(old_id, [])
+            if store is self.zone_store:
+                zones = moved_here
+        for p in self.capture_plans.plans(old_id):  # capture plans: their area, legs and turns
+            pt = lambda xy: tuple(round(v, 3) for v in move.point(*xy))  # noqa: E731
+            self.capture_plans.save(p.model_copy(update={
+                "map_id": new_id, "area": boxed(p.area),
+                "path": [leg.model_copy(update={"points": [pt(q) for q in leg.points]}) for leg in p.path],
+                "turns": [t.model_copy(update={"x": pt((t.x, t.y))[0], "y": pt((t.x, t.y))[1],
+                                               "sweep": None if t.sweep is None else tuple(move.yaw(a) for a in t.sweep)})
+                          for t in p.turns],
+                "left_out": [[pt(q) for q in line] for line in p.left_out]}))
         places = {p.name: p for p in self.places}
         moved = 0
         for r in self.patrol_store.routes():

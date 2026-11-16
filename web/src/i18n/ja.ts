@@ -674,7 +674,7 @@ export const ja: Messages = {
   "patrol.look.replanned": "撮影ポイントを決め直しました",
   "patrol.look.replanFailed": "記録つきで最後まで走った巡回がないため、決められません",
   "patrol.move.title": "新しい地図です",
-  "patrol.move.what": "古い地図に巡回ルート {routes} 本（{names}）と進入禁止エリア {zones} 個があります。この地図と位置を合わせてから移します。",
+  "patrol.move.what": "古い地図に巡回ルート {routes} 本（{names}）と進入禁止エリア {zones} 個があります。この地図と位置を合わせてから移します。記録のみのエリアと撮影計画も一緒に移します。",
   "patrol.move.check": "赤い点は位置合わせ後の古い地図の壁で、{pct}% がこの地図の壁に重なっています。合っているか確かめてから移してください。移したルートは試走し直しが必要です。",
   "patrol.move.align": "位置を合わせる",
   "patrol.move.go": "移す",

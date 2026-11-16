@@ -52,6 +52,8 @@ TEXT = {
         "looks": "Looks different in {n} places",
         "capture_skipped": "Capture plan {name} did not set off at {at}",
         "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
+        "redrawn": {"title": "The robot's map was drawn again in a new frame",
+                    "body": "Its routes ({names}), keep-out zones and plans are set aside: scheduled patrols wait until they are brought over (Patrol > Routes) and each route has had a trial run again."},
         "offline": {"down": "The robot has not answered since {since}",
                     "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
                     "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
@@ -103,6 +105,8 @@ TEXT = {
         "looks": "外觀不一樣的有 {n} 處",
         "capture_skipped": "拍攝計畫「{name}」{at} 沒有出發",
         "patrol_skipped": "排程巡檢「{name}」{at} 沒有出發",
+        "redrawn": {"title": "機器人的地圖重畫了，座標跟著換了",
+                    "body": "巡檢路線（{names}）、禁行區和拍攝計畫先放在舊地圖上；搬過來（巡檢 › 路線）並重新試跑之前，排程巡檢都不會出發。"},
         "offline": {"down": "機器人從 {since} 起連不上",
                     "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
                     "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
@@ -151,6 +155,8 @@ TEXT = {
         "looks": "見た目が変わった所 {n}",
         "capture_skipped": "撮影計画「{name}」は {at} に出発しませんでした",
         "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
+        "redrawn": {"title": "ロボットの地図が描き直され、座標が変わりました",
+                    "body": "巡回ルート（{names}）、立入禁止エリア、撮影計画は古い地図に置いてあります。移して（巡回 › ルート）試走し直すまで、予定の巡回は出発しません。"},
         "offline": {"down": "ロボットが {since} から応答しません",
                     "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
                     "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
@@ -371,6 +377,13 @@ class Alerts(PatrolHooks):
         self.discord.post("", {"title": t["patrol_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
                                                                                               time.localtime(at))),
                                "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
+
+    def map_redrawn(self, routes: list[str]) -> None:
+        """The map was drawn again in a frame of its own; what stood on it waits to be brought over (server)."""
+        t = self._t()
+        r = t["redrawn"]
+        self.discord.post(self.settings.get().discord.mention, {"title": r["title"], "description": r["body"].format(
+            names=t["sep"].join(routes) or "-"), "color": COLOR["medium"], **self._link()})
 
     def offline(self, back: bool, since: float) -> None:
         """The robot has not answered for a while (health.py), or answers again after that."""

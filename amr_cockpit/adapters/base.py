@@ -63,6 +63,7 @@ class MapData:
     resolution: float
     origin_x: float  # map coordinates of the bottom-left corner
     origin_y: float
+    version: str | None = None  # changes when the map is drawn again under the same id (None: the robot cannot say)
 
 
 @dataclass
@@ -272,6 +273,11 @@ class RobotAdapter(ABC):
         return None
 
     def map(self) -> MapData | None:
+        return None
+
+    def map_version(self) -> str | None:
+        """What changes when the map is drawn again under the same id (a Kachaka keeps the id when its map is
+        updated in the app); None if the robot cannot say. The server checks it now and then."""
         return None
 
     def places_version(self) -> str | None:

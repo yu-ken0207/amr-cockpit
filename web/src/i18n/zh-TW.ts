@@ -674,7 +674,7 @@ export const zhTW: Messages = {
   "patrol.look.replanned": "補拍點已重算",
   "patrol.look.replanFailed": "還沒有開著沿路紀錄、完整跑完的一趟，算不出來",
   "patrol.move.title": "這是新的地圖",
-  "patrol.move.what": "舊地圖上有 {routes} 條巡檢路線（{names}）、{zones} 個禁行區。先跟這張地圖對齊，再搬過來。",
+  "patrol.move.what": "舊地圖上有 {routes} 條巡檢路線（{names}）、{zones} 個禁行區，只記錄區和拍攝計畫也會一起搬。先跟這張地圖對齊，再搬過來。",
   "patrol.move.check": "紅點是對齊後舊地圖的牆，{pct}% 落在這張地圖的牆上。請確認對得上再搬；搬過來後路線要重新試跑。",
   "patrol.move.align": "對齊",
   "patrol.move.go": "搬過來",

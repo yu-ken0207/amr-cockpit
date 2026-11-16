@@ -82,3 +82,45 @@ def test_routes_zones_and_accepted_changes_come_over_after_someone_checked_the_a
     assert ck.patrol_store.accepted("r1")["new"] == {(60, 40)}
     assert ck.map_archive.move_between("old-office", ck.map_id).x == 1.0
     assert c.get("/api/maps/moving").json()["from_map"] is None  # nothing left behind
+
+
+def shifted(m, cells: int, version: str):
+    """The same map drawn again under its id: everything `cells` cells over (a new frame), a new version."""
+    occ = np.roll(m.occupancy, cells, axis=1)
+    return m.__class__(**{**m.__dict__, "occupancy": occ, "version": version})
+
+
+def test_a_map_drawn_again_in_a_new_frame_under_its_id_sets_things_aside_and_brings_them_over(tmp_path):
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
+    ck = Cockpit(cfg, MockAdapter())
+    ck.refresh_map()
+    first = ck.map.__class__(**{**ck.map.__dict__, "version": "v1"})
+    ck.map_archive.keep(first, again=True)
+    mid = first.map_id
+    stop = P.PatrolStop(id="a", name="A", x=1.0, y=2.0)
+    ck.patrol_store.save_route(P.PatrolRoute(id="r", name="Night", map_id=mid, stops=[stop]))
+    ck.zone_store.save(mid, [P.Zone(id="z", x1=0.0, y1=0.0, x2=1.0, y2=1.0)])
+    ck.record_only.save(mid, [P.Zone(id="q", x1=3.0, y1=0.0, x2=4.0, y2=1.0)])
+    plan = P.CapturePlan(id="plan-a", name="Desks", map_id=mid, area=P.CaptureArea(x1=0.0, y1=0.0, x2=2.0, y2=2.0),
+                         turns=[P.CaptureTurn(x=1.0, y=1.0)])
+    ck.capture_plans.save(plan)
+
+    ck._map_redrawn(first, first.__class__(**{**first.__dict__, "version": "v2"}))  # the same frame: kept, no more
+    assert ck.patrol_store.route("r").map_id == mid
+    told = []
+    ck.alerts.map_redrawn = told.append
+    ck._map_redrawn(first, shifted(first, 20, "v3"))  # 20 cells (1 m) over: a frame of its own
+    assert told == [["Night"]]  # scheduled patrols wait: said so
+    key = f"{mid}.vv1"
+    assert ck.patrol_store.route("r").map_id == key and ck.zone_store.get(mid) == [] and ck.record_only.get(key)
+    assert [p.id for p in ck.capture_plans.plans(key)] == ["plan-a"] and ck._schedulable() == []  # nothing on stale ground
+    ck.map = shifted(first, 20, "v3")  # as the robot has it now
+    moving = ck.map_moving()
+    assert moving.from_map == key and moving.routes == ["Night"] and moving.zones == 1
+    got = ck.align_maps(key)
+    assert abs(got.x - 1.0) < 0.06 and abs(got.y) < 0.06 and got.share > 0.8  # the roll wraps a strip round
+    ck.move_maps(P.MapMoveRequest(from_map=key, x=got.x, y=got.y, theta=got.theta))
+    assert ck.patrol_store.route("r").map_id == mid and abs(ck.patrol_store.route("r").stops[0].x - 2.0) < 0.06
+    assert abs(ck.record_only.get(mid)[0].x1 - 4.0) < 0.06 and ck.zone_store.get(mid)[0].x1 > 0.9
+    moved_plan = ck.capture_plans.plans(mid)[0]
+    assert abs(moved_plan.turns[0].x - 2.0) < 0.06 and abs(moved_plan.area.x2 - 3.0) < 0.06

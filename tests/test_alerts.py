@@ -434,3 +434,11 @@ def test_a_first_seen_change_waits_a_run_and_one_in_a_record_only_area_is_only_r
     ck.patrol_settings.update(P.PatrolSettingsUpdate(events=ck.patrol_settings.events(),
                                                      compare=P.CompareSettings(persist=False)))
     assert ck._held(third, third.changes[0]) is None  # switched off: told at once
+
+
+def test_a_map_drawn_again_is_told_with_the_routes_that_wait(tmp_path):
+    d = FakeDiscord()
+    al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None)
+    al.map_redrawn(["Night round", "Day round"])
+    assert d.posts[0][1]["title"] == "The robot's map was drawn again in a new frame"
+    assert "Night round, Day round" in d.posts[0][1]["description"]

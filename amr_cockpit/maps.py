@@ -174,22 +174,25 @@ class MapArchive:
     def _path(self, map_id: str) -> Path:
         return self.dir / SAFE.sub("_", map_id)
 
-    def keep(self, m: MapData) -> None:
-        p = self._path(m.map_id)
-        if (p / "meta.json").exists():
+    def keep(self, m: MapData, as_id: str | None = None, again: bool = False) -> None:
+        """Keep a map (under its id, or `as_id`); one kept already stays unless `again`."""
+        p = self._path(as_id or m.map_id)
+        if (p / "meta.json").exists() and not again:
             return
         p.mkdir(parents=True, exist_ok=True)
         (p / "map.png").write_bytes(m.png)
         np.save(p / "occupancy.npy", m.occupancy)
-        (p / "meta.json").write_text(json.dumps({"map_id": m.map_id, "resolution": m.resolution, "origin_x": m.origin_x,
-                                                 "origin_y": m.origin_y, "kept": time.time()}), encoding="utf-8")
+        (p / "meta.json").write_text(json.dumps({"map_id": as_id or m.map_id, "resolution": m.resolution,
+                                                 "origin_x": m.origin_x, "origin_y": m.origin_y, "version": m.version,
+                                                 "kept": time.time()}), encoding="utf-8")
 
     def load(self, map_id: str) -> MapData | None:
         p = self._path(map_id)
         try:
             meta = json.loads((p / "meta.json").read_text(encoding="utf-8"))
             return MapData(map_id=meta["map_id"], png=(p / "map.png").read_bytes(), occupancy=np.load(p / "occupancy.npy"),
-                           resolution=meta["resolution"], origin_x=meta["origin_x"], origin_y=meta["origin_y"])
+                           resolution=meta["resolution"], origin_x=meta["origin_x"], origin_y=meta["origin_y"],
+                           version=meta.get("version"))
         except (OSError, ValueError, KeyError):
             return None
 

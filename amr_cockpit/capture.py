@@ -429,6 +429,7 @@ def plan_respins(grid: cv.Grid, unclear: set, masks: dict, path: np.ndarray, mou
         return []
     cands = []
     for x, y in every(path, RESPIN_STEP_M):
+        x, y = round(x, 2), round(y, 2)  # as it is handed out: rounding after the checks could put it just outside
         if not grid.free(x, y, ROOM_M) or not clear(x, y):
             continue
         views = [cv.camera_view(x, y, k * DIR_STEP, m.x, m.y, m.yaw, m.fov) for k in range(DIR_BINS) for m in mounts]
@@ -454,7 +455,7 @@ def plan_respins(grid: cv.Grid, unclear: set, masks: dict, path: np.ndarray, mou
         x, y, near = best
         for g, b in near.items():
             have[g] |= b
-        picked.append((round(x, 2), round(y, 2)))
+        picked.append((x, y))
         cands = [c for c in cands if math.hypot(c[0] - x, c[1] - y) >= RESPIN_MERGE_M]
     return picked
 
@@ -1249,15 +1250,16 @@ class CaptureRunner:
         wall_cells = {cv.cell_of(x, y) for x, y in walls} if len(walls) else set()
         path = np.array([[p["x"], p["y"]] for p in track["points"]], dtype=float).reshape(-1, 2)
         area = self.plan_area(run) if run.plan else None
-        if area is not None and len(path):
-            inside = cp.in_area(area)
+        inside = cp.in_area(area) if area is not None else (lambda x, y: True)
+        if len(path):
             path = path[[inside(x, y) for x, y in path]].reshape(-1, 2)
         cams = sorted({f["camera"] for f in track["frames"]})
         zones, home = self.zones(), self.home()
         missed = [(m.x, m.y) for m in run.missed_turns]
 
-        def clear(x, y):  # nor where it could not turn this time (or get to)
-            return clear_of_zones(x, y, zones) and (home is None or math.hypot(x - home[0], y - home[1]) > DOCK_M) \
+        def clear(x, y):  # in the area (sampling between kept points can step out), nor where it could not turn
+            return inside(x, y) and clear_of_zones(x, y, zones) \
+                and (home is None or math.hypot(x - home[0], y - home[1]) > DOCK_M) \
                 and all(math.hypot(x - mx, y - my) > MISSED_M for mx, my in missed)
 
         q, cells = quality(track["frames"], {c: m.fov for c, m in mounts.items()}, scans, wall_cells, path,

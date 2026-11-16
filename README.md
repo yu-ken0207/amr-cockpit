@@ -59,6 +59,8 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 
 While the cockpit reads the lidar, it keeps spinning, even on the charger. With `rest_on_dock = true` under `[robot.kachaka]`, the cockpit stops reading the lidar, the front camera and object detection while the robot sits on its charger with nothing to do and nothing open: no page, camera stream or patrol. Opening a page or starting a patrol wakes them within 0.2 s. It is off by default.
 
+If the router gives the robot another address (after a power cut, for example), the cockpit finds it again by itself: when the robot has been silent for 30 s it looks for it on the same /24 network, by the API port, and takes only the robot with the serial number it remembers (in `data/kachaka.json`), so another Kachaka on the network is never used instead. It then sends a Discord message with the new address. Reserving an address for the robot on the router keeps this from happening.
+
 ### Start at boot
 
 Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.

@@ -145,6 +145,8 @@ class Cockpit:
                              settled=self._verdicts_in, verdicts=self._latest_verdicts)
         if robot.foreign is not None:
             robot.foreign.notify = self._someone_else
+        if hasattr(robot, "moved"):
+            robot.moved = self.alerts.robot_moved
         self.patrol = PatrolRunner(robot, self.patrol_store, self.route, self.go_stop, self.go_home, self.fingerprint,
                                    set_light=self._light, battery_floor=cfg.autohome_battery,
                                    lights=tuple(w for w in ("front", "back") if f"lights_{w}" in robot.features),

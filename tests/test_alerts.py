@@ -322,3 +322,12 @@ def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
     assert "judged normal by the agent from the photos" in d.posts[-1][1]["description"]
     assert "Found:" not in d.posts[-1][1]["description"]
+
+
+def test_a_robot_at_a_new_address_is_told_with_both_addresses(tmp_path):
+    d = FakeDiscord()
+    al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None)
+    al.robot_moved("192.0.2.168", "192.0.2.84")
+    embed = d.posts[0][1]
+    assert embed["title"] == "The robot has a new network address"
+    assert "192.0.2.84" in embed["description"] and "192.0.2.168" in embed["description"]

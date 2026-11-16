@@ -38,6 +38,8 @@ def main() -> None:
     if args.port:
         cfg.port = args.port
 
+    if cfg.adapter == "kachaka":  # to find the robot again when its address changes (adapters/kachaka_find.py)
+        cfg.adapter_options.setdefault("remember", str(cfg.data_dir / "kachaka.json"))
     robot = adapters.create(cfg.adapter, cfg.adapter_options)
     cockpit = Cockpit(cfg, robot)
     cockpit.start()

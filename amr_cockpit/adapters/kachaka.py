@@ -20,6 +20,8 @@ import json
 import math
 import threading
 import time
+from pathlib import Path
+from typing import Callable
 
 import grpc
 import kachaka_api
@@ -29,6 +31,7 @@ from PIL import Image
 
 from ..foreign import ForeignWatch
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
+from . import kachaka_find
 from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
 
@@ -45,6 +48,8 @@ ON_DOCK = {"charging", "full"}
 RESTING = {"front", "scan", "detection"}  # the streams rest_on_dock stops reading
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
+LOST_S = 30.0  # silent this long, the robot is looked for at other addresses (kachaka_find.py)...
+SEARCH_EVERY_S = 120.0  # ...and again this often while it stays silent (a reboot takes about 3 minutes)
 # The body hides the scan between these angles of the lidar's own frame (behind the robot; measured).
 LASER_BLIND = (math.radians(37), math.radians(156))
 
@@ -75,16 +80,81 @@ class KachakaAdapter(RobotAdapter):
 
     rest_on_dock = False
     foreign: ForeignWatch | None = None  # who else drives the robot (foreign.py); the server sets where it tells
+    moved: Callable[[str, str], None] | None = None  # told (old, new address) when the robot turned up elsewhere
 
-    def __init__(self, host: str, port: int = 26400, rest_on_dock: bool = False):
+    def __init__(self, host: str, port: int = 26400, rest_on_dock: bool = False, remember: str | None = None):
+        """`remember`: a file for the robot's serial number and last address, to find it again when its address
+        changes (kachaka_find.py). Without it the robot is found again only while the cockpit keeps running."""
         super().__init__()
         self.rest_on_dock = rest_on_dock
         self.foreign = ForeignWatch()
-        self.stub = kachaka_api.KachakaApiClient(f"{host}:{port}").stub
+        self.port = port
+        self.memory = kachaka_find.Memory(Path(remember) if remember else None)
+        self.serial = self.memory.serial
+        self.host = self._pick([host, self.memory.host])
+        self.stub = self._stub(self.host)
         self.error_catalog: dict[int, dict[str, str]] = {}
         self._tree: dict = {}
         self._depth: DepthCamera | None = None
+        self._heard, self._searched = time.monotonic(), float("-inf")  # first look LOST_S after the last answer
         self._read_mounting()
+
+    # ---------- finding the robot ----------
+    def _stub(self, host: str):
+        return kachaka_api.KachakaApiClient(f"{host}:{self.port}").stub
+
+    def _serial_at(self, host: str) -> str | None:
+        try:
+            return self._stub(host).GetRobotSerialNumber(pb2.GetRequest(), timeout=2).serial_number or None
+        except grpc.RpcError:
+            return None
+
+    def _pick(self, hosts: list[str | None]) -> str:
+        """The first of `hosts` where this robot answers (any Kachaka while its serial number is not known yet);
+        otherwise one where no other robot answers, for the search to start from."""
+        hosts = list(dict.fromkeys(h for h in hosts if h))
+        other = set()
+        for h in hosts:
+            serial = self._serial_at(h)
+            if serial and self.serial in (None, serial):
+                self.serial = serial
+                self.memory.keep(serial, h)
+                return h
+            if serial:
+                print(f"The Kachaka at {h} is {serial}, not {self.serial}: not using it", flush=True)
+                other.add(h)
+        return next((h for h in hosts if h not in other), hosts[-1])
+
+    def _heard_from(self) -> None:
+        self._heard = time.monotonic()
+        if self.serial is None:  # it did not answer when the cockpit started
+            self.serial = self._serial_at(self.host)
+        if self.serial:
+            self.memory.keep(self.serial, self.host)
+
+    def _look_elsewhere(self) -> None:
+        """The robot has been silent: look for it at the other addresses around the ones it had."""
+        now = time.monotonic()
+        if now - self._heard < LOST_S or now - self._searched < SEARCH_EVERY_S:
+            return
+        self._searched = now
+        if self.serial is None:
+            print(f"{time.strftime('%H:%M:%S')} the robot at {self.host} is silent and its serial number is not "
+                  "known: not looking for it elsewhere", flush=True)
+            return
+        found = kachaka_find.find(self.serial, [self.host, self.memory.host], self.port, self._serial_at)
+        if found is None or found == self.host:
+            return
+        old, self.host = self.host, found
+        self.stub = self._stub(found)
+        self.memory.keep(self.serial, found)
+        print(f"{time.strftime('%H:%M:%S')} the robot {self.serial} moved from {old} to {found}", flush=True)
+        if not self._tree:
+            self._read_mounting()
+        if not self.error_catalog:
+            self._read_errors()
+        if self.moved is not None:
+            self.moved(old, found)
 
     def _read_mounting(self) -> None:
         """Use this robot's own sensor calibration. Read once, before anything uses the cameras or the lidar."""
@@ -106,7 +176,7 @@ class KachakaAdapter(RobotAdapter):
             for c in cameras), flush=True)
 
     # ---------- reading ----------
-    def start(self) -> None:
+    def _read_errors(self) -> None:
         try:
             for e in json.loads(self.stub.GetRobotErrorCodeJson(pb2.EmptyRequest(), timeout=5).json):
                 self.error_catalog[e["code"]] = {
@@ -116,16 +186,22 @@ class KachakaAdapter(RobotAdapter):
                 }
         except (grpc.RpcError, ValueError, KeyError):
             pass  # codes only
-        s = self.stub
+
+    def start(self) -> None:
+        self._read_errors()
+
+        def call(method: str):  # on the stub of the moment: it is replaced when the robot turns up elsewhere
+            return lambda req, timeout: getattr(self.stub, method)(req, timeout=timeout)
+
         image, taken = (lambda r: r.image.data), (lambda r: r.image.header.stamp_nsec / 1e9)
         streams = [  # name, call, what to keep, who must be watching, when the source took it
-            ("front", s.GetFrontCameraRosCompressedImage, image, None, taken),
-            ("back", s.GetBackCameraRosCompressedImage, image, "back", taken),
-            ("scan", s.GetRosLaserScan, self._on_scan, None, None),
-            ("odom", s.GetRosOdometry, self._on_odom, None, None),
-            ("detection", s.GetObjectDetection, self._on_detection, None, None),
-            ("tof", s.GetTofCameraRosImage, self._on_tof, "tof", None),
-            ("pose", s.GetRobotPose, lambda r: (r.pose.x, r.pose.y, r.pose.theta), None, None),
+            ("front", call("GetFrontCameraRosCompressedImage"), image, None, taken),
+            ("back", call("GetBackCameraRosCompressedImage"), image, "back", taken),
+            ("scan", call("GetRosLaserScan"), self._on_scan, None, None),
+            ("odom", call("GetRosOdometry"), self._on_odom, None, None),
+            ("detection", call("GetObjectDetection"), self._on_detection, None, None),
+            ("tof", call("GetTofCameraRosImage"), self._on_tof, "tof", None),
+            ("pose", call("GetRobotPose"), lambda r: (r.pose.x, r.pose.y, r.pose.theta), None, None),
         ]
         for name, rpc, pick, gate, stamp in streams:
             threading.Thread(target=self._stream, args=(name, rpc, pick, gate, stamp), daemon=True, name=name).start()
@@ -221,8 +297,10 @@ class KachakaAdapter(RobotAdapter):
                     print(f"{time.strftime('%H:%M:%S')} lidar and front camera "
                           f"{'rest on the charger' if rest else 'read again'}", flush=True)
                     last_rest = rest
+                self._heard_from()
             except grpc.RpcError as e:
                 self.store.set_error("status", e.code().name)
+                self._look_elsewhere()
             self.closed.wait(1)
 
     def _keep_laser_on(self) -> None:

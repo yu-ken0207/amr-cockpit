@@ -55,6 +55,8 @@ TEXT = {
                 "battery_low": "not enough battery for the plan and the way back",
                 "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
                 "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running"},
+        "moved": {"title": "The robot has a new network address",
+                  "body": "It answers at {new} now, not at {old}: probably the router gave it another address. The cockpit found it by its serial number and uses the new address. To keep it from changing, reserve an address for the robot on the router."},
         "foreign": {
             "title": "Someone else is controlling the robot",
             "command": "The robot is running \u201c{what}\u201d, which this cockpit did not start.",
@@ -95,6 +97,8 @@ TEXT = {
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
                 "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行"},
+        "moved": {"title": "機器人的網路位址換了",
+                  "body": "現在在 {new}，不是原本的 {old}，多半是路由器重新分配了位址。駕駛台用序號找到它，已改連新位址。要避免再換，可以在路由器幫機器人保留固定位址。"},
         "foreign": {
             "title": "有人不是透過駕駛台在控制機器人",
             "command": "機器人正在執行「{what}」，這個指令不是駕駛台發的。",
@@ -136,6 +140,8 @@ TEXT = {
                 "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
                 "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
                 "server_down": "コックピットが動いていなかった"},
+        "moved": {"title": "ロボットのネットワークアドレスが変わりました",
+                  "body": "今は {new} で応答しています（以前は {old}）。ルーターが別のアドレスを割り当てたようです。コックピットはシリアル番号で見つけ、新しいアドレスにつなぎ直しました。変わらないようにするには、ルーターでロボットのアドレスを固定してください。"},
         "foreign": {
             "title": "コックピット以外からロボットが操作されています",
             "command": "ロボットが「{what}」を実行中です。このコックピットが出した指示ではありません。",
@@ -319,6 +325,12 @@ class Alerts(PatrolHooks):
         self.discord.post("", {"title": t["capture_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
                                                                                                 time.localtime(at))),
                                "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
+
+    def robot_moved(self, old: str, new: str) -> None:
+        """The robot answers at another address now (adapters/kachaka_find.py)."""
+        m = self._t()["moved"]
+        self.discord.post("", {"title": m["title"], "description": m["body"].format(old=old, new=new),
+                               "color": COLOR["medium"], **self._link()})
 
     def someone_else(self, kind: str, command: str | None, pose) -> None:
         """Somebody other than this cockpit started a command on the robot ("command") or took manual control

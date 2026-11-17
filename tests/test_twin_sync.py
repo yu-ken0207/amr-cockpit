@@ -36,7 +36,9 @@ def test_a_command_runs_once_at_a_time_and_its_error_is_kept(tmp_path):
 
 
 def test_without_commands_the_page_is_told_how_to_set_them(tmp_path):
-    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())
+    # a port nothing answers on: the default (8974) is where the office twin runs when it is up (2026-11-17: it was)
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok", twin_url="http://127.0.0.1:9")
+    ck = Cockpit(cfg, MockAdapter())
     c = TestClient(create_app(ck))
     c.post("/api/login", json={"token": "tok"})
     s = c.get("/api/twin/sync").json()

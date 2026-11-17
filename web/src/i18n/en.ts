@@ -383,6 +383,8 @@ export const en = {
   "dry.phase.driving": "The twin drives to {name}",
   "dry.startingHint": "Isaac takes 2 to 3 minutes; the dry run starts by itself once it is up",
   "dry.summary": "{distance} m, {time}",
+  "dry.retries": "{n} leg(s) only on a second try (narrow spots for the twin)",
+  "dry.retried": " (second try)",
   "dry.ok": "Dry run passed: the twin got to {name}",
   "dry.failed": "Dry run did not pass: {name}",
   "dry.stop": "Stop the dry run",

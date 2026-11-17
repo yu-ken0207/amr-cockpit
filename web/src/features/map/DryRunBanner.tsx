@@ -45,7 +45,8 @@ export function DryRunBanner() {
     ? t(d.ok ? "dry.ok" : "dry.failed", { name: d.name })
     : t(`dry.phase.${d.phase}` as const, { name: d.name });
   const sub = d.phase === "done"
-    ? [d.ok ? "" : note(d.note), t("dry.summary", { distance: d.distance.toFixed(1), time: clock(d.seconds ?? 0) })]
+    ? [d.ok ? "" : note(d.note), t("dry.summary", { distance: d.distance.toFixed(1), time: clock(d.seconds ?? 0) }),
+      d.retries ? t("dry.retries", { n: d.retries }) : ""]
       .filter(Boolean).join(" · ")
     : d.phase === "starting" ? t("dry.startingHint")
       : t("dry.summary", { distance: d.distance.toFixed(1), time: clock((now / 1000) - d.started) });
@@ -64,6 +65,7 @@ export function DryRunBanner() {
           {d.stops.map((s, i) => (
             <li key={i} className={styles[`dry_${s.state}`]}>
               {s.home ? t("label.charger") : s.name}{s.state === "skipped" && s.note ? `：${note(s.note)}` : ""}
+              {s.retried ? t("dry.retried") : ""}
             </li>
           ))}
         </ol>

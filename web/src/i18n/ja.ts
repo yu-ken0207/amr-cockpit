@@ -383,6 +383,8 @@ export const ja: Messages = {
   "dry.phase.driving": "双子が{name}へ移動中",
   "dry.startingHint": "Isaac の起動に 2〜3 分かかります。起動したら自動で試走が始まります",
   "dry.summary": "{distance} m・{time}",
+  "dry.retries": "うち {n} 区間は 2 回目で通過（双子は狭い所で止まりがち）",
+  "dry.retried": "（再試行 1 回）",
   "dry.ok": "試走 OK：双子は{name}に着きました",
   "dry.failed": "試走 NG：{name}",
   "dry.stop": "試走を止める",

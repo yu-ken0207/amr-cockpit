@@ -702,6 +702,7 @@ export interface DryRunLive {
   note: Note | null;
   seconds: number | null;
   distance: number;
+  retries: number;
   pose: [number, number, number] | null;
   trail: [number, number][];
   stops: DryRunStop[];
@@ -731,6 +732,7 @@ export interface DryRunStop {
   state: "pending" | "reached" | "skipped";
   note: Note | null;
   home: boolean;
+  retried: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

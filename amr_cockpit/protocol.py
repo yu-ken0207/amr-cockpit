@@ -257,6 +257,7 @@ class DryRunStop(Model):
     state: Literal["pending", "reached", "skipped"]
     note: Note | None = None  # why it was skipped
     home: bool = False  # the way home at the end of a patrol
+    retried: bool = False  # the twin gave up once on the way and was sent again (dry_run.AGAIN)
 
 
 class DryRunLive(Model):
@@ -272,6 +273,7 @@ class DryRunLive(Model):
     note: Note | None = None  # why not
     seconds: float | None = None  # how long the twin drove
     distance: float = 0.0  # m the twin drove
+    retries: int = 0  # legs the twin gave up once and drove on a second try (narrow spots)
     pose: Pose | None = None  # where the twin is, on this map
     trail: list[Vec2] = []  # its way, on this map
     stops: list[DryRunStop] = []  # a patrol's stops on the twin

@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 
+import numpy as np
 import uvicorn
 
 from amr_cockpit import protocol as P
@@ -37,7 +38,11 @@ def test_the_twins_frame_follows_the_moves_from_the_map_it_was_built_from(tmp_pa
     x, y = f.point(0.88, 1.33)  # the dock on the new drawing...
     back = Move(0.56, 1.33, math.radians(-1.8)).point(x, y)
     assert math.isclose(back[0], 0.88, abs_tol=1e-9) and math.isclose(back[1], 1.33, abs_tol=1e-9)  # ...is the old one's
-    assert tw.free_at(3.3, 5.6) and not tw.free_at(old.origin_x - 1.0, old.origin_y)  # the desk; off the map
+    assert tw.clear_near(3.3, 5.6) is not None and tw.clear_near(old.origin_x - 1.0, old.origin_y) is None  # off the map
+    wall = next((x, y) for x, y in zip(*np.nonzero(old.occupancy == 1)))  # a wall cell: moved out to where there is room
+    wx, wy = old.origin_x + (wall[1] + 0.5) * old.resolution, old.origin_y + (old.occupancy.shape[0] - wall[0] - 0.5) * old.resolution
+    near = tw.clear_near(wx, wy, room=0.25, within=2.0)
+    assert near is not None and math.hypot(near[0] - wx, near[1] - wy) >= 0.2
     tw._info = twin_info(old.__class__(**{**old.__dict__, "origin_x": 99.0}))
     tw._frame = None
     assert tw.frame() is None  # a twin built from a map this cockpit never had
@@ -188,3 +193,30 @@ def test_a_goto_passes_the_points_it_is_given_on_the_way(tmp_path):
     assert r.ok
     assert any(math.hypot(x - off[0], y - off[1]) < 0.05 for x, y in ck.route.progress.corners)
     ck.route.cancel()
+
+
+def test_a_leg_the_twin_gave_up_driving_is_tried_once_more_from_where_it_stands(tmp_path):
+    from amr_cockpit.dry_run import Ended, _note
+    tw = TwinSync("http://127.0.0.1:9", ["true"], ["true"], tmp_path)
+    dr = DryRun(tw, pose=lambda: None, zones=list, route=lambda r: None, place=lambda p: None, plan=lambda *a: None)
+    live = P.DryRunLive(id="x", kind="point", name="A", request=P.DryRunRequest(kind="point", x=1.0, y=1.0),
+                        phase="driving", started=0.0, pose=(0.5, 0.5, 0.0))
+    starts = []
+
+    def leg(ws, live_, frame, back, start, goal, kind, home, fails=["route_stuck"]):
+        starts.append(start)
+        if fails:
+            live_.pose = (0.7, 0.6, 0.0)  # it got this far
+            raise Ended(False, _note(fails.pop()))
+    dr._leg = leg
+    assert dr._leg_twice(None, live, None, None, (0.0, 0.0), (1.0, 1.0, None), "point", None) is True
+    assert starts == [(0.0, 0.0), (0.7, 0.6)] and live.retries == 1  # planned again from where it stood
+
+    def no_way(*a, **k):
+        raise Ended(False, _note("no_route"))
+    dr._leg = no_way
+    try:
+        dr._leg_twice(None, live, None, None, (0.0, 0.0), (1.0, 1.0, None), "point", None)
+        raise AssertionError("no way is no way: not tried again")
+    except Ended as e:
+        assert e.note.code == "no_route" and not e.retried and live.retries == 1

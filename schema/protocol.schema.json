@@ -3343,6 +3343,11 @@
           "title": "Distance",
           "type": "number"
         },
+        "retries": {
+          "default": 0,
+          "title": "Retries",
+          "type": "integer"
+        },
         "pose": {
           "anyOf": [
             {
@@ -3407,6 +3412,7 @@
         "note",
         "seconds",
         "distance",
+        "retries",
         "pose",
         "trail",
         "stops"
@@ -3540,13 +3546,19 @@
           "default": false,
           "title": "Home",
           "type": "boolean"
+        },
+        "retried": {
+          "default": false,
+          "title": "Retried",
+          "type": "boolean"
         }
       },
       "required": [
         "name",
         "state",
         "note",
-        "home"
+        "home",
+        "retried"
       ],
       "title": "DryRunStop",
       "type": "object"

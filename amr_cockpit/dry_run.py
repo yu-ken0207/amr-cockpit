@@ -41,6 +41,10 @@ KEEP_S = 600.0  # an ended dry run stays on the page this long
 BEND_M = 0.25  # the planned way, as points to pass: where it bends more than this from a straight line
 VIA_END_M = 1.0  # ...but none this close to where a leg starts or ends (setting off, the last approach)
 GIVE_UP = ("dry_run_cancelled", "dry_run_timeout")  # notes that end a patrol's dry run, not just skip a stop
+# A leg the twin gave up driving (not one with no way) is tried once more from where the twin stands, planned again:
+# in narrow spots (the way out of the dock, the meeting room's door) the twin's Nav2 now and then saw a collision
+# ahead and gave up where the robot drives through, and passed the same spot on another try (2026-11-17).
+AGAIN = ("route_failed", "route_stuck", "route_blocked", "dry_run_short")
 
 
 def _log(msg: str) -> None:
@@ -50,7 +54,7 @@ def _log(msg: str) -> None:
 class Ended(Exception):
     def __init__(self, ok: bool, note: P.Note | None = None):
         super().__init__(note.code if note else "ok")
-        self.ok, self.note = ok, note
+        self.ok, self.note, self.retried = ok, note, False
 
 
 def _note(code: str, **params) -> P.Note:
@@ -231,12 +235,13 @@ class DryRun:
             try:
                 for i, (name, goal, kind) in enumerate(legs):
                     try:
-                        self._leg(ws, live, frame, back, start, goal, kind, home)
-                        done = P.DryRunStop(name=name, state="reached", home=kind == "home")
+                        retried = self._leg_twice(ws, live, frame, back, start, goal, kind, home)
+                        done = P.DryRunStop(name=name, state="reached", home=kind == "home", retried=retried)
                     except Ended as e:
                         if not patrol or (e.note and e.note.code in GIVE_UP):
                             raise
-                        done = P.DryRunStop(name=name, state="skipped", note=e.note, home=kind == "home")
+                        done = P.DryRunStop(name=name, state="skipped", note=e.note, home=kind == "home",
+                                            retried=e.retried)
                         missed.append(e.note)
                     if patrol:
                         live.stops = [*live.stops[:i], done, *live.stops[i + 1:]]
@@ -251,6 +256,23 @@ class DryRun:
             raise Ended(False, _note("dry_run_stops", stops=names) if names else missed[-1])
         raise Ended(True)
 
+    def _leg_twice(self, ws, live: P.DryRunLive, frame: Move, back: Move, start: tuple[float, float],
+                   goal: tuple[float, float, float | None], kind: str, home: dict | None) -> bool:
+        """A leg, and once more from where the twin then stands if it gave up driving (AGAIN); whether it took two."""
+        try:
+            self._leg(ws, live, frame, back, start, goal, kind, home)
+            return False
+        except Ended as e:
+            if not (e.note and e.note.code in AGAIN and live.pose):
+                raise
+        live.retries += 1
+        try:
+            self._leg(ws, live, frame, back, (live.pose[0], live.pose[1]), goal, kind, home)
+        except Ended as e:
+            e.retried = True
+            raise
+        return True
+
     def _leg(self, ws, live: P.DryRunLive, frame: Move, back: Move, start: tuple[float, float],
              goal: tuple[float, float, float | None], kind: str, home: dict | None) -> None:
         """One leg on the twin, the way this cockpit plans it for the real robot; Ended if it did not get there."""
@@ -263,10 +285,12 @@ class DryRun:
         if kind == "home" and home is not None:  # the twin's own start ahead of where its dock would be
             target = (home["x"], home["y"], home["theta"])
         else:
-            target = (*frame.point(gx, gy), None if gyaw is None else frame.yaw(gyaw))
-            if not self.twin.free_at(target[0], target[1]):
+            near = self.twin.clear_near(*frame.point(gx, gy))
+            if near is None:
                 raise Ended(False, _note("dry_run_outside"))
-        points = [tuple(round(v, 3) for v in frame.point(x, y)) for x, y in via(way)]
+            target = (*near, None if gyaw is None else frame.yaw(gyaw))
+        # the bends of the way, each where the twin's map has room near it (none there: passed by)
+        points = [tuple(round(v, 3) for v in p) for x, y in via(way) if (p := self.twin.clear_near(*frame.point(x, y)))]
         ws.send(json.dumps({"t": "goto_pose", "x": target[0], "y": target[1], "yaw": target[2],
                             "name": live.name, "via": points}))
         self._watch(ws, live, target, back)

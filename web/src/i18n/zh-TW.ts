@@ -383,6 +383,8 @@ export const zhTW: Messages = {
   "dry.phase.driving": "雙生開往{name}中",
   "dry.startingHint": "Isaac 要 2～3 分鐘，開好就自動開始模擬",
   "dry.summary": "{distance} m、{time}",
+  "dry.retries": "其中 {n} 段重試一次才過（雙生在窄處比較會卡）",
+  "dry.retried": "（重試一次）",
   "dry.ok": "模擬通過：雙生到了{name}",
   "dry.failed": "模擬沒過：{name}",
   "dry.stop": "停止模擬",

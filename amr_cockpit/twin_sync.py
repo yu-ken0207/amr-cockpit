@@ -22,6 +22,9 @@ import time
 import urllib.request
 from typing import Callable
 
+import cv2
+import numpy as np
+
 from .adapters.base import MapData
 from .maps import MapArchive, Move
 
@@ -29,6 +32,8 @@ LOG_LINES = 20
 FOLLOW_HZ = 15.0
 CHECK_S = 2.0  # how often the loop asks whether the twin is up, and works out its frame again
 LINGER_S = 600.0
+ROOM_M = 0.25  # a point sent to the twin: at least this far from its map's walls...
+NEAR_M = 0.6  # ...moved there by at most this
 
 
 class TwinSync:
@@ -46,6 +51,7 @@ class TwinSync:
         self.taken = False  # a dry run drives it: the real robot's poses are not sent
         self.is_up = False  # as last checked
         self._info: dict | None = None  # the twin cockpit's map (MapInfo), while it is up
+        self._room_m: np.ndarray | None = None  # metres from each of its cells to a wall or unknown cell
         self._frame: tuple[tuple, Move | None] | None = None  # (what it was worked out from, the move)
         self.closed = threading.Event()
 
@@ -148,16 +154,32 @@ class TwinSync:
         info = self._map_info()
         return info["map_id"] if info else None
 
-    def free_at(self, x: float, y: float) -> bool:
-        """Whether the twin's map has floor at (x, y), in the twin's frame."""
+    def clear_near(self, x: float, y: float, room: float = ROOM_M, within: float = NEAR_M) -> tuple[float, float] | None:
+        """The point nearest (x, y), in the twin's frame, at least `room` from the walls on the twin's map and at most
+        `within` from (x, y); None if there is none. A point planned on this map can sit in a wall on the twin's
+        older one: by the dock (each map placed it 0.24 m apart) the twin could not plan to a bend of the real
+        robot's way at all (2026-11-17)."""
         info = self._map_info()
         if info is None:
-            return False
-        col = math.floor((x - info["origin_x"]) / info["resolution"])
-        row = info["height"] - 1 - math.floor((y - info["origin_y"]) / info["resolution"])
-        if not (0 <= col < info["width"] and 0 <= row < info["height"]):
-            return False
-        return base64.b64decode(info["occupancy"])[row * info["width"] + col] == 0
+            return None
+        if self._room_m is None:
+            occ = np.frombuffer(base64.b64decode(info["occupancy"]), np.uint8).reshape(info["height"], info["width"])
+            self._room_m = cv2.distanceTransform((occ == 0).astype(np.uint8), cv2.DIST_L2, 5) * info["resolution"]
+        res, h, w = info["resolution"], info["height"], info["width"]
+        col, row = (x - info["origin_x"]) / res - 0.5, h - 1 - ((y - info["origin_y"]) / res - 0.5)
+        k = math.ceil(within / res)
+        r0, r1 = max(0, math.floor(row) - k), min(h, math.floor(row) + k + 2)
+        c0, c1 = max(0, math.floor(col) - k), min(w, math.floor(col) + k + 2)
+        if r0 >= r1 or c0 >= c1:
+            return None
+        rows, cols = np.mgrid[r0:r1, c0:c1]
+        d = np.hypot(rows - row, cols - col) * res
+        ok = (self._room_m[r0:r1, c0:c1] >= room) & (d <= within)
+        if not ok.any():
+            return None
+        i = np.unravel_index(np.argmin(np.where(ok, d, np.inf)), d.shape)
+        rr, cc = int(rows[i]), int(cols[i])
+        return info["origin_x"] + (cc + 0.5) * res, info["origin_y"] + (h - 1 - rr + 0.5) * res
 
     def frame(self) -> Move | None:
         """From this map to the twin's: the twin is built from a map this cockpit kept (the same cells, origin and
@@ -209,7 +231,7 @@ class TwinSync:
                     checked = now
                     self.is_up = self.running()
                     if not self.is_up:
-                        self._info, frame = None, None
+                        self._info, self._room_m, frame = None, None, None
                     else:
                         frame = self.frame()
                     if self.down_at is not None and now >= self.down_at and not self.taken and not self.busy:

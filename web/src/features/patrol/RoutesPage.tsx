@@ -30,6 +30,8 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const [selId, setSelId] = useState<string | null>(null);
   const [draft, setDraft] = useState<PatrolRoute | null>(null);
   const [selStop, setSelStop] = useState<string | null>(null);
+  const [aim, setAim] = useState<string | null>(null); // a check of the selected stop that the next map click faces
+  useEffect(() => setAim(null), [selStop]);
   const [legs, setLegs] = useState<(RoutePlan | null)[]>([]);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -129,6 +131,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const paintStops: PaintStop[] = stops.map((s, i) => ({
     x: s.x, y: s.y, text: String(i + 1), color: unreachable(i) ? "#ff453a" : "#0a84ff",
     yaw: s.place ? null : s.yaw, selected: s.id === selStop, label: s.name,
+    aims: s.id === selStop ? s.checks.flatMap((c) => (c.yaw == null ? [] : [c.yaw])) : [],
   }));
   const paintLegs: PaintLeg[] = legs.flatMap((l, i) =>
     l ? [{ points: l.points, kind: home && stops.length && i === legs.length - 1 ? "home" as const : "route" as const }] : []);
@@ -206,6 +209,14 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     },
     onClick: (p) => {
       if (!draft) return;
+      const at = stops.findIndex((s) => s.id === selStop);
+      if (aim && at >= 0) { // a check faces where someone clicked: the door it is to photograph
+        const s = stops[at]!;
+        const yaw = Math.atan2(p[1] - s.y, p[0] - s.x);
+        patchStop(at, { checks: s.checks.map((c) => (c.id === aim ? { ...c, yaw } : c)) });
+        setAim(null);
+        return;
+      }
       const v = mc.view.current;
       if (v) {
         const i = nearStop(v.toCanvas(p[0], p[1]), v.toCanvas);
@@ -285,7 +296,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} style={{ cursor: draft ? "crosshair" : "default" }} {...mc.handlers} />
-          {!moving && <div className={styles.float} style={{ left: 10, top: 10 }}>{t("patrol.tip")}</div>}
+          {!moving && <div className={styles.float} style={{ left: 10, top: 10 }}>{t(aim ? "check.aim.hint" : "patrol.tip")}</div>}
           {moving && (
             <div className={styles.moveBar} role="status">
               <div className={styles.main}>
@@ -409,7 +420,8 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                         aria-label={t("patrol.note")} onChange={(e) => patchStop(i, { note: e.target.value })} />
                     )}
                     {s.id === selStop && (
-                      <StopChecks checks={s.checks} onChange={(checks) => patchStop(i, { checks })} />
+                      <StopChecks checks={s.checks} onChange={(checks) => patchStop(i, { checks })} aiming={aim}
+                        onAim={(id) => setAim(aim === id ? null : id)} />
                     )}
                     {s.id !== selStop && s.checks.length > 0 && (
                       <div className={styles.sub}>{t("check.count", { n: s.checks.length })}</div>
@@ -517,7 +529,9 @@ const CHECK_KINDS = ["door_closed", "window_closed", "lights_off", "nobody", "cu
 type CheckKind = (typeof CHECK_KINDS)[number];
 
 /** A stop's checks: what to look at (door, window, lights, nobody, or anything), asked of an agent with a photo. */
-function StopChecks({ checks, onChange }: { checks: PatrolCheck[]; onChange: (c: PatrolCheck[]) => void }) {
+function StopChecks({ checks, onChange, aiming, onAim }: {
+  checks: PatrolCheck[]; onChange: (c: PatrolCheck[]) => void; aiming: string | null; onAim: (id: string) => void;
+}) {
   const { t } = useI18n();
   const add = (kind: CheckKind) => onChange([...checks, {
     id: `c${Date.now().toString(36)}`, kind, question: kind === "custom" ? "" : t(`check.q.${kind}`), yaw: null,
@@ -544,6 +558,8 @@ function StopChecks({ checks, onChange }: { checks: PatrolCheck[]; onChange: (c:
               value={c.yaw == null ? "" : Math.round((c.yaw * 180) / Math.PI)} placeholder="—"
               onChange={(e) => patch(k, { yaw: e.target.value === "" ? null : (Number(e.target.value) * Math.PI) / 180 })} />°
           </label>
+          <button className={`btn ${aiming === c.id ? "primary" : ""}`} style={{ height: 28, fontSize: 12.5 }}
+            title={t("check.aim.hint")} onClick={() => onAim(c.id)}>{t(aiming === c.id ? "check.aim.now" : "check.aim")}</button>
           <label className={styles.sub} title={t("check.light.hint")}>
             <input type="checkbox" checked={c.light} onChange={(e) => patch(k, { light: e.target.checked })} /> {t("check.light")}
           </label>

@@ -14,6 +14,8 @@ export interface PaintStop {
   label?: string;
   /** A turn on the spot that only sweeps part of the way round: from, to (rad, map frame, counter-clockwise). */
   sweep?: [number, number] | null;
+  /** Where its checks face for their photos (rad, map frame): dashed rays, a metre and a half long. */
+  aims?: number[];
 }
 
 /** A stretch of a patrol route: planned (blue), the way home (grey, dashed), or driven (blue, thin); or a capture
@@ -369,6 +371,16 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
       g.lineWidth = 1.5 * dpr;
       g.beginPath(); g.moveTo(x, y); g.arc(x, y, r * 2.6, -from, -from - span, true); g.closePath();
       g.fill(); g.stroke();
+    }
+    for (const aim of st.aims ?? []) {
+      const [ax, ay] = v.toCanvas(st.x + 1.5 * Math.cos(aim), st.y + 1.5 * Math.sin(aim));
+      g.setLineDash([5 * dpr, 4 * dpr]);
+      g.strokeStyle = "rgba(191,90,242,.95)";
+      g.lineWidth = 2 * dpr;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(ax, ay); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "rgba(191,90,242,.95)";
+      g.beginPath(); g.arc(ax, ay, 3.5 * dpr, 0, Math.PI * 2); g.fill();
     }
     if (st.yaw != null) {
       const [ax, ay] = v.toCanvas(st.x + Math.cos(st.yaw), st.y + Math.sin(st.yaw));

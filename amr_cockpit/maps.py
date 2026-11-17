@@ -255,6 +255,17 @@ class MapArchive:
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
+    def drawn_on(self, width: int, height: int, resolution: float, origin_x: float, origin_y: float) -> list[str]:
+        """The kept maps with this grid (size, cells, origin): which drawing a map made from one of them (the office
+        twin's) is in the frame of."""
+        out = []
+        for map_id in self.ids():
+            m = self.load(map_id)
+            if m is not None and m.occupancy.shape == (height, width) and abs(m.resolution - resolution) <= 1e-6 \
+                    and abs(m.origin_x - origin_x) <= 1e-3 and abs(m.origin_y - origin_y) <= 1e-3:
+                out.append(map_id)
+        return out
+
     def last_move_to(self, map_id: str) -> tuple[str, Move] | None:
         """The map most lately brought over onto `map_id`, and the move it took."""
         into = [m for m in self.moves() if m["to"] == map_id]

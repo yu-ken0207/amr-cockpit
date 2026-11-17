@@ -192,12 +192,8 @@ class TwinSync:
         if self._frame is not None and self._frame[0] == key:
             return self._frame[1]
         found = None
-        for map_id in self.archive.ids():
-            m = self.archive.load(map_id)
-            if m is None or m.occupancy.shape != (info["height"], info["width"]) \
-                    or abs(m.resolution - info["resolution"]) > 1e-6 \
-                    or abs(m.origin_x - info["origin_x"]) > 1e-3 or abs(m.origin_y - info["origin_y"]) > 1e-3:
-                continue
+        for map_id in self.archive.drawn_on(info["width"], info["height"], info["resolution"], info["origin_x"],
+                                            info["origin_y"]):
             to_real = self.archive.move_between(map_id, real.map_id)
             if to_real is not None:
                 found = to_real.inverse()

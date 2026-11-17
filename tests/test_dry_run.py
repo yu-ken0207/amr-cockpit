@@ -61,6 +61,14 @@ def test_the_real_robots_pose_goes_to_the_twin_in_its_frame_unless_a_dry_run_has
     tw.running = lambda: True
     tw.start()
     try:
+        rx.settimeout(0.6)
+        try:
+            rx.recv(256)
+            raise AssertionError("poses went to the twin with nobody watching it")
+        except TimeoutError:
+            pass
+        tw.watched()  # Patrol > Twin sync shows it
+        rx.settimeout(2.0)
         got = json.loads(rx.recv(256))
         assert (got["x"], got["y"], got["yaw"]) == (2.0, 3.0, 0.5)  # the same map: the same coordinates
         tw.take()
@@ -77,6 +85,7 @@ def test_the_real_robots_pose_goes_to_the_twin_in_its_frame_unless_a_dry_run_has
         except TimeoutError:
             pass
         tw.give_back()
+        tw.watched()
         rx.settimeout(2.0)
         assert json.loads(rx.recv(256))["x"] == 2.0
     finally:

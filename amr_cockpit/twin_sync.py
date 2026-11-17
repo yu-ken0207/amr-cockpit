@@ -6,8 +6,10 @@ sim's twin.sh up and down), and passes the twin cockpit's camera stream through,
 server. Isaac starts in 2 to 3 minutes; it runs only while someone wants it: one a dry run started goes down when no
 dry run has used it and no page has looked at it for LINGER_S.
 
-While the twin is up and no dry run has it, the real robot's pose goes to the twin's scene 15 times a second (UDP to
-twin_follow, office_twin.py FOLLOW_UDP): it stands where the robot stands. The twin is built from an older drawing of
+While Patrol > Twin sync is open and no dry run has the twin, the real robot's pose goes to the twin's scene 15
+times a second (UDP to twin_follow, office_twin.py FOLLOW_UDP): it stands where the robot stands. Only then: with
+the poses coming all the time, the twin could not drive a patrol run of its own (novacarter-agent-sim's
+twin_patrol.py for Patrol > Twin) while it was up (2026-11-17). The twin is built from an older drawing of
 the map (on 2026-11-16 the map was drawn again 1.4 m over): poses go through `frame`, from this map to the twin's.
 """
 from __future__ import annotations
@@ -32,6 +34,7 @@ LOG_LINES = 20
 FOLLOW_HZ = 15.0
 CHECK_S = 2.0  # how often the loop asks whether the twin is up, and works out its frame again
 LINGER_S = 600.0
+WATCH_S = 10.0  # the sync page asks every 2 s while it is open: followed until it has not for this long
 ROOM_M = 0.25  # a point sent to the twin: at least this far from its map's walls...
 NEAR_M = 0.6  # ...moved there by at most this
 
@@ -48,6 +51,7 @@ class TwinSync:
         self.failed: str | None = None  # the last command's error, until the next one
         self.started_by: str | None = None  # "page" or "dry_run": who started the twin now up
         self.down_at: float | None = None  # a twin a dry run started goes down then
+        self.watched_at = 0.0  # when Patrol > Twin sync last showed the twin
         self.taken = False  # a dry run drives it: the real robot's poses are not sent
         self.is_up = False  # as last checked
         self._info: dict | None = None  # the twin cockpit's map (MapInfo), while it is up
@@ -84,7 +88,9 @@ class TwinSync:
         return True
 
     def watched(self) -> None:
-        """A page shows the twin (Patrol > Twin sync): one a dry run started stays up a while longer."""
+        """A page shows the twin (Patrol > Twin sync): the twin follows the robot, and one a dry run started stays up
+        a while longer."""
+        self.watched_at = time.time()
         if self.down_at is not None:
             self.down_at = max(self.down_at, time.time() + LINGER_S)
 
@@ -232,7 +238,8 @@ class TwinSync:
                         frame = self.frame()
                     if self.down_at is not None and now >= self.down_at and not self.taken and not self.busy:
                         self.down()
-                if not self.is_up or self.taken or self.follow is None or frame is None:
+                if not self.is_up or self.taken or self.follow is None or frame is None \
+                        or now - self.watched_at > WATCH_S:
                     continue
                 pose = self.pose()
                 if pose is None:

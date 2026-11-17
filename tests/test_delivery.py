@@ -30,6 +30,12 @@ def wait(cond, secs):
     return cond()
 
 
+def at_rest(robot) -> bool:
+    x, y, _ = robot.pose
+    time.sleep(0.3)
+    return math.hypot(robot.pose[0] - x, robot.pose[1] - y) < 0.005
+
+
 def phase(ck):
     live = ck.delivery.live
     return live.phase if live else None
@@ -65,10 +71,15 @@ def test_stopped_on_the_way_it_stays_where_it_is(tmp_path):
     assert ck.handle("me", P.DeliveryStartMsg(t="delivery_start", request=req)).ok
     assert wait(lambda: phase(ck) == "carrying", 60), ck.delivery.state()
     time.sleep(2)
+    x0, y0, _ = robot.pose
     ck.handle("someone else", P.DeliveryStopMsg(t="delivery_stop"))
-    assert wait(lambda: ck.delivery.live is None, 5)
+    assert wait(lambda: ck.delivery.live is None, 15)
     assert ck.delivery_store.runs()[0].outcome == "stopped"
+    # it comes to rest where it was stopped: on a busy machine (Isaac running beside the tests) the simulated robot
+    # slowed down late and was still rolling when its pose was first taken (2026-11-17)
+    assert wait(lambda: at_rest(robot), 10)
     x, y, _ = robot.pose
+    assert math.hypot(x - x0, y - y0) < 1.0  # not on to the meeting room
     time.sleep(1.5)
     assert math.hypot(robot.pose[0] - x, robot.pose[1] - y) < 0.05 and robot.aboard == "cart"
 

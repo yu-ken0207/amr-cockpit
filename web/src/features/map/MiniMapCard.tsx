@@ -70,6 +70,7 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
       const view = makeView(c.width, c.height, ppm.value * dpr, [pose[0], pose[1]], rot.value);
       paintMap(g, view, {
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
+        twin: s.dry_run ? { pose: s.dry_run.pose, trail: s.dry_run.trail } : null,
         placesLeft: s.places_left.map((p) => ({ at: p.at, to: p.to, label: "" })),
         carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
         found: (s?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
@@ -105,9 +106,15 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
               <option value="">{t("map.choose")}</option>
               {locations.filter((l) => l.id !== "home").map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
-            <button className="btn primary" disabled={!canAct || !ms.dest} onClick={ms.goDest}>{t("map.go")}</button>
-            {canDock && <button className="btn" disabled={!canAct} title={t("map.home.hint")} onClick={ms.goHome}>{t("map.home")}</button>}
+            <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.dest} onClick={ms.goDest}>{t(ms.dry ? "dry.map.go" : "map.go")}</button>
+            {canDock && <button className="btn" disabled={!canAct && !ms.dry} title={t("map.home.hint")} onClick={ms.goHome}>{t(ms.dry ? "dry.map.home" : "map.home")}</button>}
           </div>
+          {ms.canDry && (
+            <label className={styles.dryToggle} title={t("dry.toggle.hint")}>
+              <input type="checkbox" checked={ms.dry} onChange={(e) => ms.setDry(e.target.checked)} />
+              {t("dry.toggle")}
+            </label>
+          )}
           {!ms.nav && ms.preview && (
             <div className={styles.summaryRow}>
               <span className={styles.summary}>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>

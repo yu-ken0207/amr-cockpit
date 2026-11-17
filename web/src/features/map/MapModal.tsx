@@ -51,6 +51,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones, draft, selected: shown, recordOnly: record.zones, recordDraft, trail: ms.trail, route: ms.route, locations, shelves,
+      twin: state?.dry_run ? { pose: state.dry_run.pose, trail: state.dry_run.trail } : null,
       placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
       pin: ms.pin, carrying: state?.status?.shelf,
       found: (state?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
@@ -147,8 +148,8 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           {canNavigate && (
             <>
               <span className={styles.summary}>{ms.pin && (ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…")}</span>
-              <button className="btn primary" disabled={!canAct || !ms.pin || !ms.route}
-                onClick={() => { ms.goPin(); onClose(); }}>{t("map.goPin")}</button>
+              <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.pin || !ms.route}
+                onClick={() => { ms.goPin(); onClose(); }}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>
           )}

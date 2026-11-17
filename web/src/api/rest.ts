@@ -1,5 +1,5 @@
 import type {
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -46,8 +46,20 @@ export const api = {
   saveGuideSettings: (s: GuideSettings) => request<GuideSettings>("/api/guide/settings", json("PUT", s)),
   deliveryRuns: () => request<DeliveryRun[]>("/api/delivery/runs"),
   sim2real: () => request<Sim2RealInfo>("/api/sim2real"),
-  twinSync: () => request<TwinSyncState>("/api/twin/sync"),
+  twinSync: (watch = false) => request<TwinSyncState>(`/api/twin/sync${watch ? "?watch=1" : ""}`),
   twinSyncAction: (a: "up" | "down") => request<TwinSyncState>(`/api/twin/sync/${a}`, { method: "POST" }),
+  /** Try a movement on the twin first: the dry run, or the note code of why it cannot start. */
+  dryRun: async (req: DryRunRequest): Promise<DryRunLive | string> => {
+    try {
+      const r = await fetch("/api/dry-run", json("POST", req));
+      const body = (await r.json()) as DryRunLive | { detail?: string };
+      return r.ok ? (body as DryRunLive) : String((body as { detail?: string }).detail ?? "dry_run_failed");
+    } catch {
+      return "dry_run_failed";
+    }
+  },
+  /** Stop a running dry run, or put away an ended one. */
+  endDryRun: () => request<unknown>("/api/dry-run", { method: "DELETE" }),
   sim2realReport: (id: string) => request<Sim2RealReport>(`/api/sim2real/reports/${encodeURIComponent(id)}`),
   sim2realMap: (id: string) => `/api/sim2real/reports/${encodeURIComponent(id)}/map.png`,
   twinPhoto: (run: string, name: string) => `/api/sim2real/twin/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,

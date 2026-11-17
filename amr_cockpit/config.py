@@ -31,6 +31,7 @@ class Config:
     twin_url: str = "http://127.0.0.1:8974"  # the twin's cockpit, for Patrol > Twin sync (twin_sync.py)
     twin_up: list[str] = field(default_factory=list)  # the command that starts the twin following this robot
     twin_down: list[str] = field(default_factory=list)  # and the one that stops it
+    twin_follow: tuple[str, int] | None = ("127.0.0.1", 8975)  # where the twin's scene takes poses (FOLLOW_UDP)
     scene_build: list[str] = field(default_factory=list)  # [capture] build: makes a capture run into a scene
 
 
@@ -55,6 +56,9 @@ def load(path: Path | None) -> Config:
         if "twin_data" in s2r:
             cfg.twin_data = (Path(path).parent / Path(s2r["twin_data"]).expanduser()).resolve()
         cfg.twin_url = str(s2r.get("twin_url", cfg.twin_url)).rstrip("/")
+        if "twin_follow" in s2r:
+            host, _, port = str(s2r["twin_follow"]).rpartition(":")
+            cfg.twin_follow = (host, int(port)) if host and port else None
         for key, section, name in (("twin_up", s2r, "twin_up"), ("twin_down", s2r, "twin_down"),
                                    ("scene_build", capture, "build")):  # a command: its program relative to this file
             cmd = list(section.get(name) or [])

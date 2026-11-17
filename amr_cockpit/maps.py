@@ -48,10 +48,22 @@ class Move:
     def yaw(self, yaw: float) -> float:
         return math.remainder(yaw + self.theta, math.tau)
 
+    def inverse(self) -> Move:
+        c, s = math.cos(self.theta), math.sin(self.theta)
+        return Move(-(c * self.x + s * self.y), -(-s * self.x + c * self.y), -self.theta)
+
     def then(self, other: Move) -> Move:
         """This move followed by `other`."""
         x, y = other.point(self.x, self.y)
         return Move(x, y, math.remainder(self.theta + other.theta, math.tau))
+
+
+def moved_zone(move: Move, z):
+    """A rectangle (a keep-out zone, an area: x1, y1, x2, y2) moved, as the box around it once turned."""
+    c = move.points(np.array([[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]))
+    lo, hi = c.min(axis=0), c.max(axis=0)
+    return z.model_copy(update={"x1": round(float(lo[0]), 2), "y1": round(float(lo[1]), 2),
+                                "x2": round(float(hi[0]), 2), "y2": round(float(hi[1]), 2)})
 
 
 def walls(m: MapData) -> np.ndarray:
@@ -204,6 +216,16 @@ class MapArchive:
         (p / "meta.json").write_text(json.dumps({"map_id": as_id or m.map_id, "resolution": m.resolution,
                                                  "origin_x": m.origin_x, "origin_y": m.origin_y, "version": m.version,
                                                  "kept": time.time()}), encoding="utf-8")
+
+    def ids(self) -> list[str]:
+        """The maps kept (their ids as kept, old drawings with their version)."""
+        out = []
+        for p in sorted(self.dir.glob("*/meta.json")) if self.dir.exists() else []:
+            try:
+                out.append(json.loads(p.read_text(encoding="utf-8"))["map_id"])
+            except (OSError, ValueError, KeyError):
+                continue
+        return out
 
     def load(self, map_id: str) -> MapData | None:
         p = self._path(map_id)

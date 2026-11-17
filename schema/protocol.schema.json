@@ -3252,6 +3252,299 @@
       "title": "DropMsg",
       "type": "object"
     },
+    "DryRunLive": {
+      "additionalProperties": false,
+      "description": "A dry run, from starting the twin until a while after it ended (or someone put it away).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "point",
+            "place",
+            "home",
+            "patrol"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/DryRunRequest"
+        },
+        "phase": {
+          "enum": [
+            "starting",
+            "placing",
+            "driving",
+            "done"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ok"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "distance": {
+          "default": 0.0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "pose": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pose"
+        },
+        "trail": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Trail",
+          "type": "array"
+        },
+        "stops": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DryRunStop"
+          },
+          "title": "Stops",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "request",
+        "phase",
+        "started",
+        "ended",
+        "ok",
+        "note",
+        "seconds",
+        "distance",
+        "pose",
+        "trail",
+        "stops"
+      ],
+      "title": "DryRunLive",
+      "type": "object"
+    },
+    "DryRunRequest": {
+      "additionalProperties": false,
+      "description": "Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot\nwould be sent. It only tells: nothing is started on the real robot afterwards.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "point",
+            "place",
+            "home",
+            "patrol"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Route"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "x",
+        "y",
+        "yaw",
+        "place",
+        "route",
+        "name"
+      ],
+      "title": "DryRunRequest",
+      "type": "object"
+    },
+    "DryRunStop": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "reached",
+            "skipped"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "note"
+      ],
+      "title": "DryRunStop",
+      "type": "object"
+    },
     "EStop": {
       "additionalProperties": false,
       "description": "Emergency stop, latched: nothing moves until someone releases it.",
@@ -5057,7 +5350,23 @@
             "no_twin",
             "runs_missing",
             "routes_differ",
-            "comparing"
+            "comparing",
+            "twin_not_set",
+            "twin_start_failed",
+            "twin_other_map",
+            "twin_no_pose",
+            "twin_not_placed",
+            "dry_run_running",
+            "dry_run_cancelled",
+            "dry_run_timeout",
+            "dry_run_outside",
+            "dry_run_failed",
+            "dry_run_not_started",
+            "dry_run_short",
+            "dry_run_stops",
+            "dry_run_patrol",
+            "unknown_place",
+            "nothing_to_drive"
           ],
           "title": "Code",
           "type": "string"
@@ -8621,6 +8930,17 @@
             }
           ],
           "default": null
+        },
+        "dry_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DryRunLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -8657,7 +8977,8 @@
         "find",
         "delivery",
         "guide",
-        "guide_end"
+        "guide_end",
+        "dry_run"
       ],
       "title": "StateMsg",
       "type": "object"

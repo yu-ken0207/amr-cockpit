@@ -12,7 +12,7 @@ export function TwinSyncPage() {
 
   useEffect(() => {
     let alive = true;
-    const poll = () => void api.twinSync().then((x) => { if (alive && x) setS(x); });
+    const poll = () => void api.twinSync(true).then((x) => { if (alive && x) setS(x); });
     poll();
     const id = setInterval(poll, 2000);
     return () => { alive = false; clearInterval(id); };

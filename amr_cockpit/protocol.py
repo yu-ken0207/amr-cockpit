@@ -50,6 +50,9 @@ NoteCode = Literal[
     "delivery_running", "not_waiting", "shelf_astray",  # bringing something to someone (delivery.py)
     "guide_running", "guide_unavailable",  # showing someone the way (guide.py)
     "no_twin", "runs_missing", "routes_differ", "comparing",  # comparing the twin's runs (sim2real.py)
+    "twin_not_set", "twin_start_failed", "twin_other_map", "twin_no_pose", "twin_not_placed",  # dry runs (dry_run.py)
+    "dry_run_running", "dry_run_cancelled", "dry_run_timeout", "dry_run_outside", "dry_run_failed",
+    "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_patrol", "unknown_place", "nothing_to_drive",
 ]
 
 
@@ -233,6 +236,52 @@ class PlaceLeftBehind(Model):
     theta: float  # the heading it belongs with
 
 
+DryRunKind = Literal["point", "place", "home", "patrol"]
+
+
+class DryRunRequest(Model):
+    """Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot
+    would be sent. It only tells: nothing is started on the real robot afterwards."""
+    kind: DryRunKind
+    x: float | None = None  # point: on this map
+    y: float | None = None
+    yaw: float | None = None
+    place: str | None = Field(default=None, max_length=200)  # place: a saved place's id
+    route: str | None = Field(default=None, max_length=64)  # patrol: a route's id
+    name: str = Field(default="", max_length=200)  # shown while it runs
+
+
+class DryRunStop(Model):
+    name: str
+    state: Literal["pending", "reached", "skipped"]
+    note: Note | None = None  # why it was skipped
+
+
+class DryRunLive(Model):
+    """A dry run, from starting the twin until a while after it ended (or someone put it away)."""
+    id: str
+    kind: DryRunKind
+    name: str
+    request: DryRunRequest  # to send the real robot the same way afterwards, if someone wants
+    phase: Literal["starting", "placing", "driving", "done"]
+    started: float
+    ended: float | None = None
+    ok: bool | None = None  # got there (a patrol: every stop reached)
+    note: Note | None = None  # why not
+    seconds: float | None = None  # how long the twin drove
+    distance: float = 0.0  # m the twin drove
+    pose: Pose | None = None  # where the twin is, on this map
+    trail: list[Vec2] = []  # its way, on this map
+    stops: list[DryRunStop] = []  # a patrol's stops on the twin
+
+
+class TwinFrame(Model):
+    """From this robot's map to the twin's (twin_sync.py): the twin is built from an older drawing."""
+    x: float
+    y: float
+    theta: float
+
+
 class StateMsg(Model):
     t: Literal["state"] = "state"
     at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
@@ -268,6 +317,7 @@ class StateMsg(Model):
     delivery: DeliveryLive | None = None  # bringing a shelf to someone (delivery.py)
     guide: GuideLive | None = None  # showing someone the way (guide.py)
     guide_end: GuideEnd | None = None  # how the last one ended, for a while after
+    dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
 
 
 CommandKind = Literal[

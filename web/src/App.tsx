@@ -11,6 +11,7 @@ import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
 import { MiniMapCard } from "./features/map/MiniMapCard";
 import { NavBanner } from "./features/map/NavBanner";
+import { DryRunBanner } from "./features/map/DryRunBanner";
 import { CuteBanner, CutePanel } from "./features/cute/CutePanel";
 import { FollowBanner, FollowEndToast, FollowPanel } from "./features/follow/FollowPanel";
 import { FindBanner, FindPanel } from "./features/follow/FindPanel";
@@ -130,6 +131,7 @@ function Cockpit() {
       <EStopBanner />
       <div className={styles.leftStack}>
         {state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+        <DryRunBanner />
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}

@@ -58,6 +58,7 @@ from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
 from .shelf_mover import ShelfMover, standing_at
 from .sim2real import Sim2Real
+from .dry_run import DryRun
 from .twin_sync import TwinSync
 from .teleop import Teleop
 from .zones import ZoneStore
@@ -179,7 +180,10 @@ class Cockpit:
                                          run.plan or "", run.plan_version)) else None),
                                      forecast=lambda run: (f.share if run.plan and (f := self.stored_forecast(
                                          run.plan, run.plan_version)) else None))
-        self.twin = TwinSync(cfg.twin_url, cfg.twin_up, cfg.twin_down, cfg.data_dir)
+        self.twin = TwinSync(cfg.twin_url, cfg.twin_up, cfg.twin_down, cfg.data_dir, follow=cfg.twin_follow,
+                             pose=self._pose, archive=self.map_archive, real_map=lambda: self.map)
+        self.dry_run = DryRun(self.twin, pose=self._pose, zones=self.current_zones, route=self._route_here,
+                              place=self._place, on_dock=self._on_dock)
         self.sim2real = Sim2Real(cfg.data_dir, self.patrol_store, cfg.twin_data, look_model=self.look_model,
                                  leave_out=self._shelf_spots)
         self.series_store = SeriesStore(cfg.data_dir)
@@ -241,13 +245,35 @@ class Cockpit:
             self.scheduler.start()
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
+        self.twin.start()
 
     def close(self) -> None:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.health, self.cute, self.autohome, self.teleop, self.robot):
+        for part in (self.scheduler, self.health, self.cute, self.autohome, self.teleop, self.twin, self.robot):
             part.close()
+
+    def _pose(self) -> tuple[float, float, float] | None:
+        _, pose = self.robot.get("pose")
+        return tuple(float(v) for v in pose) if pose is not None else None
+
+    def _on_dock(self) -> bool:
+        _, status = self.robot.get("status")
+        return status is not None and status["power"] in ("charging", "full")
+
+    def _place(self, place_id: str) -> P.Location | None:
+        p = next((p for p in self.places if p.id == place_id), None)
+        return P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta) if p else None
+
+    def _route_here(self, route_id: str) -> P.PatrolRoute | None:
+        """A route on the map the robot is on, its stops at saved places where the robot keeps them now."""
+        route = self.patrol_store.route(route_id)
+        if route is None or route.map_id != self.map_id:
+            return None
+        where = {p.id: p for p in self.places}
+        return route.model_copy(update={"stops": [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y})
+                                                  if s.place in where else s for s in route.stops]})
 
     # ---------- map and zones ----------
     @property
@@ -412,7 +438,7 @@ class Cockpit:
             patrol=self.patrol.live,
             capture=self.capture.live, capture_series=self.reshoot.state(),
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
-            delivery=self.delivery.state(), guide=guide, guide_end=guide_end,
+            delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
         )
 
@@ -686,15 +712,9 @@ class Cockpit:
             return JSONResponse({"detail": "a patrol is running"}, status_code=409)
         move = Move(req.x, req.y, req.theta)
 
-        def boxed(z):  # a turned rectangle: the box around it
-            c = move.points(np.array([[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]))
-            lo, hi = c.min(axis=0), c.max(axis=0)
-            return z.model_copy(update={"x1": round(float(lo[0]), 2), "y1": round(float(lo[1]), 2),
-                                        "x2": round(float(hi[0]), 2), "y2": round(float(hi[1]), 2)})
-
         zones = []
         for store in (self.zone_store, self.record_only):  # keep-out zones, record-only areas
-            moved_here = [boxed(z) for z in store.get(old_id)]
+            moved_here = [map_ops.moved_zone(move, z) for z in store.get(old_id)]
             if moved_here:
                 here = store.get(new_id)
                 store.save(new_id, here + [z for z in moved_here if z.id not in {h.id for h in here}])
@@ -704,7 +724,7 @@ class Cockpit:
         for p in self.capture_plans.plans(old_id):  # capture plans: their area, legs and turns
             pt = lambda xy: tuple(round(v, 3) for v in move.point(*xy))  # noqa: E731
             self.capture_plans.save(p.model_copy(update={
-                "map_id": new_id, "area": boxed(p.area),
+                "map_id": new_id, "area": map_ops.moved_zone(move, p.area),
                 "path": [leg.model_copy(update={"points": [pt(q) for q in leg.points]}) for leg in p.path],
                 "turns": [t.model_copy(update={"x": pt((t.x, t.y))[0], "y": pt((t.x, t.y))[1],
                                                "sweep": None if t.sweep is None else tuple(move.yaw(a) for a in t.sweep)})
@@ -1716,8 +1736,29 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return P.TwinSyncState(configured=tw.configured, state=state, failed=tw.failed)
 
     @app.get("/api/twin/sync")
-    async def twin_sync() -> P.TwinSyncState:
+    async def twin_sync(watch: bool = False) -> P.TwinSyncState:
+        if watch:  # Patrol > Twin sync shows it: a twin a dry run started stays up while it does
+            ck.twin.watched()
         return await asyncio.to_thread(twin_state)
+
+    @app.get("/api/twin/frame")
+    async def twin_frame():
+        """From this map to the twin's, for what sends this robot's routes to the twin (twin_patrol.py)."""
+        f = await asyncio.to_thread(ck.twin.frame)
+        if f is None:
+            return JSONResponse({"detail": "the twin is not up, or built from a map this cockpit never had"},
+                                status_code=409)
+        return P.TwinFrame(x=round(f.x, 5), y=round(f.y, 5), theta=round(f.theta, 6))
+
+    @app.post("/api/dry-run")
+    async def dry_run_start(body: P.DryRunRequest):
+        r = await asyncio.to_thread(ck.dry_run.start, body)
+        return JSONResponse({"detail": r}, status_code=409) if isinstance(r, str) else r
+
+    @app.delete("/api/dry-run")
+    async def dry_run_end():
+        ck.dry_run.cancel()
+        return {"ok": True}
 
     @app.post("/api/twin/sync/{action}")
     async def twin_sync_action(action: str):

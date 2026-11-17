@@ -99,6 +99,7 @@ export interface MapLayers {
   person?: Vec2 | null; // the person it follows
   found?: Vec2[]; // where a search found what it looks for
   pose: Pose | null;
+  twin?: { pose: Pose | null; trail: Vec2[] } | null; // a dry run: the twin's way and where it is (dry_run.py)
   labels: boolean;
   dpr: number;
   font: string;
@@ -336,7 +337,6 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.beginPath(); g.arc(x, y, 4.5 * dpr, 0, Math.PI * 2); g.fill();
     label(l.id === "home" ? L.homeLabel : l.name, x, y);
   }
-  for (const s of L.shelves.filter((s) => s.id !== L.carrying)) {
   for (const p of L.placesLeft ?? []) {
     const [ax, ay] = v.toCanvas(...p.at), [x, y] = v.toCanvas(...p.to);
     g.setLineDash([4 * dpr, 3 * dpr]);
@@ -348,6 +348,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.setLineDash([]);
     label(p.label, x, y);
   }
+  for (const s of L.shelves.filter((s) => s.id !== L.carrying)) {
     const [x, y] = v.toCanvas(s.x, s.y), r = 5 * dpr;
     g.fillStyle = "#8e5cf7";
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
@@ -414,6 +415,29 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.beginPath(); g.arc(x, y - 15 * dpr, 7 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
   }
 
+  if (L.twin) { // the twin's way, then the twin, in purple: under the real robot
+    if (L.twin.trail.length > 1) {
+      g.setLineDash([6 * dpr, 4 * dpr]);
+      g.strokeStyle = "rgba(142,92,247,.85)";
+      g.lineWidth = 2.5 * dpr;
+      polyline(g, v, L.twin.trail);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    if (L.twin.pose) {
+      const [tx, ty, tyaw] = L.twin.pose;
+      const [x, y] = v.toCanvas(tx, ty), [ax, ay] = v.toCanvas(tx + Math.cos(tyaw), ty + Math.sin(tyaw));
+      const r = 7 * dpr;
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(ay - y, ax - x));
+      g.globalAlpha = 0.8;
+      g.fillStyle = "#8e5cf7"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.moveTo(r * 1.5, 0); g.lineTo(-r, -r); g.lineTo(-r * 0.4, 0); g.lineTo(-r, r); g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+    }
+  }
   if (L.pose) {
     const [px, py, yaw] = L.pose;
     const [x, y] = v.toCanvas(px, py);

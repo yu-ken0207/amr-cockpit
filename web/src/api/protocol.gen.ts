@@ -218,6 +218,7 @@ export interface StateMsg {
   delivery: DeliveryLive | null;
   guide: GuideLive | null;
   guide_end: GuideEnd | null;
+  dry_run: DryRunLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -359,7 +360,23 @@ export interface Note {
     | "no_twin"
     | "runs_missing"
     | "routes_differ"
-    | "comparing";
+    | "comparing"
+    | "twin_not_set"
+    | "twin_start_failed"
+    | "twin_other_map"
+    | "twin_no_pose"
+    | "twin_not_placed"
+    | "dry_run_running"
+    | "dry_run_cancelled"
+    | "dry_run_timeout"
+    | "dry_run_outside"
+    | "dry_run_failed"
+    | "dry_run_not_started"
+    | "dry_run_short"
+    | "dry_run_stops"
+    | "dry_run_patrol"
+    | "unknown_place"
+    | "nothing_to_drive";
   params: {
     [k: string]: number | string;
   };
@@ -666,6 +683,53 @@ export interface GuideEnd {
     | "dock"
     | "taken_over";
   at: number;
+}
+/**
+ * A dry run, from starting the twin until a while after it ended (or someone put it away).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DryRunLive".
+ */
+export interface DryRunLive {
+  id: string;
+  kind: "point" | "place" | "home" | "patrol";
+  name: string;
+  request: DryRunRequest;
+  phase: "starting" | "placing" | "driving" | "done";
+  started: number;
+  ended: number | null;
+  ok: boolean | null;
+  note: Note | null;
+  seconds: number | null;
+  distance: number;
+  pose: [number, number, number] | null;
+  trail: [number, number][];
+  stops: DryRunStop[];
+}
+/**
+ * Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot
+ * would be sent. It only tells: nothing is started on the real robot afterwards.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DryRunRequest".
+ */
+export interface DryRunRequest {
+  kind: "point" | "place" | "home" | "patrol";
+  x: number | null;
+  y: number | null;
+  yaw: number | null;
+  place: string | null;
+  route: string | null;
+  name: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DryRunStop".
+ */
+export interface DryRunStop {
+  name: string;
+  state: "pending" | "reached" | "skipped";
+  note: Note | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

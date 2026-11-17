@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
-import type { MapAlignment, MapMoving, PatrolCheck, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
+import type { MapAlignment, MapMoving, NoteCode, PatrolCheck, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
@@ -19,7 +19,7 @@ const SECONDS_PER_STOP = 20; // turning, settling and the final approach, on top
 
 /** Patrol routes: the list, a map to place stops on, the stop list, on-the-way options and the schedule. */
 export function RoutesPage({ onStarted }: { onStarted: () => void }) {
-  const { t } = useI18n();
+  const { t, note } = useI18n();
   const toast = useToast();
   const link = useLink();
   const { state, canAct } = useRobot();
@@ -175,6 +175,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       overlay: aligned?.walls,
       looks: draft?.options.trail ? (draft.look?.points ?? []).map((p) => ({ ...p, back: hasBack })) : [],
       locations: locations.filter((l) => !stops.some((s) => s.place === l.id)), // a stop already names its place
+      twin: state?.dry_run ? { pose: state.dry_run.pose, trail: state.dry_run.trail } : null,
       placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
       shelves: [], pin: null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, homeLabel: t("label.charger"),
@@ -239,6 +240,20 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     }
     if (link.act({ t: "patrol_start", route: draft.id })) onStarted();
     else toast(t("toast.someoneElse"), true);
+  };
+  const [canDry, setCanDry] = useState(false);
+  useEffect(() => { void api.twinSync().then((s) => setCanDry(!!s?.configured)); }, []);
+  const tryFirst = async () => { // the route on the twin first (dry_run.py): saved as on screen, then sent
+    if (!draft) return;
+    if (edits.current !== saved.current) {
+      window.clearTimeout(saveTimer.current);
+      const r = await pd.save(draft);
+      saved.current = edits.current;
+      if (!r) return;
+    }
+    const r = await api.dryRun({ kind: "patrol", route: draft.id, x: null, y: null, yaw: null, place: null, name: draft.name });
+    if (typeof r === "string") toast(t("dry.cannot", { why: note({ code: r as NoteCode, params: {} }) || r }), true);
+    else { toast(t("dry.started", { name: draft.name })); onStarted(); }
   };
 
   const cameras = caps?.cameras ?? [];
@@ -482,6 +497,10 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
 
             <div className={styles.foot}>
               <span className={styles.hint}>{stops.length ? t("patrol.total", { m: total.toFixed(0), min: minutes }) : ""}</span>
+              {canDry && (
+                <button className="btn" disabled={!stops.length || !!state?.dry_run && state.dry_run.ended == null}
+                  title={t("dry.toggle.hint")} onClick={() => void tryFirst()}>{t("dry.patrol")}</button>
+              )}
               <button className="btn primary" disabled={!canAct || !!live || !stops.length || stops.some((_, i) => unreachable(i))}
                 onClick={() => void start()}>
                 {live?.route === draft.id ? t("patrol.running") : draft.validated ? t("patrol.runNow") : t("patrol.trialRun")}

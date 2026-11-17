@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/rest";
-import type { RoutePlan, Vec2, Zone } from "../../api/protocol";
+import type { DryRunRequest, NoteCode, RoutePlan, Vec2, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import { useZones } from "../../state/zones";
@@ -34,6 +34,15 @@ interface MapState {
   goDest: () => void;
   goPin: () => void;
   goHome: () => void;
+  canDry: boolean; // the twin is set up here: movements can be tried on it first (dry_run.py)
+  dry: boolean; // Go, Go here and Home try it on the twin first
+  setDry: (on: boolean) => void;
+}
+
+const DRY_KEY = "cockpit.dryFirst";
+
+function storedDry(): boolean {
+  try { return localStorage.getItem(DRY_KEY) === "1"; } catch { return false; }
 }
 
 const Ctx = createContext<MapState | null>(null);
@@ -54,10 +63,24 @@ function lengthOf(points: Vec2[]): number {
 export function MapStateProvider({ children }: { children: ReactNode }) {
   const link = useLink();
   const toast = useToast();
-  const { t } = useI18n();
+  const { t, note } = useI18n();
   const { state } = useRobot();
   const { map, locations } = useStatic();
   const { zones, add, update, remove, clear } = useZones();
+  const [canDry, setCanDry] = useState(false);
+  const [dry, setDryState] = useState(storedDry);
+  useEffect(() => { void api.twinSync().then((s) => setCanDry(!!s?.configured)); }, []);
+  const setDry = (on: boolean) => {
+    setDryState(on);
+    try { localStorage.setItem(DRY_KEY, on ? "1" : "0"); } catch { /* kept for this page only */ }
+  };
+  const tryFirst = (req: DryRunRequest) => {
+    void api.dryRun(req).then((r) => {
+      if (typeof r === "string") toast(t("dry.cannot", { why: note({ code: r as NoteCode, params: {} }) || r }), true);
+      else toast(t("dry.started", { name: r.name || t("nav.pin") }));
+    });
+  };
+  const dryFirst = canDry && dry;
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [trail, setTrail] = useState<Vec2[]>([]);
   const [pin, setPin] = useState<Vec2 | null>(null);
@@ -148,18 +171,22 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     nav, preview, route, routeMissing,
     goDest: () => {
       if (!location) { toast(t("toast.chooseFirst")); return; }
+      if (dryFirst) { tryFirst({ kind: "place", place: location.id, x: null, y: null, yaw: null, route: null, name: location.name }); return; }
       const sent = link.act({ t: "goto", id: location.id });
       toast(sent ? t("toast.goTo", { name: location.name }) : t("toast.someoneElse"), !sent);
     },
     goPin: () => {
       if (!pin || !planned) return;
+      if (dryFirst) { tryFirst({ kind: "point", x: pin[0], y: pin[1], yaw: null, place: null, route: null, name: t("nav.pin") }); return; }
       const sent = link.act({ t: "goto_pose", x: pin[0], y: pin[1], yaw: null, name: "" });
       toast(sent ? t("toast.goTo", { name: t("nav.pin") }) : t("toast.someoneElse"), !sent);
     },
     goHome: () => {
+      if (dryFirst) { tryFirst({ kind: "home", x: null, y: null, yaw: null, place: null, route: null, name: t("label.charger") }); return; }
       if (!link.act({ t: "home" })) { toast(t("toast.someoneElse"), true); return; }
       toast(t("toast.home"));
     },
+    canDry, dry: dryFirst, setDry,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

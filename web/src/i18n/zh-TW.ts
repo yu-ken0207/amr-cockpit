@@ -1141,7 +1141,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   dry_run_not_started: "雙生沒有出發",
   dry_run_short: "雙生停在離目的地 {m} m 的地方",
   dry_run_stops: "沒到的站：{stops}",
-  dry_run_patrol: "雙生的巡檢沒有跑完（{outcome}）",
+  dry_run_twin_no_route: "沿著真機的路線，雙生的地圖走不過去（雙生是用比較舊的地圖蓋的）",
   unknown_place: "找不到這個地點",
   nothing_to_drive: "還沒選目的地",
 };

@@ -3535,12 +3535,18 @@
             }
           ],
           "default": null
+        },
+        "home": {
+          "default": false,
+          "title": "Home",
+          "type": "boolean"
         }
       },
       "required": [
         "name",
         "state",
-        "note"
+        "note",
+        "home"
       ],
       "title": "DryRunStop",
       "type": "object"
@@ -4304,6 +4310,25 @@
           "maxLength": 200,
           "title": "Name",
           "type": "string"
+        },
+        "via": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 200,
+          "title": "Via",
+          "type": "array"
         }
       },
       "required": [
@@ -4311,7 +4336,8 @@
         "x",
         "y",
         "yaw",
-        "name"
+        "name",
+        "via"
       ],
       "title": "GotoPoseMsg",
       "type": "object"
@@ -5364,7 +5390,7 @@
             "dry_run_not_started",
             "dry_run_short",
             "dry_run_stops",
-            "dry_run_patrol",
+            "dry_run_twin_no_route",
             "unknown_place",
             "nothing_to_drive"
           ],

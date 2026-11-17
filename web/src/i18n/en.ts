@@ -1144,7 +1144,7 @@ export const enNotes: Record<NoteCode, string> = {
   dry_run_not_started: "The twin did not set off",
   dry_run_short: "The twin stopped {m} m short of the goal",
   dry_run_stops: "Stops not reached: {stops}",
-  dry_run_patrol: "The twin's patrol did not finish ({outcome})",
+  dry_run_twin_no_route: "Along the robot's way the twin's map has no way through (the twin is built from an older map)",
   unknown_place: "That place is not known",
   nothing_to_drive: "Nothing chosen to drive to",
 };

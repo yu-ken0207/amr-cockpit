@@ -10,7 +10,8 @@ import uvicorn
 from amr_cockpit import protocol as P
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
-from amr_cockpit.dry_run import DryRun
+from amr_cockpit.dry_run import DryRun, bends, via
+from amr_cockpit.route_runner import Finish
 from amr_cockpit.maps import MapArchive, Move
 from amr_cockpit.server import Cockpit, create_app
 from amr_cockpit.twin_sync import TwinSync
@@ -128,7 +129,7 @@ def test_a_dry_run_drives_the_twin_and_tells_how_it_went_with_the_real_robot_lef
         tw = TwinSync(f"http://127.0.0.1:{port}", ["true"], ["true"], tmp_path, follow=rx.getsockname(),
                       archive=real.map_archive, real_map=lambda: real.map)
         place = {p.id: p for p in real.robot.locations()}
-        dr = DryRun(tw, pose=real._pose, zones=real.current_zones, on_dock=real._on_dock,
+        dr = DryRun(tw, pose=real._pose, zones=real.current_zones, on_dock=real._on_dock, plan=real._way,
                     route=real._route_here,
                     place=lambda pid: (lambda p: P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta)
                                        if p else None)(place.get(pid)))
@@ -148,7 +149,8 @@ def test_a_dry_run_drives_the_twin_and_tells_how_it_went_with_the_real_robot_lef
         assert dr.state() is None
         dr.start(P.DryRunRequest(kind="point", x=place["printer"].x, y=place["printer"].y))
         live = wait_end(dr)
-        assert not live.ok and live.note.code == "goal_in_zone"  # the zones went to the twin, in its frame
+        assert not live.ok and live.note.code == "goal_in_zone"
+        assert [z.id for z in twin.current_zones()] == ["z"]  # the zones went to the twin (the same frame here)
 
         stops = [P.PatrolStop(id="s1", name="Desk", place="desk", x=0.0, y=0.0)]  # the place's own spot is used
         real.patrol_store.save_route(P.PatrolRoute(id="night", name="Night", map_id=real.map_id, stops=stops))
@@ -156,11 +158,33 @@ def test_a_dry_run_drives_the_twin_and_tells_how_it_went_with_the_real_robot_lef
         assert isinstance(dr.start(P.DryRunRequest(kind="patrol", route="night")), P.DryRunLive)
         live = wait_end(dr, timeout=180.0)
         assert live.ok, live.note
-        assert [(s.name, s.state) for s in live.stops] == [("Desk", "reached")]
-        assert twin.patrol_store.route("night").schedule.enabled is False  # never on the twin's own schedule
-        assert real.patrol_store.runs() == []  # nothing ran on the real robot
+        assert [(s.name, s.state, s.home) for s in live.stops] == [("Desk", "reached", False), ("Dock", "reached", True)]
+        assert real.patrol_store.runs() == [] and twin.patrol_store.runs() == []  # no patrol ran anywhere: legs only
     finally:
         server.should_exit = True
         rx.close()
         twin.close()
         real_robot.close()
+
+
+def test_a_planned_way_becomes_the_points_where_it_bends_away_from_its_ends():
+    way = [(0.0, 0.0), (1.0, 0.02), (2.0, -0.03), (3.0, 0.0), (3.02, 1.0), (2.98, 2.0), (3.0, 3.0), (3.6, 3.0)]
+    assert bends(way) == [(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (3.6, 3.0)]  # the wobble along the way is no bend
+    assert via(way) == [(3.0, 0.0)]  # (3.0, 3.0) is within a metre of the end
+
+
+def test_a_goto_passes_the_points_it_is_given_on_the_way(tmp_path):
+    robot = MockAdapter()
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
+    ck.refresh_map()
+    robot.store.put("pose", [1.0, 1.2, 0.0])
+    plain = ck.plan(3.3, 5.6, False)
+    assert plain is not None
+    mid = plain.points[len(plain.points) // 2]
+    off = (round(mid[0] + 0.6, 2), round(mid[1], 2))  # a little off the way it would take
+    if ck.planner.plan(off, (3.3, 5.6), [], False) is None:
+        off = (round(mid[0] - 0.6, 2), round(mid[1], 2))
+    r = ck.go(3.3, 5.6, Finish(kind="point"), "Desk", via=[off])
+    assert r.ok
+    assert any(math.hypot(x - off[0], y - off[1]) < 0.05 for x, y in ck.route.progress.corners)
+    ck.route.cancel()

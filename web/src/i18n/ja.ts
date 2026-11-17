@@ -1141,7 +1141,7 @@ export const jaNotes: Record<NoteCode, string> = {
   dry_run_not_started: "双子が出発しませんでした",
   dry_run_short: "双子は目的地の {m} m 手前で止まりました",
   dry_run_stops: "着かなかった地点：{stops}",
-  dry_run_patrol: "双子の巡回が終わりませんでした（{outcome}）",
+  dry_run_twin_no_route: "ロボットの道筋では双子の地図で通れません（双子は古い地図で作られています）",
   unknown_place: "その地点が見つかりません",
   nothing_to_drive: "行き先が選ばれていません",
 };

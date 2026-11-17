@@ -97,10 +97,11 @@ def before_goal(points: list[tuple[float, float]], d: float) -> list[tuple[float
 
 
 def legs(points: list[tuple[float, float]], final_yaw: float | None, zones: list[Zone] = (),
-         room: float = 0.0) -> list[tuple[float, float, float]]:
+         room: float = 0.0, keep: list[tuple[float, float]] = ()) -> list[tuple[float, float, float]]:
     """Corners to visit after the start, each facing the next one; the last uses final_yaw if given.
     A corner stays if going straight past it would come within `room` of a keep-out zone, or if it lies within
-    CORNER_KEEP_M of that room."""
+    CORNER_KEEP_M of that room, or if it is one of `keep` (points to pass on the way)."""
+    kept = lambda p: any(math.hypot(p[0] - k[0], p[1] - k[1]) < 0.05 for k in keep)  # noqa: E731
     merged = [points[0]]
     for p in points[1:]:
         if math.hypot(p[0] - merged[-1][0], p[1] - merged[-1][1]) >= MERGE_M or p is points[-1]:
@@ -109,7 +110,8 @@ def legs(points: list[tuple[float, float]], final_yaw: float | None, zones: list
         del merged[-2]
     pts, i, last = [merged[0]], 0, len(merged) - 1
     while i < last:
-        j = next((k for k in range(i + 1, last) if _from_zones(merged[k], zones) < room + CORNER_KEEP_M), last)
+        j = next((k for k in range(i + 1, last) if _from_zones(merged[k], zones) < room + CORNER_KEEP_M
+                  or kept(merged[k])), last)
         while j > i + 1 and _hits(pts[-1], merged[j], zones, room):
             j -= 1
         pts.append(merged[j])
@@ -147,8 +149,9 @@ class RouteRunner:
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
     def start(self, points: list[tuple[float, float]], finish: Finish, name: str,
-              half_width: float | None = None) -> CommandResult:
-        """`half_width`: of what drives, when wider than the robot (a shelf on board)."""
+              half_width: float | None = None, keep: list[tuple[float, float]] = ()) -> CommandResult:
+        """`half_width`: of what drives, when wider than the robot (a shelf on board). `keep`: points on the way
+        that stay corners of their own (see legs)."""
         self._alert = None
         self.planned = [tuple(p) for p in points]
         zones: list[Zone] = self.zones()
@@ -156,7 +159,7 @@ class RouteRunner:
         half = max(abs(body.y0), abs(body.y1)) if half_width is None else half_width
         if finish.kind != "point":
             points = before_goal(points, OWN_LEG_M)
-        steps = legs(points, finish.yaw, zones, half + ROOM_M)
+        steps = legs(points, finish.yaw, zones, half + ROOM_M, keep)
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
             return CommandResult(ok=False, detail="goal_in_zone")
         with self.lock:

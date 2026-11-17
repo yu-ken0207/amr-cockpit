@@ -9,7 +9,7 @@ import styles from "./map.module.css";
 /** The real robot sent the way a dry run tried (dry_run.py): only when someone asks, never by itself. */
 function realCommand(d: DryRunLive): ClientMsg {
   const r = d.request;
-  if (r.kind === "point") return { t: "goto_pose", x: r.x ?? 0, y: r.y ?? 0, yaw: r.yaw ?? null, name: r.name };
+  if (r.kind === "point") return { t: "goto_pose", x: r.x ?? 0, y: r.y ?? 0, yaw: r.yaw ?? null, name: r.name, via: [] };
   if (r.kind === "place") return { t: "goto", id: r.place ?? "" };
   if (r.kind === "home") return { t: "home" };
   return { t: "patrol_start", route: r.route ?? "" };
@@ -63,7 +63,7 @@ export function DryRunBanner() {
         <ol className={styles.dryStops}>
           {d.stops.map((s, i) => (
             <li key={i} className={styles[`dry_${s.state}`]}>
-              {s.name}{s.state === "skipped" && s.note ? `：${note(s.note)}` : ""}
+              {s.home ? t("label.charger") : s.name}{s.state === "skipped" && s.note ? `：${note(s.note)}` : ""}
             </li>
           ))}
         </ol>

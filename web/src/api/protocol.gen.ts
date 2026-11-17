@@ -374,7 +374,7 @@ export interface Note {
     | "dry_run_not_started"
     | "dry_run_short"
     | "dry_run_stops"
-    | "dry_run_patrol"
+    | "dry_run_twin_no_route"
     | "unknown_place"
     | "nothing_to_drive";
   params: {
@@ -730,6 +730,7 @@ export interface DryRunStop {
   name: string;
   state: "pending" | "reached" | "skipped";
   note: Note | null;
+  home: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1062,6 +1063,7 @@ export interface GotoPoseMsg {
   y: number;
   yaw: number | null;
   name: string;
+  via: [number, number][];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

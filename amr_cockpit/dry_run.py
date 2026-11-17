@@ -1,15 +1,17 @@
 """Dry runs: a movement tried on the office twin first, from where the real robot stands (docs/sim2real.md).
 
-The twin (Isaac, started on demand: twin_sync.py) is put where the real robot stands, then its own cockpit is sent
-the same way the real one would be (a point, a saved place, home, a patrol route) and drives it with Nav2 through
-its planner and the same keep-out zones. The page is told how it went: there or not, why not, how far and how long,
-the twin's way on the map, each stop of a patrol. It only tells: nothing is started on the real robot afterwards,
-and nothing is held back.
+The twin (Isaac, started on demand: twin_sync.py) is put where the real robot stands, and its own cockpit drives it
+(Nav2) the way this cockpit plans for the real robot, on this map with its keep-out zones: to a point, a saved
+place, home, or a patrol route's stops one after another and then home. Each leg goes to the twin with the planned
+way as points to pass (GotoPoseMsg.via): the twin's map is an older drawing, and planning on it by itself the twin
+took another way (2026-11-17: to the meeting room drawn since, east through the desks, where the real robot goes in
+by the door). The page is told how it went: there or not and why not, each stop of a patrol, how far and how long,
+the twin's way on the map. It only tells: nothing is started on the real robot afterwards, and nothing held back.
 
-The twin is built from an older drawing of the map: everything sent there and read back goes through the twin's
-frame (TwinSync.frame). Its walls are the old ones too, voted from earlier patrols, and it drives with Nav2 where
-the real robot drives with its own navigation: a dry run catches what the plan runs into (keep-out zones, no way
-through, a place gone stale), not every way the real drive could differ.
+Everything sent to the twin and read back goes through the twin's frame (TwinSync.frame). What a dry run catches is
+what the plan runs into on the way: keep-out zones, no way through, a place gone stale, a corner too tight. It does
+not catch every way the real drive could differ: the twin's walls are the older drawing's, voted from earlier
+patrols, and the twin drives with Nav2 where the robot uses its own navigation.
 """
 from __future__ import annotations
 
@@ -24,17 +26,21 @@ from typing import Callable
 from websockets.sync.client import connect
 
 from . import protocol as P
+from . import zones as zone_ops
 from .maps import Move, moved_zone
 from .twin_sync import TwinSync
 
 START_S = 900.0  # the twin must be up within this (Isaac takes 2 to 3 minutes, more the first time)
 PLACE_S = 15.0  # and stand where it was put within this
 PLACED_M = 0.3
-DRIVE_S = {"point": 1200.0, "place": 1200.0, "home": 1200.0, "patrol": 5400.0}
-BEGIN_S = 15.0  # a drive must begin within this, or be over (already there)
-THERE_M = 0.5  # a drive that ended this close to its goal got there
+LEG_S = 1200.0  # a leg must end within this
+BEGIN_S = 15.0  # a leg must begin within this, or be over (already there)
+THERE_M = 0.5  # a leg that ended this close to its goal got there
 TRAIL_M = 0.25  # the twin's way, a point every this far
 KEEP_S = 600.0  # an ended dry run stays on the page this long
+BEND_M = 0.25  # the planned way, as points to pass: where it bends more than this from a straight line
+VIA_END_M = 1.0  # ...but none this close to where a leg starts or ends (setting off, the last approach)
+GIVE_UP = ("dry_run_cancelled", "dry_run_timeout")  # notes that end a patrol's dry run, not just skip a stop
 
 
 def _log(msg: str) -> None:
@@ -51,12 +57,35 @@ def _note(code: str, **params) -> P.Note:
     return P.Note(code=code, params=params)
 
 
+def bends(points: list[tuple[float, float]], tol: float = BEND_M) -> list[tuple[float, float]]:
+    """The way's ends and the points where it bends more than `tol` from straight (Ramer-Douglas-Peucker)."""
+    if len(points) < 3:
+        return list(points)
+    (ax, ay), (bx, by) = points[0], points[-1]
+    seg = math.hypot(bx - ax, by - ay) or 1e-9
+    far, k = max((abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / seg, i) for i, (x, y) in enumerate(points[1:-1], 1))
+    if far <= tol:
+        return [points[0], points[-1]]
+    return bends(points[:k + 1], tol)[:-1] + bends(points[k:], tol)
+
+
+def via(way: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The points a leg passes on the way it was planned: its bends, away from where it starts and ends."""
+    (sx, sy), (gx, gy) = way[0], way[-1]
+    return [(x, y) for x, y in bends(way)[1:-1]
+            if math.hypot(x - sx, y - sy) >= VIA_END_M and math.hypot(x - gx, y - gy) >= VIA_END_M]
+
+
 class DryRun:
     def __init__(self, twin: TwinSync, pose: Callable[[], tuple[float, float, float] | None],
                  zones: Callable[[], list[P.Zone]], route: Callable[[str], P.PatrolRoute | None],
-                 place: Callable[[str], P.Location | None], on_dock: Callable[[], bool] = lambda: False):
+                 place: Callable[[str], P.Location | None],
+                 plan: Callable[[float, float, bool, tuple[float, float] | None], list[tuple[float, float]] | None],
+                 on_dock: Callable[[], bool] = lambda: False):
+        """`plan(x, y, reach, start)`: the way this cockpit would drive the real robot there, on this map (None if
+        there is none); `on_dock`: whether the real robot is on its dock."""
         self.twin, self.pose, self.zones, self.route, self.place = twin, pose, zones, route, place
-        self.on_dock = on_dock
+        self.plan, self.on_dock = plan, on_dock
         self.lock = threading.Lock()
         self.live: P.DryRunLive | None = None
         self.cancelled = threading.Event()
@@ -71,19 +100,11 @@ class DryRun:
         """Start one; a reason it cannot otherwise (one runs already, the twin is not set up, nothing to drive)."""
         if not self.twin.configured:
             return "twin_not_set"
-        name = req.name
-        if req.kind == "point" and (req.x is None or req.y is None):
-            return "nothing_to_drive"
-        if req.kind == "place":
-            p = self.place(req.place or "")
-            if p is None:
-                return "unknown_place"
-            name = name or p.name
-        if req.kind == "patrol":
-            r = self.route(req.route or "")
-            if r is None:
-                return "unknown_route"
-            name = name or r.name
+        try:
+            legs = self._legs(req)
+        except LookupError as e:
+            return str(e.args[0])
+        name = req.name or (self.route(req.route or "").name if req.kind == "patrol" else legs[-1][0])
         with self.lock:
             if self.live is not None and self.live.ended is None:
                 return "dry_run_running"
@@ -103,6 +124,31 @@ class DryRun:
             self.cancelled.set()
         else:
             self.live = None
+
+    def _legs(self, req: P.DryRunRequest) -> list[tuple[str, tuple[float, float, float | None], str]]:
+        """What to drive, on this map: (name, goal x, y, heading, how it ends: point, place or home)."""
+        def home():
+            p = self.place("home")
+            if p is None:
+                raise LookupError("unknown_place")
+            return (p.name, (p.x, p.y, p.theta), "home")
+        if req.kind == "point":
+            if req.x is None or req.y is None:
+                raise LookupError("nothing_to_drive")
+            return [("", (req.x, req.y, req.yaw), "point")]
+        if req.kind == "place":
+            p = self.place(req.place or "")
+            if p is None:
+                raise LookupError("unknown_place")
+            return [(p.name, (p.x, p.y, p.theta), "place")]
+        if req.kind == "home":
+            return [home()]
+        r = self.route(req.route or "")
+        if r is None:
+            raise LookupError("unknown_route")
+        if not r.stops:
+            raise LookupError("nothing_to_drive")
+        return [(s.name, (s.x, s.y, s.yaw), "place" if s.place else "point") for s in r.stops] + [home()]
 
     # ---------- the run ----------
     def _run(self, live: P.DryRunLive) -> None:
@@ -146,37 +192,13 @@ class DryRun:
         raise Ended(False, _note("dry_run_timeout"))
 
     def _drive(self, live: P.DryRunLive, frame: Move) -> None:
-        req, back = live.request, frame.inverse()
-        twin = self.twin
-        goal = None  # the twin's frame
-        if req.kind == "point":
-            goal = (*frame.point(req.x, req.y), None if req.yaw is None else frame.yaw(req.yaw))
-        elif req.kind == "place":
-            p = self.place(req.place or "")
-            if p is None:
-                raise Ended(False, _note("unknown_place"))
-            goal = (*frame.point(p.x, p.y), frame.yaw(p.theta))
-        if goal is not None and not twin.free_at(goal[0], goal[1]):
-            raise Ended(False, _note("dry_run_outside"))
+        twin, back = self.twin, frame.inverse()
+        legs = self._legs(live.request)
+        patrol = live.kind == "patrol"
+        if patrol:
+            live.stops = [P.DryRunStop(name=name, state="pending", home=kind == "home") for name, _, kind in legs]
         twin.call("PUT", "/api/zones", {"zones": [moved_zone(frame, z).model_dump() for z in self.zones()]})
-        if req.kind == "patrol":
-            route = self.route(req.route or "")
-            if route is None:
-                raise Ended(False, _note("unknown_route"))
-            stops = [s.model_copy(update={"place": None, "x": round(frame.point(s.x, s.y)[0], 3),
-                                          "y": round(frame.point(s.x, s.y)[1], 3),
-                                          "yaw": None if s.yaw is None else round(frame.yaw(s.yaw), 4)})
-                     for s in route.stops]
-            live.stops = [P.DryRunStop(name=s.name, state="pending") for s in route.stops]
-            copy = route.model_copy(update={"map_id": twin.twin_map_id(), "stops": stops, "trial": None,
-                                            "validated": False, "look": None,
-                                            "schedule": route.schedule.model_copy(update={"enabled": False})})
-            twin.call("PUT", f"/api/patrol/routes/{route.id}", copy.model_dump())
         home = next((p for p in twin.call("GET", "/api/locations") if p["id"] == "home"), None)
-        if req.kind == "home":
-            goal = (home["x"], home["y"], home["theta"]) if home else None
-        before = {r["id"] for r in twin.call("GET", "/api/patrol/runs")} if req.kind == "patrol" else set()
-
         real = self.pose()
         if real is None:
             raise Ended(False, _note("twin_no_pose"))
@@ -188,6 +210,7 @@ class DryRun:
             # from the twin's own start (each map placed the dock a little differently), it turned on the spot for
             # half a minute; 0.55 m ahead of the twin's start it stood against the shelf.
             put = (home["x"], home["y"], home["theta"])
+
         live.phase = "placing"
         twin.take()  # no more of the real robot's poses: it drives on its own
         with connect(twin.url.replace("http", "ws", 1) + "/ws", max_size=None, open_timeout=20) as ws:
@@ -204,36 +227,68 @@ class DryRun:
             time.sleep(1.0)  # it drives once the last pose has let go of it (office_twin.py FOLLOW_HOLD_S)
             live.phase = "driving"
             drive0 = time.time()
-            if req.kind == "patrol":
-                cmd = {"t": "patrol_start", "route": req.route}
-            elif req.kind == "home":
-                cmd = {"t": "home"}
-            else:
-                cmd = {"t": "goto_pose", "x": goal[0], "y": goal[1], "yaw": goal[2], "name": live.name}
-            ws.send(json.dumps(cmd))
+            start, missed = (real[0], real[1]), []
             try:
-                self._watch(ws, live, cmd["t"], goal, back, drive0)
+                for i, (name, goal, kind) in enumerate(legs):
+                    try:
+                        self._leg(ws, live, frame, back, start, goal, kind, home)
+                        done = P.DryRunStop(name=name, state="reached", home=kind == "home")
+                    except Ended as e:
+                        if not patrol or (e.note and e.note.code in GIVE_UP):
+                            raise
+                        done = P.DryRunStop(name=name, state="skipped", note=e.note, home=kind == "home")
+                        missed.append(e.note)
+                    if patrol:
+                        live.stops = [*live.stops[:i], done, *live.stops[i + 1:]]
+                    # the next leg is planned from where the twin stands, as the real one would be from where it is
+                    start = (live.pose[0], live.pose[1]) if live.pose else (goal[0], goal[1])
             finally:
                 live.seconds = round(time.time() - drive0, 1)
                 if self.cancelled.is_set():
-                    ws.send(json.dumps({"t": "patrol_end" if req.kind == "patrol" else "cancel"}))
-        if req.kind == "patrol":
-            self._patrol_outcome(live, before)
+                    ws.send(json.dumps({"t": "cancel"}))
+        if missed:
+            names = ", ".join(s.name for s in live.stops if s.state == "skipped" and not s.home)
+            raise Ended(False, _note("dry_run_stops", stops=names) if names else missed[-1])
+        raise Ended(True)
 
-    def _watch(self, ws, live: P.DryRunLive, what: str, goal, back: Move, drive0: float) -> None:
-        began, last = False, None
+    def _leg(self, ws, live: P.DryRunLive, frame: Move, back: Move, start: tuple[float, float],
+             goal: tuple[float, float, float | None], kind: str, home: dict | None) -> None:
+        """One leg on the twin, the way this cockpit plans it for the real robot; Ended if it did not get there."""
+        gx, gy, gyaw = goal
+        if zone_ops.containing(self.zones(), gx, gy):  # as the real cockpit says before it plans
+            raise Ended(False, _note("goal_in_zone"))
+        way = self.plan(gx, gy, kind != "point", start)
+        if way is None:  # the real robot has no way there either
+            raise Ended(False, _note("no_route"))
+        if kind == "home" and home is not None:  # the twin's own start ahead of where its dock would be
+            target = (home["x"], home["y"], home["theta"])
+        else:
+            target = (*frame.point(gx, gy), None if gyaw is None else frame.yaw(gyaw))
+            if not self.twin.free_at(target[0], target[1]):
+                raise Ended(False, _note("dry_run_outside"))
+        points = [tuple(round(v, 3) for v in frame.point(x, y)) for x, y in via(way)]
+        ws.send(json.dumps({"t": "goto_pose", "x": target[0], "y": target[1], "yaw": target[2],
+                            "name": live.name, "via": points}))
+        self._watch(ws, live, target, back)
+
+    def _watch(self, ws, live: P.DryRunLive, goal: tuple[float, float, float | None], back: Move) -> None:
+        """Until the twin's leg ends: there, or Ended with why not. The twin's way and pose go to `live`."""
+        began, leg0 = False, time.time()
+        last = (live.pose[0], live.pose[1]) if live.pose else None
         while True:
             self._check()
-            if time.time() - drive0 > DRIVE_S[live.kind]:
+            if time.time() - leg0 > LEG_S:
                 raise Ended(False, _note("dry_run_timeout"))
             try:
                 m = json.loads(ws.recv(timeout=2.0))
             except TimeoutError:
                 continue
-            if m.get("t") == "result" and m.get("what") == what and not m.get("ok"):
-                err = m.get("error") or {}
-                note = err.get("note")
-                raise Ended(False, P.Note(**note) if note else _note("dry_run_failed", error=err.get("detail", "")[:200]))
+            if m.get("t") == "result" and m.get("what") == "goto_pose" and not m.get("ok"):
+                note = (m.get("error") or {}).get("note")
+                if note and note["code"] == "no_route":  # the way the real robot takes is not on the twin's map
+                    raise Ended(False, _note("dry_run_twin_no_route"))
+                raise Ended(False, P.Note(**note) if note else
+                            _note("dry_run_failed", error=(m.get("error") or {}).get("detail", "")[:200]))
             if m.get("t") != "state":
                 continue
             pose = m.get("pose")
@@ -246,44 +301,20 @@ class DryRun:
                         live.distance = round(live.distance + math.hypot(here[0] - last[0], here[1] - last[1]), 2)
                     live.trail = [*live.trail, (here[0], here[1])][-2000:]
                     last = here
-            if live.kind == "patrol":
-                p = m.get("patrol")
-                if p is not None:
-                    began = True
-                    live.stops = [P.DryRunStop(name=s["name"], state="reached" if s["state"] == "reached" else
-                                               "skipped" if s["state"] == "skipped" else "pending",
-                                               note=P.Note(**s["note"]) if s.get("note") else None)
-                                  for s in p.get("stops", [])]
-                elif began:
-                    return
-                elif time.time() - drive0 > BEGIN_S * 2:
-                    raise Ended(False, _note("dry_run_not_started"))
-                continue
             if m.get("route") is not None:
                 began = True
                 continue
             alert = m.get("route_alert")
             if began and alert:
                 raise Ended(False, P.Note(**alert))
-            off = math.hypot(pose[0] - goal[0], pose[1] - goal[1]) if pose is not None and goal is not None else None
+            off = math.hypot(pose[0] - goal[0], pose[1] - goal[1]) if pose is not None else None
             near = off is not None and off <= THERE_M
-            if began or (near and time.time() - drive0 > 3.0):
-                raise Ended(True) if near else Ended(False, _note("dry_run_short", m=round(off, 1) if off else 0))
-            if time.time() - drive0 > BEGIN_S:
+            if began or (near and time.time() - leg0 > 3.0):
+                if near:
+                    return
+                raise Ended(False, _note("dry_run_short", m=round(off, 1) if off is not None else 0))
+            if time.time() - leg0 > BEGIN_S:
                 raise Ended(False, _note("dry_run_not_started"))
-
-    def _patrol_outcome(self, live: P.DryRunLive, before: set[str]) -> None:
-        new = [r for r in self.twin.call("GET", "/api/patrol/runs") if r["id"] not in before]
-        if not new:
-            raise Ended(False, _note("dry_run_not_started"))
-        run = new[0]
-        live.stops = [P.DryRunStop(name=s["name"], state="reached" if s["state"] == "reached" else "skipped",
-                                   note=P.Note(**s["reason"]) if s.get("reason") else None) for s in run["stops"]]
-        missed = [s.name for s in live.stops if s.state != "reached"]
-        if run["outcome"] == "completed" and not missed:
-            raise Ended(True)
-        raise Ended(False, _note("dry_run_stops", stops=", ".join(missed)) if missed
-                    else _note("dry_run_patrol", outcome=run["outcome"]))
 
 
 def _state_pose(ws) -> tuple[float, float, float] | None:

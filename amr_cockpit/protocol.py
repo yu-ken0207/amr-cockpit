@@ -52,7 +52,8 @@ NoteCode = Literal[
     "no_twin", "runs_missing", "routes_differ", "comparing",  # comparing the twin's runs (sim2real.py)
     "twin_not_set", "twin_start_failed", "twin_other_map", "twin_no_pose", "twin_not_placed",  # dry runs (dry_run.py)
     "dry_run_running", "dry_run_cancelled", "dry_run_timeout", "dry_run_outside", "dry_run_failed",
-    "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_patrol", "unknown_place", "nothing_to_drive",
+    "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_twin_no_route", "unknown_place",
+    "nothing_to_drive",
 ]
 
 
@@ -255,6 +256,7 @@ class DryRunStop(Model):
     name: str
     state: Literal["pending", "reached", "skipped"]
     note: Note | None = None  # why it was skipped
+    home: bool = False  # the way home at the end of a patrol
 
 
 class DryRunLive(Model):
@@ -431,6 +433,7 @@ class GotoPoseMsg(Model):
     y: float
     yaw: float | None = None  # heading at the end; None faces the way it came
     name: str = Field(default="", max_length=200)  # shown while driving; empty lets the page pick a word
+    via: list[Vec2] = Field(default=[], max_length=200)  # points to pass on the way, in order (dry runs, dry_run.py)
 
 
 class SpeakMsg(Model):

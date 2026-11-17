@@ -178,7 +178,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     goPin: () => {
       if (!pin || !planned) return;
       if (dryFirst) { tryFirst({ kind: "point", x: pin[0], y: pin[1], yaw: null, place: null, route: null, name: t("nav.pin") }); return; }
-      const sent = link.act({ t: "goto_pose", x: pin[0], y: pin[1], yaw: null, name: "" });
+      const sent = link.act({ t: "goto_pose", x: pin[0], y: pin[1], yaw: null, name: "", via: [] });
       toast(sent ? t("toast.goTo", { name: t("nav.pin") }) : t("toast.someoneElse"), !sent);
     },
     goHome: () => {

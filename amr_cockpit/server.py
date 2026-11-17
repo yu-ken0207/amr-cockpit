@@ -183,7 +183,7 @@ class Cockpit:
         self.twin = TwinSync(cfg.twin_url, cfg.twin_up, cfg.twin_down, cfg.data_dir, follow=cfg.twin_follow,
                              pose=self._pose, archive=self.map_archive, real_map=lambda: self.map)
         self.dry_run = DryRun(self.twin, pose=self._pose, zones=self.current_zones, route=self._route_here,
-                              place=self._place, on_dock=self._on_dock)
+                              place=self._place, plan=self._way, on_dock=self._on_dock)
         self.sim2real = Sim2Real(cfg.data_dir, self.patrol_store, cfg.twin_data, look_model=self.look_model,
                                  leave_out=self._shelf_spots)
         self.series_store = SeriesStore(cfg.data_dir)
@@ -257,6 +257,11 @@ class Cockpit:
     def _pose(self) -> tuple[float, float, float] | None:
         _, pose = self.robot.get("pose")
         return tuple(float(v) for v in pose) if pose is not None else None
+
+    def _way(self, x: float, y: float, reach: bool, start: tuple[float, float] | None) -> list[tuple[float, float]] | None:
+        """The way the cockpit would drive the robot there (a dry run passes it to the twin)."""
+        route = self.plan(x, y, reach, start)
+        return [tuple(p) for p in route.points] if route is not None else None
 
     def _on_dock(self) -> bool:
         _, status = self.robot.get("status")
@@ -587,10 +592,12 @@ class Cockpit:
         return place
 
     def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
-           reach: bool | None = None) -> CommandResult:
+           reach: bool | None = None, via: list[tuple[float, float]] = ()) -> CommandResult:
         """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
         avoided. Without a map there is nothing to plan on and the robot's own command goes straight there.
-        `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin)."""
+        `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin). `via`: points to
+        pass on the way, in order, each a corner the robot drives to (a dry run passes the way the real robot's
+        cockpit planned on its own map, dry_run.py)."""
         if self.map is None:
             if finish.kind == "home":
                 return self.robot.return_home()
@@ -602,10 +609,16 @@ class Cockpit:
             return self.robot.move_to_pose(x, y, yaw)
         if self._goal_in_zone(x, y):
             return CommandResult(ok=False, detail="goal_in_zone")
-        route = self.plan(x, y, reach=finish.kind != "point" if reach is None else reach, half_width=half_width)
-        if route is None:
-            return CommandResult(ok=False, detail="no_route")
-        return self.route.start(route.points, finish, name, half_width)
+        reach = finish.kind != "point" if reach is None else reach
+        points, start = [], None
+        for i, (gx, gy) in enumerate([*via, (x, y)]):
+            last = i == len(via)
+            route = self.plan(gx, gy, reach=reach if last else False, start=start, half_width=half_width)
+            if route is None:
+                return CommandResult(ok=False, detail="no_route")
+            points += route.points if not points else route.points[1:]
+            start = (gx, gy)
+        return self.route.start(points, finish, name, half_width, keep=list(via))
 
     def move_shelf(self, shelf_id: str, place_id: str | None, keep: bool = False) -> CommandResult:
         """Carry a shelf to a saved place, or home when `place_id` is None, around keep-out zones (see
@@ -1509,7 +1522,7 @@ class Cockpit:
             if kind == "home":
                 result = self.go_home()
             elif kind == "goto_pose":
-                result = self.go(msg.x, msg.y, Finish(kind="point", yaw=msg.yaw), msg.name)
+                result = self.go(msg.x, msg.y, Finish(kind="point", yaw=msg.yaw), msg.name, via=msg.via)
             else:
                 place = self._place(msg.id)
                 if place is None:

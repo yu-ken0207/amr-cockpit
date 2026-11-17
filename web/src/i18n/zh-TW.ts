@@ -1133,6 +1133,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   runs_missing: "找不到這幾趟，或少了光達和路線紀錄",
   routes_differ: "三趟不是同一條路線",
   comparing: "正在比對另一組，請稍等",
+  maps_apart: "這幾趟跑的地圖之間沒有對齊過，位置對不起來",
   twin_not_set: "這裡還沒設定雙生（[sim2real] twin_up、twin_down）",
   twin_start_failed: "雙生開不起來：{error}",
   twin_other_map: "雙生是用這個駕駛台沒存過的地圖蓋的，座標對不起來",

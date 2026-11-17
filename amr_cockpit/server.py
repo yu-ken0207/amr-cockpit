@@ -185,7 +185,7 @@ class Cockpit:
         self.dry_run = DryRun(self.twin, pose=self._pose, zones=self.current_zones, route=self._route_here,
                               place=self._place, plan=self._way, on_dock=self._on_dock)
         self.sim2real = Sim2Real(cfg.data_dir, self.patrol_store, cfg.twin_data, look_model=self.look_model,
-                                 leave_out=self._shelf_spots)
+                                 leave_out=self._shelf_spots, archive=self.map_archive, now_map=lambda: self.map_id)
         self.series_store = SeriesStore(cfg.data_dir)
         self.series_store.close_unfinished()
         self.reshoot = AutoReshoot(robot, self.capture, self.series_store, start_capture=self.start_capture,

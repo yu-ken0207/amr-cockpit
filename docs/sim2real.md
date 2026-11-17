@@ -15,6 +15,8 @@ twin_data = "../novacarter-agent-sim/assets/office/cockpit/data"
 
 The page then lists the twin's finished runs of routes this cockpit has. Pick the real run, the twin's, and another real run as the ruler (by default the latest real run, the one before it, and the twin's latest), and **Compare**. It takes about half a minute; reports are kept in `data/sim2real/`.
 
+Everything is set side by side in the frame of the map the real run ran on. The ruler, if it ran on an older drawing of the map, is moved over by the moves someone confirmed between them (`maps.py`); the twin's run by the kept map whose grid the twin's map has (the drawing it was built from: on 2026-11-16 the map was drawn again 1.4 m over, and the twin is in the old frame), then those moves, as twin sync does. Its lidar, way, track and stops are moved (`Run.moved`), where shelves stand is moved into that frame too, and the report's map is the real run's. Runs on maps never lined up are refused (`maps_apart`), as is a twin built from a map this cockpit never had.
+
 ## What it measures
 
 | Measure | How |

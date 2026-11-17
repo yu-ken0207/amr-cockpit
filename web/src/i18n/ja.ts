@@ -1133,6 +1133,7 @@ export const jaNotes: Record<NoteCode, string> = {
   runs_missing: "その回が見つからないか、LiDAR と経路の記録がありません",
   routes_differ: "三つの回が同じルートではありません",
   comparing: "別の比較中です。少しお待ちください",
+  maps_apart: "これらの回は位置合わせしていない地図で走ったので、位置を合わせられません",
   twin_not_set: "ここでは双子が未設定です（[sim2real] twin_up と twin_down）",
   twin_start_failed: "双子が起動しません：{error}",
   twin_other_map: "双子はこのコックピットが持っていない地図で作られていて、座標を合わせられません",

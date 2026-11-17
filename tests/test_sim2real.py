@@ -111,3 +111,48 @@ def test_unlike_is_the_share_of_patches_with_nothing_alike_near_them():
     a = Model().features(photo(1))
     assert s2r.unlike(a, a) == 0.0
     assert 0.05 < s2r.unlike(Model().features(photo(1, patch=True)), a) < 0.5
+
+
+def _kept(archive_dir, map_id: str, origin_x: float):
+    from amr_cockpit.adapters.base import MapData
+    from amr_cockpit.maps import MapArchive
+    occ = np.zeros((40, 120), np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(occ).save(buf, "PNG")
+    MapArchive(archive_dir).keep(MapData(map_id=map_id, png=buf.getvalue(), occupancy=occ, resolution=0.05,
+                                         origin_x=origin_x, origin_y=-1.0))
+
+
+def test_runs_on_another_drawing_of_the_map_and_the_twins_are_moved_into_the_real_runs_frame(tmp_path):
+    from amr_cockpit.maps import MapArchive, Move
+    real, twin = PatrolStore(tmp_path / "real"), PatrolStore(tmp_path / "twin" / "data")
+    archive = MapArchive(tmp_path / "real")
+    _kept(tmp_path / "real", "office.v1", -1.0)  # the drawing the twin is built from, and the older runs ran on
+    _kept(tmp_path / "real", "office", -3.0)  # drawn again
+    archive.add_move("office.v1", "office", Move(1.0, 0.0, 0.0), 0.99)  # everything 1 m over
+    _kept(tmp_path / "twin" / "data", "ros2-twin", -1.0)  # the twin's map: the grid of office.v1
+    make(real, "20261117-060007", T0)
+    shifted = s2r.Run.load(real, "20261117-060007").moved(Move(1.0, 0.0, 0.0))  # a run on the new drawing
+    real.save_track(shifted.id, shifted.track)
+    real.save_scans(shifted.id, shifted.rows)
+    real.save_coverage(shifted.id, P.PatrolCoverageCells(cell=0.05),
+                       {"cell": 0.05, "reach": 1.5, "path": [(x, y, 0.0) for x, y in shifted.path]})
+    real.save_run(shifted.record.model_copy(update={"map_id": "office"}))
+    make(real, "20261112-060004", T0 - 30000)  # the ruler, on the old drawing
+    real.save_run(real.run("20261112-060004").model_copy(update={"map_id": "office.v1"}))
+    make(twin, "20261110-113728", T0 - 150000, extra=True)
+    twin.save_run(twin.run("20261110-113728").model_copy(update={"map_id": "ros2-twin"}))
+    s = s2r.Sim2Real(tmp_path / "cockpit", real, tmp_path / "twin" / "data", archive=archive)
+    r = s.start(P.Sim2RealRequest(real="20261117-060007", twin="20261110-113728", ruler="20261112-060004"))
+    deadline = time.time() + 60
+    while s.busy and time.time() < deadline:
+        time.sleep(0.1)
+    rep = s.report(r.id)
+    assert rep.status == "done", rep.note
+    assert rep.lidar.ruler == 0.0 and rep.lidar_cells[1] == 0  # the ruler's walls where the real run's are
+    box = next(p for p in rep.places if p.kind == "lidar_twin")
+    assert abs(box.x - 2.65) < 0.2 and abs(box.y - 0.62) < 0.1  # the twin's box, 1 m over with everything else
+    assert rep.stops[0].pose_m == [0.0, 0.0]
+    real.save_run(real.run("20261112-060004").model_copy(update={"map_id": "elsewhere"}))
+    assert s.start(P.Sim2RealRequest(real="20261117-060007", twin="20261110-113728",
+                                     ruler="20261112-060004")) == "maps_apart"

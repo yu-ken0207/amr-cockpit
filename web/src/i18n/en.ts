@@ -1136,6 +1136,7 @@ export const enNotes: Record<NoteCode, string> = {
   runs_missing: "Those runs are not there, or lack their lidar and way",
   routes_differ: "The three runs are not of the same route",
   comparing: "Another comparison is being made; wait a moment",
+  maps_apart: "These runs were on maps never lined up with each other: their places cannot be matched",
   twin_not_set: "The twin is not set up here ([sim2real] twin_up and twin_down)",
   twin_start_failed: "The twin did not start: {error}",
   twin_other_map: "The twin is built from a map this cockpit never had: its coordinates cannot be matched",

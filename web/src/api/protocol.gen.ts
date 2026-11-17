@@ -361,6 +361,7 @@ export interface Note {
     | "runs_missing"
     | "routes_differ"
     | "comparing"
+    | "maps_apart"
     | "twin_not_set"
     | "twin_start_failed"
     | "twin_other_map"

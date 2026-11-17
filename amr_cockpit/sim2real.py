@@ -33,6 +33,7 @@ import numpy as np
 from . import compare
 from . import coverage as cv
 from . import protocol as P
+from .maps import MapArchive, Move
 from .patrol import PatrolStore
 
 LOOK_PAIRS = 80  # frames along the way compared, at most (picked evenly along it)
@@ -77,6 +78,23 @@ class Run:
     def photo(self, name: str) -> bytes | None:
         p = self.store.photo(self.id, name)
         return p.read_bytes() if p is not None else None
+
+    def moved(self, move: Move) -> Run:
+        """This run's records in another map's frame: its lidar, way, track and stops. A run on an older drawing of
+        the map, or the twin's (built from an older drawing), set against one on the current map: on 2026-11-16 the
+        map was drawn again 1.4 m over, and set side by side as they were, every wall would differ."""
+        if move.x == move.y == move.theta == 0.0:
+            return self
+
+        def at(o) -> dict:
+            x, y = move.point(o.x, o.y)
+            return {"x": round(x, 3), "y": round(y, 3)}
+        track = self.track.model_copy(update={
+            "points": [p.model_copy(update={**at(p), "yaw": round(move.yaw(p.yaw), 4)}) for p in self.track.points],
+            "frames": [f.model_copy(update={**at(f), "yaw": round(move.yaw(f.yaw), 4)}) for f in self.track.frames]})
+        record = self.record.model_copy(update={"stops": [s.model_copy(update=at(s)) for s in self.record.stops]})
+        return Run(self.store, record, track, compare.moved_rows(self.rows, move),
+                   move.points(self.path) if len(self.path) else self.path, self.reach)
 
 
 def gap(twin: float, ruler: float) -> P.Sim2RealGap:
@@ -324,13 +342,46 @@ class Sim2Real:
     `leave_out()`: where shelves stand and go home (map frame points), left out of the lidar's count."""
 
     def __init__(self, data_dir: Path, real: PatrolStore, twin_data: Path | None, look_model=None,
-                 leave_out: Callable[[], list[tuple[float, float]]] = lambda: []):
+                 leave_out: Callable[[], list[tuple[float, float]]] = lambda: [], archive: MapArchive | None = None,
+                 now_map: Callable[[], str | None] = lambda: None):
+        """`archive`: this cockpit's kept maps and the moves between them; `leave_out` is in the frame of
+        `now_map()`, the map the robot is on now."""
         self.root = Path(data_dir) / "sim2real"
         self.real, self.look_model, self.leave_out = real, look_model, leave_out
+        self.archive, self.now_map = archive, now_map
         self.twin = PatrolStore(twin_data) if twin_data is not None and Path(twin_data).is_dir() else None
+        self.twin_maps = MapArchive(Path(twin_data)) if self.twin is not None else None
         self.twin_data = twin_data
         self.lock = threading.Lock()
         self.busy = False
+
+    def onto(self, real: Run, other: Run, twin: bool) -> Run | str:
+        """Another run moved into the frame of the map the real run ran on; the note code saying why it cannot be.
+        A real run by the moves someone confirmed between maps; the twin's by the kept map whose grid its map has
+        (the drawing it was built from), then those moves (as twin_sync.py does)."""
+        to = real.record.map_id
+        if self.archive is None or to is None:
+            return other  # older runs did not say which map they ran on: as they are
+        if not twin:
+            move = self.archive.move_between(other.record.map_id, to) if other.record.map_id else Move(0.0, 0.0, 0.0)
+            return other.moved(move) if move is not None else "maps_apart"
+        m = self.twin_maps.load(other.record.map_id) if self.twin_maps and other.record.map_id else None
+        if m is None:
+            return "twin_other_map"
+        h, w = m.occupancy.shape
+        for base in self.archive.drawn_on(w, h, m.resolution, m.origin_x, m.origin_y):
+            move = self.archive.move_between(base, to)
+            if move is not None:
+                return other.moved(move)
+        return "twin_other_map"
+
+    def _leave_out(self, real: Run) -> list[tuple[float, float]]:
+        """Where shelves stand and go home, in the frame of the real run's map."""
+        spots, now, to = self.leave_out(), self.now_map(), real.record.map_id
+        if not spots or self.archive is None or now is None or to is None or now == to:
+            return spots
+        back = self.archive.move_between(to, now)
+        return [tuple(p) for p in back.inverse().points(np.asarray(spots, float))] if back is not None else []
 
     def twin_runs(self, limit: int = 100) -> list[P.PatrolRun]:
         return self.twin.runs(limit=limit) if self.twin is not None else []
@@ -373,6 +424,10 @@ class Sim2Real:
             return "runs_missing"  # or without their lidar and way (an older run, a run cut short)
         if not (real.record.route == ruler.record.route == twin.record.route):
             return "routes_differ"
+        ruler, twin = self.onto(real, ruler, twin=False), self.onto(real, twin, twin=True)
+        for r in (ruler, twin):
+            if isinstance(r, str):
+                return r
         with self.lock:
             if self.busy:
                 return "comparing"
@@ -389,7 +444,7 @@ class Sim2Real:
         t0 = time.time()
         try:
             feats = Looks(self.look_model, self.root / "looks")
-            lidar_gap, cells, lidar_places = lidar(real, twin, ruler, self.leave_out())
+            lidar_gap, cells, lidar_places = lidar(real, twin, ruler, self._leave_out(real))
             look_gap, n, look_places = looks(real, twin, ruler, feats)
             report = report.model_copy(update={
                 "status": "done", "lidar": lidar_gap, "lidar_cells": cells, "look": look_gap, "look_pairs": n,
@@ -416,7 +471,14 @@ class Sim2Real:
         blue, views that look unlike purple (bigger: more unlike), stops numbered."""
         from PIL import Image, ImageDraw
         real, twin = Run.load(self.real, report.real), Run.load(self.twin, report.twin) if self.twin else None
-        if map_data is None or real is None:
+        if real is None:
+            return None
+        if twin is not None:
+            twin = self.onto(real, twin, twin=True)
+            twin = twin if isinstance(twin, Run) else None
+        if self.archive is not None and real.record.map_id:  # drawn on the map the real run ran on
+            map_data = self.archive.load(real.record.map_id) or map_data
+        if map_data is None:
             return None
         img = Image.open(io.BytesIO(map_data.png)).convert("RGB")
         h = img.height

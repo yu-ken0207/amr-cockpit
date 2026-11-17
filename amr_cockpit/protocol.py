@@ -49,7 +49,7 @@ NoteCode = Literal[
     "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
     "delivery_running", "not_waiting", "shelf_astray",  # bringing something to someone (delivery.py)
     "guide_running", "guide_unavailable",  # showing someone the way (guide.py)
-    "no_twin", "runs_missing", "routes_differ", "comparing",  # comparing the twin's runs (sim2real.py)
+    "no_twin", "runs_missing", "routes_differ", "comparing", "maps_apart",  # comparing the twin's runs (sim2real.py)
     "twin_not_set", "twin_start_failed", "twin_other_map", "twin_no_pose", "twin_not_placed",  # dry runs (dry_run.py)
     "dry_run_running", "dry_run_cancelled", "dry_run_timeout", "dry_run_outside", "dry_run_failed",
     "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_twin_no_route", "unknown_place",

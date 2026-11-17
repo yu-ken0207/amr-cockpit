@@ -92,6 +92,7 @@ export interface MapLayers {
   recordDraft?: Omit<Zone, "id"> | null;
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
+  placesLeft?: { at: Vec2; to: Vec2; label: string }[]; // saved places to drag in the robot's app: from where, to where
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
   pin: Vec2 | null;
@@ -336,6 +337,17 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     label(l.id === "home" ? L.homeLabel : l.name, x, y);
   }
   for (const s of L.shelves.filter((s) => s.id !== L.carrying)) {
+  for (const p of L.placesLeft ?? []) {
+    const [ax, ay] = v.toCanvas(...p.at), [x, y] = v.toCanvas(...p.to);
+    g.setLineDash([4 * dpr, 3 * dpr]);
+    g.strokeStyle = "#e8890c";
+    g.lineWidth = 1.5 * dpr;
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(x, y); g.stroke();
+    g.lineWidth = 2 * dpr;
+    g.beginPath(); g.arc(x, y, 7 * dpr, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    label(p.label, x, y);
+  }
     const [x, y] = v.toCanvas(s.x, s.y), r = 5 * dpr;
     g.fillStyle = "#8e5cf7";
     g.fillRect(x - r, y - r, 2 * r, 2 * r);

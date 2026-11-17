@@ -222,6 +222,7 @@ class Cockpit:
         ], prune=[self.patrol_store.prune, self.capture_store.prune])
         self.places_version: str | None = None
         self.places_rev = 0
+        self.places_left: list[P.PlaceLeftBehind] = []
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.busy_with() is not None
                                       or self.shelf_mover.shelf is not None or self.cute.playing,
@@ -271,6 +272,8 @@ class Cockpit:
             self.map_archive.mark_current(m.map_id)  # for the schedule while the robot cannot be asked
         self.planner.set_map(m)
         self.places = self.robot.locations() if "navigation" in self.robot.features else []
+        if m is not None:
+            self.places_loaded(m.map_id)
         if "shelves" in self.robot.features:  # their sizes, for the footprint while one is on board
             self.shelves = {s.id: s for s in self.robot.shelves()}
         # The map last: whoever sees it may plan a way and look up a place at once (on a slow machine a guide
@@ -293,6 +296,7 @@ class Cockpit:
             return
         key = f"{old.map_id}.v{old.version or int(time.time())}"
         self.map_archive.keep(old, as_id=key, again=True)
+        self.map_archive.keep_places(key, self.map_archive.places(old.map_id) or self.places)
         for r in self.patrol_store.routes():
             if r.map_id == old.map_id:
                 self.patrol_store.save_route(r.model_copy(update={"map_id": key}))
@@ -335,9 +339,23 @@ class Cockpit:
         if version is not None and version != self.places_version:
             if self.places_version is not None:
                 self.places = self.robot.locations()
+                self.places_loaded(self.map_id)
                 self.places_rev += 1
                 _log("the robot's saved places changed; reloaded")
             self.places_version = version
+
+    def places_loaded(self, map_id: str | None) -> None:
+        """The robot's saved places, just read: kept with the map they stand on, and checked against the map last
+        brought over onto it (places_left: the ones the robot's app still has to move)."""
+        if map_id is None:
+            return
+        self.map_archive.keep_places(map_id, self.places)
+        last = self.map_archive.last_move_to(map_id)
+        old = self.map_archive.places(last[0]) if last else None
+        self.places_left = [
+            P.PlaceLeftBehind(id=p.id, name=p.name, at=(round(p.x, 3), round(p.y, 3)), to=(round(x, 3), round(y, 3)),
+                              theta=round(t, 4))
+            for p, (x, y, t) in (map_ops.left_behind(old, self.places, last[1]) if last and old else [])]
 
     # ---------- descriptions ----------
     def robot_info(self) -> P.RobotInfo:
@@ -384,6 +402,7 @@ class Cockpit:
             map_id=self.map_id,
             zones_rev=self.zone_store.rev,
             places_rev=self.places_rev,
+            places_left=self.places_left,
             records_rev=self.records_rev,
             autohome=self.autohome.state,
             lights=self.lights,
@@ -691,7 +710,8 @@ class Cockpit:
                                                "sweep": None if t.sweep is None else tuple(move.yaw(a) for a in t.sweep)})
                           for t in p.turns],
                 "left_out": [[pt(q) for q in line] for line in p.left_out]}))
-        places = {p.name: p for p in self.places}
+        stayed = {p.id for p, _ in map_ops.left_behind(self.map_archive.places(old_id) or [], self.places, move)}
+        places = {p.name: p for p in self.places if p.id not in stayed}  # a place left behind is no place to go
         moved = 0
         for r in self.patrol_store.routes():
             if r.map_id != old_id:
@@ -700,7 +720,7 @@ class Cockpit:
             stops = []
             for s in r.stops:
                 x, y = move.point(s.x, s.y)
-                if s.place and s.name in places:  # the place saved again on the new map under the same name
+                if s.place and s.name in places:  # the place of that name on the new map, not one left behind
                     p = places[s.name]
                     stops.append(s.model_copy(update={"place": p.id, "x": p.x, "y": p.y}))
                 elif s.place:  # not saved there (yet): a point where it stood, facing the way it faced
@@ -725,6 +745,7 @@ class Cockpit:
         old = self.map_archive.load(old_id)
         share = map_ops.share_near(move, map_ops.surfaces(old), map_ops.surfaces(self.map)) if old is not None else 0.0
         self.map_archive.add_move(old_id, new_id, move, share)
+        self.places_loaded(new_id)
         self.records_rev += 1
         _log(f"moved {moved} routes and {len(zones)} keep-out zones from map {old_id} to {new_id}")
         return {"routes": moved, "zones": len(zones)}
@@ -1573,6 +1594,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def locations() -> list[P.Location]:
         places = await asyncio.to_thread(robot.locations)
         ck.places = places
+        await asyncio.to_thread(ck.places_loaded, ck.map_id)
         return [P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta) for p in places]
 
     @app.post("/api/route")

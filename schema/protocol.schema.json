@@ -7285,6 +7285,61 @@
       "title": "PingMsg",
       "type": "object"
     },
+    "PlaceLeftBehind": {
+      "additionalProperties": false,
+      "description": "A place saved on the robot that kept its old coordinates when the map was moved under it: someone drags it to\n`to` in the robot's own app (the dock comes right when the robot next docks).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "at": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "At",
+          "type": "array"
+        },
+        "to": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "To",
+          "type": "array"
+        },
+        "theta": {
+          "title": "Theta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "at",
+        "to",
+        "theta"
+      ],
+      "title": "PlaceLeftBehind",
+      "type": "object"
+    },
     "PongMsg": {
       "additionalProperties": false,
       "properties": {
@@ -8399,6 +8454,14 @@
           "title": "Places Rev",
           "type": "integer"
         },
+        "places_left": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlaceLeftBehind"
+          },
+          "title": "Places Left",
+          "type": "array"
+        },
         "records_rev": {
           "title": "Records Rev",
           "type": "integer"
@@ -8577,6 +8640,7 @@
         "map_id",
         "zones_rev",
         "places_rev",
+        "places_left",
         "records_rev",
         "autohome",
         "lights",

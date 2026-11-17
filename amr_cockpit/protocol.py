@@ -223,6 +223,16 @@ class HelloMsg(Model):
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
 
 
+class PlaceLeftBehind(Model):
+    """A place saved on the robot that kept its old coordinates when the map was moved under it: someone drags it to
+    `to` in the robot's own app (the dock comes right when the robot next docks)."""
+    id: str
+    name: str
+    at: Vec2  # where it stands now
+    to: Vec2  # where it belongs on the moved map
+    theta: float  # the heading it belongs with
+
+
 class StateMsg(Model):
     t: Literal["state"] = "state"
     at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
@@ -240,6 +250,7 @@ class StateMsg(Model):
     map_id: str | None
     zones_rev: int
     places_rev: int  # changes when the robot's saved places change (the page reloads them)
+    places_left: list[PlaceLeftBehind] = []  # saved places that stayed put when their map was moved (maps.left_behind)
     records_rev: int  # changes when a patrol record changes after the run (annotations, "this is normal")
     autohome: AutoHome
     lights: Lights

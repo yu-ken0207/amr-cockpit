@@ -20,12 +20,14 @@ from pathlib import Path
 
 import numpy as np
 
-from .adapters.base import MapData
+from .adapters.base import MapData, Place
 
 GRID_M = 0.1  # alignment works on this coarser grid
 TOL_M = 0.1
 COARSE = math.radians(2.0)
 FINE = math.radians(0.25)
+STILL_M = 0.02  # a saved place this close to where it stood on the old map was not brought over with it
+SHIFT_M = 0.1  # a move that takes a place less far than this leaves it where it belongs anyway
 
 
 @dataclass
@@ -151,6 +153,23 @@ def _grow(a: np.ndarray, r: int) -> np.ndarray:
     return out
 
 
+def left_behind(old: list[Place], now: list[Place], move: Move) -> list[tuple[Place, tuple[float, float, float]]]:
+    """The robot's saved places that stayed where they stood on the old map although the map moved under them, and
+    where each belongs now (x, y, theta). A Kachaka map updated in its app keeps the places' coordinates (2026-11-16:
+    the printer 1.4 m off on the new drawing), and no API moves them: someone drags them in the app. A place moved
+    since, saved again, or gone is not listed."""
+    here = {p.id: p for p in now}
+    out = []
+    for o in old:
+        to = move.point(o.x, o.y)
+        if math.hypot(to[0] - o.x, to[1] - o.y) < SHIFT_M:
+            continue
+        p = here.get(o.id)
+        if p is not None and math.hypot(p.x - o.x, p.y - o.y) < STILL_M:
+            out.append((p, (to[0], to[1], move.yaw(o.theta))))
+    return out
+
+
 def share_near(move: Move, old: np.ndarray, new: np.ndarray) -> float:
     """How many of the old wall points the move brings within TOL_M of a new one (0 to 1)."""
     if not len(old):
@@ -195,6 +214,32 @@ class MapArchive:
                            version=meta.get("version"))
         except (OSError, ValueError, KeyError):
             return None
+
+    def keep_places(self, map_id: str, places: list[Place]) -> None:
+        """The robot's saved places as they stand on this map (places.json): to tell, once the map is moved, which
+        of them stayed behind."""
+        p = self._path(map_id)
+        if not (p / "meta.json").exists():
+            return
+        tmp = p / "places.tmp"
+        tmp.write_text(json.dumps([{"id": q.id, "name": q.name, "x": q.x, "y": q.y, "theta": q.theta} for q in places],
+                                  ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p / "places.json")
+
+    def places(self, map_id: str) -> list[Place] | None:
+        try:
+            rows = json.loads((self._path(map_id) / "places.json").read_text(encoding="utf-8"))
+            return [Place(r["id"], r["name"], r["x"], r["y"], r["theta"]) for r in rows]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def last_move_to(self, map_id: str) -> tuple[str, Move] | None:
+        """The map most lately brought over onto `map_id`, and the move it took."""
+        into = [m for m in self.moves() if m["to"] == map_id]
+        if not into:
+            return None
+        m = max(into, key=lambda m: m.get("at", 0))
+        return m["from"], Move(m["x"], m["y"], m["theta"])
 
     def mark_current(self, map_id: str) -> None:
         """The map the robot is on now, for when it cannot be asked (current.json)."""

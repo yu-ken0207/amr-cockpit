@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from amr_cockpit import compare, maps
 from amr_cockpit import protocol as P
+from amr_cockpit.adapters.base import Place
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.server import Cockpit, create_app
@@ -124,3 +125,40 @@ def test_a_map_drawn_again_in_a_new_frame_under_its_id_sets_things_aside_and_bri
     assert abs(ck.record_only.get(mid)[0].x1 - 4.0) < 0.06 and ck.zone_store.get(mid)[0].x1 > 0.9
     moved_plan = ck.capture_plans.plans(mid)[0]
     assert abs(moved_plan.turns[0].x - 2.0) < 0.06 and abs(moved_plan.area.x2 - 3.0) < 0.06
+
+
+def test_saved_places_that_stayed_put_when_the_map_moved_are_told_with_where_they_belong():
+    move = maps.Move(0.56, 1.33, math.radians(-1.8))
+    old = [Place("L01", "Printer", -1.91, -5.22, -1.52), Place("L02", "Test point", -2.01, -0.77, 3.1),
+           Place("home", "Dock", 0.38, 0.25, 0.0), Place("L03", "Gone", 4.0, 4.0, 0.0)]
+    to = move.point(0.38, 0.25)
+    now = [Place("L01", "Printer", -1.91, -5.22, -1.52),  # stayed: listed
+           Place("L02", "Test point", -1.2, 0.5, 3.1),  # dragged in the app since: not listed
+           Place("home", "Dock", to[0], to[1], 0.0)]  # docked again on the new map; L03 deleted
+    (p, (x, y, theta)), = maps.left_behind(old, now, move)
+    assert p.id == "L01" and np.allclose((x, y), move.point(-1.91, -5.22)) and math.isclose(theta, move.yaw(-1.52))
+    assert maps.left_behind(old, now, maps.Move(0.05, 0.0, 0.0)) == []  # a move this small leaves them in place
+
+
+def test_after_a_map_is_moved_the_page_is_told_which_saved_places_to_drag_and_routes_do_not_go_to_them(tmp_path):
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
+    ck = Cockpit(cfg, MockAdapter())
+    ck.refresh_map()  # the places are kept with the map they stand on
+    first = ck.map.__class__(**{**ck.map.__dict__, "version": "v1"})
+    ck.map_archive.keep(first, again=True)
+    mid = first.map_id
+    assert {p.id for p in ck.map_archive.places(mid)} == {p.id for p in ck.places}
+    stops = [P.PatrolStop(id="a", name="Printer", place="printer", x=13.5, y=2.0)]
+    ck.patrol_store.save_route(P.PatrolRoute(id="r", name="Night", map_id=mid, stops=stops))
+    ck._map_redrawn(first, shifted(first, 20, "v2"))  # 1 m over; the robot keeps its places where they were
+    key = f"{mid}.vv1"
+    assert {p.id for p in ck.map_archive.places(key)} == {p.id for p in ck.places}
+    ck.map = shifted(first, 20, "v2")
+    ck.move_maps(P.MapMoveRequest(from_map=key, x=1.0, y=0.0, theta=0.0))
+    stop = ck.patrol_store.route("r").stops[0]
+    assert stop.place is None and (stop.x, stop.y) == (14.5, 2.0)  # where the printer belongs, not where it was left
+    left = {p.id: p for p in ck.state().places_left}
+    assert set(left) == {p.id for p in ck.places} and left["printer"].at == (13.5, 2.0) and left["printer"].to == (14.5, 2.0)
+    ck.places = [Place(p.id, p.name, p.x + 1.0, p.y, p.theta) if p.id == "printer" else p for p in ck.places]
+    ck.places_loaded(mid)  # the printer dragged in the robot's app
+    assert "printer" not in {p.id for p in ck.places_left} and len(ck.places_left) == len(ck.places) - 1

@@ -200,6 +200,7 @@ export interface StateMsg {
   map_id: string | null;
   zones_rev: number;
   places_rev: number;
+  places_left: PlaceLeftBehind[];
   records_rev: number;
   autohome: AutoHome;
   lights: Lights;
@@ -393,6 +394,28 @@ export interface Detection {
   y: number;
   w: number;
   h: number;
+}
+/**
+ * A place saved on the robot that kept its old coordinates when the map was moved under it: someone drags it to
+ * `to` in the robot's own app (the dock comes right when the robot next docks).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PlaceLeftBehind".
+ */
+export interface PlaceLeftBehind {
+  id: string;
+  name: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  at: [number, number];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  to: [number, number];
+  theta: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

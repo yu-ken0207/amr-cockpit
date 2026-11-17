@@ -39,6 +39,12 @@ export function Alerts() {
   if (zoneAlert) items.push({ tone: "bad", title: t("alert.zone"), text: note(zoneAlert) });
   if (routeAlert) items.push({ tone: "bad", title: t("alert.route"), text: note(routeAlert) });
   for (const [k, v] of Object.entries(state.link_errors)) items.push({ tone: "warn", title: t("alert.link"), text: `${k}: ${v}` });
+  const left = state.places_left.filter((p) => p.id !== "home"), dockLeft = state.places_left.some((p) => p.id === "home");
+  if (left.length || dockLeft) {
+    items.push({ tone: "warn", title: t("alert.placesLeft"), text: [
+      left.length ? t("alert.placesLeft.drag", { names: left.map((p) => p.name).join(t("map.zone.sep")) }) : "",
+      dockLeft ? t("alert.placesLeft.dock") : ""].filter(Boolean).join(" ") });
+  }
   if (auto?.state === "waiting" && auto.reason) {
     items.push({ tone: "warn", title: t("alert.battery"), text: t(`alert.autohome.${auto.reason}` as const, { seconds: auto.seconds ?? 0 }) });
   } else if (auto?.state === "sent") {

@@ -70,6 +70,7 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
       const view = makeView(c.width, c.height, ppm.value * dpr, [pose[0], pose[1]], rot.value);
       paintMap(g, view, {
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
+        placesLeft: s.places_left.map((p) => ({ at: p.at, to: p.to, label: "" })),
         carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
         found: (s?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
         person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(s.follow?.target ?? s.guide?.target),

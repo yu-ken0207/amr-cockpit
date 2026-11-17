@@ -175,6 +175,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       overlay: aligned?.walls,
       looks: draft?.options.trail ? (draft.look?.points ?? []).map((p) => ({ ...p, back: hasBack })) : [],
       locations: locations.filter((l) => !stops.some((s) => s.place === l.id)), // a stop already names its place
+      placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
       shelves: [], pin: null, labels: true, dpr, font: getComputedStyle(document.body).fontFamily,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, homeLabel: t("label.charger"),
     } : null,

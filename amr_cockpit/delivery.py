@@ -164,8 +164,10 @@ class Delivery:
         finally:
             with self.lock:
                 self.run = self.run.model_copy(update={"ended": time.time(), "outcome": outcome, "why": why})
-                done_run, self.live = self.run, None
-            self.store.save(done_run)
+                done_run = self.run
+            self.store.save(done_run)  # kept before it shows as over, so whoever sees it over finds how it ended
+            with self.lock:
+                self.live = None
             _log(f"ended: {outcome}" + (f" ({why.code})" if why else ""))
 
     def _moved(self, job: int, watch_pickup: bool) -> tuple[bool, P.Note | None] | None:

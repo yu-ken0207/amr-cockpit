@@ -724,7 +724,7 @@ export const zhTW: Messages = {
   "patrol.set.sentryWalk": "每次走",
   "patrol.set.sentryRest": "接著休息",
   "patrol.set.minutes": "分鐘",
-  "patrol.set.sentrySpacing": "轉圈點間隔",
+  "patrol.set.sentrySpacing": "停下來看四周的點，間隔",
   "patrol.set.metres": "公尺",
   "patrol.set.sentrySay": "看到人時說的話",
   "patrol.set.sentrySayDefault": "您好，現在是下班時間，巡檢機器人正在巡邏。",

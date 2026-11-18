@@ -56,12 +56,14 @@ class MockAdapter(RobotAdapter):
                           "lights_front", "lights_back", "battery", "depth_camera"})
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
-                 caller: list | None = None, trailer: list | None = None):
+                 caller: list | None = None, trailer: list | None = None, back_detection: bool = False):
         """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
         its frames are encoded and sent; the page makes up for it while turning. `walker`: someone walks round
         the office (True: along WALK; or a list of (x, y, seconds to stand there)); `caller`: (x, y) where someone
         crouches and claps, calling the robot as one calls a dog (cute.py); `trailer`: (x, y) where someone stands
-        who follows the robot about while `trailing` (guide.py); `people` are who is there."""
+        who follows the robot about while `trailing` (guide.py); `people` are who is there. `back_detection`: the
+        robot's own person detector looks at the back camera too, standing in for the cockpit's (people.py), which
+        looks at any camera but has no model in the tests."""
         super().__init__()
         self.camera_delay = max(0.0, float(camera_delay))
         self.walk = [tuple(map(float, (list(w) + [0])[:3])) for w in (WALK if walker is True else walker or [])]
@@ -73,7 +75,8 @@ class MockAdapter(RobotAdapter):
         self.trailing = True
         if self.trailer is not None:
             self.people.append(self.trailer)
-        if self.people:
+        self.back_detection = back_detection
+        if self.people or back_detection:
             self.features = MockAdapter.features | {"object_detection"}
         self.poses: deque = deque(maxlen=HZ * 3)  # (time, x, y, yaw)
         self.world = World()
@@ -191,6 +194,7 @@ class MockAdapter(RobotAdapter):
             with self.lock:
                 x, y, yaw = self._pose_at(taken) if self.camera_delay else self.pose
                 light = dict(self.light)
+            seen = None  # what the robot's person detector found, when it looked
             for cam in self.cameras:
                 if cam.on_demand and self.store.viewers[cam.id] <= 0 and cam.id != "front":
                     continue
@@ -202,8 +206,10 @@ class MockAdapter(RobotAdapter):
                 self.store.put(cam.id, jpg, taken=taken)
                 if cam.role == "front" and self.store.viewers["tof"] > 0:
                     self.store.put("tof", self._depth(x, y, yaw, people))
-                if cam.role == "front" and "object_detection" in self.features:
-                    self.store.put("detection", self._detect(cx, cy, yaw + cam.yaw, cam, people), taken=taken)
+                if "object_detection" in self.features and (cam.role == "front" or self.back_detection):
+                    seen = (seen or []) + self._detect(cx, cy, yaw + cam.yaw, cam, people)
+            if seen is not None:
+                self.store.put("detection", seen, taken=taken)
             self.closed.wait(max(0.02, 0.125 - (time.time() - t0)))
 
     def depth_camera(self) -> DepthCamera:
@@ -230,7 +236,7 @@ class MockAdapter(RobotAdapter):
         return {"w": TOF_W, "h": TOF_H, "data": mm.astype(np.uint16).tobytes()}
 
     def _detect(self, x: float, y: float, yaw: float, cam: Camera, people: list[Person]) -> list[dict]:
-        """People the robot's own detector finds in the front camera: boxes in its pixels and how far they are."""
+        """People the robot's own detector finds in a camera: boxes in its pixels and how far they are."""
         f, cx, cy = World.intrinsics(CAM_W, CAM_H, CAM_FOV)
         out = []
         for p in people:

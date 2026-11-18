@@ -724,7 +724,7 @@ export const en = {
   "patrol.set.sentryWalk": "Walks for",
   "patrol.set.sentryRest": "Then rests for",
   "patrol.set.minutes": "min",
-  "patrol.set.sentrySpacing": "Points it turns round at, apart",
+  "patrol.set.sentrySpacing": "Points it stops to look round at, apart",
   "patrol.set.metres": "m",
   "patrol.set.sentrySay": "Said to somebody it meets",
   "patrol.set.sentrySayDefault": "Hello. It is after hours, and the patrol robot is making its rounds.",

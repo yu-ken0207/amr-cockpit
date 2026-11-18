@@ -1,14 +1,17 @@
 """The sentry (sentry.py): its hours, its records, and walking the simulated office."""
+import math
 import threading
 import time
 from datetime import datetime
 
+import numpy as np
 import pytest
 
 from amr_cockpit import protocol as P
 from amr_cockpit import sentry as sn
 from amr_cockpit import server as srv
 from amr_cockpit.adapters.mock import MockAdapter
+from amr_cockpit.adapters.mock_world import Person as MockPerson
 from amr_cockpit.config import Config
 from amr_cockpit.patrol_settings import at_work
 from amr_cockpit.server import Cockpit
@@ -37,6 +40,14 @@ def test_its_hours_are_work_nights_and_whole_days_off():
 
 def test_nobody_works_on_holidays():
     assert at_work(H, t("2026-12-24 10:00")) and not at_work(H, t("2026-12-25 10:00"))
+
+
+def test_it_looks_round_from_the_fewest_headings():
+    deg = math.radians
+    assert sn.look_headings([(0.0, deg(103)), (math.pi, deg(103))]) == [0.0, math.pi / 2]  # front and back
+    assert sn.look_headings([(0.0, deg(103))]) == [0.0, math.pi / 2, math.pi, 3 * math.pi / 2]  # a front one alone
+    assert len(sn.look_headings([(0.0, deg(90)), (math.pi, deg(90))])) == 3  # narrower: more
+    assert sn.look_headings([]) == [0.0]
 
 
 def test_records_keep_thirty_days(tmp_path):
@@ -294,3 +305,39 @@ def test_points_out_of_reach_round_it_send_it_home_to_rest_not_stuck(tmp_path, q
     finally:
         ck.sentry.stop()
         ck.close()
+
+
+def test_somebody_behind_is_seen_by_the_back_camera_and_faced(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, back_detection=True)
+    seen_by = []
+    spotted = ck.sentry._spotted
+    ck.sentry._spotted = lambda s: (seen_by.append(s.camera), spotted(s))[1]
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and ck.sentry.walk is not None and ck.sentry.walk.distance > 1.0,
+                 60, "on its way")
+        assert ck.sentry.cams == ["front", "back"] and ck.sentry.headings == [0.0, math.pi / 2]
+        deadline, who = time.time() + 60, None
+        while who is None and time.time() < deadline:  # somebody steps in behind it as it drives
+            _, pose = robot.get("pose")
+            if pose is not None and not ck.sentry.turning and abs(robot.v) > 0.1:
+                x, y, yaw = pose
+                room = float(robot.world.raycast(x, y, np.array([yaw + math.pi]), max_range=4.0)[0])
+                if room >= 1.6:
+                    d = min(2.0, room - 0.5)
+                    who = MockPerson(x - d * math.cos(yaw), y - d * math.sin(yaw))
+                    robot.people.append(who)
+                    break
+            time.sleep(0.1)
+        assert who is not None, "no room behind it"
+        wait_for(lambda: ck.sentry.session.events, 60, "somebody seen")
+        assert seen_by[0] == "back"
+        ev = ck.sentry.session.events[0]
+        assert ev.kind == "person" and ev.photo == "e01-front.jpg"  # turned round: the front camera's photo
+        assert ev.x is not None and math.hypot(ev.x - who.x, ev.y - who.y) < 1.0
+        facing = math.atan2(who.y - ev.from_y, who.x - ev.from_x)
+        assert abs(math.remainder(facing - ev.heading, math.tau)) < math.radians(35)
+    finally:
+        ck.sentry.stop()
+        ck.close()
+

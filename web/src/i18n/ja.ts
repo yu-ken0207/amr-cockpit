@@ -724,7 +724,7 @@ export const ja: Messages = {
   "patrol.set.sentryWalk": "歩く時間",
   "patrol.set.sentryRest": "休憩時間",
   "patrol.set.minutes": "分",
-  "patrol.set.sentrySpacing": "回転する地点の間隔",
+  "patrol.set.sentrySpacing": "立ち止まって見回す地点の間隔",
   "patrol.set.metres": "m",
   "patrol.set.sentrySay": "人に会ったときの言葉",
   "patrol.set.sentrySayDefault": "こんにちは。時間外の見回り中です。",

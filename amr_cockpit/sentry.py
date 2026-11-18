@@ -66,8 +66,10 @@ FRESH_S = 1.5  # a camera frame older than this is not looked at
 ASK_TIMEOUT_S = 15.0
 PERSON_M, PERSON_S = 3.0, 30 * 60.0  # somebody told about once per this distance and time
 LYING_AGAIN_S = 60.0  # somebody known: asked again whether they lie down at most this often
-SMOKE_KNOWN_M = 10.0  # smoke someone had it walk on from: not told again seen from within this of there...
+SMOKE_KNOWN_M = 3.0  # smoke someone had it walk on from: not told again seen from within this of where it was
+SMOKE_KNOWN_TURN = math.radians(45)  # seen from, looking within this of the way it was seen (else told again)...
 KNOWN_S = 30 * 60.0  # ...nor somebody lying within PERSON_M of where they lay, for this long
+DISMISS_S = 5 * 60.0  # somebody the agent did not see in the picture: not stopped for again near there for this long
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
@@ -87,6 +89,9 @@ SAFE = re.compile(r"^\d{8}-\d{6}$")
 SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Haze, glare, reflections and shadows are not.",
            "zh-TW": "這張照片裡有沒有煙霧或火光？霧氣、反光、陰影都不算。",
            "ja": "この写真に煙や炎は写っていますか？もや、反射、影は含みません。"}
+PERSON_Q = {"en": "Is there a real person in this picture? Posters, photos, cut-outs and clothes hanging up are not.",
+            "zh-TW": "這張照片裡有沒有真人？海報、照片、人形立牌、掛著的衣服都不算。",
+            "ja": "この写真に実際の人は写っていますか？ポスター、写真、等身大パネル、掛けてある服は含みません。"}
 LYING_Q = {"en": "Is the person in this picture lying on the floor (not standing, not sitting)?",
            "zh-TW": "照片裡的人是不是倒在地上（躺著或趴著，不是站著或坐著）？",
            "ja": "この写真の人は床に倒れていますか（立っている・座っているのではなく）？"}
@@ -267,7 +272,9 @@ class Sentry:
         self.worst: dict[str, float] = {}  # priority area -> the longest a point of it went unseen (s)
         self.told_people: list[tuple[float, float, float]] = []  # x, y, when
         self.asked_lying: list[tuple[float, float, float]] = []
-        self.known: list[tuple[str, float, float, float]] = []  # what it guarded and was told to leave: kind, x, y, when
+        self.dismissed: list[tuple[float, float, float]] = []  # where the agent saw nobody: x, y, when
+        # what it guarded and was told to leave: kind, x, y, the way it was seen (smoke), when
+        self.known: list[tuple[str, float, float, float | None, float]] = []
         self.quiet = False
         self.no_agent_told = False
         self.walk: P.SentryWalk | None = None
@@ -449,7 +456,7 @@ class Sentry:
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
-            self.known = []
+            self.known, self.dismissed = [], []
             self.late, self.worst = {}, {}
             self.stuck_at, self.stuck_told = None, []
             self.rev = None
@@ -865,6 +872,8 @@ class Sentry:
         box = max(boxes, key=lambda b: b[2] * b[3])
         xy = sighting.seen_at(self.robot, pose, jpg, box, camera) or self._ahead(pose, jpg, box, LOOK_M, camera)
         now = time.time()
+        if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= DISMISS_S for x, y, t in self.dismissed):
+            return
         known = any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= PERSON_S for x, y, t in self.told_people)
         if known or self.quiet:
             if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= LYING_AGAIN_S
@@ -896,8 +905,9 @@ class Sentry:
         threading.Thread(target=run, daemon=True, name="sentry-ask").start()
 
     def _smoke(self, jpg: bytes, pose, camera: str = "front") -> None:
-        """Smoke or flames: yes twice running, on this picture of `camera` and its next (not near smoke seen to)."""
-        if self._is_known("smoke", pose[0], pose[1]):
+        """Smoke or flames: yes twice running, on this picture of `camera` and its next (not smoke seen to, seen
+        from about there that way)."""
+        if self._is_known("smoke", pose[0], pose[1], self._looking(pose, camera)):
             return
         yes, note = self._ask(SMOKE_Q, jpg, pose, camera)
         if not yes:
@@ -915,6 +925,15 @@ class Sentry:
         if yes2:
             self._spotted(Sighting("smoke", again, tuple(now_pose) if now_pose is not None else pose,
                                    None, note2 or note, camera))
+
+    def _sure(self, question: dict, jpg: bytes, pose, camera: str) -> bool | None:
+        """The agent's yes or no; None without an agent, no answer in time, or unsure."""
+        if not self.asks.answerable:
+            return None
+        q = question.get(self.lang(), question["en"])
+        ans = self.asks.ask("sentry", q, jpg, camera, pose, {"sentry": self.session.id if self.session else ""},
+                            ASK_TIMEOUT_S)
+        return None if ans is None or ans.answer not in ("yes", "no") else ans.answer == "yes"
 
     def _ask(self, question: dict, jpg: bytes, pose, camera: str = "front") -> tuple[bool, str]:
         if not self.asks.answerable:
@@ -973,8 +992,17 @@ class Sentry:
         return Sighting(s.kind, jpg, pose, max(boxes, key=lambda b: b[2] * b[3]), s.note)
 
     def _person(self, s: Sighting) -> str:
+        """Somebody new: with an agent, first whether the picture it was seen in has a person in it at all (the
+        detector's score is low, to mask people: in the office twin on 2026-11-18 it took blur for ten people in
+        fourteen minutes); an agent that says no has it walk on and not stop near there for DISMISS_S."""
         xy = (sighting.seen_at(self.robot, s.pose, s.jpg, s.box, s.camera)
               or self._ahead(s.pose, s.jpg, s.box, LOOK_M, s.camera))
+        if self._sure(PERSON_Q, s.jpg, s.pose, s.camera) is False:
+            with self.lock:
+                self.dismissed.append((xy[0], xy[1], time.time()))
+            _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}), says the agent")
+            self._update(phase="walking", target=None)
+            return "walk"
         self.told_people.append((xy[0], xy[1], time.time()))  # the watch takes them for known from now
         self._update(phase="looking", target=xy)
         self._approach(xy, LOOK_M)
@@ -1037,20 +1065,27 @@ class Sentry:
             self.store.save(session)
         if how in ("continue", "home"):  # somebody has seen to it: not told again for a while (KNOWN_S)
             at = xy if xy is not None else pose[:2]
+            way = None if xy is not None else self._looking(pose, camera)
             with self.lock:
-                self.known.append((kind, float(at[0]), float(at[1]), time.time()))
+                self.known.append((kind, float(at[0]), float(at[1]), way, time.time()))
         self._update(event=None)
         _log(f"guarding ended: {how}")
         return how
 
-    def _is_known(self, kind: str, x: float, y: float) -> bool:
+    def _is_known(self, kind: str, x: float, y: float, way: float | None = None) -> bool:
         """Something like it was guarded here lately and somebody had it walk on (somebody lying: within PERSON_M of
-        where they lay; smoke: seen from within SMOKE_KNOWN_M of where it was seen from), within KNOWN_S."""
+        where they lay; smoke: seen from within SMOKE_KNOWN_M of where it was seen from, looking `way` within
+        SMOKE_KNOWN_TURN of the way it was seen), within KNOWN_S."""
         reach = PERSON_M if kind == "person_down" else SMOKE_KNOWN_M
         now = time.time()
         with self.lock:
             return any(k == kind and math.hypot(kx - x, ky - y) <= reach and now - t <= KNOWN_S
-                       for k, kx, ky, t in self.known)
+                       and (kw is None or way is None or abs(math.remainder(way - kw, math.tau)) <= SMOKE_KNOWN_TURN)
+                       for k, kx, ky, kw, t in self.known)
+
+    def _looking(self, pose, camera: str) -> float:
+        """The way `camera` looks (map frame) with the robot at `pose`."""
+        return float(pose[2]) + next((c.yaw for c in self.robot.cameras if c.id == camera), 0.0)
 
     def _approach(self, xy, dist: float) -> None:
         """To `dist` from (x, y) on the line from it to the robot, facing it; nothing when already that close."""

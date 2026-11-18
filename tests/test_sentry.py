@@ -206,6 +206,23 @@ def agent(ck, answer):
     return asked
 
 
+def test_somebody_the_agent_does_not_see_is_not_told(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    asked = agent(ck, lambda q: "no")  # the detector sees somebody; the agent sees nobody in that picture
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: any("real person" in q for q in asked), 150, "asked whether somebody is there")
+        time.sleep(10)
+        assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
+        assert ck.sentry.dismissed  # and it does not stop there again for a while
+        n = sum("real person" in q for q in asked)
+        time.sleep(5)
+        assert sum("real person" in q for q in asked) == n
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
 def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
     smoky = {"on": False}
@@ -223,8 +240,18 @@ def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
         assert ck.handle("someone", P.SentryMsg(t="sentry_continue")) is None  # anyone may press it
         wait_for(lambda: phase(ck) == "walking", 30, "walking on")
         assert ck.sentry.session.events[0].guarded_until is not None
-        time.sleep(5)  # the smoke is still there: seen to, it is not told again nearby
-        assert len(ck.sentry.session.events) == 1 and phase(ck) != "guarding"
+        # seen to, it is not told again seen from about there that way; seen from elsewhere or another way it is
+        # (the distance to smoke being unknown, it cannot tell the same smoke from other smoke)
+        kind, x, y, way, _ = ck.sentry.known[0]
+        assert kind == "smoke" and way is not None
+        assert ck.sentry._is_known("smoke", x + 1.0, y, way + math.radians(30))
+        assert not ck.sentry._is_known("smoke", x, y, way + math.radians(90))
+        assert not ck.sentry._is_known("smoke", x + 4.0, y, way)
+        # the agent sees smoke in every picture: told again once it looks from elsewhere or another way
+        wait_for(lambda: len(ck.sentry.session.events) == 2, 120, "the smoke told again seen from elsewhere")
+        e1, e2 = ck.sentry.session.events
+        assert (math.hypot(e2.from_x - e1.from_x, e2.from_y - e1.from_y) > 2.9
+                or abs(math.remainder(e2.heading - e1.heading, math.tau)) > math.radians(40))
     finally:
         ck.sentry.stop()
         ck.close()
@@ -232,7 +259,7 @@ def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
 
 def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
-    agent(ck, lambda q: "yes" if "lying" in q else "no")
+    agent(ck, lambda q: "yes" if "lying" in q or "real person" in q else "no")
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
         wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
@@ -250,7 +277,7 @@ def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
 def test_somebody_lying_seen_to_is_not_told_again(tmp_path, quick, monkeypatch):
     monkeypatch.setattr(sn, "LYING_AGAIN_S", 1.0)
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
-    agent(ck, lambda q: "yes" if "lying" in q else "no")
+    agent(ck, lambda q: "yes" if "lying" in q or "real person" in q else "no")
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
         wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
@@ -313,7 +340,8 @@ def test_stuck_it_tells_once_and_waits_to_be_freed(tmp_path, quick, monkeypatch)
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
-        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        # off the dock first: failing there it only rests at home, which is not being stuck
+        wait_for(lambda: phase(ck) == "walking" and not docked(robot), 30, "walking off the dock")
         ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=False, detail="no_route")  # nothing moves it,
         ck.sentry.go_home = lambda: sn.CommandResult(ok=False, detail="no_route")  # not even home
         wait_for(lambda: phase(ck) == "paused" and ck.sentry.state().why == "stuck", 60, "stuck")

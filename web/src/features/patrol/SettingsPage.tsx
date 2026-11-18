@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { PatrolEventType, PatrolSettings, WorkHours } from "../../api/protocol";
+import type { PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useToast } from "../../ui/Toast";
@@ -32,14 +32,16 @@ export function SettingsPage() {
   const [looks, setLooks] = useState(false);
   const [liveCmp, setLiveCmp] = useState(false);
   const [persist, setPersist] = useState(true);
-  const [hours, setHours] = useState<WorkHours>({ days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00" });
+  const [hours, setHours] = useState<WorkHours>({ days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00", holidays: [] });
+  const [holiday, setHoliday] = useState("");
+  const [sentry, setSentry] = useState<SentrySettings | null>(null);
   const [dirty, setDirty] = useState(false);
 
   const show = (s: PatrolSettings) => {
     setLoaded(s); setEvents(s.events); setMention(s.discord.mention); setLink(s.discord.link);
     setSummary(s.discord.summary); setForeign(s.discord.foreign); setOffline(s.discord.offline); setWebhook(null); setDirty(false);
     setMinCm(Math.round(s.compare.min_size * 100)); setJudged(s.compare.judged); setLooks(s.compare.looks);
-    setLiveCmp(s.compare.live); setPersist(s.compare.persist); setHours(s.hours);
+    setLiveCmp(s.compare.live); setPersist(s.compare.persist); setHours(s.hours); setSentry(s.sentry);
   };
   useEffect(() => { void api.patrolSettings().then((s) => s && show(s)); }, []);
 
@@ -47,10 +49,14 @@ export function SettingsPage() {
     setEvents((es) => es.map((e) => (e.id === id ? { ...e, ...upd } : e))); setDirty(true);
   };
   const hoursTo = (upd: Partial<WorkHours>) => { setHours((h) => ({ ...h, ...upd })); setDirty(true); };
+  const sentryTo = (upd: Partial<SentrySettings>) => { setSentry((v) => v && { ...v, ...upd }); setDirty(true); };
+  const within = (v: number, lo: number, hi: number, dflt: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const save = async () => {
     const compare = { min_size: Math.min(200, Math.max(5, minCm)) / 100, judged: Math.min(50, Math.max(0, judged)), looks, live: liveCmp, persist };
-    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, offline, language: lang, webhook, compare, hours });
+    const sentryOut = sentry && { ...sentry, walk_min: within(Math.round(sentry.walk_min), 1, 120, 15),
+      rest_min: within(Math.round(sentry.rest_min), 1, 240, 15), spacing_m: within(sentry.spacing_m, 1, 5, 3) };
+    const { saved, detail } = await api.savePatrolSettings({ events, mention, link, summary, foreign, offline, language: lang, webhook, compare, hours, sentry: sentryOut });
     if (saved) { show(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
   };
   const test = async () => {
@@ -202,6 +208,72 @@ export function SettingsPage() {
           <span className={styles.main} />
         </div>
         <p className={styles.hint}>{t("patrol.set.hoursHint")}</p>
+        <label className={styles.setField}>
+          <span>{t("patrol.set.holidays")}</span>
+          <span className={styles.setRow}>
+            <input type="date" className={styles.picker} value={holiday} aria-label={t("patrol.set.holidays")}
+              onChange={(e) => setHoliday(e.target.value)} />
+            <button className="btn" disabled={!/^\d{4}-\d{2}-\d{2}$/.test(holiday) || hours.holidays.includes(holiday)}
+              onClick={() => { hoursTo({ holidays: [...hours.holidays, holiday].sort() }); setHoliday(""); }}>
+              {t("patrol.set.holidayAdd")}
+            </button>
+          </span>
+        </label>
+        {hours.holidays.length > 0 && (
+          <div className={styles.holidays}>
+            {hours.holidays.map((d) => (
+              <button key={d} className={styles.holiday} title={t("patrol.set.remove")}
+                onClick={() => hoursTo({ holidays: hours.holidays.filter((x) => x !== d) })}>{d} ✕</button>
+            ))}
+          </div>
+        )}
+        <p className={styles.hint}>{t("patrol.set.holidaysHint")}</p>
+        {sentry && (
+          <>
+            <div className={styles.secHead}><span>{t("patrol.set.sentry")}</span></div>
+            <div className={styles.setRow}>
+              <span className={styles.main}>{t("patrol.set.sentryOn")}</span>
+              <button className={`${styles.switch} ${sentry.scheduled ? styles.on : ""}`} aria-pressed={sentry.scheduled}
+                aria-label={t("patrol.set.sentryOn")} onClick={() => sentryTo({ scheduled: !sentry.scheduled })} />
+            </div>
+            <div className={styles.setRow}>
+              <span>{t("patrol.set.sentryHours")}</span>
+              <input type="time" className={styles.picker} value={sentry.start} aria-label={t("patrol.set.hoursFrom")}
+                onChange={(e) => /^\d\d:\d\d$/.test(e.target.value) && sentryTo({ start: e.target.value })} />
+              <span>–</span>
+              <input type="time" className={styles.picker} value={sentry.end} aria-label={t("patrol.set.hoursTo")}
+                onChange={(e) => /^\d\d:\d\d$/.test(e.target.value) && sentryTo({ end: e.target.value })} />
+              <span className={styles.main} />
+            </div>
+            <div className={styles.setRow}>
+              <span>{t("patrol.set.sentryWalk")}</span>
+              <input className="field" type="number" min={1} max={120} step={1} value={sentry.walk_min} style={{ width: 64 }}
+                onChange={(e) => sentryTo({ walk_min: Number(e.target.value) })} />
+              <span>{t("patrol.set.minutes")}</span>
+              <span>{t("patrol.set.sentryRest")}</span>
+              <input className="field" type="number" min={1} max={240} step={1} value={sentry.rest_min} style={{ width: 64 }}
+                onChange={(e) => sentryTo({ rest_min: Number(e.target.value) })} />
+              <span className={styles.main}>{t("patrol.set.minutes")}</span>
+            </div>
+            <div className={styles.setRow}>
+              <span>{t("patrol.set.sentrySpacing")}</span>
+              <input className="field" type="number" min={1} max={5} step={0.5} value={sentry.spacing_m} style={{ width: 64 }}
+                onChange={(e) => sentryTo({ spacing_m: Number(e.target.value) })} />
+              <span className={styles.main}>{t("patrol.set.metres")}</span>
+            </div>
+            <label className={styles.setField}>
+              <span>{t("patrol.set.sentrySay")}</span>
+              <input className="field" maxLength={200} placeholder={t("patrol.set.sentrySayDefault")} value={sentry.say}
+                onChange={(e) => sentryTo({ say: e.target.value })} />
+            </label>
+            <div className={styles.setRow}>
+              <span className={styles.main}>{t("patrol.set.sentryMask")}</span>
+              <button className={`${styles.switch} ${sentry.mask_sent ? styles.on : ""}`} aria-pressed={sentry.mask_sent}
+                aria-label={t("patrol.set.sentryMask")} onClick={() => sentryTo({ mask_sent: !sentry.mask_sent })} />
+            </div>
+            <p className={styles.hint}>{t("patrol.set.sentryHint")}</p>
+          </>
+        )}
         <div className={styles.setRow}>
           <button className="btn" disabled={dirty || !loaded.discord.webhook_set} onClick={test}>{t("patrol.set.test")}</button>
           <span className={styles.main} />

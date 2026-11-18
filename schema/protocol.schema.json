@@ -204,6 +204,7 @@
           "enum": [
             "check",
             "find",
+            "sentry",
             "other"
           ],
           "title": "Kind",
@@ -5405,7 +5406,12 @@
             "dry_run_stops",
             "dry_run_twin_no_route",
             "unknown_place",
-            "nothing_to_drive"
+            "nothing_to_drive",
+            "sentry_running",
+            "sentry_making_way",
+            "sentry_guarding",
+            "sentry_off",
+            "sentry_nowhere"
           ],
           "title": "Code",
           "type": "string"
@@ -7262,7 +7268,21 @@
               4
             ],
             "start": "07:00",
-            "end": "20:00"
+            "end": "20:00",
+            "holidays": []
+          }
+        },
+        "sentry": {
+          "$ref": "#/$defs/SentrySettings",
+          "default": {
+            "scheduled": false,
+            "start": "22:00",
+            "end": "06:00",
+            "walk_min": 15,
+            "rest_min": 15,
+            "spacing_m": 3.0,
+            "say": "",
+            "mask_sent": true
           }
         }
       },
@@ -7270,7 +7290,8 @@
         "events",
         "discord",
         "compare",
-        "hours"
+        "hours",
+        "sentry"
       ],
       "title": "PatrolSettings",
       "type": "object"
@@ -7300,6 +7321,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/WorkHours"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sentry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SentrySettings"
             },
             {
               "type": "null"
@@ -7362,6 +7394,7 @@
         "events",
         "compare",
         "hours",
+        "sentry",
         "mention",
         "link",
         "summary",
@@ -7750,7 +7783,12 @@
             "delivery_received",
             "delivery_stop",
             "guide_start",
-            "guide_stop"
+            "guide_stop",
+            "sentry_start",
+            "sentry_stop",
+            "sentry_continue",
+            "sentry_home",
+            "sentry_quiet"
           ],
           "title": "What",
           "type": "string"
@@ -8110,6 +8148,920 @@
         "updated"
       ],
       "title": "SceneBuild",
+      "type": "object"
+    },
+    "SentryArea": {
+      "additionalProperties": false,
+      "description": "A priority area of the sentry: its points are seen at least this often.",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "every_min": {
+          "default": 10,
+          "maximum": 240,
+          "minimum": 2,
+          "title": "Every Min",
+          "type": "integer"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "every_min",
+        "name"
+      ],
+      "title": "SentryArea",
+      "type": "object"
+    },
+    "SentryAreaReport": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "every_min": {
+          "title": "Every Min",
+          "type": "integer"
+        },
+        "late": {
+          "default": 0,
+          "title": "Late",
+          "type": "integer"
+        },
+        "worst_min": {
+          "default": 0.0,
+          "title": "Worst Min",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "every_min",
+        "late",
+        "worst_min"
+      ],
+      "title": "SentryAreaReport",
+      "type": "object"
+    },
+    "SentryAreasDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Map Id"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "areas": {
+          "items": {
+            "$ref": "#/$defs/SentryArea"
+          },
+          "title": "Areas",
+          "type": "array"
+        }
+      },
+      "required": [
+        "map_id",
+        "rev",
+        "areas"
+      ],
+      "title": "SentryAreasDoc",
+      "type": "object"
+    },
+    "SentryAreasUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "areas": {
+          "items": {
+            "$ref": "#/$defs/SentryArea"
+          },
+          "maxItems": 50,
+          "title": "Areas",
+          "type": "array"
+        }
+      },
+      "required": [
+        "areas"
+      ],
+      "title": "SentryAreasUpdate",
+      "type": "object"
+    },
+    "SentryEvent": {
+      "additionalProperties": false,
+      "description": "Something the sentry saw: somebody there, somebody lying on the floor, smoke or flames.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "person_down",
+            "smoke"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "from_x": {
+          "title": "From X",
+          "type": "number"
+        },
+        "from_y": {
+          "title": "From Y",
+          "type": "number"
+        },
+        "heading": {
+          "title": "Heading",
+          "type": "number"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "told": {
+          "default": false,
+          "title": "Told",
+          "type": "boolean"
+        },
+        "guarded_until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Guarded Until"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "at",
+        "x",
+        "y",
+        "from_x",
+        "from_y",
+        "heading",
+        "photo",
+        "note",
+        "told",
+        "guarded_until"
+      ],
+      "title": "SentryEvent",
+      "type": "object"
+    },
+    "SentryLive": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "title": "Session",
+          "type": "string"
+        },
+        "trigger": {
+          "enum": [
+            "schedule",
+            "manual"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "resting",
+            "walking",
+            "looking",
+            "guarding",
+            "paused",
+            "returning"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "enum": [
+                "patrol",
+                "someone",
+                "someone_else",
+                "estop",
+                "battery",
+                "stuck"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Why"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "next_walk": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Walk"
+        },
+        "walk_until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Walk Until"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "points": {
+          "title": "Points",
+          "type": "integer"
+        },
+        "seen": {
+          "title": "Seen",
+          "type": "integer"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SentryEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "events": {
+          "default": 0,
+          "title": "Events",
+          "type": "integer"
+        },
+        "quiet_people": {
+          "default": false,
+          "title": "Quiet People",
+          "type": "boolean"
+        },
+        "agent": {
+          "default": false,
+          "title": "Agent",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session",
+        "trigger",
+        "phase",
+        "why",
+        "until",
+        "next_walk",
+        "walk_until",
+        "target",
+        "points",
+        "seen",
+        "event",
+        "events",
+        "quiet_people",
+        "agent"
+      ],
+      "title": "SentryLive",
+      "type": "object"
+    },
+    "SentryMsg": {
+      "additionalProperties": false,
+      "description": "Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go\non from guarding something, go home from it, or tell no more people for the rest of the stretch.",
+      "properties": {
+        "t": {
+          "enum": [
+            "sentry_start",
+            "sentry_stop",
+            "sentry_continue",
+            "sentry_home",
+            "sentry_quiet"
+          ],
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "SentryMsg",
+      "type": "object"
+    },
+    "SentryPause": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        },
+        "why": {
+          "enum": [
+            "patrol",
+            "someone",
+            "someone_else",
+            "estop",
+            "battery",
+            "stuck"
+          ],
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "until",
+        "why"
+      ],
+      "title": "SentryPause",
+      "type": "object"
+    },
+    "SentryPoints": {
+      "additionalProperties": false,
+      "description": "Where the sentry turns round on the current map (as it would lay them out now).",
+      "properties": {
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "enum": [
+                "on_dock",
+                "command_running",
+                "robot_error",
+                "carrying_shelf",
+                "scan_stale",
+                "obstacle_slow",
+                "obstacle_stop",
+                "zone_inside",
+                "zone_slow",
+                "zone_stop",
+                "nav_zone_stop",
+                "send_failed",
+                "retrace_running",
+                "retrace_cancelled",
+                "retrace_done",
+                "retrace_arrived",
+                "retrace_no_charge",
+                "retrace_stale",
+                "retrace_obstacle",
+                "retrace_off_path",
+                "retrace_not_departed",
+                "retrace_no_odom",
+                "retrace_turned",
+                "retrace_drifted",
+                "retrace_too_far",
+                "retrace_at_dock",
+                "goal_in_zone",
+                "not_supported",
+                "not_owner",
+                "route_failed",
+                "route_blocked",
+                "route_stuck",
+                "dock_failed",
+                "no_route",
+                "estop_active",
+                "shelf_other",
+                "shelf_not_docked",
+                "shelf_not_set_down",
+                "place_missing",
+                "patrol_skipped",
+                "patrol_ended",
+                "patrol_driver",
+                "patrol_running",
+                "battery_low",
+                "server_restart",
+                "home_failed",
+                "no_frame",
+                "trial_needed",
+                "someone_driving",
+                "server_down",
+                "robot_unreachable",
+                "wrong_map",
+                "spin_running",
+                "spin_done",
+                "spin_blocked",
+                "spin_cancelled",
+                "spin_estop",
+                "spin_busy",
+                "spin_robot_error",
+                "spin_stale",
+                "follow_running",
+                "follow_done",
+                "follow_blocked",
+                "follow_cancelled",
+                "follow_estop",
+                "follow_busy",
+                "follow_robot_error",
+                "follow_stale",
+                "follow_off",
+                "capture_running",
+                "capture_stopped",
+                "capture_taken_over",
+                "capture_failed",
+                "capture_nothing",
+                "unknown_route",
+                "other_map",
+                "unknown_plan",
+                "no_map",
+                "not_docked",
+                "follow_me_running",
+                "follow_me_unavailable",
+                "find_running",
+                "no_agent",
+                "find_nowhere",
+                "delivery_running",
+                "not_waiting",
+                "shelf_astray",
+                "guide_running",
+                "guide_unavailable",
+                "no_twin",
+                "runs_missing",
+                "routes_differ",
+                "comparing",
+                "maps_apart",
+                "twin_not_set",
+                "twin_start_failed",
+                "twin_other_map",
+                "twin_no_pose",
+                "twin_not_placed",
+                "dry_run_running",
+                "dry_run_cancelled",
+                "dry_run_timeout",
+                "dry_run_outside",
+                "dry_run_failed",
+                "dry_run_not_started",
+                "dry_run_short",
+                "dry_run_stops",
+                "dry_run_twin_no_route",
+                "unknown_place",
+                "nothing_to_drive",
+                "sentry_running",
+                "sentry_making_way",
+                "sentry_guarding",
+                "sentry_off",
+                "sentry_nowhere"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        }
+      },
+      "required": [
+        "points",
+        "code"
+      ],
+      "title": "SentryPoints",
+      "type": "object"
+    },
+    "SentrySession": {
+      "additionalProperties": false,
+      "description": "A stretch of the sentry, from its start (its hours, or Start) to its end (the hours' end, or Stop).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "trigger": {
+          "enum": [
+            "schedule",
+            "manual"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "outcome": {
+          "default": "running",
+          "enum": [
+            "running",
+            "done",
+            "stopped",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
+        "points": {
+          "default": 0,
+          "title": "Points",
+          "type": "integer"
+        },
+        "seen": {
+          "default": 0,
+          "title": "Seen",
+          "type": "integer"
+        },
+        "unreachable": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Unreachable",
+          "type": "array"
+        },
+        "walks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryWalk"
+          },
+          "title": "Walks",
+          "type": "array"
+        },
+        "events": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "pauses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryPause"
+          },
+          "title": "Pauses",
+          "type": "array"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryAreaReport"
+          },
+          "title": "Areas",
+          "type": "array"
+        },
+        "summed_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summed At"
+        }
+      },
+      "required": [
+        "id",
+        "trigger",
+        "started",
+        "until",
+        "ended",
+        "outcome",
+        "map_id",
+        "points",
+        "seen",
+        "unreachable",
+        "walks",
+        "events",
+        "pauses",
+        "areas",
+        "summed_at"
+      ],
+      "title": "SentrySession",
+      "type": "object"
+    },
+    "SentrySettings": {
+      "additionalProperties": false,
+      "description": "The sentry (sentry.py, docs/sentry.md): after hours the robot walks about by itself and watches for somebody\nthere, smoke or flames and somebody lying on the floor.",
+      "properties": {
+        "scheduled": {
+          "default": false,
+          "title": "Scheduled",
+          "type": "boolean"
+        },
+        "start": {
+          "default": "22:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "default": "06:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "End",
+          "type": "string"
+        },
+        "walk_min": {
+          "default": 15,
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Walk Min",
+          "type": "integer"
+        },
+        "rest_min": {
+          "default": 15,
+          "maximum": 240,
+          "minimum": 1,
+          "title": "Rest Min",
+          "type": "integer"
+        },
+        "spacing_m": {
+          "default": 3.0,
+          "maximum": 5.0,
+          "minimum": 1.0,
+          "title": "Spacing M",
+          "type": "number"
+        },
+        "say": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Say",
+          "type": "string"
+        },
+        "mask_sent": {
+          "default": true,
+          "title": "Mask Sent",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "scheduled",
+        "start",
+        "end",
+        "walk_min",
+        "rest_min",
+        "spacing_m",
+        "say",
+        "mask_sent"
+      ],
+      "title": "SentrySettings",
+      "type": "object"
+    },
+    "SentryWalk": {
+      "additionalProperties": false,
+      "properties": {
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "why": {
+          "default": "turn",
+          "enum": [
+            "turn",
+            "priority",
+            "resume"
+          ],
+          "title": "Why",
+          "type": "string"
+        },
+        "distance": {
+          "default": 0.0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "points": {
+          "default": 0,
+          "title": "Points",
+          "type": "integer"
+        },
+        "path": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Path",
+          "type": "array"
+        },
+        "photos": {
+          "default": 0,
+          "title": "Photos",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "started",
+        "ended",
+        "why",
+        "distance",
+        "points",
+        "path",
+        "photos"
+      ],
+      "title": "SentryWalk",
       "type": "object"
     },
     "SessionInfo": {
@@ -8980,6 +9932,17 @@
             }
           ],
           "default": null
+        },
+        "sentry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SentryLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -9017,7 +9980,8 @@
         "delivery",
         "guide",
         "guide_end",
-        "dry_run"
+        "dry_run",
+        "sentry"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -9423,12 +10387,23 @@
           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
           "title": "End",
           "type": "string"
+        },
+        "holidays": {
+          "default": [],
+          "items": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "maxItems": 400,
+          "title": "Holidays",
+          "type": "array"
         }
       },
       "required": [
         "days",
         "start",
-        "end"
+        "end",
+        "holidays"
       ],
       "title": "WorkHours",
       "type": "object"
@@ -9603,6 +10578,11 @@
           "ping": "#/$defs/PingMsg",
           "retrace": "#/$defs/RetraceMsg",
           "return_shelf": "#/$defs/ReturnShelfMsg",
+          "sentry_continue": "#/$defs/SentryMsg",
+          "sentry_home": "#/$defs/SentryMsg",
+          "sentry_quiet": "#/$defs/SentryMsg",
+          "sentry_start": "#/$defs/SentryMsg",
+          "sentry_stop": "#/$defs/SentryMsg",
           "speak": "#/$defs/SpeakMsg",
           "speed": "#/$defs/SpeedMsg",
           "take": "#/$defs/TakeMsg",
@@ -9722,6 +10702,9 @@
         },
         {
           "$ref": "#/$defs/GuideStopMsg"
+        },
+        {
+          "$ref": "#/$defs/SentryMsg"
         }
       ],
       "title": "Client"
@@ -9803,6 +10786,18 @@
     },
     "find_run": {
       "$ref": "#/$defs/FindRun"
+    },
+    "sentry_session": {
+      "$ref": "#/$defs/SentrySession"
+    },
+    "sentry_areas_doc": {
+      "$ref": "#/$defs/SentryAreasDoc"
+    },
+    "sentry_areas_update": {
+      "$ref": "#/$defs/SentryAreasUpdate"
+    },
+    "sentry_points": {
+      "$ref": "#/$defs/SentryPoints"
     },
     "sim2real_report": {
       "$ref": "#/$defs/Sim2RealReport"
@@ -9901,6 +10896,10 @@
     "capture_checks",
     "ask_answer",
     "find_run",
+    "sentry_session",
+    "sentry_areas_doc",
+    "sentry_areas_update",
+    "sentry_points",
     "sim2real_report",
     "sim2real_request",
     "sim2real_info",

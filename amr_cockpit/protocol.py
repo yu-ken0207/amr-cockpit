@@ -54,6 +54,7 @@ NoteCode = Literal[
     "dry_run_running", "dry_run_cancelled", "dry_run_timeout", "dry_run_outside", "dry_run_failed",
     "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_twin_no_route", "unknown_place",
     "nothing_to_drive",
+    "sentry_running", "sentry_making_way", "sentry_guarding", "sentry_off", "sentry_nowhere",  # the sentry (sentry.py)
 ]
 
 
@@ -322,6 +323,7 @@ class StateMsg(Model):
     guide: GuideLive | None = None  # showing someone the way (guide.py)
     guide_end: GuideEnd | None = None  # how the last one ended, for a while after
     dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
+    sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
 
 
 CommandKind = Literal[
@@ -330,6 +332,7 @@ CommandKind = Literal[
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
+    "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet",
 ]
 
 
@@ -589,6 +592,12 @@ class FindStopMsg(Model):
     t: Literal["find_stop"]
 
 
+class SentryMsg(Model):
+    """Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go
+    on from guarding something, go home from it, or tell no more people for the rest of the stretch."""
+    t: Literal["sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"]
+
+
 class DeliveryRequest(Model):
     """Bring a shelf to a saved place and wait there, shelf on board, for someone to take what is on it; then the
     shelf goes home and the robot to its dock (delivery.py, docs/delivery.md)."""
@@ -682,7 +691,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -799,6 +808,106 @@ class ZonesDoc(Model):
 
 class ZonesUpdate(Model):
     zones: list[Zone] = Field(max_length=200)
+
+
+# ---------- the sentry (sentry.py, docs/sentry.md) ----------
+
+class SentryArea(Zone):
+    """A priority area of the sentry: its points are seen at least this often."""
+    every_min: int = Field(10, ge=2, le=240)
+    name: str = Field("", max_length=40)
+
+
+class SentryAreasDoc(Model):
+    map_id: str | None
+    rev: int
+    areas: list[SentryArea]
+
+
+class SentryAreasUpdate(Model):
+    areas: list[SentryArea] = Field(max_length=50)
+
+
+class SentryPoints(Model):
+    """Where the sentry turns round on the current map (as it would lay them out now)."""
+    points: list[Vec2]
+    code: NoteCode | None = None  # why there are none
+
+
+class SentryEvent(Model):
+    """Something the sentry saw: somebody there, somebody lying on the floor, smoke or flames."""
+    id: str
+    kind: Literal["person", "person_down", "smoke"]
+    at: float
+    x: float | None = None  # about where it is on the map (the lidar along its bearing), when that could be told
+    y: float | None = None
+    from_x: float  # where the robot looked from...
+    from_y: float
+    heading: float  # ...and which way (rad, map frame)
+    photo: str | None = None  # in the stretch's photos, as sent to Discord
+    note: str = ""  # the agent's answer, or the detector's
+    told: bool = False  # sent to Discord
+    guarded_until: float | None = None  # it stayed facing it until then (somebody lying down, smoke)
+
+
+class SentryWalk(Model):
+    started: float
+    ended: float | None = None
+    why: Literal["turn", "priority", "resume"] = "turn"  # its turn of walking, a priority area due, after a pause
+    distance: float = 0.0  # m
+    points: int = 0  # points it turned round at
+    path: list[Vec2] = []
+    photos: int = 0  # trail photos, w<n>-trail-<camera>-<k>.jpg
+
+
+class SentryPause(Model):
+    at: float
+    until: float | None = None
+    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck"]
+
+
+class SentryAreaReport(Model):
+    id: str
+    name: str
+    every_min: int
+    late: int = 0  # times one of its points went unseen longer than every_min (and a minute)
+    worst_min: float = 0.0  # the longest one went unseen (min)
+
+
+class SentrySession(Model):
+    """A stretch of the sentry, from its start (its hours, or Start) to its end (the hours' end, or Stop)."""
+    id: str
+    trigger: Literal["schedule", "manual"]
+    started: float
+    until: float  # when its hours end
+    ended: float | None = None
+    outcome: Literal["running", "done", "stopped", "failed"] = "running"
+    map_id: str | None = None
+    points: int = 0  # turning points laid out
+    seen: int = 0  # of them seen at least once
+    unreachable: list[Vec2] = []  # points it could not get to
+    walks: list[SentryWalk] = []
+    events: list[SentryEvent] = []
+    pauses: list[SentryPause] = []
+    areas: list[SentryAreaReport] = []
+    summed_at: float | None = None  # the last summary went out (once a day in a stretch over days off)
+
+
+class SentryLive(Model):
+    session: str
+    trigger: Literal["schedule", "manual"]
+    phase: Literal["resting", "walking", "looking", "guarding", "paused", "returning"]
+    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck"] | None = None  # paused: why
+    until: float  # the stretch ends
+    next_walk: float | None = None  # resting: it sets off again
+    walk_until: float | None = None  # walking: it heads home
+    target: Vec2 | None = None  # the point it is heading for
+    points: int
+    seen: int
+    event: SentryEvent | None = None  # looking at it closer, or guarding it
+    events: int = 0
+    quiet_people: bool = False  # nobody told about people for the rest of the stretch
+    agent: bool = False  # an agent answers (smoke and somebody lying down need one)
 
 
 class VolumeInfo(Model):
@@ -973,6 +1082,21 @@ class WorkHours(Model):
     days: list[Annotated[int, Field(ge=0, le=6)]] = [0, 1, 2, 3, 4]  # 0 Monday ... 6 Sunday
     start: str = Field("07:00", pattern=HHMM)
     end: str = Field("20:00", pattern=HHMM)  # not included; an end at or before the start ends the next day
+    # days off besides the week's (public holidays, a typhoon day): nobody is expected all day
+    holidays: list[Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]] = Field([], max_length=400)
+
+
+class SentrySettings(Model):
+    """The sentry (sentry.py, docs/sentry.md): after hours the robot walks about by itself and watches for somebody
+    there, smoke or flames and somebody lying on the floor."""
+    scheduled: bool = False  # on by itself in its hours; off: only from Start
+    start: str = Field("22:00", pattern=HHMM)  # on work days, from...
+    end: str = Field("06:00", pattern=HHMM)  # ...until (the next morning, when at or before the start); days off: all day
+    walk_min: int = Field(15, ge=1, le=120)  # walking...
+    rest_min: int = Field(15, ge=1, le=240)  # ...then this long on the dock, in turn
+    spacing_m: float = Field(3.0, ge=1.0, le=5.0)  # between the points it turns round at
+    say: str = Field("", max_length=200)  # said to somebody it meets; empty: a greeting in the messages' language
+    mask_sent: bool = True  # people masked in the photos sent to Discord too (its records always mask the trail)
 
 
 class PatrolSettings(Model):
@@ -980,12 +1104,14 @@ class PatrolSettings(Model):
     discord: DiscordSettings
     compare: CompareSettings = CompareSettings()
     hours: WorkHours = WorkHours()
+    sentry: SentrySettings = SentrySettings()
 
 
 class PatrolSettingsUpdate(Model):
     events: list[PatrolEventType]
     compare: CompareSettings | None = None  # None keeps the stored ones
     hours: WorkHours | None = None  # None keeps the stored ones
+    sentry: SentrySettings | None = None  # None keeps the stored ones
     mention: str = Field("", max_length=100)
     link: str = Field("", max_length=200)
     summary: bool = True
@@ -1160,7 +1286,9 @@ class AskMsg(Model):
     seq: int = 0  # counts up with patrol events, for agents picking up where they were
     id: str
     at: float
-    kind: Literal["check", "find", "other"]  # a checkpoint's condition (yes: as it should be), something sought (yes: in view)
+    # a checkpoint's condition (yes: as it should be), something sought (yes: in view), what the sentry watches for
+    # (yes: smoke or flames there, the person lying on the floor)
+    kind: Literal["check", "find", "sentry", "other"]
     question: str  # in plain words, answerable yes or no from the photo
     camera: str
     x: float | None = None  # where the camera stood and looked (map frame)
@@ -1667,6 +1795,10 @@ class Protocol(Model):
     capture_checks: CaptureChecks
     ask_answer: AskAnswer
     find_run: FindRun
+    sentry_session: SentrySession
+    sentry_areas_doc: SentryAreasDoc
+    sentry_areas_update: SentryAreasUpdate
+    sentry_points: SentryPoints
     sim2real_report: Sim2RealReport
     sim2real_request: Sim2RealRequest
     sim2real_info: Sim2RealInfo

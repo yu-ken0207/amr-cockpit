@@ -92,6 +92,10 @@ export interface MapLayers {
   quietZones?: boolean; // keep-out zones in grey: under a coverage layer, red means missed
   recordOnly?: Zone[]; // record-only areas: blue, dashed
   recordDraft?: Omit<Zone, "id"> | null;
+  priority?: { zone: Omit<Zone, "id">; label: string }[]; // the sentry's priority areas: amber, dotted, named
+  priorityDraft?: Omit<Zone, "id"> | null;
+  sentryPoints?: Vec2[]; // where the sentry turns round: small amber dots
+  sentryRange?: { zone: Omit<Zone, "id">; label: string; strong: boolean } | null; // where the sentry walks: teal
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
   placesLeft?: { at: Vec2; to: Vec2; label: string }[]; // saved places to drag in the robot's app: from where, to where
@@ -181,6 +185,48 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.fill();
     g.stroke();
     g.setLineDash([]);
+  }
+  const drafted = L.priorityDraft ? [{ zone: L.priorityDraft, label: "" }] : [];
+  for (const { zone: z, label: name } of [...(L.priority ?? []), ...drafted]) {
+    const corners: Vec2[] = [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]];
+    polyline(g, v, corners);
+    g.closePath();
+    g.fillStyle = "rgba(255,159,10,.12)";
+    g.strokeStyle = "rgba(255,159,10,.95)";
+    g.lineWidth = 2 * dpr;
+    g.setLineDash([2 * dpr, 4 * dpr]);
+    g.fill();
+    g.stroke();
+    g.setLineDash([]);
+    if (name) { // in the corner nearest the canvas's top left, whichever way the map is turned
+      const at = corners.map(([x, y]) => v.toCanvas(x, y)).reduce((a, b) => (b[0] + b[1] < a[0] + a[1] ? b : a));
+      g.font = `600 ${11 * dpr}px ${L.font}`;
+      g.fillStyle = "#ff9f0a";
+      g.fillText(name, at[0] + 5 * dpr, at[1] + 15 * dpr);
+    }
+  }
+  if (L.sentryRange) {
+    const { zone: z, label: name, strong } = L.sentryRange;
+    const corners: Vec2[] = [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]];
+    polyline(g, v, corners);
+    g.closePath();
+    g.strokeStyle = strong ? "rgba(100,210,255,.95)" : "rgba(100,210,255,.5)";
+    g.lineWidth = (strong ? 2.5 : 1.5) * dpr;
+    g.setLineDash([10 * dpr, 6 * dpr]);
+    if (strong) { g.fillStyle = "rgba(100,210,255,.06)"; g.fill(); }
+    g.stroke();
+    g.setLineDash([]);
+    if (strong && name) {
+      const at = corners.map(([x, y]) => v.toCanvas(x, y)).reduce((a, b) => (b[0] + b[1] < a[0] + a[1] ? b : a));
+      g.font = `600 ${11 * dpr}px ${L.font}`;
+      g.fillStyle = "#64d2ff";
+      g.fillText(name, at[0] + 5 * dpr, at[1] + 15 * dpr);
+    }
+  }
+  for (const [px, py] of L.sentryPoints ?? []) {
+    const [x, y] = v.toCanvas(px, py);
+    g.fillStyle = "rgba(255,159,10,.85)";
+    g.beginPath(); g.arc(x, y, 3 * dpr, 0, Math.PI * 2); g.fill();
   }
   if (L.selected) paintSelected(g, v, L.selected, dpr, L.font);
   if (L.box) {

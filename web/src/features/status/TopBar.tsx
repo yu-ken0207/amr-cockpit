@@ -8,7 +8,7 @@ import { setTransport, useTransport, type Transport } from "../cameras/transport
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
-export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | null;
+export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | null;
 
 interface Props {
   panel: PanelName;
@@ -69,6 +69,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     if (state.guide) return t("mode.guiding");
     if (state.delivery) return t(state.delivery.phase === "waiting" ? "mode.deliveryWaiting" : "mode.delivering");
     if (state.find) return t("mode.finding");
+    if (state.sentry && state.sentry.phase !== "paused") return t("mode.sentry", { phase: t(`sentry.phase.${state.sentry.phase}`) });
     if (state.cute?.state === "playing") return t("mode.cute");
     if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
     if (st?.shelf && (st.command || state.shelf_move)) return t("mode.movingShelf");
@@ -111,6 +112,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       {canPatrol && (
         <button className={`chip glass ${panel === "find" || state?.find ? "on" : ""}`} title={t("chip.find.hint")}
           onClick={() => toggle("find")}>{t(state?.find ? "chip.find.live" : "chip.find")}</button>
+      )}
+      {canPatrol && (
+        <button className={`chip glass ${panel === "sentry" || state?.sentry ? "on" : ""}`} title={t("chip.sentry.hint")}
+          onClick={() => toggle("sentry")}>{t(state?.sentry ? "chip.sentry.live" : "chip.sentry")}</button>
       )}
       {canPatrol && (
         <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")}

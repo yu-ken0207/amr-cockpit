@@ -12,7 +12,6 @@ otherwise it looks everywhere and lists what it found, then goes home.
 """
 from __future__ import annotations
 
-import io
 import math
 import re
 import threading
@@ -21,10 +20,7 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
-import numpy as np
-from PIL import Image
-
-from . import privacy
+from . import privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
 
@@ -32,8 +28,6 @@ TURN_W = 0.6  # rad/s, turning from heading to heading
 SETTLE_S = 0.8  # standing still before a picture (the camera's frames lag)
 ASK_TIMEOUT_S = 30.0
 LEG_TIMEOUT_S = 180.0
-AHEAD_DEG = 6.0  # the lidar's nearest return within this of the bearing it is seen at
-FOV_DEFAULT = math.radians(100)  # the front camera's field of view without intrinsics
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
 SAY = {"found": {"en": "Found it.", "zh-TW": "找到了。", "ja": "見つけました。"},
        "none": {"en": "I could not find it.", "zh-TW": "沒有找到。", "ja": "見つかりませんでした。"}}
@@ -218,7 +212,7 @@ class Finder:
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_bytes(privacy.mask(jpg, boxes) if boxes else jpg)
         box = ans.box if ans is not None and ans.box else (max(boxes, key=lambda b: b[2] * b[3]) if boxes else None)
-        at = self._seen_at(pose, jpg, box)
+        at = sighting.seen_at(self.robot, pose, jpg, box)
         hit = P.FindHit(at=time.time(), photo=name, x=at[0] if at else None, y=at[1] if at else None,
                         from_x=round(pose[0], 2), from_y=round(pose[1], 2), heading=round(pose[2], 3),
                         note=ans.note if ans else "person detected", by=ans.by if ans else "detector")
@@ -239,35 +233,6 @@ class Finder:
             except Exception:  # noqa: BLE001
                 boxes = []
         return boxes
-
-    def _bearing(self, jpg: bytes, box) -> float:
-        """Where in the picture `box` is, as a bearing from the robot's heading (left positive); 0 without one."""
-        if not box:
-            return 0.0
-        info = None
-        try:
-            info = self.robot.camera_info("front")
-        except Exception:  # noqa: BLE001
-            pass
-        width = info.width if info and info.width else Image.open(io.BytesIO(jpg)).width
-        fx = info.K[0] if info and info.K and info.K[0] > 0 else width / (2 * math.tan(FOV_DEFAULT / 2))
-        yaw = next((c.yaw for c in self.robot.cameras if c.id == "front"), 0.0)
-        return yaw - math.atan((box[0] + box[2] / 2 - width / 2) / fx)
-
-    def _seen_at(self, pose, jpg: bytes, box) -> tuple[float, float] | None:
-        """About where what was seen stands: the lidar's nearest return within AHEAD_DEG of its bearing."""
-        _, pts = self.robot.get("scan")
-        if pts is None or not len(pts):
-            return None
-        bearing = self._bearing(jpg, box)
-        pts = np.asarray(pts, dtype=float)
-        off = np.degrees(np.angle(np.exp(1j * (np.arctan2(pts[:, 1], pts[:, 0]) - bearing))))
-        near = pts[(np.abs(off) <= AHEAD_DEG) & (np.hypot(pts[:, 0], pts[:, 1]) > 0.2)]
-        if not len(near):
-            return None
-        d = float(np.min(np.hypot(near[:, 0], near[:, 1])))
-        x, y, yaw = pose
-        return round(x + d * math.cos(yaw + bearing), 2), round(y + d * math.sin(yaw + bearing), 2)
 
     def _phase(self, phase: str, i: int) -> None:
         with self.lock:

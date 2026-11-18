@@ -54,8 +54,10 @@ from .recording import look_plan
 from .reshoot import AutoReshoot, SeriesStore
 from .patrol_settings import PatrolSettingsStore, SettingsError
 from .planner import Planner
+from .recording import Recorder
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
+from .sentry import Sentry, SentryStore
 from .shelf_mover import ShelfMover, standing_at
 from .sim2real import Sim2Real
 from .dry_run import DryRun
@@ -151,7 +153,8 @@ class Cockpit:
         self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
-                             settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held)
+                             settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held,
+                             near=self._place_near)
         if robot.foreign is not None:
             robot.foreign.notify = self._someone_else
         if hasattr(robot, "moved"):
@@ -224,6 +227,19 @@ class Cockpit:
                  start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
                  blocker=self.capture_blocker, record=self._capture_not_started),
         ], prune=[self.patrol_store.prune, self.capture_store.prune])
+        self.sentry_areas = ZoneStore(cfg.data_dir / "patrol", folder="sentry_areas", model=P.SentryArea)
+        self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
+        self.sentry_store = SentryStore(cfg.data_dir)
+        self.sentry_layout: tuple | None = None  # (map, zones revision, spacing) -> the turning points
+        self.sentry = Sentry(robot, self.teleop, self.sentry_store,
+                             settings=lambda: (self.patrol_settings.sentry(), self.patrol_settings.hours()),
+                             points=self._sentry_points, areas=lambda: self.sentry_areas.get(self.map_id),
+                             go=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True),
+                             wait=self._route_done, go_home=self.go_home, halt=self._halt, on_dock=self._on_dock,
+                             idle=self._left_alone, patrol_wanted=self._patrol_wanted, asks=self.asks,
+                             map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
+                             recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
+                             lang=lambda: self.patrol_settings.get().discord.language)
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -243,6 +259,7 @@ class Cockpit:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
         if {"map", "navigation"} <= set(self.robot.features):
             self.scheduler.start()
+            self.sentry.start()
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
@@ -251,7 +268,8 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.health, self.cute, self.autohome, self.teleop, self.twin, self.robot):
+        for part in (self.scheduler, self.sentry, self.health, self.cute, self.autohome, self.teleop, self.twin,
+                     self.robot):
             part.close()
 
     def _pose(self) -> tuple[float, float, float] | None:
@@ -331,7 +349,7 @@ class Cockpit:
         for r in self.patrol_store.routes():
             if r.map_id == old.map_id:
                 self.patrol_store.save_route(r.model_copy(update={"map_id": key}))
-        for store in (self.zone_store, self.record_only):
+        for store in (self.zone_store, self.record_only, self.sentry_areas, self.sentry_range):
             if store.get(old.map_id):
                 store.save(key, store.get(old.map_id))
                 store.save(old.map_id, [])
@@ -444,7 +462,7 @@ class Cockpit:
             capture=self.capture.live, capture_series=self.reshoot.state(),
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
-            shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None,
+            shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(),
         )
 
     # ---------- routes ----------
@@ -554,6 +572,63 @@ class Cockpit:
             if home is not None:
                 out.append((home.x, home.y))
         return out
+
+    # ---------- the sentry (sentry.py) ----------
+    def _sentry_points(self, spacing: float) -> tuple[tuple, list[tuple[float, float]]] | str:
+        """Where the sentry turns round: its range (the whole map without one) laid out as a capture plan's area
+        (one lane, a turn every `spacing` m, round the keep-out zones), the places it can reach from the dock with
+        room to turn right round (on 2026-11-18 the twin, sent to one with room for part of a turn, wedged itself
+        against a desk). Kept until the map, its zones, the range or the spacing change."""
+        if self.map is None:
+            return "no_map"
+        rng = self.sentry_range.get(self.map_id)
+        key = (self.map_id, self.map.version, self.zone_store.rev, spacing,
+               tuple((z.x1, z.y1, z.x2, z.y2) for z in rng))
+        if self.sentry_layout is not None and self.sentry_layout[0] == key:
+            return key, self.sentry_layout[1]
+        m = self.map
+        rows, cols = m.occupancy.shape
+        x1, y1, x2, y2 = ((rng[0].x1, rng[0].y1, rng[0].x2, rng[0].y2) if rng else
+                          (m.origin_x, m.origin_y, m.origin_x + cols * m.resolution, m.origin_y + rows * m.resolution))
+        area = P.CaptureArea(x1=x1, y1=y1, x2=x2, y2=y2, two_lane_m=5.0, lane_every_m=spacing, single_every_m=spacing)
+        lay = self.capture_layout(area)
+        if not isinstance(lay, P.CaptureLayout):
+            return lay.code
+        # inside the range: a turn snapped onto the middle of a corridor may lie just past its edge
+        pts = [(t.x, t.y) for t in lay.turns if t.fits == "full" and x1 <= t.x <= x2 and y1 <= t.y <= y2]
+        if not pts:
+            return "sentry_nowhere"
+        self.sentry_layout = (key, pts)
+        return key, pts
+
+    def _left_alone(self) -> bool:
+        """Nobody drives or commands the robot, and no mode has it (the sentry, paused, waits for this)."""
+        t = self.teleop
+        _, status = self.robot.get("status")
+        return (self.busy_with() is None and not self.cute.playing and t.estop is None and self.route.progress is None
+                and self.shelf_mover.shelf is None and time.time() - t.drove_at >= QUIET_S and t.sent == (0.0, 0.0)
+                and not (status and status["command"]))
+
+    def _patrol_wanted(self) -> bool:
+        """A patrol or a capture plan runs, or waits to set off."""
+        return (self.patrol.live is not None or self.capture.live is not None or self.reshoot.live is not None
+                or bool(self.scheduler.waiting()))
+
+    def _place_near(self, x: float, y: float) -> str | None:
+        """The saved place within 3 m of a spot, the nearest, by name."""
+        near = [(math.hypot(p.x - x, p.y - y), p.name) for p in self.places if p.name]
+        d, name = min(near, default=(math.inf, None))
+        return name if d <= 3.0 else None
+
+    def _sentry_control(self, kind: str) -> P.ResultMsg | None:
+        if kind == "sentry_stop":
+            self.sentry.stop()
+        elif kind == "sentry_quiet":
+            if not self.sentry.quiet_people():
+                return self._fail(kind, note="sentry_off")
+        elif not self.sentry.go_on("continue" if kind == "sentry_continue" else "home"):
+            return self._fail(kind, note="sentry_off")
+        return None
 
     def _halt(self) -> None:
         """Stop what the robot drives for the cockpit now: a shelf move, a route, the robot's own command."""
@@ -726,7 +801,7 @@ class Cockpit:
         move = Move(req.x, req.y, req.theta)
 
         zones = []
-        for store in (self.zone_store, self.record_only):  # keep-out zones, record-only areas
+        for store in (self.zone_store, self.record_only, self.sentry_areas, self.sentry_range):  # all rectangles
             moved_here = [map_ops.moved_zone(move, z) for z in store.get(old_id)]
             if moved_here:
                 here = store.get(new_id)
@@ -936,6 +1011,7 @@ class Cockpit:
     def _someone_else(self, kind: str, command: str | None) -> None:
         """Somebody other than this cockpit started a command on the robot or took manual control (foreign.py)."""
         print(f"{time.strftime('%H:%M:%S')} someone else at the controls: {kind} {command or ''}".rstrip(), flush=True)
+        self.sentry.pause("someone_else", halt=False)  # their command runs: left to them
         if self.patrol_settings.get().discord.foreign:
             _, pose = self.robot.get("pose")
             self.alerts.someone_else(kind, command, pose)
@@ -1009,6 +1085,10 @@ class Cockpit:
         why = self.busy_with()
         if why is not None:
             return why, False
+        if self.sentry.guarding():
+            return "sentry_guarding", False
+        if self.sentry.make_way():
+            return "sentry_making_way", False
         if self.cute.playing:
             return "someone_driving", False
         if t.estop is not None:
@@ -1270,6 +1350,8 @@ class Cockpit:
             self.cute.stop()
         elif kind == "find_stop":  # anyone's, like the stop button
             self.finder.stop()
+        elif kind in ("sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"):  # anyone's, like stop
+            return self._sentry_control(kind)
         elif kind == "guide_stop":
             self.guide.stop("stopped")
         elif kind == "delivery_stop":
@@ -1280,6 +1362,7 @@ class Cockpit:
         elif kind == "keys":
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
+                self.sentry.pause("someone")  # it waits until the robot has been left alone
                 if self.capture.live is not None or self.reshoot.live is not None:
                     self.reshoot.stop(home=False)  # a drive key takes over: the capture ends, an auto re-shoot too
                     self.capture.stop("capture_taken_over", home=False)
@@ -1338,6 +1421,7 @@ class Cockpit:
             pass
         except Exception as e:  # noqa: BLE001  the latch holds; the control loop keeps cancelling
             _log(f"cancel during emergency stop failed: {type(e).__name__}")
+        self.sentry.pause("estop", halt=False)  # last: it may wait for a drive of the sentry's being sent
 
     def _start_delivery(self, me: str, req: P.DeliveryRequest) -> P.ResultMsg:
         kind = "delivery_start"
@@ -1396,6 +1480,11 @@ class Cockpit:
             self.cute.stop()  # a greeting gives way to anything else asked of the robot
             if kind == "cancel":
                 return None
+        if kind == "sentry_start":
+            result = self.sentry.begin()
+            return P.ResultMsg(what=kind, ok=True) if result.ok else self._fail(kind, note=result.detail)
+        if kind in MOTION or kind == "cancel":
+            self.sentry.pause("someone")  # whoever commands the robot has it; the sentry waits till it is left alone
         if t.estop is not None and kind in MOTION:
             return self._fail(kind, note="estop_active")
         if kind == "volume":
@@ -2076,6 +2165,53 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "no map"}, status_code=409)
         rev = ck.record_only.save(ck.map_id, body.zones)
         return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.record_only.get(ck.map_id))
+
+    # ---------- the sentry (sentry.py) ----------
+    @app.get("/api/sentry/areas")
+    async def get_sentry_areas() -> P.SentryAreasDoc:
+        return P.SentryAreasDoc(map_id=ck.map_id, rev=ck.sentry_areas.rev, areas=ck.sentry_areas.get(ck.map_id))
+
+    @app.put("/api/sentry/areas")
+    async def put_sentry_areas(body: P.SentryAreasUpdate):
+        if ck.map_id is None:
+            return JSONResponse({"detail": "no map"}, status_code=409)
+        rev = ck.sentry_areas.save(ck.map_id, body.areas)
+        return P.SentryAreasDoc(map_id=ck.map_id, rev=rev, areas=ck.sentry_areas.get(ck.map_id))
+
+    @app.get("/api/sentry/range")
+    async def get_sentry_range() -> P.ZonesDoc:
+        return P.ZonesDoc(map_id=ck.map_id, rev=ck.sentry_range.rev, zones=ck.sentry_range.get(ck.map_id))
+
+    @app.put("/api/sentry/range")
+    async def put_sentry_range(body: P.ZonesUpdate):
+        """The sentry's range on this map: one rectangle (the last one sent), or none for the whole map."""
+        if ck.map_id is None:
+            return JSONResponse({"detail": "no map"}, status_code=409)
+        rev = ck.sentry_range.save(ck.map_id, body.zones[-1:])
+        return P.ZonesDoc(map_id=ck.map_id, rev=rev, zones=ck.sentry_range.get(ck.map_id))
+
+    @app.get("/api/sentry/points")
+    async def sentry_points() -> P.SentryPoints:
+        got = await asyncio.to_thread(ck._sentry_points, ck.patrol_settings.sentry().spacing_m)
+        if isinstance(got, str):
+            return P.SentryPoints(points=[], code=got)
+        return P.SentryPoints(points=[(round(x, 2), round(y, 2)) for x, y in got[1]])
+
+    @app.get("/api/sentry/sessions")
+    async def sentry_sessions() -> list[P.SentrySession]:
+        return await asyncio.to_thread(ck.sentry_store.sessions)
+
+    @app.get("/api/sentry/sessions/{sid}")
+    async def sentry_session(sid: str):
+        found = await asyncio.to_thread(ck.sentry_store.session, sid)
+        return found if found is not None else JSONResponse({"detail": "unknown session"}, status_code=404)
+
+    @app.get("/api/sentry/sessions/{sid}/photos/{name}")
+    async def sentry_photo(sid: str, name: str):
+        path = ck.sentry_store.photo(sid, name)
+        if path is None:
+            return JSONResponse({"detail": "no photo"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg")
 
     @app.post("/api/webrtc/{camera_id}")
     async def webrtc_offer(camera_id: str, body: P.WebRTCOffer):

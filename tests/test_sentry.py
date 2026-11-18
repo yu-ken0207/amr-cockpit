@@ -1,0 +1,296 @@
+"""The sentry (sentry.py): its hours, its records, and walking the simulated office."""
+import threading
+import time
+from datetime import datetime
+
+import pytest
+
+from amr_cockpit import protocol as P
+from amr_cockpit import sentry as sn
+from amr_cockpit import server as srv
+from amr_cockpit.adapters.mock import MockAdapter
+from amr_cockpit.config import Config
+from amr_cockpit.patrol_settings import at_work
+from amr_cockpit.server import Cockpit
+
+S = P.SentrySettings(scheduled=True)  # work days 22:00 to 06:00, days off all day
+H = P.WorkHours(holidays=["2026-12-25"])  # Monday to Friday; Christmas Day, a Friday, off
+
+
+def t(s: str) -> float:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M").timestamp()
+
+
+def test_its_hours_are_work_nights_and_whole_days_off():
+    assert sn.in_hours(t("2026-11-17 23:00"), S, H)  # a Tuesday night
+    assert not sn.in_hours(t("2026-11-17 12:00"), S, H)
+    assert sn.in_hours(t("2026-11-18 05:59"), S, H) and not sn.in_hours(t("2026-11-18 06:00"), S, H)
+    assert sn.in_hours(t("2026-11-21 12:00"), S, H)  # Saturday
+    assert sn.in_hours(t("2026-12-25 12:00"), S, H)  # a holiday on a Friday
+    assert not sn.in_hours(t("2026-12-24 12:00"), S, H)
+    # from Friday night through the weekend to Monday morning, in one stretch
+    assert sn.hours_end(t("2026-11-20 22:30"), S, H) == t("2026-11-23 06:00")
+    assert sn.hours_end(t("2026-11-17 12:00"), S, H) == t("2026-11-18 06:00")  # comes to tonight's
+    # Christmas Eve (Thursday) night runs on through the holiday and the weekend
+    assert sn.hours_end(t("2026-12-24 23:00"), S, H) == t("2026-12-28 06:00")
+
+
+def test_nobody_works_on_holidays():
+    assert at_work(H, t("2026-12-24 10:00")) and not at_work(H, t("2026-12-25 10:00"))
+
+
+def test_records_keep_thirty_days(tmp_path):
+    store = sn.SentryStore(tmp_path)
+    old = P.SentrySession(id="20261001-220000", trigger="schedule", started=t("2026-10-01 22:00"), until=0)
+    new = P.SentrySession(id="20261117-220000", trigger="manual", started=t("2026-11-17 22:00"), until=0)
+    store.save(old)
+    store.save(new)
+    store.save_photo(new.id, "e01-front.jpg", b"jpg")
+    assert [s.id for s in store.sessions()] == [new.id, old.id]
+    assert store.photo(new.id, "e01-front.jpg") is not None and store.photo(new.id, "../x.jpg") is None
+    store.prune(t("2026-11-18 06:00"))
+    assert [s.id for s in store.sessions()] == [new.id]
+
+
+# ---------- walking the simulated office ----------
+class Told:
+    """The Discord messages it would send."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.calls.append((name, args))
+            return True
+        return call
+
+    def kinds(self):
+        return [c[0] for c in self.calls]
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    for name, value in (("START_S", 0.5), ("TICK_S", 0.2), ("SETTLE_S", 0.2), ("IDLE_S", 2.0),
+                        ("PATROL_QUIET_S", 1.0), ("SMOKE_S", 0.5), ("UNREACHABLE_S", 5.0)):
+        monkeypatch.setattr(sn, name, value)
+    monkeypatch.setattr(srv, "QUIET_S", 1.0)
+
+
+def started(tmp_path, walk_min=2, rest_min=1, **mock):
+    robot = MockAdapter(**mock)
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
+    ck.sentry.minute_s = 10.0  # a minute of the settings is ten seconds here
+    told = Told()
+    ck.sentry.alerts = told
+    u = ck.patrol_settings.get()
+    ck.patrol_settings.update(P.PatrolSettingsUpdate(events=u.events, sentry=P.SentrySettings(
+        walk_min=walk_min, rest_min=rest_min)))
+    ck.start()
+    deadline = time.time() + 5
+    while ck.map is None and time.time() < deadline:
+        time.sleep(0.1)
+    assert ck.teleop.take("me")
+    return robot, ck, told
+
+
+def wait_for(cond, secs=120.0, what=""):
+    deadline = time.time() + secs
+    while time.time() < deadline:
+        if cond():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"waited {secs} s for {what}")
+
+
+def phase(ck):
+    s = ck.sentry.state()
+    return s.phase if s else None
+
+
+def docked(robot):
+    return robot.get("status")[1]["power"] in ("charging", "full")
+
+
+def test_it_walks_turns_round_rests_and_stops_on_stop(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=2, rest_min=1)
+    try:
+        r = ck.handle("me", P.SentryMsg(t="sentry_start"))
+        assert r is not None and r.ok, r
+        assert not ck.handle("me", P.SentryMsg(t="sentry_start")).ok  # one at a time
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        live = ck.sentry.state()
+        assert live.points > 10 and live.trigger == "manual"
+        wait_for(lambda: phase(ck) == "resting" and docked(robot), 90, "back on the dock to rest")
+        session = ck.sentry.session
+        walk = session.walks[0]
+        assert walk.points >= 1 and walk.distance > 1.0 and walk.ended is not None
+        assert walk.photos > 0 and ck.sentry_store.photo(session.id, "w01-trail-front-0001.jpg") is not None
+        assert ck.sentry.state().seen >= 2
+        wait_for(lambda: phase(ck) == "walking", 30, "the next walk")  # its rest is over
+        ck.handle("me", P.SentryMsg(t="sentry_stop"))
+        wait_for(lambda: ck.sentry.state() is None, 60, "the stretch to end")
+        done = ck.sentry_store.sessions()[0]
+        assert done.outcome == "stopped" and len(done.walks) >= 2
+        wait_for(lambda: docked(robot), 60, "home after Stop")
+        assert told.kinds()[0] == "sentry_started" and told.kinds()[-1] == "sentry_summary"
+        assert "sentry_no_agent" in told.kinds()  # nobody answers questions here
+    finally:
+        ck.close()
+
+
+def test_somebody_there_is_photographed_spoken_to_and_told_once(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    said = []
+    robot.speak = lambda text: said.append(text) or P.ResultMsg(what="speak", ok=True)
+    ck.sentry.say = robot.speak
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "somebody seen")
+        ev = ck.sentry.session.events[0]
+        assert ev.kind == "person" and ev.photo == "e01-front.jpg" and ev.told
+        assert ev.x is not None and abs(ev.x - 3.2) < 1.0 and abs(ev.y - 6.4) < 1.0
+        assert ck.sentry_store.photo(ck.sentry.session.id, ev.photo) is not None
+        wait_for(lambda: said, 10, "words to them")
+        time.sleep(15)  # it walks on past them again and again: told once
+        assert sum(1 for k in told.kinds() if k == "sentry_event") == 1
+        assert phase(ck) in ("walking", "looking", "resting", "returning")
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def agent(ck, answer):
+    """Answers the sentry's questions: answer(question) -> "yes" or "no"."""
+    ck.asks.agents(+1)
+    asked = []
+
+    def loop():
+        seen = 0
+        while not ck.closed.is_set():
+            for e in ck.events.since(seen):
+                seen = e.seq
+                if e.t == "ask":
+                    asked.append(e.question)
+                    ck.asks.answer(e.id, P.AskAnswer(answer=answer(e.question), note="seen"))
+            time.sleep(0.05)
+    threading.Thread(target=loop, daemon=True).start()
+    return asked
+
+
+def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    smoky = {"on": False}
+    asked = agent(ck, lambda q: "yes" if smoky["on"] and "smoke" in q else "no")
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and len(asked) >= 2, 60, "asked about smoke while walking")
+        smoky["on"] = True
+        wait_for(lambda: phase(ck) == "guarding", 60, "guarding the smoke")
+        ev = ck.sentry.state().event
+        assert ev.kind == "smoke" and ev.photo is not None
+        assert told.kinds().count("sentry_event") == 1
+        time.sleep(3)
+        assert phase(ck) == "guarding"  # it stays
+        smoky["on"] = False
+        assert ck.handle("someone", P.SentryMsg(t="sentry_continue")) is None  # anyone may press it
+        wait_for(lambda: phase(ck) == "walking", 30, "walking on")
+        assert ck.sentry.session.events[0].guarded_until is not None
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    agent(ck, lambda q: "yes" if "lying" in q else "no")
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
+        ev = ck.sentry.state().event
+        assert ev.kind == "person_down"
+        _, pose = robot.get("pose")
+        assert abs(((pose[0] - 3.2) ** 2 + (pose[1] - 6.4) ** 2) ** 0.5 - 3.0) < 1.0 or ev.x is None
+        assert ck.handle("me", P.SentryMsg(t="sentry_home")) is None
+        wait_for(lambda: phase(ck) == "resting" and docked(robot), 90, "home to rest")
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_a_command_pauses_it_and_it_goes_on_once_left_alone(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and ck.route.progress is not None, 60, "walking")
+        r = ck.handle("me", P.GotoPoseMsg(t="goto_pose", x=1.5, y=2.0, yaw=None, name="", via=[]))
+        assert r is None or r.ok, r
+        wait_for(lambda: phase(ck) == "paused", 10, "paused for the command")
+        wait_for(lambda: "sentry_paused" in told.kinds(), 10, "told")  # just after the pause is set
+        assert ck.sentry.state().why == "someone"
+        wait_for(lambda: phase(ck) == "walking", 90, "going on once left alone")
+        assert "sentry_resumed" in told.kinds()
+        assert ck.sentry.session.pauses[0].until is not None
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_a_patrol_due_has_it_make_way_home(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and ck.route.progress is not None, 60, "walking")
+        assert ck.departure_blocker() == ("sentry_making_way", False)
+        assert phase(ck) == "paused" and ck.sentry.state().why == "patrol"
+        wait_for(lambda: docked(robot), 90, "home for the patrol")
+        assert "sentry_paused" not in told.kinds()  # a patrol is no news
+        wait_for(lambda: phase(ck) == "resting", 30, "resting once no patrol runs or waits")
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_its_range_keeps_its_points_inside(tmp_path, quick):
+    robot, ck, told = started(tmp_path)
+    try:
+        whole = ck._sentry_points(3.0)[1]
+        ck.sentry_range.save(ck.map_id, [P.Zone(id="r", x1=0.5, y1=0.5, x2=6.0, y2=6.0)])
+        inside = ck._sentry_points(3.0)[1]
+        assert 0 < len(inside) < len(whole)
+        assert all(0.5 <= x <= 6.0 and 0.5 <= y <= 6.0 for x, y in inside)
+    finally:
+        ck.close()
+
+
+def test_stuck_it_tells_once_and_waits_to_be_freed(tmp_path, quick, monkeypatch):
+    monkeypatch.setattr(sn, "STUCK_RETRY_S", 3.0)
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=False, detail="no_route")  # nothing moves it,
+        ck.sentry.go_home = lambda: sn.CommandResult(ok=False, detail="no_route")  # not even home
+        wait_for(lambda: phase(ck) == "paused" and ck.sentry.state().why == "stuck", 60, "stuck")
+        wait_for(lambda: "sentry_paused" in told.kinds(), 10, "told")  # just after the pause is set
+        assert [c for c in told.calls if c[0] == "sentry_paused"][0][1][1] == "stuck"
+        # STUCK_RETRY_S on it tries again (walking for a moment: three legs fail at once) and is stuck again
+        wait_for(lambda: sum(1 for p in ck.sentry.session.pauses if p.why == "stuck") >= 2, 60, "tried again, stuck again")
+        assert len(ck.sentry.session.walks) >= 2
+        assert sum(1 for c in told.calls if c[0] == "sentry_paused") == 1  # told once for the place
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_points_out_of_reach_round_it_send_it_home_to_rest_not_stuck(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=False, detail="no_route")  # the points: out of reach
+        wait_for(lambda: phase(ck) == "resting" and docked(robot), 120, "home to rest")
+        assert not [c for c in told.calls if c[0] == "sentry_paused"]
+    finally:
+        ck.sentry.stop()
+        ck.close()

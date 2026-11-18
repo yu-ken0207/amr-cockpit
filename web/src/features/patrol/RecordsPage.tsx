@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -8,6 +8,7 @@ import { useMapState } from "../map/mapState";
 import type { PaintCover, PaintLeg, PaintLook, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
+import { SentryRecord } from "../sentry/SentryRecord";
 import { usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
 
@@ -91,7 +92,10 @@ export function RecordsPage() {
   const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
   const [showCover, setShowCover] = useState(true);
   const [at, setAt] = useState<number | null>(null);
+  const [sentries, setSentries] = useState<SentrySession[]>([]); // the sentry's stretches, listed with the runs
   const { markSeen } = pd;
+  useEffect(() => { void api.sentrySessions().then((got) => { if (got) setSentries(got); }); }, [pd.runs.length]);
+  const sentrySel = selId?.startsWith("sentry:") ? sentries.find((x) => `sentry:${x.id}` === selId) ?? null : null;
 
   useEffect(markSeen, [markSeen]); // looking at the records clears the dot on the patrol button
 
@@ -122,6 +126,9 @@ export function RecordsPage() {
 
   const days = new Map<string, PatrolRun[]>();
   for (const r of pd.runs) days.set(r.id.slice(0, 8), [...(days.get(r.id.slice(0, 8)) ?? []), r]);
+  const sentryDays = new Map<string, SentrySession[]>();
+  for (const x of sentries) sentryDays.set(x.id.slice(0, 8), [...(sentryDays.get(x.id.slice(0, 8)) ?? []), x]);
+  const dayKeys = [...new Set([...days.keys(), ...sentryDays.keys()])].sort().reverse();
   const dayLabel = (key: string) => {
     const d = new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6, 8)));
     return `${d.getMonth() + 1}/${d.getDate()} (${t(`day.${(d.getDay() + 6) % 7}` as UiKey)})`;
@@ -195,17 +202,27 @@ export function RecordsPage() {
   return (
     <div className={styles.body}>
       <div className={styles.left}>
-        {[...days.entries()].map(([key, rs]) => (
+        {dayKeys.map((key) => (
           <div key={key}>
             <div className={styles.group}>{dayLabel(key)}</div>
-            {rs.map((r) => {
+            {(sentryDays.get(key) ?? []).map((x) => (
+              <button key={x.id} className={`${styles.item} ${selId === `sentry:${x.id}` ? styles.on : ""}`}
+                onClick={() => setSelId(`sentry:${x.id}`)}>
+                <div className={styles.itemTitle}>{hhmm(x.started)} <small>{t("sentry.record.tag")}</small></div>
+                <div className={styles.itemSub}>
+                  {t("sentry.session", { start: hhmm(x.started), end: x.ended ? hhmm(x.ended) : "--:--", walks: x.walks.length,
+                    events: x.events.length })}
+                </div>
+              </button>
+            ))}
+            {(days.get(key) ?? []).map((r) => {
               const c = outcomeChip(r);
               const gotTo = r.stops.filter((s) => s.state === "reached").length;
               const found = r.findings.filter((f) => f.stage === "finding" && !f.normal).length;
               const bad = r.annotations.filter((a) => a.verdict === "abnormal").length;
               const changed = r.changes.filter((c) => !c.normal).length;
               return (
-                <button key={r.id} className={`${styles.item} ${r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
+                <button key={r.id} className={`${styles.item} ${!sentrySel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
@@ -220,9 +237,10 @@ export function RecordsPage() {
             })}
           </div>
         ))}
-        {!pd.runs.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}
+        {!pd.runs.length && !sentries.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}
       </div>
 
+      {sentrySel ? <SentryRecord session={sentrySel} /> : <>
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} {...mc.handlers} />
@@ -431,6 +449,7 @@ export function RecordsPage() {
           </>
         )}
       </div>
+      </>}
       {big && (
         <div className={styles.light} onClick={() => setBig(null)} role="dialog">
           <div><img src={big.src} alt={big.caption} /><p>{big.caption}</p></div>

@@ -7,7 +7,8 @@ import { useToast } from "../../ui/Toast";
 import { liveStops } from "../patrol/PatrolModal";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
-import { useRecordOnly } from "../../state/zones";
+import { api } from "../../api/rest";
+import { useRecordOnly, useSentryAreas, useSentryRange } from "../../state/zones";
 import { useMapCanvas } from "./useMapCanvas";
 import { GRIP_PX, gripAt, gripCursor, normalized, resized, sameZone, zoneAt, type Grip } from "./zoneEdit";
 import styles from "./map.module.css";
@@ -31,6 +32,23 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const [drawRecord, setDrawRecord] = useState(false);
   const [recordDraft, setRecordDraft] = useState<Omit<Zone, "id"> | null>(null);
   const [recordSel, setRecordSel] = useState<string | null>(null);
+  // the sentry's priority areas: their points seen at least every so many minutes (sentry.py)
+  const prio = useSentryAreas();
+  const [drawPrio, setDrawPrio] = useState(false);
+  const [prioDraft, setPrioDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [prioSel, setPrioSel] = useState<string | null>(null);
+  const [prioEdit, setPrioEdit] = useState({ name: "", every: 10 });
+  const [sentryPoints, setSentryPoints] = useState<Vec2[]>([]);
+  // the sentry's range: it walks only inside it (none: the whole map); drawn and changed only in its own mode
+  const range = useSentryRange();
+  const [drawRange, setDrawRange] = useState(false);
+  const [rangeDraft, setRangeDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const shownRange = rangeDraft ?? range.zones[0] ?? null;
+  const prioArea = prio.zones.find((a) => a.id === prioSel) ?? null;
+  useEffect(() => { if (prioArea) setPrioEdit({ name: prioArea.name, every: prioArea.every_min }); }, [prioArea]);
+  useEffect(() => { // where the sentry turns round, while priority areas are drawn or one is open
+    if (drawPrio || prioSel || drawRange) void api.sentryPoints().then((p) => setSentryPoints(p?.points ?? []));
+  }, [drawPrio, prioSel, drawRange, ms.zones, range.zones]);
   const [selected, setSelected] = useState<string | null>(null);
   // a resize under way: the zone as it is now, the grip held, and where on the grip the pointer took it
   const [edit, setEdit] = useState<{ zone: Zone; grip: Grip; offset: Vec2 } | null>(null);
@@ -51,6 +69,9 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     map,
     layers: (dpr) => map && ms.image ? {
       map, image: ms.image, zones, draft, selected: shown, recordOnly: record.zones, recordDraft, trail: ms.trail, route: ms.route, locations, shelves,
+      priority: prio.zones.map((a) => ({ zone: a, label: t("map.priority.label", { name: a.name || t("sentry.title"), n: a.every_min }) })),
+      priorityDraft: prioDraft, sentryPoints: drawPrio || prioSel || drawRange ? sentryPoints : [],
+      sentryRange: shownRange ? { zone: shownRange, label: t("map.range.label"), strong: drawRange } : null,
       twin: state?.dry_run ? { pose: state.dry_run.pose, trail: state.dry_run.trail } : null,
       placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
       pin: ms.pin, carrying: state?.status?.shelf,
@@ -64,8 +85,11 @@ export function MapModal({ onClose }: { onClose: () => void }) {
       if (hit) { setSelected(hit.id); setRecordSel(null); return; } // a pin inside a zone could not be driven to anyway
       if (selected) { setSelected(null); return; }
       const quiet = zoneAt(record.zones, p);
-      if (quiet) { setRecordSel(quiet.id); return; }
+      if (quiet) { setRecordSel(quiet.id); setPrioSel(null); return; }
       if (recordSel) { setRecordSel(null); return; }
+      const area = zoneAt(prio.zones, p);
+      if (area) { setPrioSel(area.id); return; }
+      if (prioSel) { setPrioSel(null); return; }
       if (!canNavigate) return;
       ms.setPin(p);
       toast(t("toast.pinDropped"));
@@ -79,6 +103,14 @@ export function MapModal({ onClose }: { onClose: () => void }) {
         setRecordDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
         return true;
       }
+      if (drawPrio) {
+        setPrioDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+        return true;
+      }
+      if (drawRange) {
+        setRangeDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
+        return true;
+      }
       const hit = chosen && gripAt(chosen, view, px, GRIP_PX * (devicePixelRatio || 1));
       if (!hit) return false;
       setEdit({ zone: normalized(chosen), grip: hit.grip, offset: [hit.at[0] - p[0], hit.at[1] - p[1]] });
@@ -87,6 +119,8 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     onGrabMove: (p) => {
       setDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setRecordDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
+      setPrioDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
+      setRangeDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setEdit((e) => e && { ...e, zone: resized(e.zone, e.grip, [p[0] + e.offset[0], p[1] + e.offset[1]]) });
     },
     onGrabEnd: () => {
@@ -98,6 +132,18 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           .then((ok) => toast(t(ok ? "toast.recordAdded" : "toast.zoneSaveFailed"), !ok));
       }
       setRecordDraft(null);
+      const a = prioDraft;
+      if (a && Math.abs(a.x2 - a.x1) > 0.1 && Math.abs(a.y2 - a.y1) > 0.1) {
+        void prio.add({ x1: cm(a.x1), y1: cm(a.y1), x2: cm(a.x2), y2: cm(a.y2), every_min: 10, name: "" })
+          .then((ok) => toast(t(ok ? "toast.priorityAdded" : "toast.zoneSaveFailed"), !ok));
+      }
+      setPrioDraft(null);
+      const rd = rangeDraft;
+      if (rd && Math.abs(rd.x2 - rd.x1) > 0.5 && Math.abs(rd.y2 - rd.y1) > 0.5) {
+        void range.add({ x1: cm(rd.x1), y1: cm(rd.y1), x2: cm(rd.x2), y2: cm(rd.y2) }) // the server keeps the last one
+          .then((ok) => toast(t(ok ? "toast.rangeSet" : "toast.zoneSaveFailed"), !ok));
+      }
+      setRangeDraft(null);
       if (edit && chosen && !sameZone(edit.zone, chosen)) {
         const z = edit.zone;
         ms.updateZone({ id: z.id, x1: cm(z.x1), y1: cm(z.y1), x2: cm(z.x2), y2: cm(z.y2) });
@@ -137,7 +183,23 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     void record.remove(recordSel).then((ok) => toast(t(ok ? "toast.recordRemoved" : "toast.zoneSaveFailed"), !ok));
     setRecordSel(null);
   };
-  const cursor = drawing || drawRecord ? "crosshair" : edit ? gripCursor(edit.grip, mc.view.current?.rot ?? 0)
+  const removePrio = () => {
+    if (!prioSel) return;
+    void prio.remove(prioSel).then((ok) => toast(t(ok ? "toast.priorityRemoved" : "toast.zoneSaveFailed"), !ok));
+    setPrioSel(null);
+  };
+  const savePrio = () => {
+    if (prioArea) {
+      const every = Math.min(240, Math.max(2, Math.round(prioEdit.every) || 10));
+      void prio.update({ ...prioArea, name: prioEdit.name.trim().slice(0, 40), every_min: every })
+        .then((ok) => { if (!ok) toast(t("toast.zoneSaveFailed"), true); });
+    }
+    setPrioSel(null);
+  };
+  const removeRange = () => {
+    void range.clear().then((ok) => toast(t(ok ? "toast.rangeRemoved" : "toast.zoneSaveFailed"), !ok));
+  };
+  const cursor = drawing || drawRecord || drawPrio || drawRange ? "crosshair" : edit ? gripCursor(edit.grip, mc.view.current?.rot ?? 0)
     : mc.panning ? "grabbing" : hoverCursor ?? "pointer";
 
   return (
@@ -154,13 +216,25 @@ export function MapModal({ onClose }: { onClose: () => void }) {
             </>
           )}
           <button className={`btn ${drawing ? "on" : ""}`}
-            onClick={() => { setDrawing(!drawing); setDrawRecord(false); setSelected(null); }}>
+            onClick={() => { setDrawing(!drawing); setDrawRecord(false); setDrawPrio(false); setDrawRange(false); setSelected(null); }}>
             {t(drawing ? "map.drawing" : "map.drawZone")}
           </button>
           <button className={`btn ${drawRecord ? "on" : ""}`} title={t("map.record.hint")}
-            onClick={() => { setDrawRecord(!drawRecord); setDrawing(false); setRecordSel(null); }}>
+            onClick={() => { setDrawRecord(!drawRecord); setDrawing(false); setDrawPrio(false); setDrawRange(false); setRecordSel(null); }}>
             {t(drawRecord ? "map.drawing" : "map.drawRecord")}
           </button>
+          {canNavigate && (
+            <button className={`btn ${drawPrio ? "on" : ""}`} title={t("map.priority.hint")}
+              onClick={() => { setDrawPrio(!drawPrio); setDrawing(false); setDrawRecord(false); setDrawRange(false); setPrioSel(null); }}>
+              {t(drawPrio ? "map.drawing" : "map.drawPriority")}
+            </button>
+          )}
+          {canNavigate && (
+            <button className={`btn ${drawRange ? "on" : ""}`} title={t("map.range.hint")}
+              onClick={() => { setDrawRange(!drawRange); setDrawing(false); setDrawRecord(false); setDrawPrio(false); setPrioSel(null); }}>
+              {t(drawRange ? "map.drawing" : "map.drawRange")}
+            </button>
+          )}
           <button className="btn" onClick={ms.clearZones}>{t("map.clearZones")}</button>
           <button className="btn" onClick={ms.clearTrail}>{t("map.clearTrail")}</button>
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
@@ -179,6 +253,27 @@ export function MapModal({ onClose }: { onClose: () => void }) {
               <span>{t("map.record.hint")}</span>
               <button className="btn danger" onClick={removeRecord}>{t("map.zone.delete")}</button>
               <button className="btn" onClick={() => setRecordSel(null)}>{t("map.zone.done")}</button>
+            </div>
+          )}
+          {drawRange && (
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawRange")}>
+              <span>{t("map.range.hint")}</span>
+              {range.zones.length > 0 && <button className="btn danger" onClick={removeRange}>{t("map.range.delete")}</button>}
+              <button className="btn" onClick={() => setDrawRange(false)}>{t("map.zone.done")}</button>
+            </div>
+          )}
+          {prioArea && (
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawPriority")}>
+              <input className="field" style={{ width: 120 }} maxLength={40} placeholder={t("map.priority.name")}
+                aria-label={t("map.priority.name")} value={prioEdit.name}
+                onChange={(e) => setPrioEdit({ ...prioEdit, name: e.target.value })} />
+              <span>{t("map.priority.every")}</span>
+              <input className="field" type="number" style={{ width: 64 }} min={2} max={240} step={1}
+                aria-label={t("map.priority.hint")} value={prioEdit.every}
+                onChange={(e) => setPrioEdit({ ...prioEdit, every: Number(e.target.value) })} />
+              <span>{t("map.priority.minutes")}</span>
+              <button className="btn danger" onClick={removePrio}>{t("map.zone.delete")}</button>
+              <button className="btn primary" onClick={savePrio}>{t("map.zone.done")}</button>
             </div>
           )}
           {(drawing || chosen) && trialNote && <p className={styles.mapNote} role="note">⚠︎ {trialNote}</p>}

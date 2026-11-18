@@ -43,7 +43,8 @@ export interface Protocol {
     | DeliveryReceivedMsg
     | DeliveryStopMsg
     | GuideStartMsg
-    | GuideStopMsg;
+    | GuideStopMsg
+    | SentryMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -70,6 +71,10 @@ export interface Protocol {
   capture_checks: CaptureChecks;
   ask_answer: AskAnswer;
   find_run: FindRun;
+  sentry_session: SentrySession;
+  sentry_areas_doc: SentryAreasDoc;
+  sentry_areas_update: SentryAreasUpdate;
+  sentry_points: SentryPoints;
   sim2real_report: Sim2RealReport;
   sim2real_request: Sim2RealRequest;
   sim2real_info: Sim2RealInfo;
@@ -219,6 +224,7 @@ export interface StateMsg {
   guide: GuideLive | null;
   guide_end: GuideEnd | null;
   dry_run: DryRunLive | null;
+  sentry: SentryLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -377,7 +383,12 @@ export interface Note {
     | "dry_run_stops"
     | "dry_run_twin_no_route"
     | "unknown_place"
-    | "nothing_to_drive";
+    | "nothing_to_drive"
+    | "sentry_running"
+    | "sentry_making_way"
+    | "sentry_guarding"
+    | "sentry_off"
+    | "sentry_nowhere";
   params: {
     [k: string]: number | string;
   };
@@ -737,6 +748,46 @@ export interface DryRunStop {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryLive".
+ */
+export interface SentryLive {
+  session: string;
+  trigger: "schedule" | "manual";
+  phase: "resting" | "walking" | "looking" | "guarding" | "paused" | "returning";
+  why: ("patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck") | null;
+  until: number;
+  next_walk: number | null;
+  walk_until: number | null;
+  target: [number, number] | null;
+  points: number;
+  seen: number;
+  event: SentryEvent | null;
+  events: number;
+  quiet_people: boolean;
+  agent: boolean;
+}
+/**
+ * Something the sentry saw: somebody there, somebody lying on the floor, smoke or flames.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryEvent".
+ */
+export interface SentryEvent {
+  id: string;
+  kind: "person" | "person_down" | "smoke";
+  at: number;
+  x: number | null;
+  y: number | null;
+  from_x: number;
+  from_y: number;
+  heading: number;
+  photo: string | null;
+  note: string;
+  told: boolean;
+  guarded_until: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -772,7 +823,12 @@ export interface ResultMsg {
     | "delivery_received"
     | "delivery_stop"
     | "guide_start"
-    | "guide_stop";
+    | "guide_stop"
+    | "sentry_start"
+    | "sentry_stop"
+    | "sentry_continue"
+    | "sentry_home"
+    | "sentry_quiet";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -925,7 +981,7 @@ export interface AskMsg {
   seq: number;
   id: string;
   at: number;
-  kind: "check" | "find" | "other";
+  kind: "check" | "find" | "sentry" | "other";
   question: string;
   camera: string;
   x: number | null;
@@ -1333,6 +1389,16 @@ export interface GuideStartMsg {
  */
 export interface GuideStopMsg {
   t: "guide_stop";
+}
+/**
+ * Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go
+ * on from guarding something, go home from it, or tell no more people for the rest of the stretch.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryMsg".
+ */
+export interface SentryMsg {
+  t: "sentry_start" | "sentry_stop" | "sentry_continue" | "sentry_home" | "sentry_quiet";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1963,6 +2029,221 @@ export interface FindRun {
   found: FindHit[];
 }
 /**
+ * A stretch of the sentry, from its start (its hours, or Start) to its end (the hours' end, or Stop).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentrySession".
+ */
+export interface SentrySession {
+  id: string;
+  trigger: "schedule" | "manual";
+  started: number;
+  until: number;
+  ended: number | null;
+  outcome: "running" | "done" | "stopped" | "failed";
+  map_id: string | null;
+  points: number;
+  seen: number;
+  unreachable: [number, number][];
+  walks: SentryWalk[];
+  events: SentryEvent[];
+  pauses: SentryPause[];
+  areas: SentryAreaReport[];
+  summed_at: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryWalk".
+ */
+export interface SentryWalk {
+  started: number;
+  ended: number | null;
+  why: "turn" | "priority" | "resume";
+  distance: number;
+  points: number;
+  path: [number, number][];
+  photos: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryPause".
+ */
+export interface SentryPause {
+  at: number;
+  until: number | null;
+  why: "patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryAreaReport".
+ */
+export interface SentryAreaReport {
+  id: string;
+  name: string;
+  every_min: number;
+  late: number;
+  worst_min: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryAreasDoc".
+ */
+export interface SentryAreasDoc {
+  map_id: string | null;
+  rev: number;
+  areas: SentryArea[];
+}
+/**
+ * A priority area of the sentry: its points are seen at least this often.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryArea".
+ */
+export interface SentryArea {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  every_min: number;
+  name: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryAreasUpdate".
+ */
+export interface SentryAreasUpdate {
+  areas: SentryArea[];
+}
+/**
+ * Where the sentry turns round on the current map (as it would lay them out now).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryPoints".
+ */
+export interface SentryPoints {
+  points: [number, number][];
+  code:
+    | (
+        | "on_dock"
+        | "command_running"
+        | "robot_error"
+        | "carrying_shelf"
+        | "scan_stale"
+        | "obstacle_slow"
+        | "obstacle_stop"
+        | "zone_inside"
+        | "zone_slow"
+        | "zone_stop"
+        | "nav_zone_stop"
+        | "send_failed"
+        | "retrace_running"
+        | "retrace_cancelled"
+        | "retrace_done"
+        | "retrace_arrived"
+        | "retrace_no_charge"
+        | "retrace_stale"
+        | "retrace_obstacle"
+        | "retrace_off_path"
+        | "retrace_not_departed"
+        | "retrace_no_odom"
+        | "retrace_turned"
+        | "retrace_drifted"
+        | "retrace_too_far"
+        | "retrace_at_dock"
+        | "goal_in_zone"
+        | "not_supported"
+        | "not_owner"
+        | "route_failed"
+        | "route_blocked"
+        | "route_stuck"
+        | "dock_failed"
+        | "no_route"
+        | "estop_active"
+        | "shelf_other"
+        | "shelf_not_docked"
+        | "shelf_not_set_down"
+        | "place_missing"
+        | "patrol_skipped"
+        | "patrol_ended"
+        | "patrol_driver"
+        | "patrol_running"
+        | "battery_low"
+        | "server_restart"
+        | "home_failed"
+        | "no_frame"
+        | "trial_needed"
+        | "someone_driving"
+        | "server_down"
+        | "robot_unreachable"
+        | "wrong_map"
+        | "spin_running"
+        | "spin_done"
+        | "spin_blocked"
+        | "spin_cancelled"
+        | "spin_estop"
+        | "spin_busy"
+        | "spin_robot_error"
+        | "spin_stale"
+        | "follow_running"
+        | "follow_done"
+        | "follow_blocked"
+        | "follow_cancelled"
+        | "follow_estop"
+        | "follow_busy"
+        | "follow_robot_error"
+        | "follow_stale"
+        | "follow_off"
+        | "capture_running"
+        | "capture_stopped"
+        | "capture_taken_over"
+        | "capture_failed"
+        | "capture_nothing"
+        | "unknown_route"
+        | "other_map"
+        | "unknown_plan"
+        | "no_map"
+        | "not_docked"
+        | "follow_me_running"
+        | "follow_me_unavailable"
+        | "find_running"
+        | "no_agent"
+        | "find_nowhere"
+        | "delivery_running"
+        | "not_waiting"
+        | "shelf_astray"
+        | "guide_running"
+        | "guide_unavailable"
+        | "no_twin"
+        | "runs_missing"
+        | "routes_differ"
+        | "comparing"
+        | "maps_apart"
+        | "twin_not_set"
+        | "twin_start_failed"
+        | "twin_other_map"
+        | "twin_no_pose"
+        | "twin_not_placed"
+        | "dry_run_running"
+        | "dry_run_cancelled"
+        | "dry_run_timeout"
+        | "dry_run_outside"
+        | "dry_run_failed"
+        | "dry_run_not_started"
+        | "dry_run_short"
+        | "dry_run_stops"
+        | "dry_run_twin_no_route"
+        | "unknown_place"
+        | "nothing_to_drive"
+        | "sentry_running"
+        | "sentry_making_way"
+        | "sentry_guarding"
+        | "sentry_off"
+        | "sentry_nowhere"
+      )
+    | null;
+}
+/**
  * A twin run set against a real one of the same route (sim2real.py, docs/sim2real.md).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2222,6 +2503,7 @@ export interface PatrolSettings {
   discord: DiscordSettings;
   compare: CompareSettings;
   hours: WorkHours;
+  sentry: SentrySettings;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2255,6 +2537,21 @@ export interface WorkHours {
   days: number[];
   start: string;
   end: string;
+  holidays: string[];
+}
+/**
+ * The sentry (sentry.py, docs/sentry.md): after hours the robot walks about by itself and watches for somebody
+ * there, smoke or flames and somebody lying on the floor.
+ */
+export interface SentrySettings {
+  scheduled: boolean;
+  start: string;
+  end: string;
+  walk_min: number;
+  rest_min: number;
+  spacing_m: number;
+  say: string;
+  mask_sent: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2264,6 +2561,7 @@ export interface PatrolSettingsUpdate {
   events: PatrolEventType[];
   compare: CompareSettings1 | null;
   hours: WorkHours1 | null;
+  sentry: SentrySettings1 | null;
   mention: string;
   link: string;
   summary: boolean;
@@ -2296,6 +2594,24 @@ export interface WorkHours1 {
   days: number[];
   start: string;
   end: string;
+  holidays: string[];
+}
+/**
+ * The sentry (sentry.py, docs/sentry.md): after hours the robot walks about by itself and watches for somebody
+ * there, smoke or flames and somebody lying on the floor.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentrySettings".
+ */
+export interface SentrySettings1 {
+  scheduled: boolean;
+  start: string;
+  end: string;
+  walk_min: number;
+  rest_min: number;
+  spacing_m: number;
+  say: string;
+  mask_sent: boolean;
 }
 /**
  * How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.

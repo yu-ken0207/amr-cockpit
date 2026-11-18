@@ -15,6 +15,7 @@ import { DryRunBanner } from "./features/map/DryRunBanner";
 import { CuteBanner, CutePanel } from "./features/cute/CutePanel";
 import { FollowBanner, FollowEndToast, FollowPanel } from "./features/follow/FollowPanel";
 import { FindBanner, FindPanel } from "./features/follow/FindPanel";
+import { SentryBanner, SentryPanel, type SentryFocus } from "./features/sentry/SentryPanel";
 import { GuideBanner, GuideEndToast } from "./features/follow/GuidePane";
 import { DeliveryBanner } from "./features/shelf/DeliveryBanner";
 import { CaptureBanner } from "./features/patrol/CaptureBanner";
@@ -32,6 +33,8 @@ import { useI18n } from "./i18n";
 import { useCaps, useLink, useRobot } from "./state/robot";
 import { useToast } from "./ui/Toast";
 import styles from "./app.module.css";
+
+const OUT = ["walking", "looking", "returning", "guarding"]; // the sentry has the robot out: its banner, not the route's
 
 export function App() {
   const { auth, versionMismatch } = useRobot();
@@ -57,6 +60,7 @@ function Cockpit() {
   const [patrolOpen, setPatrolOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [panel, setPanel] = useState<PanelName>(null);
+  const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
@@ -67,6 +71,14 @@ function Cockpit() {
   const features = caps?.features ?? [];
 
   useEffect(() => { void api.session().then((s) => setSignedIn(!!s?.login_available)); }, []);
+  useEffect(() => { // a sentry message's link: ?sentry=<stretch>&event=<id> opens what it saw, over the live camera
+    const q = new URLSearchParams(location.search);
+    const session = q.get("sentry");
+    if (!session) return;
+    setSentryFocus({ session, event: q.get("event") ?? "" });
+    setPanel("sentry");
+    history.replaceState(null, "", location.pathname);
+  }, []);
 
   useEffect(() => link.onResult((m) => {
     if (m.what === "photo" && m.ok) {
@@ -130,7 +142,7 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+        {state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <DryRunBanner />
         <Alerts />
       </div>
@@ -139,6 +151,7 @@ function Cockpit() {
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}
       {panel === "find" && <FindPanel />}
+      {panel === "sentry" && <SentryPanel focus={sentryFocus} />}
       <FollowEndToast />
       <GuideEndToast />
       {tofOn && <TofCard />}

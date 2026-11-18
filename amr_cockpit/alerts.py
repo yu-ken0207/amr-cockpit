@@ -19,7 +19,7 @@ from typing import Callable
 from .discord import Discord
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
-from .protocol import PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun
+from .protocol import PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun, SentryEvent, SentrySession
 
 SUMMARY_WAIT_S = 150.0  # the longest a summary waits for agents' verdicts on the last stops and the changes
 SETTLE_POLL_S = 1.0
@@ -80,6 +80,31 @@ TEXT = {
                     "lock_command": "lock", "localize_command": "find itself on the map",
                     "move_by_velocity_with_muted_sensors_command": "drive with its sensors muted"},
         },
+        "sentry": {
+            "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
+                     "smoke": "Sentry: smoke or flames"},
+            "guarding": "The robot stays facing it until someone presses Continue or Home.",
+            "open": "Open the title's link for the robot's camera now.",
+            "started": "Sentry on", "until": "Until {at}.",
+            "paused": "Sentry paused", "resumed": "Sentry going on",
+            "why": {"someone": "Somebody is using the robot.",
+                    "someone_else": "Somebody is controlling the robot, not through the cockpit.",
+                    "estop": "The emergency stop was pressed.", "battery": "The battery is low.",
+                    "patrol": "A patrol is running.", "stuck": "The robot is stuck and cannot move: somebody may need to look. It tries again every 15 minutes."},
+            "back": "It goes on by itself once the robot has been left alone for 5 minutes.",
+            "no_agent": "Sentry: no agent answers",
+            "no_agent_body": "Smoke and somebody lying down need an agent to look at the pictures; until one answers, "
+                             "the sentry only watches for people.",
+            "summary": "Sentry: {start} to {end}", "daily": "Sentry so far (since {start})",
+            "walked": "Walked {n} times, {minutes:.0f} min, {m:.0f} m", "points": "Points seen: {seen} of {points}",
+            "area": "{name}: every {every} min, late {late} times, at most {worst:.0f} min unseen",
+            "area_name": "Priority area {n}",
+            "events": "Told: {list}", "nothing": "Nothing seen.",
+            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "smoke": "smoke {n}"},
+            "unreachable": "Could not get to {n} points: {list}", "pauses": "Paused {n} times",
+            "outcome": {"done": "", "stopped": "Stopped by hand.", "failed": "It failed and stopped: see the server log.",
+                        "running": ""},
+        },
     },
     "zh-TW": {
         "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
@@ -129,6 +154,26 @@ TEXT = {
                     "dock_any_shelf_with_registration_command": "對接架子", "move_forward_command": "往前移動",
                     "rotate_in_place_command": "原地轉向", "lock_command": "鎖定", "localize_command": "在地圖上重新定位",
                     "move_by_velocity_with_muted_sensors_command": "關掉感測器直接移動"},
+        },
+        "sentry": {
+            "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
+            "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」。",
+            "open": "點上面的標題可以打開機器人現在的畫面。",
+            "started": "哨兵開始", "until": "到 {at}。",
+            "paused": "哨兵暫停", "resumed": "哨兵繼續",
+            "why": {"someone": "有人在用機器人。", "someone_else": "有人不是透過駕駛台在控制機器人。",
+                    "estop": "有人按了緊急停止。", "battery": "電量不夠。", "patrol": "排程巡檢在跑。", "stuck": "機器人卡住了，走不動，可能要有人去看看。它每 15 分鐘會自己再試一次。"},
+            "back": "機器人閒置 5 分鐘後會自動繼續。",
+            "no_agent": "哨兵：判讀服務沒連上",
+            "no_agent_body": "冒煙和有人倒地要靠 AI 看照片判斷；判讀服務連上之前，哨兵只看有沒有人。",
+            "summary": "哨兵結束：{start} 到 {end}", "daily": "哨兵到目前為止（{start} 起）",
+            "walked": "走了 {n} 趟，共 {minutes:.0f} 分鐘、{m:.0f} 公尺", "points": "看過的點：{seen}/{points}",
+            "area": "{name}：每 {every} 分鐘看一次，超過時間 {late} 次，最久 {worst:.0f} 分鐘沒看",
+            "area_name": "重點區 {n}",
+            "events": "通知了：{list}", "nothing": "沒有發現異常。",
+            "count": {"person": "有人 {n} 次", "person_down": "有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
+            "unreachable": "去不了的點 {n} 個：{list}", "pauses": "暫停 {n} 次",
+            "outcome": {"done": "", "stopped": "有人手動停止。", "failed": "程式出錯停止了，請看伺服器紀錄。", "running": ""},
         },
     },
     "ja": {
@@ -182,12 +227,37 @@ TEXT = {
                     "rotate_in_place_command": "その場で回転", "lock_command": "ロック", "localize_command": "地図上で位置合わせ",
                     "move_by_velocity_with_muted_sensors_command": "センサーを止めて移動"},
         },
+        "sentry": {
+            "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
+            "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで動きません。",
+            "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
+            "started": "見回り開始", "until": "{at} まで。",
+            "paused": "見回り一時停止", "resumed": "見回り再開",
+            "why": {"someone": "誰かがロボットを使っています。", "someone_else": "コックピット以外からロボットが操作されています。",
+                    "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "stuck": "ロボットが動けなくなっています。誰かが見に行く必要があるかもしれません。15 分ごとに自分でもう一度試します。"},
+            "back": "ロボットが 5 分間使われなければ、自動で再開します。",
+            "no_agent": "見回り：判定サービスにつながっていません",
+            "no_agent_body": "煙と倒れている人の判定には AI が写真を見る必要があります。つながるまでは人がいるかだけを見ます。",
+            "summary": "見回り終了：{start}〜{end}", "daily": "見回りの途中経過（{start} から）",
+            "walked": "{n} 回、計 {minutes:.0f} 分、{m:.0f} m 歩きました", "points": "見た地点：{seen}/{points}",
+            "area": "{name}：{every} 分ごと、遅れ {late} 回、最長 {worst:.0f} 分見ていない",
+            "area_name": "重点エリア {n}",
+            "events": "通知：{list}", "nothing": "異常は見つかりませんでした。",
+            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "smoke": "煙 {n} 回"},
+            "unreachable": "行けなかった地点 {n} か所：{list}", "pauses": "一時停止 {n} 回",
+            "outcome": {"done": "", "stopped": "手動で止めました。", "failed": "エラーで止まりました。サーバーのログを見てください。",
+                        "running": ""},
+        },
     },
 }
 
 
 def _hhmm(t: float | None) -> str:
     return time.strftime("%H:%M", time.localtime(t)) if t else "--:--"
+
+
+def _when(t: float) -> str:
+    return time.strftime("%m-%d %H:%M", time.localtime(t))
 
 
 class Alerts(PatrolHooks):
@@ -197,11 +267,12 @@ class Alerts(PatrolHooks):
     def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo,
                  settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
                  verdicts: Callable[[str], dict[str, str]] | None = None,
-                 held: Callable[[PatrolRun, PatrolChange], str | None] | None = None):
+                 held: Callable[[PatrolRun, PatrolChange], str | None] | None = None,
+                 near: Callable[[float, float], str | None] | None = None):
         """`verdicts(run_id)`: the agents' latest verdict on each target of a run (normal, abnormal, unclear).
         `held(run, change)`: why a change is only recorded, not told: "quiet" (in a record-only area), "first" (the
-        route's last compared run did not have it), or None."""
-        self.settings, self.discord, self.photo = settings, discord, photo
+        route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any."""
+        self.settings, self.discord, self.photo, self.near = settings, discord, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
         self.lock = threading.Lock()
@@ -424,6 +495,85 @@ class Alerts(PatrolHooks):
         lines.append(f"{t['time']}: " + time.strftime("%m-%d %H:%M:%S"))
         self.discord.post(self.settings.get().discord.mention, {"title": f["title"], "description": "\n".join(lines),
                                                                  "color": COLOR["medium"], **self._link()})
+
+    # ---------- the sentry (sentry.py) ----------
+    def _sentry_link(self, session: str, event: str | None = None) -> dict:
+        """The cockpit opened on this stretch (and what it saw): its live camera, the photo, where on the map."""
+        link = self.settings.get().discord.link
+        if not link:
+            return {}
+        return {"url": f"{link}/?sentry={session}" + (f"&event={event}" if event else "")}
+
+    def _spot(self, x: float, y: float) -> str:
+        t = self._t()
+        name = self.near(x, y) if self.near is not None else None
+        return t["near"].format(name=name) if name else t["map"].format(x=x, y=y)
+
+    def sentry_started(self, s: SentrySession) -> None:
+        st = self._t()["sentry"]
+        self.discord.post("", {"title": st["started"], "description": st["until"].format(at=_when(s.until)),
+                               "color": COLOR["ok"], **self._sentry_link(s.id)})
+
+    def sentry_event(self, s: SentrySession, ev: SentryEvent, photo: bytes | None) -> bool:
+        """Somebody there, somebody lying down, smoke: at once, with its photo and the link. Whether it went out."""
+        if self.discord.webhook() is None:
+            return False
+        t = self._t()
+        st = t["sentry"]
+        sev = "medium" if ev.kind == "person" else "high"
+        x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
+        desc = "\n".join(line for line in (ev.note, st["guarding"] if ev.kind != "person" else "", st["open"]) if line)
+        fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
+                  {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
+        self.discord.post(self.settings.get().discord.mention,
+                          {"title": f"[{t['sev'][sev]}] {st['kind'][ev.kind]}", "description": desc,
+                           "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
+        return True
+
+    def sentry_paused(self, s: SentrySession, why: str) -> None:
+        st = self._t()["sentry"]
+        desc = st["why"][why] if why == "stuck" else f"{st['why'][why]}\n{st['back']}"
+        self.discord.post("", {"title": st["paused"], "description": desc, "color": COLOR["low"], **self._sentry_link(s.id)})
+
+    def sentry_resumed(self, s: SentrySession) -> None:
+        st = self._t()["sentry"]
+        self.discord.post("", {"title": st["resumed"], "color": COLOR["ok"], **self._sentry_link(s.id)})
+
+    def sentry_no_agent(self, s: SentrySession) -> None:
+        st = self._t()["sentry"]
+        self.discord.post("", {"title": st["no_agent"], "description": st["no_agent_body"], "color": COLOR["medium"],
+                               **self._sentry_link(s.id)})
+
+    def sentry_summary(self, s: SentrySession, since: float, final: bool) -> None:
+        """What a stretch did since `since`: at its end, or once a day in a stretch over days off."""
+        t = self._t()
+        st = t["sentry"]
+        end = s.ended or time.time()
+        walks = [w for w in s.walks if w.started >= since]
+        minutes = sum(((w.ended or end) - w.started) for w in walks) / 60.0
+        lines = [st["walked"].format(n=len(walks), minutes=minutes, m=sum(w.distance for w in walks)),
+                 st["points"].format(seen=s.seen, points=s.points)]
+        for k, a in enumerate(s.areas, 1):
+            lines.append(st["area"].format(name=a.name or st["area_name"].format(n=k), every=a.every_min, late=a.late,
+                                           worst=a.worst_min))
+        events = [e for e in s.events if e.at >= since]
+        if events:
+            counts = collections.Counter(e.kind for e in events)
+            lines.append(st["events"].format(list=t["sep"].join(st["count"][k].format(n=n) for k, n in counts.items())))
+        else:
+            lines.append(st["nothing"])
+        if s.unreachable:
+            spots = t["sep"].join(t["map"].format(x=x, y=y) for x, y in s.unreachable[:5])
+            lines.append(st["unreachable"].format(n=len(s.unreachable), list=spots))
+        pauses = [p for p in s.pauses if p.at >= since and p.why != "patrol"]
+        if pauses:
+            lines.append(st["pauses"].format(n=len(pauses)))
+        if final and st["outcome"].get(s.outcome):
+            lines.append(st["outcome"][s.outcome])
+        title = (st["summary"].format(start=_when(s.started), end=_hhmm(end)) if final
+                 else st["daily"].format(start=_when(since)))
+        self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000],
+                               "color": COLOR["medium"] if events else COLOR["ok"], **self._sentry_link(s.id)})
 
     def test(self) -> tuple[bool, str]:
         return self.discord.send_now(self._t()["test"])

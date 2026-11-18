@@ -6,6 +6,7 @@ the URL back, only its last characters.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -13,7 +14,8 @@ import threading
 import time
 from pathlib import Path
 
-from .protocol import CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate, WorkHours
+from .protocol import (CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate,
+                       SentrySettings, WorkHours)
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
@@ -84,7 +86,8 @@ class PatrolSettingsStore:
         hook = self.webhook()
         discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
                                   **{k: raw[k] for k in ("mention", "link", "summary", "foreign", "offline", "language") if k in raw})
-        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare(), hours=self.hours())
+        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare(), hours=self.hours(),
+                              sentry=self.sentry())
 
     def compare(self) -> CompareSettings:
         try:
@@ -97,6 +100,12 @@ class PatrolSettingsStore:
             return WorkHours.model_validate(self._load().get("hours", {}))
         except ValueError:
             return WorkHours()
+
+    def sentry(self) -> SentrySettings:
+        try:
+            return SentrySettings.model_validate(self._load().get("sentry", {}))
+        except ValueError:
+            return SentrySettings()
 
     def after_hours(self, t: float) -> bool:
         """Whether time `t` (epoch seconds) is outside the work hours."""
@@ -126,12 +135,14 @@ class PatrolSettingsStore:
             raise SettingsError("the link must start with http:// or https://")
         compare = (u.compare or self.compare()).model_dump()
         hours = (u.hours or self.hours()).model_dump()
+        sentry = (u.sentry or self.sentry()).model_dump()
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
                                                  "foreign": u.foreign, "offline": u.offline, "language": u.language},
                    "compare": compare,
-                   "hours": hours}
+                   "hours": hours,
+                   "sentry": sentry}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)
@@ -144,12 +155,19 @@ class PatrolSettingsStore:
         return self.get()
 
 
+def work_day(h: WorkHours, t: float, days_back: int = 0) -> bool:
+    """Whether the local day of time `t` (or the one `days_back` before it) is a work day: one of the week's work
+    days and not a holiday."""
+    day = datetime.date.fromtimestamp(t) - datetime.timedelta(days=days_back)
+    return day.weekday() in h.days and day.isoformat() not in h.holidays
+
+
 def at_work(h: WorkHours, t: float) -> bool:
     """Whether local time `t` falls in the work hours. Hours that end at or before they start run past midnight
-    and belong to the day they started on."""
+    and belong to the day they started on; nobody works on holidays."""
     lt = time.localtime(t)
     now = lt.tm_hour * 60 + lt.tm_min
     start, end = (int(x[:2]) * 60 + int(x[3:]) for x in (h.start, h.end))
     if start < end:
-        return lt.tm_wday in h.days and start <= now < end
-    return (lt.tm_wday in h.days and now >= start) or ((lt.tm_wday - 1) % 7 in h.days and now < end)
+        return work_day(h, t) and start <= now < end
+    return (work_day(h, t) and now >= start) or (work_day(h, t, 1) and now < end)

@@ -1,0 +1,1152 @@
+"""The sentry (docs/sentry.md): after hours the robot walks the place by itself and watches for three things,
+somebody there, smoke or flames, and somebody lying on the floor, and tells at once.
+
+When. By itself in its hours when `scheduled` is on: on work days from `start` until `end` (the next morning when
+that is earlier), on days off all day; which days are work days, and the holidays, are the patrol settings' work
+hours. Start runs it from now until Stop or the end of the hours it is in (or comes to); Stop ends it until its
+hours come round again. One stretch of it is a session, kept with its walks, what it saw and its pauses, and told
+in a summary at its end (and at `end` each day of a stretch over days off).
+
+How it walks. In turns, `walk_min` walking and `rest_min` on the dock. Walking, it goes from point to point and
+turns round at each in TURN_STEPS steps. The points are laid out over the map as a capture plan lays out an area
+(along the middle of the free space, round walls and keep-out zones, `spacing_m` apart); the next is the one unseen
+the longest, less FAR_S for each metre away. A point counts as seen once the robot passes within SEEN_M of it. The
+points of a priority area come first once one is due (unseen `every_min`, less EARLY_S); resting, an area falling
+due takes it out to that area and back to finish its rest.
+
+What it watches for, walking and at each heading as it turns round: people, by the robot's detector and the
+cockpit's; smoke or flames, asking an agent about the front camera picture every SMOKE_S (yes twice running); and
+of a person seen, whether they lie on the floor, asking again. Somebody: it goes to LOOK_M from them, photographs
+them, speaks to them and walks on, telling once per PERSON_M and PERSON_S (and not at all after "no more people").
+Somebody lying down: it stays GUARD_M from them; smoke: where it saw it from (the distance to smoke cannot be
+measured). Either way it faces it and stays until Continue (walking on) or Home (back to rest).
+
+Giving way. A patrol wants the robot: home, and paused until no patrol runs or waits; then resting. Anyone driving
+or commanding it (here or round the cockpit) or an emergency stop: paused until it has been left alone IDLE_S; then
+walking. Battery under HOME_BATTERY walking: home; resting, it sets off with WALK_BATTERY at least.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import shutil
+import threading
+import time
+import traceback
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from . import privacy, sighting
+from . import protocol as P
+from .adapters.base import CommandResult, RobotAdapter
+from .patrol_settings import work_day
+
+TICK_S = 2.0
+START_S = 60.0  # a stretch's first walk waits this long (a patrol due at the same time goes first)
+TURN_STEPS = 4
+TURN_W = 0.6  # rad/s
+SETTLE_S = 0.8  # standing still before a picture
+SEEN_M = 1.5
+FAR_S = 30.0  # a point this much less stale for each metre away
+EARLY_S = 60.0  # a priority area's point is due this long before its period is up
+LATE_S = 60.0  # and late this long after
+SMOKE_S = 3.0
+WATCH_S = 0.5  # the watch looks for people this often
+FRESH_S = 1.5  # a camera frame older than this is not looked at
+ASK_TIMEOUT_S = 15.0
+PERSON_M, PERSON_S = 3.0, 30 * 60.0  # somebody told about once per this distance and time
+LYING_AGAIN_S = 60.0  # somebody known: asked again whether they lie down at most this often
+LOOK_M = 2.0  # it goes this close to somebody to photograph them
+GUARD_M = 3.0  # and stays this far from somebody lying down
+IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
+PATROL_QUIET_S = 60.0  # no patrol running or waiting this long: it goes on after one
+UNREACHABLE_S = 30 * 60.0  # a point it could not get to is left out this long
+FAILED_S = 10 * 60.0  # after a stretch failed, none starts by itself for this long
+STUCK_LEGS, STUCK_M = 3, 0.3  # this many legs failed in a row with the robot within this of where it was: stuck
+STUCK_FREE_M = 0.5  # moved this far from where it stuck (somebody freed it): it goes on, once left alone
+STUCK_RETRY_S = 15 * 60.0  # or tries again by itself this often
+LEG_TIMEOUT_S = 180.0
+WALK_BATTERY = 40
+HOME_BATTERY = 30
+PATH_M = 0.3
+KEEP_DAYS = 30
+LIGHT_ON = 255
+SAFE = re.compile(r"^\d{8}-\d{6}$")
+SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Haze, glare, reflections and shadows are not.",
+           "zh-TW": "這張照片裡有沒有煙霧或火光？霧氣、反光、陰影都不算。",
+           "ja": "この写真に煙や炎は写っていますか？もや、反射、影は含みません。"}
+LYING_Q = {"en": "Is the person in this picture lying on the floor (not standing, not sitting)?",
+           "zh-TW": "照片裡的人是不是倒在地上（躺著或趴著，不是站著或坐著）？",
+           "ja": "この写真の人は床に倒れていますか（立っている・座っているのではなく）？"}
+SAY = {"en": "Hello. It is after hours, and the patrol robot is making its rounds.",
+       "zh-TW": "您好，現在是下班時間，巡檢機器人正在巡邏。",
+       "ja": "こんにちは。時間外の見回り中です。"}
+
+
+def _log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} sentry: {msg}", flush=True)
+
+
+# ---------- its hours ----------
+def _minutes(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
+def in_hours(t: float, s: P.SentrySettings, h: P.WorkHours) -> bool:
+    """Whether local time `t` is in the sentry's hours: days off all day; work days from `start` to `end` (past
+    midnight into the next day when `end` is at or before `start`)."""
+    if not work_day(h, t):
+        return True
+    lt = time.localtime(t)
+    now, start, end = lt.tm_hour * 60 + lt.tm_min, _minutes(s.start), _minutes(s.end)
+    return start <= now < end if start < end else (now >= start or now < end)
+
+
+def hours_end(t: float, s: P.SentrySettings, h: P.WorkHours) -> float:
+    """When the hours that `t` is in (or comes to next) end: the first minute after them, within 15 days."""
+    m = datetime.fromtimestamp(t).replace(second=0, microsecond=0)
+    started = in_hours(t, s, h)
+    for _ in range(15 * 24 * 60):
+        m += timedelta(minutes=1)
+        now_in = in_hours(m.timestamp(), s, h)
+        if started and not now_in:
+            return m.timestamp()
+        started = started or now_in
+    return m.timestamp()
+
+
+# ---------- records ----------
+class SentryStore:
+    """data_dir/sentry/<session id>/: session.json and photos/ (the trail masked; what it saw as it was sent)."""
+
+    def __init__(self, data_dir: Path):
+        self.dir = Path(data_dir) / "sentry"
+        self.lock = threading.Lock()
+
+    def save(self, s: P.SentrySession) -> None:
+        """Written whole and then put in place: the walk, the watch and the server save it from their own threads."""
+        d = self.dir / s.id
+        with self.lock:
+            d.mkdir(parents=True, exist_ok=True)
+            tmp = d / "session.json.tmp"
+            tmp.write_text(s.model_dump_json(), encoding="utf-8")
+            tmp.replace(d / "session.json")
+
+    def session(self, sid: str) -> P.SentrySession | None:
+        p = self.dir / sid / "session.json"
+        if not SAFE.match(sid) or not p.exists():
+            return None
+        try:
+            return P.SentrySession.model_validate_json(p.read_text(encoding="utf-8"))
+        except ValueError:
+            return None
+
+    def sessions(self, limit: int = 30) -> list[P.SentrySession]:
+        if not self.dir.exists():
+            return []
+        ids = sorted((p.name for p in self.dir.iterdir() if SAFE.match(p.name)), reverse=True)
+        out = []
+        for sid in ids:
+            s = self.session(sid)
+            if s is not None:
+                out.append(s)
+            if len(out) >= limit:
+                break
+        return out
+
+    def save_photo(self, sid: str, name: str, jpg: bytes) -> None:
+        d = self.dir / sid / "photos"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_bytes(jpg)
+
+    def photo(self, sid: str, name: str) -> Path | None:
+        if not SAFE.match(sid) or not re.match(r"^[\w.-]+\.jpg$", name):
+            return None
+        p = self.dir / sid / "photos" / name
+        return p if p.exists() else None
+
+    def prune(self, now: float) -> None:
+        """Stretches that started more than KEEP_DAYS ago go, photos and all."""
+        if not self.dir.exists():
+            return
+        cut = time.strftime("%Y%m%d-%H%M%S", time.localtime(now - KEEP_DAYS * 86400))
+        for p in self.dir.iterdir():
+            if SAFE.match(p.name) and p.name < cut:
+                shutil.rmtree(p, ignore_errors=True)
+
+
+@dataclass
+class Sighting:
+    kind: str  # person, smoke
+    jpg: bytes
+    pose: tuple[float, float, float]
+    box: tuple | None = None
+    note: str = ""
+
+
+class Sentry:
+    """`settings()`: (SentrySettings, WorkHours); `points(spacing)`: (revision, the turning points) on the current
+    map, or a note code; `areas()`: the priority areas there; `go(x, y, yaw)` drives the cockpit's own route
+    there and `wait(timeout)` waits for it ("arrived" or how it failed); `idle()`: nobody else drives or commands
+    the robot; `patrol_wanted()`: a patrol runs or waits to set off; `recorder(save_photo)`: a trail recorder (as a
+    patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the Discord messages."""
+
+    def __init__(self, robot: RobotAdapter, teleop, store: SentryStore,
+                 settings: Callable[[], tuple[P.SentrySettings, P.WorkHours]],
+                 points: Callable[[float], tuple[int, list[tuple[float, float]]] | str],
+                 areas: Callable[[], list[P.SentryArea]], go: Callable[[float, float, float | None], CommandResult],
+                 wait: Callable[[float], str], go_home: Callable[[], CommandResult], halt: Callable[[], None],
+                 on_dock: Callable[[], bool], idle: Callable[[], bool], patrol_wanted: Callable[[], bool],
+                 asks, map_id: Callable[[], str | None], people=None, say: Callable[[str], object] | None = None,
+                 alerts=None, recorder: Callable[[Callable], object] | None = None,
+                 light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
+                 minute_s: float = 60.0):
+        self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
+        self.points_of, self.areas_of, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
+        self.on_dock, self.idle, self.patrol_wanted, self.asks, self.map_id = on_dock, idle, patrol_wanted, asks, map_id
+        self.people = people.twin() if people is not None and hasattr(people, "twin") else people
+        self.say, self.alerts, self.recorder, self.light, self.lang = say, alerts, recorder, light, lang
+        self.minute_s = minute_s
+        # The state: held only briefly (never over a drive, a file or a question), and not at all to read `live`,
+        # which the server's event loop reads ten times a second.
+        self.lock = threading.RLock()
+        # Its drives are sent under this one, and a pause (Giving way) is set under it, so none goes out after a
+        # pause. Taken before `lock`; nothing that waits on the scheduler is called under it (the scheduler asks
+        # it to make way holding its own lock).
+        self.drive_lock = threading.Lock()
+        self.wake = threading.Event()
+        self.closed = False
+        self.session: P.SentrySession | None = None
+        self.live: P.SentryLive | None = None
+        self.wanted_manual: float | None = None  # Start pressed: a stretch until then
+        self.off_until = 0.0  # Stop pressed: no stretch of its own before then
+        self.flags: set[str] = set()  # stop, continue, home
+        self.paused: str | None = None
+        self.pending: Sighting | None = None
+        self.turning = False
+        self.walking = False
+        self.asking = False  # a question of the watch's is out (they go one at a time, beside the watch)
+        self.rev = None
+        self.pts = np.empty((0, 2))
+        self.seen = np.empty(0)
+        self.away: dict[int, float] = {}  # point -> left out until
+        self.areas: list[tuple[P.SentryArea, list[int]]] = []
+        self.overdue: set[int] = set()
+        self.late: dict[str, int] = {}  # priority area -> times one of its points went late
+        self.worst: dict[str, float] = {}  # priority area -> the longest a point of it went unseen (s)
+        self.told_people: list[tuple[float, float, float]] = []  # x, y, when
+        self.asked_lying: list[tuple[float, float, float]] = []
+        self.quiet = False
+        self.no_agent_told = False
+        self.walk: P.SentryWalk | None = None
+        self.rest_until = 0.0
+        self.stuck_at: tuple[float, float] | None = None
+        self.stuck_told: list[tuple[float, float]] = []  # where being stuck was told this stretch
+
+    # ---------- from the page and the server ----------
+    def start(self) -> None:
+        threading.Thread(target=self._loop, daemon=True, name="sentry").start()
+
+    def close(self) -> None:
+        self.closed = True
+        self.wake.set()
+
+    def state(self) -> P.SentryLive | None:
+        return self.live  # replaced whole, never changed in place
+
+    def begin(self, now: float | None = None) -> CommandResult:
+        """Start: a stretch from now until Stop or the end of the hours it is in or comes to."""
+        now = time.time() if now is None else now
+        s, h = self.settings()
+        with self.lock:
+            if self.session is not None or self.wanted_manual is not None:
+                return CommandResult(ok=False, detail="sentry_running")
+            self.wanted_manual = hours_end(now, s, h)
+            self.off_until = 0.0
+        self.wake.set()
+        return CommandResult(ok=True)
+
+    def stop(self) -> None:
+        """Stop: the stretch ends (home), and none starts by itself before its hours come round again."""
+        s, h = self.settings()
+        with self.lock:
+            now = time.time()
+            self.wanted_manual = None
+            self.off_until = hours_end(now, s, h) if in_hours(now, s, h) else 0.0
+            if self.session is not None:
+                self.flags.add("stop")
+            ours = self.live is not None and self.live.phase in ("walking", "looking", "returning", "guarding")
+        self._interrupt(ours)  # the robot driven by somebody else (paused) is left to them
+
+    def go_on(self, how: str) -> bool:
+        """From guarding something: "continue" walks on, "home" goes back to rest."""
+        with self.lock:
+            if self.live is None or self.live.phase != "guarding":
+                return False
+            self.flags.add(how)
+        self.wake.set()
+        return True
+
+    def quiet_people(self) -> bool:
+        with self.lock:
+            if self.session is None:
+                return False
+            self.quiet = True
+            self._update(quiet_people=True)
+        return True
+
+    def out(self) -> bool:
+        """Whether it has the robot away from the dock now (walking, looking or on its way home)."""
+        live = self.live
+        return live is not None and live.phase in ("walking", "looking", "returning")
+
+    def guarding(self) -> bool:
+        live = self.live
+        return live is not None and live.phase == "guarding"
+
+    def pause(self, why: str, halt: bool = True) -> None:
+        """Somebody else wants the robot: someone here (before their command goes out: `halt` stops the sentry's own
+        drive), someone not through the cockpit (their command already runs: not halted), an emergency stop. It
+        waits until the robot has been left alone (sentry.py, Giving way)."""
+        with self.drive_lock, self.lock:
+            if self.session is None or self.paused is not None:
+                return
+            out = self.live is not None and self.live.phase != "resting"
+            self._paused_now(why)
+            session = self.session
+        _log(f"paused: {why}")
+        if out or self.walking:
+            self._interrupt(halt)
+        if self.alerts is not None:
+            self.alerts.sentry_paused(session, why)
+        self.store.save(session)
+
+    def make_way(self) -> bool:
+        """A patrol or a capture plan wants to set off: the stretch waits until none runs or waits (paused under
+        the lock its own drives are sent under, so none goes out after this). True when it had the robot out: it
+        is sent home, and the patrol waits for it."""
+        with self.drive_lock, self.lock:
+            if self.session is None or self.paused == "patrol":
+                return False
+            out = self.live is not None and self.live.phase in ("walking", "looking", "returning")
+            self._paused_now("patrol")
+            session = self.session
+        _log("making way for a patrol")
+        self.store.save(session)
+        if out:
+            self._interrupt(True)
+            self.go_home()
+        return out
+
+    def _paused_now(self, why: str) -> None:
+        """(the lock held) A pause starts, ending one already on."""
+        now = time.time()
+        for p in self.session.pauses:
+            if p.until is None:
+                p.until = now
+        self.paused = why
+        self.session.pauses.append(P.SentryPause(at=now, why=why))
+        self._update(phase="paused", why=why, target=None)
+
+    # ---------- the loop ----------
+    def _loop(self) -> None:
+        while not self.closed:
+            try:
+                self._tick()
+            except Exception:  # noqa: BLE001  the loop must go on
+                _log("failed:\n" + traceback.format_exc())
+                with self.lock:
+                    if self.session is not None:
+                        self._close("failed")
+            self.wake.wait(TICK_S)
+            self.wake.clear()
+
+    def _wanted(self, now: float) -> tuple[str, float] | None:
+        s, h = self.settings()
+        with self.lock:
+            if self.wanted_manual is not None:
+                if now < self.wanted_manual:
+                    return "manual", self.wanted_manual
+                self.wanted_manual = None
+            if s.scheduled and now >= self.off_until and in_hours(now, s, h):
+                return "schedule", hours_end(now, s, h)
+        return None
+
+    def _tick(self) -> None:
+        now = time.time()
+        want = self._wanted(now)
+        if want is None:
+            return
+        self.store.prune(now)
+        self._open(*want, now)
+        try:
+            self._stretch()
+            outcome = "stopped" if "stop" in self.flags else "done"
+        except Exception:  # noqa: BLE001  recorded as failed; no new stretch for FAILED_S (no message every tick)
+            _log("failed:\n" + traceback.format_exc())
+            outcome = "failed"
+            with self.lock:
+                self.wanted_manual, self.off_until = None, time.time() + FAILED_S
+        with self.lock:
+            if self.session is not None:
+                self._close(outcome)
+
+    def _ending(self, guarding: bool = False) -> bool:
+        """Whether the stretch ends: Stop, or its hours over (not while `guarding`: what it guards keeps it there
+        until Continue or Home)."""
+        with self.lock:
+            if self.closed or "stop" in self.flags or self.session is None:
+                return True
+            if guarding:
+                return False
+            now = time.time()
+            if now >= self.session.until:
+                return True
+            if self.session.trigger == "schedule":
+                s, _ = self.settings()
+                return not s.scheduled
+            return self.wanted_manual is None
+
+    def _open(self, trigger: str, until: float, now: float) -> None:
+        sid = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+        with self.lock:
+            self.session = P.SentrySession(id=sid, trigger=trigger, started=now, until=until, map_id=self.map_id())
+            self.flags.clear()
+            self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
+            self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
+            self.late, self.worst = {}, {}
+            self.stuck_at, self.stuck_told = None, []
+            self.rev = None
+            self.live = P.SentryLive(session=sid, trigger=trigger, phase="resting", until=until,
+                                     next_walk=now + START_S, points=0, seen=0, agent=self.asks.answerable)
+            self.rest_until = now + START_S
+        self._lay_out(now)
+        with self.lock:
+            session = self.session
+        self.store.save(session)
+        _log(f"started ({trigger}) until {time.strftime('%m-%d %H:%M', time.localtime(until))}, {len(self.pts)} points")
+        if self.alerts is not None:
+            self.alerts.sentry_started(session)
+
+    def _close(self, outcome: str) -> None:
+        """Ends the stretch (the lock held): the record, the summary."""
+        s = self.session
+        if s is None:
+            return
+        now = time.time()
+        for p in s.pauses:
+            if p.until is None:
+                p.until = now
+        self.session = s.model_copy(update={"ended": now, "outcome": outcome, "seen": self._seen_count(),
+                                            "areas": self._area_reports(s)})
+        done = self.session
+        self.session, self.live, self.paused, self.walk = None, None, None, None
+        self.flags.discard("stop")
+        self.store.save(done)
+        _log(f"ended: {outcome}")
+        if self.alerts is not None:
+            self.alerts.sentry_summary(done, done.summed_at or done.started, True)
+
+    # ---------- a stretch: resting and walking in turn ----------
+    def _stretch(self) -> None:
+        if not self.on_dock() and not self._ending():
+            self._home()
+        while not self._ending():
+            self._daily_summary()
+            if self.paused is not None:
+                self._paused()
+                continue
+            if self.patrol_wanted():
+                self._wait_patrol()
+                continue
+            now = time.time()
+            b = self._battery()
+            # a priority area's outing only once the stretch has walked: its first walk sees to the due points first
+            due = bool(self.session and self.session.walks) and bool(self._due(now))
+            if (now < self.rest_until and not due) or (b is not None and b < WALK_BATTERY):
+                if b is not None and b < WALK_BATTERY:
+                    self.rest_until = max(self.rest_until, now + 60.0)
+                self._update(phase="resting", next_walk=self.rest_until, walk_until=None, target=None)
+                nxt = min([self.rest_until] + [t for t in [self._next_due(now)] if t is not None])
+                self._sleep(max(0.5, min(TICK_S * 5, nxt - now)))
+                continue
+            self._walks("turn" if now >= self.rest_until else "priority")
+        if not self.on_dock() and not self.closed:
+            self._home()
+
+    def _walks(self, why: str) -> None:
+        """A walk, and the ones Continue starts after it; then home to rest, a fresh rest unless it was a priority
+        area's outing that saw its points (that one goes back to the rest it left)."""
+        first = why
+        while True:
+            how = self._walk(why, only_due=why == "priority")
+            if how != "continue":
+                break
+            why = "resume"
+        if how in ("ending", "paused"):
+            return
+        if how == "stuck":  # home, if it can: the points round it may only be out of reach (a door shut)
+            _, before = self.robot.get("pose")
+            self._home()
+            _, after = self.robot.get("pose")
+            moved = before is not None and after is not None and \
+                math.hypot(after[0] - before[0], after[1] - before[1]) >= STUCK_FREE_M
+            if not (self.on_dock() or moved):
+                self._stuck()
+                return
+        else:
+            self._home()
+        if not (first == "priority" and how == "nowhere"):  # the rest starts on the dock
+            self.rest_until = time.time() + self._minutes(self.settings()[0].rest_min)
+        self._update(phase="resting", next_walk=self.rest_until, walk_until=None, target=None)
+
+    def _stuck(self) -> None:
+        """Legs fail one after another, the robot not moving, and it cannot get home either: paused, told once a
+        place a stretch, until somebody moves it (STUCK_FREE_M) or STUCK_RETRY_S has passed."""
+        _, pose = self.robot.get("pose")
+        at = (float(pose[0]), float(pose[1])) if pose is not None else (0.0, 0.0)
+        with self.drive_lock, self.lock:
+            if self.session is None or self.paused is not None:
+                return
+            self.stuck_at = at
+            self._paused_now("stuck")
+            session = self.session
+            told = any(math.hypot(x - at[0], y - at[1]) < 1.0 for x, y in self.stuck_told)
+            self.stuck_told.append(at)
+        _log(f"stuck at ({at[0]:.2f}, {at[1]:.2f})")
+        self.store.save(session)
+        if self.alerts is not None and not told:
+            self.alerts.sentry_paused(session, "stuck")
+
+    def _wait_patrol(self) -> None:
+        """A patrol has the robot (started while it rested): waited for, without touching its drive."""
+        with self.lock:
+            if self.session is None or self.paused is not None:
+                return
+            self._paused_now("patrol")
+
+    def _minutes(self, m: float) -> float:
+        return m * self.minute_s
+
+    def _sleep(self, secs: float) -> None:
+        self.wake.wait(secs)
+        self.wake.clear()
+
+    def _paused(self) -> None:
+        """Waits for the robot to be left alone (or the patrol to be over), then goes on."""
+        why = self.paused
+        alone_since, since = None, time.time()
+        while not self._ending():
+            quiet = self.idle() and not self.patrol_wanted()
+            now = time.time()
+            alone_since = (alone_since or now) if quiet else None
+            if why == "stuck":
+                _, pose = self.robot.get("pose")
+                freed = (pose is not None and self.stuck_at is not None
+                         and math.hypot(pose[0] - self.stuck_at[0], pose[1] - self.stuck_at[1]) >= STUCK_FREE_M)
+                if alone_since is not None and ((freed and now - alone_since >= PATROL_QUIET_S)
+                                                or now - since >= STUCK_RETRY_S):
+                    break
+            elif alone_since is not None and now - alone_since >= (PATROL_QUIET_S if why == "patrol" else IDLE_S):
+                break
+            self._sleep(TICK_S)
+        if self._ending():
+            return  # still paused: the robot is left where it is, to whoever has it
+        with self.lock:
+            if self.session is None:
+                return
+            for p in self.session.pauses:
+                if p.until is None:
+                    p.until = time.time()
+            self.paused = None
+            self.flags.discard("continue")
+            self.flags.discard("home")
+            session = self.session
+        self.store.save(session)
+        _log(f"going on after: {why}")
+        if why == "patrol":
+            self.rest_until = time.time() + self._minutes(self.settings()[0].rest_min)
+            self._update(phase="resting", why=None, next_walk=self.rest_until)
+            return
+        if self.alerts is not None and why != "stuck":  # trying again after being stuck is no news
+            self.alerts.sentry_resumed(session)
+        self._update(phase="resting", why=None, next_walk=time.time())
+        self._walks("resume")
+
+    def _home(self) -> None:
+        with self.drive_lock:
+            if self.paused is not None:
+                return
+            self._update(phase="returning", target=None)
+            r = self.go_home()
+        if r.ok:
+            self.wait(LEG_TIMEOUT_S)
+
+    # ---------- walking ----------
+    def _walk(self, why: str, only_due: bool) -> str:
+        """One walk: point to point until its time is up ("time"), the due points are seen ("nowhere"), the battery
+        runs low, something is guarded and left ("continue": walk again; "home"), a pause or the stretch's end."""
+        s, _ = self.settings()
+        now = time.time()
+        self._lay_out(now)
+        if not len(self.pts):
+            return "nowhere"
+        until = now + self._minutes(s.walk_min)
+        with self.drive_lock, self.lock:
+            if self.session is None:
+                return "ending"
+            if self.paused is not None:
+                return "paused"
+            n = len(self.session.walks) + 1
+            self.walk = P.SentryWalk(started=now, why=why)
+            self.session.walks.append(self.walk)
+            self.walking = True
+            self.pending = None
+            self._update(phase="walking", walk_until=None if only_due else until, next_walk=None)
+        if not self.asks.answerable and not self.no_agent_told and self.alerts is not None:
+            self.no_agent_told = True
+            self.alerts.sentry_no_agent(self.session)
+        watching = ["page"] + (["back"] if any(c.id == "back" for c in self.robot.cameras) else [])
+        for name in watching:
+            self.robot.store.watch(name, +1)
+        lamps = {}
+        if self.light is not None:
+            for which in ("front", "back"):
+                if f"lights_{which}" in self.robot.features:
+                    lamps[which] = self.light(which, LIGHT_ON)
+        rec = self.recorder(lambda name, jpg, boxes, raw: self._trail_photo(n, name, jpg, boxes)) \
+            if self.recorder is not None else None
+        stop = threading.Event()
+        watch = threading.Thread(target=self._watch, args=(stop, rec), daemon=True, name="sentry-watch")
+        watch.start()
+        how = "time"
+        fails: list[tuple[float, float]] = []  # where the robot stood at each of the legs failed in a row
+        try:
+            while True:
+                if self._ending():
+                    how = "ending"
+                    break
+                if self.paused is not None:
+                    how = "paused"
+                    break
+                if self.pending is not None:
+                    how = self._sighted()
+                    if how != "walk":
+                        break
+                    continue
+                if not only_due and time.time() >= until:
+                    break
+                b = self._battery()
+                if b is not None and b < HOME_BATTERY:
+                    how = "battery"
+                    break
+                _, pose = self.robot.get("pose")
+                if pose is None:
+                    self._sleep(1.0)
+                    continue
+                i = self._next(pose, time.time(), only_due)
+                if i is None:
+                    how = "nowhere"
+                    break
+                x, y = (float(v) for v in self.pts[i])
+                self._update(target=(round(x, 2), round(y, 2)))
+                wanted = self.patrol_wanted()  # not under drive_lock: it waits on the scheduler
+                with self.drive_lock:
+                    if self.paused is not None or self.pending is not None:
+                        continue
+                    if wanted:
+                        with self.lock:
+                            self._paused_now("patrol")
+                        continue
+                    r = self.go(x, y, None)
+                outcome = self.wait(LEG_TIMEOUT_S) if r.ok else "failed"
+                if self.pending is not None or self.paused is not None or self._ending():
+                    continue
+                if outcome != "arrived":
+                    self.away[i] = time.time() + UNREACHABLE_S
+                    with self.lock:
+                        if self.session is not None and not any(abs(u[0] - x) < 0.01 and abs(u[1] - y) < 0.01
+                                                                for u in self.session.unreachable):
+                            self.session.unreachable.append((round(x, 2), round(y, 2)))
+                    _log(f"could not get to ({x:.2f}, {y:.2f}): {r.detail or outcome}")
+                    _, now_pose = self.robot.get("pose")
+                    if now_pose is not None:
+                        fails.append((float(now_pose[0]), float(now_pose[1])))
+                        last = fails[-STUCK_LEGS:]
+                        if len(last) == STUCK_LEGS and max(math.hypot(fx - last[-1][0], fy - last[-1][1])
+                                                           for fx, fy in last) < STUCK_M:
+                            how = "stuck"
+                            break
+                    continue
+                fails.clear()
+                if self._turn_round():
+                    self.seen[i] = time.time()
+                    with self.lock:
+                        if self.walk is not None:
+                            self.walk.points += 1
+        finally:
+            stop.set()
+            watch.join(timeout=5)
+            self.teleop.stop_spin()
+            for which, before in lamps.items():
+                self.light(which, before)
+            for name in watching:
+                self.robot.store.watch(name, -1)
+            with self.lock:
+                self.walking = False
+                if self.walk is not None:
+                    self.walk.ended = time.time()
+                self.walk = None
+                session = self.session
+                if session is not None:
+                    session.seen = self._seen_count()
+            if session is not None:
+                self.store.save(session)
+        return how
+
+    def _next(self, pose, now: float, only_due: bool) -> int | None:
+        """The point to go to next: a due priority point (the longest overdue first, less FAR_S a metre), or else
+        the point unseen the longest, less FAR_S a metre; None when there is none (or, `only_due`, none due)."""
+        d = np.hypot(self.pts[:, 0] - pose[0], self.pts[:, 1] - pose[1])
+        ok = np.array([self.away.get(i, 0.0) <= now for i in range(len(self.pts))])
+        due = [i for i in self._due(now) if ok[i]]
+        if due:
+            score = {i: (now - self.seen[i] - self._period(i)) - FAR_S * d[i] for i in due}
+            return max(score, key=score.get)
+        if only_due or not ok.any():
+            return None
+        score = np.where(ok, (now - self.seen) - FAR_S * d, -np.inf)
+        return int(np.argmax(score))
+
+    def _period(self, i: int) -> float:
+        return min((self._minutes(a.every_min) for a, idx in self.areas if i in idx), default=math.inf)
+
+    def _due(self, now: float) -> list[int]:
+        return [i for a, idx in self.areas for i in idx
+                if now - self.seen[i] >= self._minutes(a.every_min) - EARLY_S and self.away.get(i, 0.0) <= now]
+
+    def _next_due(self, now: float) -> float | None:
+        times = [self.seen[i] + self._minutes(a.every_min) - EARLY_S for a, idx in self.areas for i in idx]
+        return min(times) if times else None
+
+    def _turn_round(self) -> bool:
+        """Round in TURN_STEPS steps, looking for smoke at each heading. False when something stopped it."""
+        step = math.tau / TURN_STEPS
+        try:
+            self.turning = True
+            for k in range(TURN_STEPS):
+                if self.pending is not None or self.paused is not None or self._ending():
+                    return False
+                if k:
+                    if not self.teleop.start_spin(TURN_W, step):
+                        return False
+                    while self.teleop.spin_status()[0]:
+                        time.sleep(0.05)
+                    if self.teleop.spin_status()[2] in ("spin_cancelled", "spin_estop"):
+                        return False
+                time.sleep(SETTLE_S)
+                t, jpg = self.robot.get("front")
+                _, pose = self.robot.get("pose")
+                if jpg is not None and pose is not None and time.time() - t <= FRESH_S:
+                    self._smoke(jpg, tuple(pose))
+            return self.pending is None
+        finally:
+            self.turning = False
+
+    # ---------- watching ----------
+    def _watch(self, stop: threading.Event, rec) -> None:
+        """While it walks: the trail, the points seen, people and smoke."""
+        last_smoke = 0.0
+        while not stop.is_set():
+            try:
+                now = time.time()
+                _, pose = self.robot.get("pose")
+                if pose is not None:
+                    self._passing(pose, now)
+                    if rec is not None:
+                        rec.observe()
+                t, jpg = self.robot.get("front")
+                walking = self.live is not None and self.live.phase == "walking"
+                if walking and jpg is not None and pose is not None and now - t <= FRESH_S and self.pending is None:
+                    boxes = self._people_in(jpg)
+                    if boxes:
+                        self._someone(jpg, tuple(pose), boxes)
+                    elif not self.turning and now - last_smoke >= SMOKE_S and not self.asking:
+                        last_smoke = now
+                        self._aside(self._smoke, jpg, tuple(pose))
+            except Exception:  # noqa: BLE001  the watch must go on
+                _log("watch failed:\n" + traceback.format_exc())
+            stop.wait(WATCH_S)
+
+    def _passing(self, pose, now: float) -> None:
+        if len(self.pts):
+            near = np.hypot(self.pts[:, 0] - pose[0], self.pts[:, 1] - pose[1]) <= SEEN_M
+            start = self.session.started if self.session is not None else now
+            for a, idx in self.areas:
+                for i in idx:
+                    if near[i]:
+                        self.worst[a.id] = max(self.worst.get(a.id, 0.0), now - max(self.seen[i], start))
+            self.seen[near] = now
+        self._check_areas(now)
+        with self.lock:
+            w = self.walk
+            if w is not None and (not w.path or math.hypot(pose[0] - w.path[-1][0], pose[1] - w.path[-1][1]) >= PATH_M):
+                if w.path:
+                    w.distance = round(w.distance + math.hypot(pose[0] - w.path[-1][0], pose[1] - w.path[-1][1]), 2)
+                w.path.append((round(pose[0], 2), round(pose[1], 2)))
+            if self.live is not None:
+                self.live = self.live.model_copy(update={"seen": self._seen_count()})
+
+    def _people_in(self, jpg: bytes) -> list:
+        _, det = self.robot.get("detection")
+        boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == "front"]
+        if not boxes and self.people is not None:
+            try:
+                boxes = list(self.people(jpg))
+            except Exception:  # noqa: BLE001
+                boxes = []
+        return boxes
+
+    def _someone(self, jpg: bytes, pose, boxes: list) -> None:
+        """A person in view: worth stopping for unless told about lately there (or no more people, and they are not
+        lying down: asked at most every LYING_AGAIN_S per place)."""
+        box = max(boxes, key=lambda b: b[2] * b[3])
+        xy = sighting.seen_at(self.robot, pose, jpg, box) or self._ahead(pose, jpg, box, LOOK_M)
+        now = time.time()
+        known = any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= PERSON_S for x, y, t in self.told_people)
+        if known or self.quiet:
+            if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= LYING_AGAIN_S
+                   for x, y, t in self.asked_lying):
+                return
+            if self.asking:
+                return
+            self.asked_lying.append((xy[0], xy[1], now))
+
+            def lying_down():
+                lying, note = self._ask(LYING_Q, jpg, pose)
+                if lying:
+                    self._spotted(Sighting("person_down", jpg, pose, box, note))
+            self._aside(lying_down)
+            return
+        self._spotted(Sighting("person", jpg, pose, box))
+
+    def _aside(self, fn, *args) -> None:
+        """A question beside the watch, which goes on looking for people meanwhile (an agent may take seconds)."""
+        self.asking = True
+
+        def run():
+            try:
+                fn(*args)
+            except Exception:  # noqa: BLE001
+                _log("question failed:\n" + traceback.format_exc())
+            finally:
+                self.asking = False
+        threading.Thread(target=run, daemon=True, name="sentry-ask").start()
+
+    def _smoke(self, jpg: bytes, pose) -> None:
+        """Smoke or flames: yes twice running, on this picture and the next."""
+        yes, note = self._ask(SMOKE_Q, jpg, pose)
+        if not yes:
+            return
+        t0 = time.time()
+        while time.time() - t0 < 3.0:
+            t, again = self.robot.get("front")
+            if again is not None and t > t0 - 0.2 and again != jpg:
+                break
+            time.sleep(0.1)
+        else:
+            again = jpg
+        _, now_pose = self.robot.get("pose")
+        yes2, note2 = self._ask(SMOKE_Q, again, tuple(now_pose) if now_pose is not None else pose)
+        if yes2:
+            self._spotted(Sighting("smoke", again, tuple(now_pose) if now_pose is not None else pose,
+                                   None, note2 or note))
+
+    def _ask(self, question: dict, jpg: bytes, pose) -> tuple[bool, str]:
+        if not self.asks.answerable:
+            return False, ""
+        q = question.get(self.lang(), question["en"])
+        ans = self.asks.ask("sentry", q, jpg, "front", pose, {"sentry": self.session.id if self.session else ""},
+                            ASK_TIMEOUT_S)
+        return (ans is not None and ans.answer == "yes"), (ans.note if ans is not None else "")
+
+    def _spotted(self, s: Sighting) -> None:
+        with self.lock:
+            if self.pending is not None or self.session is None:
+                return
+            self.pending = s
+        self._interrupt()
+
+    def _interrupt(self, halt: bool = True) -> None:
+        """Stops its turn, and its drive with `halt`, for the walk to see to what came up."""
+        self.teleop.stop_spin()
+        if halt:
+            self.halt()
+        self.wake.set()
+
+    def _ahead(self, pose, jpg: bytes, box, dist: float) -> tuple[float, float]:
+        b = sighting.bearing(self.robot, jpg, box)
+        return round(pose[0] + dist * math.cos(pose[2] + b), 2), round(pose[1] + dist * math.sin(pose[2] + b), 2)
+
+    # ---------- what it saw ----------
+    def _sighted(self) -> str:
+        """Sees to what the watch spotted: "walk" on, or how the walk ends (guarded and left, paused, ending)."""
+        with self.lock:
+            s, self.pending = self.pending, None
+        if s is None:
+            return "walk"
+        if s.kind == "person":
+            return self._person(s)
+        if s.kind == "person_down":
+            xy = sighting.seen_at(self.robot, s.pose, s.jpg, s.box) or self._ahead(s.pose, s.jpg, s.box, GUARD_M)
+            return self._guard("person_down", xy, s.note)
+        b = sighting.bearing(self.robot, s.jpg, s.box)
+        self._face(s.pose[2] + b)
+        return self._guard("smoke", None, s.note)
+
+    def _person(self, s: Sighting) -> str:
+        xy = sighting.seen_at(self.robot, s.pose, s.jpg, s.box) or self._ahead(s.pose, s.jpg, s.box, LOOK_M)
+        self.told_people.append((xy[0], xy[1], time.time()))  # the watch takes them for known from now
+        self._update(phase="looking", target=xy)
+        self._approach(xy, LOOK_M)
+        jpg, pose, boxes = self._picture()
+        if jpg is None:
+            jpg, pose, boxes = s.jpg, s.pose, [s.box]
+        lying, note = self._ask(LYING_Q, jpg, pose) if boxes else (False, "")
+        if lying:
+            return self._guard("person_down", xy, note, jpg, pose)
+        sv, _ = self.settings()
+        if self.say is not None:
+            text = sv.say.strip() or SAY.get(self.lang(), SAY["en"])
+            threading.Thread(target=lambda: self.say(text), daemon=True).start()
+        self._record("person", xy, jpg, pose, boxes, note)
+        self._update(phase="walking", target=None)
+        return "walk"
+
+    def _guard(self, kind: str, xy, note: str, jpg: bytes | None = None, pose=None) -> str:
+        """Somebody lying down (from GUARD_M) or smoke (from where it is): photographed, told, faced until
+        Continue, Home, a pause or the stretch's end."""
+        self._update(phase="looking", target=xy)
+        if xy is not None:
+            self._approach(xy, GUARD_M)
+        if jpg is None or kind == "person_down":
+            got, at, _ = self._picture()
+            if got is not None:
+                jpg, pose = got, at
+        if jpg is None:
+            _, p = self.robot.get("pose")
+            pose = tuple(p) if p is not None else (0.0, 0.0, 0.0)
+        ev = self._record(kind, xy, jpg, pose, [], note)
+        self._update(phase="guarding", event=ev, target=None)
+        _log(f"guarding: {kind}")
+        how = "ending"
+        while not self._ending(guarding=True):
+            with self.lock:
+                if "continue" in self.flags or "home" in self.flags:
+                    how = "continue" if "continue" in self.flags else "home"
+                    self.flags.discard("continue")
+                    self.flags.discard("home")
+                    break
+                if self.paused is not None:
+                    how = "paused"
+                    break
+            b = self._battery()
+            if b is not None and b < HOME_BATTERY:
+                how = "battery"
+                break
+            self._sleep(TICK_S)
+        with self.lock:
+            if self.session is not None:
+                for e in self.session.events:
+                    if e.id == ev.id:
+                        e.guarded_until = time.time()
+                session = self.session
+            else:
+                session = None
+        if session is not None:
+            self.store.save(session)
+        self._update(event=None)
+        _log(f"guarding ended: {how}")
+        return how
+
+    def _approach(self, xy, dist: float) -> None:
+        """To `dist` from (x, y) on the line from it to the robot, facing it; nothing when already that close."""
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return
+        dx, dy = pose[0] - xy[0], pose[1] - xy[1]
+        d = math.hypot(dx, dy)
+        facing = math.atan2(-dy, -dx)
+        if d > dist + 0.3:
+            gx, gy = xy[0] + dx / d * dist, xy[1] + dy / d * dist
+            with self.drive_lock:
+                if self.paused is not None:
+                    return
+                r = self.go(gx, gy, facing)
+            if r.ok:
+                self.wait(LEG_TIMEOUT_S)
+        else:
+            self._face(facing)
+
+    def _face(self, yaw: float) -> None:
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return
+        turn = math.remainder(yaw - pose[2], math.tau)
+        if abs(turn) < math.radians(10) or not self.teleop.start_spin(math.copysign(TURN_W, turn), abs(turn)):
+            return
+        while self.teleop.spin_status()[0]:
+            time.sleep(0.05)
+
+    def _picture(self) -> tuple[bytes | None, tuple | None, list]:
+        time.sleep(SETTLE_S)
+        t, jpg = self.robot.get("front")
+        _, pose = self.robot.get("pose")
+        if jpg is None or pose is None or time.time() - t > FRESH_S:
+            return None, None, []
+        return jpg, tuple(pose), self._people_in(jpg)
+
+    def _record(self, kind: str, xy, jpg: bytes | None, pose, boxes: list, note: str) -> P.SentryEvent:
+        """Keeps what it saw, its photo as it is sent (people masked unless the settings say not), and tells."""
+        s, _ = self.settings()
+        with self.lock:
+            session = self.session
+            n = len(session.events) + 1 if session is not None else 1
+        name = None
+        sent = None
+        if jpg is not None and session is not None:
+            name = f"e{n:02d}-front.jpg"
+            people = list(boxes) + (self._detected(jpg) if s.mask_sent else [])
+            sent = privacy.mask(jpg, people) if s.mask_sent and people else jpg
+            self.store.save_photo(session.id, name, sent)
+        ev = P.SentryEvent(id=f"e{n}", kind=kind, at=time.time(), x=xy[0] if xy else None, y=xy[1] if xy else None,
+                           from_x=round(pose[0], 2), from_y=round(pose[1], 2), heading=round(pose[2], 3), photo=name,
+                           note=note[:200])
+        with self.lock:
+            if self.session is not None:
+                self.session.events.append(ev)
+                self._update(events=len(self.session.events))
+                session = self.session
+        if session is not None:
+            self.store.save(session)
+        _log(f"saw {kind} at {xy}")
+        if self.alerts is not None and session is not None and self.alerts.sentry_event(session, ev, sent):
+            with self.lock:
+                ev.told = True
+                session = self.session
+            if session is not None:
+                self.store.save(session)
+        return ev
+
+    def _detected(self, jpg: bytes) -> list:
+        if self.people is None:
+            return []
+        try:
+            return list(self.people(jpg))
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _trail_photo(self, walk: int, name: str, jpg: bytes, boxes: list) -> list:
+        """A trail photo (the recorder's): people masked, those the robot saw and the cockpit's detector finds."""
+        people = list(boxes) + self._detected(jpg)
+        with self.lock:
+            session = self.session
+            if self.walk is not None:
+                self.walk.photos += 1
+        if session is not None:
+            self.store.save_photo(session.id, f"w{walk:02d}-{name}", privacy.mask(jpg, people) if people else jpg)
+        return privacy.regions(people, *privacy.size(jpg)) if people else []
+
+    # ---------- points, priority areas ----------
+    def _lay_out(self, now: float) -> None:
+        """The turning points (again when the map, zones or areas changed), keeping what was seen of those still there."""
+        s, _ = self.settings()
+        got = self.points_of(s.spacing_m)
+        if isinstance(got, str):
+            self.pts, self.seen, self.areas = np.empty((0, 2)), np.empty(0), []
+            return
+        rev, pts = got
+        areas = self.areas_of()
+        key = (rev, tuple((a.id, a.x1, a.y1, a.x2, a.y2, a.every_min) for a in areas))
+        if key == self.rev:
+            return
+        pts = list(pts)
+        for a in areas:  # an area with no point inside gets its middle
+            if not any(a.x1 <= x <= a.x2 and a.y1 <= y <= a.y2 for x, y in pts):
+                pts.append(((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2))
+        new = np.array(pts, dtype=float).reshape(-1, 2)
+        old_pts, old_seen = self.pts, self.seen
+        seen = np.full(len(new), (self.session.started if self.session else now) - 86400.0)
+        for k, (x, y) in enumerate(new):
+            if len(old_pts):
+                d = np.hypot(old_pts[:, 0] - x, old_pts[:, 1] - y)
+                j = int(np.argmin(d))
+                if d[j] < 0.5:
+                    seen[k] = old_seen[j]
+        self.pts, self.seen, self.rev = new, seen, key
+        self.away = {}
+        self.areas = [(a, [i for i, (x, y) in enumerate(new) if a.x1 <= x <= a.x2 and a.y1 <= y <= a.y2]) for a in areas]
+        if self.session is not None:
+            self.session.points = len(new)
+        self._update(points=len(new))
+
+    def _seen_count(self) -> int:
+        if self.session is None or not len(self.seen):
+            return 0
+        return int(np.sum(self.seen >= self.session.started))
+
+    def _check_areas(self, now: float) -> None:
+        """Counts a priority point going late (unseen its period and LATE_S more)."""
+        for a, idx in self.areas:
+            for i in idx:
+                late = now - self.seen[i] >= self._minutes(a.every_min) + LATE_S
+                if late and i not in self.overdue:
+                    self.overdue.add(i)
+                    self.late[a.id] = self.late.get(a.id, 0) + 1
+                elif not late:
+                    self.overdue.discard(i)
+
+    def _area_reports(self, s: P.SentrySession) -> list[P.SentryAreaReport]:
+        out, now = [], time.time()
+        for a, idx in self.areas:
+            open_gaps = [now - max(self.seen[i], s.started) for i in idx]
+            worst = max([self.worst.get(a.id, 0.0)] + open_gaps) / self.minute_s
+            out.append(P.SentryAreaReport(id=a.id, name=a.name, every_min=a.every_min, late=self.late.get(a.id, 0),
+                                          worst_min=round(worst, 1)))
+        return out
+
+    # ---------- the rest ----------
+    def _daily_summary(self) -> None:
+        """In a stretch over days off, a summary at the hours' `end` each day."""
+        s, _ = self.settings()
+        with self.lock:
+            session = self.session
+        if session is None or self.alerts is None:
+            return
+        since = session.summed_at or session.started
+        lt = datetime.fromtimestamp(since)
+        due = lt.replace(hour=int(s.end[:2]), minute=int(s.end[3:]), second=0, microsecond=0)
+        if due.timestamp() <= since:
+            due += timedelta(days=1)
+        now = time.time()
+        if now >= due.timestamp() and session.until - now > 60.0:
+            with self.lock:
+                self.session = self.session.model_copy(update={"summed_at": now, "seen": self._seen_count(),
+                                                               "areas": self._area_reports(self.session)})
+                session = self.session
+            self.store.save(session)
+            self.alerts.sentry_summary(session, since, False)
+
+    def _battery(self) -> int | None:
+        _, status = self.robot.get("status")
+        return status.get("battery") if status else None
+
+    def _update(self, **changes) -> None:
+        with self.lock:
+            if self.live is not None:
+                self.live = self.live.model_copy(update={**changes, "agent": self.asks.answerable})

@@ -112,6 +112,9 @@
 .switch:disabled { opacity: .45; cursor: not-allowed; }
 
 .days { display: flex; gap: 6px; }
+.holidays { display: flex; flex-wrap: wrap; gap: 6px; }
+.holiday { height: 26px; padding: 0 9px; border-radius: 13px; border: none; font: inherit; font-size: 12px; background: rgba(255, 255, 255, .1); color: var(--ink-2); cursor: pointer; }
+.holiday:hover { background: rgba(255, 69, 58, .25); color: var(--ink); }
 .day { width: 32px; height: 32px; border-radius: 16px; border: none; font: inherit; font-size: 12.5px; background: rgba(255, 255, 255, .1); color: var(--ink-3); cursor: pointer; }
 .day.on { background: rgba(10, 132, 255, .9); color: #fff; font-weight: 600; }
 .tag { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: 13px; }

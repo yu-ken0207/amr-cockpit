@@ -5,7 +5,7 @@ The cockpit does not judge pictures itself. A mode that needs to know whether a 
 ## How it goes
 
 1. An agent connects to `/ws?listen=events` from an agent host (the `[agent] allow_networks` in the config). While at least one does, questions are asked; with none, a mode that needs answers carries on without them and says so (a check comes out unknown).
-2. The cockpit sends an `ask` message (`AskMsg`): its `id`, `kind` (`check`, `find` or `other`), the `question` in plain words, answerable yes or no, the `camera`, where it stood and looked (`x`, `y`, `yaw`, map frame), a `context` (the run, the stop, the check) and `timeout_s`.
+2. The cockpit sends an `ask` message (`AskMsg`): its `id`, `kind` (`check`, `find`, `sentry` or `other`), the `question` in plain words, answerable yes or no, the `camera`, where it stood and looked (`x`, `y`, `yaw`, map frame), a `context` (the run, the stop, the check) and `timeout_s`.
 3. The agent fetches the photo, unmasked, with `GET /api/asks/{id}/photo` (agent hosts only), and posts its answer with `POST /api/asks/{id}/answer` (`AskAnswer`): `answer` (`yes`, `no` or `unsure`), `confidence` (0 to 1, optional), a one-line `note` of what it saw, a `box` (x, y, w, h in pixels) for a find, and `by`.
 4. The one asking waits up to the timeout. No answer in time counts as none.
 

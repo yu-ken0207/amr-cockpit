@@ -23,7 +23,9 @@ STEP = 0.03
 
 
 def normalized(z: Zone) -> Zone:
-    return Zone(id=z.id, x1=min(z.x1, z.x2), y1=min(z.y1, z.y2), x2=max(z.x1, z.x2), y2=max(z.y1, z.y2))
+    """The rectangle with x1, y1 its lower corner (what else it carries, a priority area's period, kept)."""
+    return z.model_copy(update={"x1": min(z.x1, z.x2), "y1": min(z.y1, z.y2), "x2": max(z.x1, z.x2),
+                                "y2": max(z.y1, z.y2)})
 
 
 def containing(zones: list[Zone], x: float, y: float) -> set[str]:
@@ -60,9 +62,11 @@ def clearance(z: Zone, pose, body: Body) -> float:
 
 
 class ZoneStore:
-    """One JSON file per map id under data_dir/<folder>/ (zones/: keep-out zones). `rev` changes on every save."""
+    """One JSON file per map id under data_dir/<folder>/ (zones/: keep-out zones; also the patrols' record-only
+    areas and the sentry's priority areas, `model` a Zone with more to it). `rev` changes on every save."""
 
-    def __init__(self, data_dir: Path, folder: str = "zones"):
+    def __init__(self, data_dir: Path, folder: str = "zones", model: type[Zone] = Zone):
+        self.model = model
         self.dir = Path(data_dir) / folder
         self.lock = threading.Lock()
         self.cache: dict[str, list[Zone]] = {}
@@ -78,7 +82,7 @@ class ZoneStore:
             if map_id not in self.cache:
                 p = self._path(map_id)
                 raw = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
-                self.cache[map_id] = [normalized(Zone(**z)) for z in raw]
+                self.cache[map_id] = [normalized(self.model(**z)) for z in raw]
             return self.cache[map_id]
 
     def maps(self) -> list[str]:

@@ -848,6 +848,7 @@ class SentryEvent(Model):
     note: str = ""  # the agent's answer, or the detector's
     told: bool = False  # sent to Discord
     guarded_until: float | None = None  # it stayed facing it until then (somebody lying down, smoke)
+    again: bool = False  # smoke seen again after somebody saw to smoke (maybe the same): told briefly, not guarded
 
 
 class SentryWalk(Model):

@@ -442,3 +442,19 @@ def test_a_map_drawn_again_is_told_with_the_routes_that_wait(tmp_path):
     al.map_redrawn(["Night round", "Day round"])
     assert d.posts[0][1]["title"] == "The robot's map was drawn again in a new frame"
     assert "Night round, Day round" in d.posts[0][1]["description"]
+
+
+def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
+    from amr_cockpit.protocol import SentryEvent, SentrySession
+    st = PatrolSettingsStore(tmp_path)
+    update(st, language="zh-TW", mention="<@42>")
+    d = FakeDiscord()
+    d.webhook = lambda: HOOK
+    al = Alerts(st, d, lambda run, name: None)
+    s = SentrySession(id="20261119-000000", trigger="manual", started=1, until=2)
+    first = SentryEvent(id="e1", kind="smoke", at=1, from_x=0, from_y=0, heading=0)
+    again = first.model_copy(update={"id": "e2", "again": True})
+    assert al.sentry_event(s, first, None) and al.sentry_event(s, again, None)
+    (c1, e1, _), (c2, e2, _) = d.posts
+    assert c1 == "<@42>" and "冒煙或火光" in e1["title"] and "繼續哨兵" in e1["description"]
+    assert c2 == "" and "又看到煙或火光" in e2["title"] and "沒有停下來" in e2["description"]

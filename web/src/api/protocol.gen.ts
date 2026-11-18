@@ -785,6 +785,7 @@ export interface SentryEvent {
   note: string;
   told: boolean;
   guarded_until: number | null;
+  again: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

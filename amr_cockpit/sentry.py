@@ -16,13 +16,17 @@ once the robot passes within SEEN_M of it. The points of a priority area come fi
 `every_min`, less EARLY_S); resting, an area falling due takes it out to that area and back to finish its rest.
 
 What it watches for, walking and looking round: people, by the robot's detector and the cockpit's, in the front
-and back cameras; smoke or flames, asking an agent about the front camera picture every SMOKE_S walking and about
-every camera's at each heading looking round (yes twice running); and of a person seen, whether they lie on the
-floor, asking again. Somebody the back camera sees, it turns round to look at with the front camera first.
+and back cameras; smoke or flames, asking an agent about the front camera picture walking (in turn with somebody
+down, a question every ASK_S) and about every camera's at each heading looking round (yes twice running); of a
+person seen, whether they lie on the floor, asking again; and somebody lying on the floor the detectors miss (from a
+low camera they are a thin strip), asking the agent about the left and right parts of the front picture's floor band
+at twice the size (`floor_halves`; yes stops it to ask again on a still picture). Somebody the back camera sees, it turns round to look at with
+the front camera first.
 Somebody: it goes to LOOK_M from them, photographs them, speaks to them and walks on, telling once per PERSON_M and
 PERSON_S (and not at all after "no more people"). Somebody lying down: it stays GUARD_M from them; smoke: where it
 saw it from (the distance to smoke cannot be measured). Either way it faces it and stays until Continue (walking
-on) or Home (back to rest).
+on) or Home (back to rest). Smoke seen again after that from elsewhere or another way may be the same: it is told
+briefly, at most every AGAIN_S, and the robot walks on.
 
 Giving way. A patrol wants the robot: home, and paused until no patrol runs or waits; then resting. Anyone driving
 or commanding it (here or round the cockpit) or an emergency stop: paused until it has been left alone IDLE_S; then
@@ -30,6 +34,7 @@ walking. Battery under HOME_BATTERY walking: home; resting, it sets off with WAL
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -43,6 +48,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from PIL import Image
 
 from . import privacy, sighting
 from . import protocol as P
@@ -60,7 +66,7 @@ SEEN_M = 1.5
 FAR_S = 30.0  # a point this much less stale for each metre away
 EARLY_S = 60.0  # a priority area's point is due this long before its period is up
 LATE_S = 60.0  # and late this long after
-SMOKE_S = 3.0
+ASK_S = 1.0  # walking, a question beside the watch at most this often: smoke, somebody down left, right, in turn
 WATCH_S = 0.5  # the watch looks for people this often
 FRESH_S = 1.5  # a camera frame older than this is not looked at
 ASK_TIMEOUT_S = 15.0
@@ -69,6 +75,9 @@ LYING_AGAIN_S = 60.0  # somebody known: asked again whether they lie down at mos
 SMOKE_KNOWN_M = 3.0  # smoke someone had it walk on from: not told again seen from within this of where it was
 SMOKE_KNOWN_TURN = math.radians(45)  # seen from, looking within this of the way it was seen (else told again)...
 KNOWN_S = 30 * 60.0  # ...nor somebody lying within PERSON_M of where they lay, for this long
+AGAIN_S = 5 * 60.0  # smoke seen to, seen again from elsewhere: told briefly at most this often (it walks on)
+DOWN_BAND = (0.2, 0.7)  # somebody lying on the floor shows in this band of the picture's height (the camera low)...
+DOWN_PART = 0.56  # ...asked about in its left and right parts, this much of the width each, at twice the size
 DISMISS_S = 5 * 60.0  # somebody the agent did not see in the picture: not stopped for again near there for this long
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
@@ -95,6 +104,9 @@ PERSON_Q = {"en": "Is there a real person in this picture? Posters, photos, cut-
 LYING_Q = {"en": "Is the person in this picture lying on the floor (not standing, not sitting)?",
            "zh-TW": "照片裡的人是不是倒在地上（躺著或趴著，不是站著或坐著）？",
            "ja": "この写真の人は床に倒れていますか（立っている・座っているのではなく）？"}
+DOWN_Q = {"en": "Is anybody on the floor in this picture, fallen or slumped down? People standing or sitting are not.",
+          "zh-TW": "這張照片裡有沒有人倒在地上（躺著或趴著）？站著或坐著的人不算。",
+          "ja": "この写真に床に倒れている人はいますか？立っている人・座っている人は含みません。"}
 SAY = {"en": "Hello. It is after hours, and the patrol robot is making its rounds.",
        "zh-TW": "您好，現在是下班時間，巡檢機器人正在巡邏。",
        "ja": "こんにちは。時間外の見回り中です。"}
@@ -208,9 +220,25 @@ def look_headings(cams: list[tuple[float, float]]) -> list[float]:
     return [k * math.tau / MAX_HEADINGS for k in range(MAX_HEADINGS)]
 
 
+def floor_halves(jpg: bytes) -> list[tuple[bytes, tuple[int, int, int, int]]]:
+    """The band of a picture where somebody lying on the floor shows to a low camera (a thin strip that neither the
+    detector nor an agent makes out at full size), its left and right parts at twice the size: each (the part as a
+    JPEG, where it is in the picture as x, y, w, h)."""
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    w, h = im.size
+    y0, y1 = round(h * DOWN_BAND[0]), round(h * DOWN_BAND[1])
+    part = round(w * DOWN_PART)
+    out = []
+    for x0 in (0, w - part):
+        buf = io.BytesIO()
+        im.crop((x0, y0, x0 + part, y1)).resize((part * 2, (y1 - y0) * 2), Image.LANCZOS).save(buf, "JPEG", quality=90)
+        out.append((buf.getvalue(), (x0, y0, part, y1 - y0)))
+    return out
+
+
 @dataclass
 class Sighting:
-    kind: str  # person, person_down, smoke
+    kind: str  # person, person_down, smoke; down_maybe (the agent said so of a floor band part on the move)
     jpg: bytes
     pose: tuple[float, float, float]
     box: tuple | None = None
@@ -275,6 +303,7 @@ class Sentry:
         self.dismissed: list[tuple[float, float, float]] = []  # where the agent saw nobody: x, y, when
         # what it guarded and was told to leave: kind, x, y, the way it was seen (smoke), when
         self.known: list[tuple[str, float, float, float | None, float]] = []
+        self.again_at = 0.0  # when smoke seen again after it was seen to was last told
         self.quiet = False
         self.no_agent_told = False
         self.walk: P.SentryWalk | None = None
@@ -456,7 +485,7 @@ class Sentry:
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
-            self.known, self.dismissed = [], []
+            self.known, self.dismissed, self.again_at = [], [], 0.0
             self.late, self.worst = {}, {}
             self.stuck_at, self.stuck_told = None, []
             self.rev = None
@@ -807,8 +836,8 @@ class Sentry:
 
     # ---------- watching ----------
     def _watch(self, stop: threading.Event, rec) -> None:
-        """While it walks: the trail, the points seen, people and smoke."""
-        last_smoke = 0.0
+        """While it walks: the trail, the points seen, people, and in turn smoke and somebody down (left, right)."""
+        last_ask, turn = 0.0, 0
         while not stop.is_set():
             try:
                 now = time.time()
@@ -829,10 +858,13 @@ class Sentry:
                             break
                     else:
                         t, jpg = self.robot.get("front")
-                        if (jpg is not None and now - t <= FRESH_S and not self.turning and now - last_smoke >= SMOKE_S
+                        if (jpg is not None and now - t <= FRESH_S and not self.turning and now - last_ask >= ASK_S
                                 and not self.asking):
-                            last_smoke = now
-                            self._aside(self._smoke, jpg, tuple(pose), "front")
+                            last_ask, turn = now, (turn + 1) % 3
+                            if turn == 1:
+                                self._aside(self._smoke, jpg, tuple(pose), "front")
+                            else:
+                                self._aside(self._down, jpg, tuple(pose), turn - 2, "front")
             except Exception:  # noqa: BLE001  the watch must go on
                 _log("watch failed:\n" + traceback.format_exc())
             stop.wait(WATCH_S)
@@ -906,12 +938,63 @@ class Sentry:
 
     def _smoke(self, jpg: bytes, pose, camera: str = "front") -> None:
         """Smoke or flames: yes twice running, on this picture of `camera` and its next (not smoke seen to, seen
-        from about there that way)."""
-        if self._is_known("smoke", pose[0], pose[1], self._looking(pose, camera)):
+        from about there that way). After smoke was seen to, seen from elsewhere: told briefly (_smoke_again)."""
+        seen_to = self._seen_to("smoke")
+        if (self._is_known("smoke", pose[0], pose[1], self._looking(pose, camera))
+                or (seen_to and time.time() - self.again_at < AGAIN_S)):
             return
         yes, note = self._ask(SMOKE_Q, jpg, pose, camera)
         if not yes:
             return
+        again, now_pose = self._next_picture(camera, jpg, pose)
+        yes2, note2 = self._ask(SMOKE_Q, again, now_pose, camera)
+        if not yes2:
+            return
+        s = Sighting("smoke", again, now_pose, None, note2 or note, camera)
+        if seen_to:
+            self._smoke_again(s)
+        else:
+            self._spotted(s)
+
+    def _smoke_again(self, s: Sighting) -> None:
+        """Smoke seen from elsewhere or another way after somebody saw to smoke: maybe the same (the distance to smoke
+        cannot be measured). Told briefly, not guarded (it walks on); not asked about again from about there that
+        way, nor anywhere for AGAIN_S."""
+        self.again_at = time.time()
+        with self.lock:
+            self.known.append(("smoke", float(s.pose[0]), float(s.pose[1]), self._looking(s.pose, s.camera), time.time()))
+        self._record("smoke", None, s.jpg, s.pose, [], s.note, s.camera, again=True)
+
+    def _down(self, jpg: bytes, pose, side: int, camera: str = "front") -> None:
+        """Somebody lying on the floor by the agent alone (the detectors miss them: from a low camera a thin strip),
+        asked about part `side` (0 left, 1 right) of the floor band of this picture at twice the size (floor_halves).
+        Yes stops the walk to ask again on a still picture (_down_still)."""
+        part, box = floor_halves(jpg)[side]
+        yes, note = self._ask(DOWN_Q, part, pose, camera)
+        if yes:
+            self._spotted(Sighting("down_maybe", jpg, pose, box, note, camera))
+
+    def _down_still(self, s: Sighting) -> str:
+        """Somebody down, the agent said of a part of the floor band seen on the move: stopped, the same part of a
+        still picture asked about again (pictures on the move are blurred: in the office twin on 2026-11-19 the next
+        one moving was too blurred to tell, twice). Yes: somebody lying there, unless seen to."""
+        jpg, pose, _ = self._picture()
+        yes, note, xy = False, "", None
+        if jpg is not None:
+            part, box = floor_halves(jpg)[0 if s.box[0] == 0 else 1]
+            yes, note = self._ask(DOWN_Q, part, pose, "front")
+            if yes:
+                xy = (sighting.seen_at(self.robot, pose, jpg, box, "front")
+                      or self._ahead(pose, jpg, box, GUARD_M, "front"))
+        if xy is None or self._is_known("person_down", *xy):
+            if not yes:
+                _log("nobody down there on a still picture, says the agent")
+            self._update(phase="walking", target=None)
+            return "walk"
+        return self._guard("person_down", xy, note or s.note)
+
+    def _next_picture(self, camera: str, jpg: bytes, pose) -> tuple[bytes, tuple]:
+        """The next picture of `camera` after `jpg` (within 3 s; else `jpg` again) and the pose then."""
         t0 = time.time()
         while time.time() - t0 < 3.0:
             t, again = self.robot.get(camera)
@@ -921,10 +1004,7 @@ class Sentry:
         else:
             again = jpg
         _, now_pose = self.robot.get("pose")
-        yes2, note2 = self._ask(SMOKE_Q, again, tuple(now_pose) if now_pose is not None else pose, camera)
-        if yes2:
-            self._spotted(Sighting("smoke", again, tuple(now_pose) if now_pose is not None else pose,
-                                   None, note2 or note, camera))
+        return again, tuple(now_pose) if now_pose is not None else tuple(pose)
 
     def _sure(self, question: dict, jpg: bytes, pose, camera: str) -> bool | None:
         """The agent's yes or no; None without an agent, no answer in time, or unsure."""
@@ -970,6 +1050,8 @@ class Sentry:
             return "walk"
         self._update(phase="looking", target=None)  # the watch stops looking meanwhile
         _log(f"{s.kind} seen by the {s.camera} camera")
+        if s.kind == "down_maybe":
+            return self._down_still(s)
         if s.camera != "front" and s.kind != "smoke":
             s = self._front_on(s)
         if s.kind == "person":
@@ -1083,6 +1165,12 @@ class Sentry:
                        and (kw is None or way is None or abs(math.remainder(way - kw, math.tau)) <= SMOKE_KNOWN_TURN)
                        for k, kx, ky, kw, t in self.known)
 
+    def _seen_to(self, kind: str) -> bool:
+        """Somebody had it walk on from something of this kind within KNOWN_S."""
+        now = time.time()
+        with self.lock:
+            return any(k == kind and now - t <= KNOWN_S for k, _, _, _, t in self.known)
+
     def _looking(self, pose, camera: str) -> float:
         """The way `camera` looks (map frame) with the robot at `pose`."""
         return float(pose[2]) + next((c.yaw for c in self.robot.cameras if c.id == camera), 0.0)
@@ -1125,7 +1213,7 @@ class Sentry:
         return jpg, tuple(pose), self._people_in(jpg)
 
     def _record(self, kind: str, xy, jpg: bytes | None, pose, boxes: list, note: str,
-                camera: str = "front") -> P.SentryEvent:
+                camera: str = "front", again: bool = False) -> P.SentryEvent:
         """Keeps what it saw, its photo (from `camera`) as it is sent (people masked unless the settings say not),
         and tells."""
         s, _ = self.settings()
@@ -1141,7 +1229,7 @@ class Sentry:
             self.store.save_photo(session.id, name, sent)
         ev = P.SentryEvent(id=f"e{n}", kind=kind, at=time.time(), x=xy[0] if xy else None, y=xy[1] if xy else None,
                            from_x=round(pose[0], 2), from_y=round(pose[1], 2), heading=round(pose[2], 3), photo=name,
-                           note=note[:200])
+                           note=note[:200], again=again)
         with self.lock:
             if self.session is not None:
                 self.session.events.append(ev)
@@ -1149,7 +1237,7 @@ class Sentry:
                 session = self.session
         if session is not None:
             self.store.save(session)
-        _log(f"saw {kind} at {xy}")
+        _log(f"saw {kind}{' again' if again else ''} at {xy}")
         if self.alerts is not None and session is not None and self.alerts.sentry_event(session, ev, sent):
             with self.lock:
                 ev.told = True

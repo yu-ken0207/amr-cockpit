@@ -8381,6 +8381,11 @@
           ],
           "default": null,
           "title": "Guarded Until"
+        },
+        "again": {
+          "default": false,
+          "title": "Again",
+          "type": "boolean"
         }
       },
       "required": [
@@ -8395,7 +8400,8 @@
         "photo",
         "note",
         "told",
-        "guarded_until"
+        "guarded_until",
+        "again"
       ],
       "title": "SentryEvent",
       "type": "object"

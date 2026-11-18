@@ -1,4 +1,6 @@
 """The sentry (sentry.py): its hours, its records, and walking the simulated office."""
+import inspect
+import io
 import math
 import threading
 import time
@@ -6,6 +8,7 @@ from datetime import datetime
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from amr_cockpit import protocol as P
 from amr_cockpit import sentry as sn
@@ -83,7 +86,7 @@ class Told:
 @pytest.fixture
 def quick(monkeypatch):
     for name, value in (("START_S", 0.5), ("TICK_S", 0.2), ("SETTLE_S", 0.2), ("IDLE_S", 2.0),
-                        ("PATROL_QUIET_S", 1.0), ("SMOKE_S", 0.5), ("UNREACHABLE_S", 5.0)):
+                        ("PATROL_QUIET_S", 1.0), ("ASK_S", 0.2), ("UNREACHABLE_S", 5.0)):
         monkeypatch.setattr(sn, name, value)
     monkeypatch.setattr(srv, "QUIET_S", 1.0)
 
@@ -189,9 +192,11 @@ def test_it_says_nothing_with_speaking_off(tmp_path, quick):
 
 
 def agent(ck, answer):
-    """Answers the sentry's questions: answer(question) -> "yes" or "no"."""
+    """Answers the sentry's questions: answer(question) -> "yes" or "no", or answer(question, ask) to go by where it
+    was asked (ask.x, ask.y, ask.yaw)."""
     ck.asks.agents(+1)
     asked = []
+    where = len(inspect.signature(answer).parameters) == 2
 
     def loop():
         seen = 0
@@ -200,7 +205,8 @@ def agent(ck, answer):
                 seen = e.seq
                 if e.t == "ask":
                     asked.append(e.question)
-                    ck.asks.answer(e.id, P.AskAnswer(answer=answer(e.question), note="seen"))
+                    said = answer(e.question, e) if where else answer(e.question)
+                    ck.asks.answer(e.id, P.AskAnswer(answer=said, note="seen"))
             time.sleep(0.05)
     threading.Thread(target=loop, daemon=True).start()
     return asked
@@ -247,11 +253,44 @@ def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
         assert ck.sentry._is_known("smoke", x + 1.0, y, way + math.radians(30))
         assert not ck.sentry._is_known("smoke", x, y, way + math.radians(90))
         assert not ck.sentry._is_known("smoke", x + 4.0, y, way)
-        # the agent sees smoke in every picture: told again once it looks from elsewhere or another way
+        # the agent sees smoke in every picture: from elsewhere or another way it is told again, briefly (maybe the
+        # same smoke), and it walks on; then not again for AGAIN_S
         wait_for(lambda: len(ck.sentry.session.events) == 2, 120, "the smoke told again seen from elsewhere")
-        e1, e2 = ck.sentry.session.events
-        assert (math.hypot(e2.from_x - e1.from_x, e2.from_y - e1.from_y) > 2.9
-                or abs(math.remainder(e2.heading - e1.heading, math.tau)) > math.radians(40))
+        e2 = ck.sentry.session.events[1]
+        assert e2.kind == "smoke" and e2.again and e2.guarded_until is None
+        (_, x1, y1, w1, _), (_, x2, y2, w2, _) = ck.sentry.known[:2]
+        assert math.hypot(x2 - x1, y2 - y1) > 2.5 or abs(math.remainder(w2 - w1, math.tau)) > math.radians(35)
+        assert told.kinds().count("sentry_event") == 2
+        time.sleep(5)
+        assert len(ck.sentry.session.events) == 2 and phase(ck) != "guarding"
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_the_floor_band_is_asked_about_in_two_parts_at_twice_the_size():
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360), (90, 90, 90)).save(buf, "JPEG")
+    (left, lbox), (right, rbox) = sn.floor_halves(buf.getvalue())
+    assert lbox == (0, 72, 358, 180) and rbox == (282, 72, 358, 180)  # 20 % to 70 % of the height, overlapping
+    assert Image.open(io.BytesIO(left)).size == (716, 360) == Image.open(io.BytesIO(right)).size
+
+
+def test_somebody_lying_the_detectors_miss_is_found_asking_about_the_floor(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)  # nobody the detectors see
+    spot = (3.2, 6.4)
+
+    def answer(q, ask):  # somebody lying there, made out only in the floor band's parts, from within 4 m
+        near = ask.x is not None and math.hypot(ask.x - spot[0], ask.y - spot[1]) < 4.0
+        return "yes" if near and "on the floor in this picture" in q else "no"
+    asked = agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
+        ev = ck.sentry.state().event
+        assert ev.kind == "person_down" and "sentry_event" in told.kinds()
+        assert sum("on the floor in this picture" in q for q in asked) >= 2  # yes twice running
+        assert not any("real person" in q for q in asked)  # the detectors saw nobody
     finally:
         ck.sentry.stop()
         ck.close()

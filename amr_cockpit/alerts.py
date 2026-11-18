@@ -84,6 +84,8 @@ TEXT = {
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
             "guarding": "The robot stays facing it until someone presses Continue or Home.",
+            "again_title": "Sentry: smoke or flames again",
+            "again": "Maybe what was seen to before (the distance to smoke cannot be measured). The robot did not stop: it walks on.",
             "open": "Open the title's link for the robot's camera now.",
             "started": "Sentry on", "until": "Until {at}.",
             "paused": "Sentry paused", "resumed": "Sentry going on",
@@ -158,6 +160,8 @@ TEXT = {
         "sentry": {
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
             "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」。",
+            "again_title": "哨兵：又看到煙或火光",
+            "again": "可能是剛才那一處（量不到煙的距離）。機器人沒有停下來，繼續巡。",
             "open": "點上面的標題可以打開機器人現在的畫面。",
             "started": "哨兵開始", "until": "到 {at}。",
             "paused": "哨兵暫停", "resumed": "哨兵繼續",
@@ -230,6 +234,8 @@ TEXT = {
         "sentry": {
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
             "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで動きません。",
+            "again_title": "見回り：また煙や炎",
+            "again": "先ほどと同じ場所かもしれません（煙までの距離は測れません）。ロボットは止まらずに見回りを続けます。",
             "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
             "started": "見回り開始", "until": "{at} まで。",
             "paused": "見回り一時停止", "resumed": "見回り再開",
@@ -520,13 +526,16 @@ class Alerts(PatrolHooks):
             return False
         t = self._t()
         st = t["sentry"]
-        sev = "medium" if ev.kind == "person" else "high"
+        sev = "medium" if ev.kind == "person" or ev.again else "high"
         x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
-        desc = "\n".join(line for line in (ev.note, st["guarding"] if ev.kind != "person" else "", st["open"]) if line)
+        guard = st["again"] if ev.again else st["guarding"] if ev.kind != "person" else ""
+        desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
         fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
                   {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
-        self.discord.post(self.settings.get().discord.mention,
-                          {"title": f"[{t['sev'][sev]}] {st['kind'][ev.kind]}", "description": desc,
+        title = st["again_title"] if ev.again else st["kind"][ev.kind]
+        # seen again: briefly, without the mention (somebody already saw to it)
+        self.discord.post("" if ev.again else self.settings.get().discord.mention,
+                          {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
                            "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
         return True
 

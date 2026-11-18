@@ -66,6 +66,8 @@ FRESH_S = 1.5  # a camera frame older than this is not looked at
 ASK_TIMEOUT_S = 15.0
 PERSON_M, PERSON_S = 3.0, 30 * 60.0  # somebody told about once per this distance and time
 LYING_AGAIN_S = 60.0  # somebody known: asked again whether they lie down at most this often
+SMOKE_KNOWN_M = 10.0  # smoke someone had it walk on from: not told again seen from within this of there...
+KNOWN_S = 30 * 60.0  # ...nor somebody lying within PERSON_M of where they lay, for this long
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
@@ -265,6 +267,7 @@ class Sentry:
         self.worst: dict[str, float] = {}  # priority area -> the longest a point of it went unseen (s)
         self.told_people: list[tuple[float, float, float]] = []  # x, y, when
         self.asked_lying: list[tuple[float, float, float]] = []
+        self.known: list[tuple[str, float, float, float]] = []  # what it guarded and was told to leave: kind, x, y, when
         self.quiet = False
         self.no_agent_told = False
         self.walk: P.SentryWalk | None = None
@@ -446,6 +449,7 @@ class Sentry:
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
+            self.known = []
             self.late, self.worst = {}, {}
             self.stuck_at, self.stuck_told = None, []
             self.rev = None
@@ -864,7 +868,7 @@ class Sentry:
         known = any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= PERSON_S for x, y, t in self.told_people)
         if known or self.quiet:
             if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= LYING_AGAIN_S
-                   for x, y, t in self.asked_lying):
+                   for x, y, t in self.asked_lying) or self._is_known("person_down", *xy):
                 return
             if self.asking:
                 return
@@ -892,7 +896,9 @@ class Sentry:
         threading.Thread(target=run, daemon=True, name="sentry-ask").start()
 
     def _smoke(self, jpg: bytes, pose, camera: str = "front") -> None:
-        """Smoke or flames: yes twice running, on this picture of `camera` and its next."""
+        """Smoke or flames: yes twice running, on this picture of `camera` and its next (not near smoke seen to)."""
+        if self._is_known("smoke", pose[0], pose[1]):
+            return
         yes, note = self._ask(SMOKE_Q, jpg, pose, camera)
         if not yes:
             return
@@ -1029,9 +1035,22 @@ class Sentry:
                 session = None
         if session is not None:
             self.store.save(session)
+        if how in ("continue", "home"):  # somebody has seen to it: not told again for a while (KNOWN_S)
+            at = xy if xy is not None else pose[:2]
+            with self.lock:
+                self.known.append((kind, float(at[0]), float(at[1]), time.time()))
         self._update(event=None)
         _log(f"guarding ended: {how}")
         return how
+
+    def _is_known(self, kind: str, x: float, y: float) -> bool:
+        """Something like it was guarded here lately and somebody had it walk on (somebody lying: within PERSON_M of
+        where they lay; smoke: seen from within SMOKE_KNOWN_M of where it was seen from), within KNOWN_S."""
+        reach = PERSON_M if kind == "person_down" else SMOKE_KNOWN_M
+        now = time.time()
+        with self.lock:
+            return any(k == kind and math.hypot(kx - x, ky - y) <= reach and now - t <= KNOWN_S
+                       for k, kx, ky, t in self.known)
 
     def _approach(self, xy, dist: float) -> None:
         """To `dist` from (x, y) on the line from it to the robot, facing it; nothing when already that close."""

@@ -220,10 +220,11 @@ def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
         assert told.kinds().count("sentry_event") == 1
         time.sleep(3)
         assert phase(ck) == "guarding"  # it stays
-        smoky["on"] = False
         assert ck.handle("someone", P.SentryMsg(t="sentry_continue")) is None  # anyone may press it
         wait_for(lambda: phase(ck) == "walking", 30, "walking on")
         assert ck.sentry.session.events[0].guarded_until is not None
+        time.sleep(5)  # the smoke is still there: seen to, it is not told again nearby
+        assert len(ck.sentry.session.events) == 1 and phase(ck) != "guarding"
     finally:
         ck.sentry.stop()
         ck.close()
@@ -241,6 +242,22 @@ def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
         assert abs(((pose[0] - 3.2) ** 2 + (pose[1] - 6.4) ** 2) ** 0.5 - 3.0) < 1.0 or ev.x is None
         assert ck.handle("me", P.SentryMsg(t="sentry_home")) is None
         wait_for(lambda: phase(ck) == "resting" and docked(robot), 90, "home to rest")
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_somebody_lying_seen_to_is_not_told_again(tmp_path, quick, monkeypatch):
+    monkeypatch.setattr(sn, "LYING_AGAIN_S", 1.0)
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    agent(ck, lambda q: "yes" if "lying" in q else "no")
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
+        assert ck.handle("me", P.SentryMsg(t="sentry_continue")) is None
+        wait_for(lambda: phase(ck) == "walking", 30, "walking on")
+        time.sleep(8)  # still lying there, in view and asked about: seen to, so not told again
+        assert [e.kind for e in ck.sentry.session.events] == ["person_down"]
     finally:
         ck.sentry.stop()
         ck.close()

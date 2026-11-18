@@ -261,10 +261,15 @@ export function SettingsPage() {
                 onChange={(e) => sentryTo({ spacing_m: Number(e.target.value) })} />
               <span className={styles.main}>{t("patrol.set.metres")}</span>
             </div>
+            <div className={styles.setRow}>
+              <span className={styles.main}>{t("patrol.set.sentrySpeak")}</span>
+              <button className={`${styles.switch} ${sentry.speak ? styles.on : ""}`} aria-pressed={sentry.speak}
+                aria-label={t("patrol.set.sentrySpeak")} onClick={() => sentryTo({ speak: !sentry.speak })} />
+            </div>
             <label className={styles.setField}>
               <span>{t("patrol.set.sentrySay")}</span>
               <input className="field" maxLength={200} placeholder={t("patrol.set.sentrySayDefault")} value={sentry.say}
-                onChange={(e) => sentryTo({ say: e.target.value })} />
+                disabled={!sentry.speak} onChange={(e) => sentryTo({ say: e.target.value })} />
             </label>
             <div className={styles.setRow}>
               <span className={styles.main}>{t("patrol.set.sentryMask")}</span>

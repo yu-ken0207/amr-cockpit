@@ -726,6 +726,7 @@ export const zhTW: Messages = {
   "patrol.set.minutes": "分鐘",
   "patrol.set.sentrySpacing": "停下來看四周的點，間隔",
   "patrol.set.metres": "公尺",
+  "patrol.set.sentrySpeak": "看到人時說一句話",
   "patrol.set.sentrySay": "看到人時說的話",
   "patrol.set.sentrySayDefault": "您好，現在是下班時間，巡檢機器人正在巡邏。",
   "patrol.set.sentryMask": "通知的照片也打馬賽克",

@@ -980,7 +980,7 @@ class Sentry:
         if lying:
             return self._guard("person_down", xy, note, jpg, pose, camera)
         sv, _ = self.settings()
-        if self.say is not None:
+        if self.say is not None and sv.speak:
             text = sv.say.strip() or SAY.get(self.lang(), SAY["en"])
             threading.Thread(target=lambda: self.say(text), daemon=True).start()
         self._record("person", xy, jpg, pose, boxes, note, camera)

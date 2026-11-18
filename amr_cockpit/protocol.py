@@ -1095,6 +1095,7 @@ class SentrySettings(Model):
     walk_min: int = Field(15, ge=1, le=120)  # walking...
     rest_min: int = Field(15, ge=1, le=240)  # ...then this long on the dock, in turn
     spacing_m: float = Field(3.0, ge=1.0, le=5.0)  # between the points it turns round at
+    speak: bool = True  # it speaks to somebody it meets (off: it says nothing, as when people work there)
     say: str = Field("", max_length=200)  # said to somebody it meets; empty: a greeting in the messages' language
     mask_sent: bool = True  # people masked in the photos sent to Discord too (its records always mask the trail)
 

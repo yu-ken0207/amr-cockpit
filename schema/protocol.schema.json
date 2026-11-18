@@ -7281,6 +7281,7 @@
             "walk_min": 15,
             "rest_min": 15,
             "spacing_m": 3.0,
+            "speak": true,
             "say": "",
             "mask_sent": true
           }
@@ -8964,6 +8965,11 @@
           "title": "Spacing M",
           "type": "number"
         },
+        "speak": {
+          "default": true,
+          "title": "Speak",
+          "type": "boolean"
+        },
         "say": {
           "default": "",
           "maxLength": 200,
@@ -8983,6 +8989,7 @@
         "walk_min",
         "rest_min",
         "spacing_m",
+        "speak",
         "say",
         "mask_sent"
       ],

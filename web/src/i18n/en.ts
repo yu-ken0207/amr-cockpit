@@ -726,6 +726,7 @@ export const en = {
   "patrol.set.minutes": "min",
   "patrol.set.sentrySpacing": "Points it stops to look round at, apart",
   "patrol.set.metres": "m",
+  "patrol.set.sentrySpeak": "Speak to somebody it meets",
   "patrol.set.sentrySay": "Said to somebody it meets",
   "patrol.set.sentrySayDefault": "Hello. It is after hours, and the patrol robot is making its rounds.",
   "patrol.set.sentryMask": "Mask people in the photos sent too",

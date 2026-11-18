@@ -726,6 +726,7 @@ export const ja: Messages = {
   "patrol.set.minutes": "分",
   "patrol.set.sentrySpacing": "立ち止まって見回す地点の間隔",
   "patrol.set.metres": "m",
+  "patrol.set.sentrySpeak": "人に会ったら声をかける",
   "patrol.set.sentrySay": "人に会ったときの言葉",
   "patrol.set.sentrySayDefault": "こんにちは。時間外の見回り中です。",
   "patrol.set.sentryMask": "通知の写真の人にもモザイク",

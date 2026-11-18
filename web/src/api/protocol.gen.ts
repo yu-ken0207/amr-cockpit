@@ -2550,6 +2550,7 @@ export interface SentrySettings {
   walk_min: number;
   rest_min: number;
   spacing_m: number;
+  speak: boolean;
   say: string;
   mask_sent: boolean;
 }
@@ -2610,6 +2611,7 @@ export interface SentrySettings1 {
   walk_min: number;
   rest_min: number;
   spacing_m: number;
+  speak: boolean;
   say: string;
   mask_sent: boolean;
 }

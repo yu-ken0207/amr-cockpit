@@ -171,6 +171,23 @@ def test_somebody_there_is_photographed_spoken_to_and_told_once(tmp_path, quick)
         ck.close()
 
 
+def test_it_says_nothing_with_speaking_off(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    u = ck.patrol_settings.get()
+    ck.patrol_settings.update(P.PatrolSettingsUpdate(events=u.events, sentry=u.sentry.model_copy(update={"speak": False})))
+    said = []
+    ck.sentry.say = lambda text: said.append(text)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "somebody seen")
+        assert ck.sentry.session.events[0].kind == "person" and ck.sentry.session.events[0].told
+        time.sleep(2)
+        assert said == []  # photographed and told, not spoken to
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
 def agent(ck, answer):
     """Answers the sentry's questions: answer(question) -> "yes" or "no"."""
     ck.asks.agents(+1)

@@ -95,9 +95,10 @@ PATH_M = 0.3
 KEEP_DAYS = 30
 LIGHT_ON = 255
 SAFE = re.compile(r"^\d{8}-\d{6}$")
-SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Haze, glare, reflections and shadows are not.",
-           "zh-TW": "這張照片裡有沒有煙霧或火光？霧氣、反光、陰影都不算。",
-           "ja": "この写真に煙や炎は写っていますか？もや、反射、影は含みません。"}
+SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Lamps and screens, haze, glare, reflections and "
+                 "shadows are not.",
+           "zh-TW": "這張照片裡有沒有煙霧或火焰？電燈、檯燈、螢幕的光，還有霧氣、反光、陰影都不算。",
+           "ja": "この写真に煙や炎は写っていますか？照明や画面の光、もや、反射、影は含みません。"}
 PERSON_Q = {"en": "Is there a real person in this picture? Posters, photos, cut-outs and clothes hanging up are not.",
             "zh-TW": "這張照片裡有沒有真人？海報、照片、人形立牌、掛著的衣服都不算。",
             "ja": "この写真に実際の人は写っていますか？ポスター、写真、等身大パネル、掛けてある服は含みません。"}
@@ -301,6 +302,7 @@ class Sentry:
         self.told_people: list[tuple[float, float, float]] = []  # x, y, when
         self.asked_lying: list[tuple[float, float, float]] = []
         self.dismissed: list[tuple[float, float, float]] = []  # where the agent saw nobody: x, y, when
+        self.no_smoke: list[tuple[float, float, float, float]] = []  # looking where it saw no smoke standing still
         # what it guarded and was told to leave: kind, x, y, the way it was seen (smoke), when
         self.known: list[tuple[str, float, float, float | None, float]] = []
         self.again_at = 0.0  # when smoke seen again after it was seen to was last told
@@ -485,7 +487,7 @@ class Sentry:
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
-            self.known, self.dismissed, self.again_at = [], [], 0.0
+            self.known, self.dismissed, self.no_smoke, self.again_at = [], [], [], 0.0
             self.late, self.worst = {}, {}
             self.stuck_at, self.stuck_told = None, []
             self.rev = None
@@ -940,8 +942,11 @@ class Sentry:
         """Smoke or flames: yes twice running, on this picture of `camera` and its next (not smoke seen to, seen
         from about there that way). After smoke was seen to, seen from elsewhere: told briefly (_smoke_again)."""
         seen_to = self._seen_to("smoke")
-        if (self._is_known("smoke", pose[0], pose[1], self._looking(pose, camera))
-                or (seen_to and time.time() - self.again_at < AGAIN_S)):
+        way, now = self._looking(pose, camera), time.time()
+        if (self._is_known("smoke", pose[0], pose[1], way)
+                or (seen_to and now - self.again_at < AGAIN_S)
+                or any(math.hypot(x - pose[0], y - pose[1]) <= SMOKE_KNOWN_M and now - t <= KNOWN_S
+                       and abs(math.remainder(way - w, math.tau)) <= SMOKE_KNOWN_TURN for x, y, w, t in self.no_smoke)):
             return
         yes, note = self._ask(SMOKE_Q, jpg, pose, camera)
         if not yes:
@@ -1062,6 +1067,13 @@ class Sentry:
             return self._guard("person_down", xy, s.note)
         b = sighting.bearing(self.robot, s.jpg, s.box, s.camera)
         self._face(s.pose[2] + b)
+        jpg, pose, _ = self._picture()  # standing still: on 2026-11-19 a lamp was flames in two frames taken moving
+        if jpg is not None and self._sure(SMOKE_Q, jpg, pose, "front") is False:
+            with self.lock:
+                self.no_smoke.append((pose[0], pose[1], pose[2], time.time()))
+            _log("no smoke on a still picture, says the agent")
+            self._update(phase="walking", target=None)
+            return "walk"
         return self._guard("smoke", None, s.note)
 
     def _front_on(self, s: Sighting) -> Sighting:
@@ -1076,15 +1088,13 @@ class Sentry:
     def _person(self, s: Sighting) -> str:
         """Somebody new: with an agent, first whether the picture it was seen in has a person in it at all (the
         detector's score is low, to mask people: in the office twin on 2026-11-18 it took blur for ten people in
-        fourteen minutes); an agent that says no has it walk on and not stop near there for DISMISS_S."""
+        fourteen minutes); an agent that says no has it walk on and not stop near there for DISMISS_S. Asked again on
+        the still picture from nearer: on 2026-11-19 the agent took an office chair for somebody in the frame the
+        robot was moving in, twice, and saw nobody in the photos taken once it stood there."""
         xy = (sighting.seen_at(self.robot, s.pose, s.jpg, s.box, s.camera)
               or self._ahead(s.pose, s.jpg, s.box, LOOK_M, s.camera))
         if self._sure(PERSON_Q, s.jpg, s.pose, s.camera) is False:
-            with self.lock:
-                self.dismissed.append((xy[0], xy[1], time.time()))
-            _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}), says the agent")
-            self._update(phase="walking", target=None)
-            return "walk"
+            return self._nobody(xy)
         self.told_people.append((xy[0], xy[1], time.time()))  # the watch takes them for known from now
         self._update(phase="looking", target=xy)
         self._approach(xy, LOOK_M)
@@ -1092,6 +1102,8 @@ class Sentry:
         camera = "front"
         if jpg is None:
             jpg, pose, boxes, camera = s.jpg, s.pose, [s.box], s.camera
+        elif self._sure(PERSON_Q, jpg, pose, camera) is False:
+            return self._nobody(xy, " from nearer")
         lying, note = self._ask(LYING_Q, jpg, pose, camera) if boxes else (False, "")
         if lying:
             return self._guard("person_down", xy, note, jpg, pose, camera)
@@ -1099,7 +1111,14 @@ class Sentry:
         if self.say is not None and sv.speak:
             text = sv.say.strip() or SAY.get(self.lang(), SAY["en"])
             threading.Thread(target=lambda: self.say(text), daemon=True).start()
-        self._record("person", xy, jpg, pose, boxes, note, camera)
+        self._record("person", xy, jpg, pose, boxes, "", camera)  # the note said they are not lying: not what is told
+        self._update(phase="walking", target=None)
+        return "walk"
+
+    def _nobody(self, xy, how: str = "") -> str:
+        with self.lock:
+            self.dismissed.append((xy[0], xy[1], time.time()))
+        _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}){how}, says the agent")
         self._update(phase="walking", target=None)
         return "walk"
 

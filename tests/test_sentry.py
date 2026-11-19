@@ -229,6 +229,50 @@ def test_somebody_the_agent_does_not_see_is_not_told(tmp_path, quick):
         ck.close()
 
 
+def test_somebody_the_agent_does_not_see_from_nearer_is_not_told(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    said = []
+
+    def answer(q):  # somebody, it says of the picture taken moving; nobody, of the still one from nearer
+        if "real person" not in q:
+            return "no"
+        said.append("yes" if not said else "no")
+        return said[-1]
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: len(said) >= 2, 150, "asked again from nearer")
+        time.sleep(5)
+        assert said[:2] == ["yes", "no"]
+        assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
+        assert ck.sentry.dismissed
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_smoke_the_agent_does_not_see_standing_still_is_not_told(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    said = []
+
+    def answer(q):  # flames, it says twice of pictures taken moving (a lamp); none, of the still one
+        if "smoke" not in q:
+            return "no"
+        said.append("yes" if len(said) < 2 else "no")
+        return said[-1]
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: len(said) >= 3, 150, "asked again standing still")
+        time.sleep(5)
+        assert said[:3] == ["yes", "yes", "no"]
+        assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
+        assert ck.sentry.no_smoke and ck.sentry.live.phase in ("walking", "resting")
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
 def test_smoke_twice_running_is_guarded_until_continue(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
     smoky = {"on": False}

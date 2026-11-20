@@ -256,3 +256,23 @@ def test_a_resting_stream_stops_reading_forgets_its_last_value_and_wakes_when_wa
 
 def test_odometry_and_pose_keep_being_read_on_the_charger():
     assert not {"odom", "pose", "status"} & kachaka.RESTING
+
+
+def test_the_depth_camera_is_read_once_the_robot_answers_though_it_did_not_at_start():
+    class Offline:
+        def GetStaticTransform(self, req, timeout):  # noqa: N802
+            raise grpc.RpcError()
+
+    r = bare()
+    r._tree, r._depth = {}, None
+    r.stub = Offline()
+    r._read_mounting()
+    assert r._tree == {}
+    tree = json.loads(TF.read_text())
+    tree["tof_camera"] = ["base_link", [0.2, 0.0, 0.04], [0.0, 0.0, 0.0, 1.0]]
+    back = tf_stub(tree)
+    back.GetTofCameraRosCameraInfo = lambda req, timeout: pb2.GetTofCameraRosCameraInfoResponse(
+        camera_info=pb2.RosCameraInfo(width=160, height=120, K=[89.0, 0, 77.0, 0, 89.0, 58.0, 0, 0, 1], D=[0.0] * 5))
+    r.stub = back
+    d = r.depth_camera()
+    assert d.intrinsics.width == 160 and d.t[2] == approx(0.04, abs=0.02) and r._tree

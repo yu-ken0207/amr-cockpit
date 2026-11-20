@@ -438,6 +438,8 @@ class KachakaAdapter(RobotAdapter):
         ahead and 45° up, at what stands in front rather than the floor. It sends nothing on the charger, and its
         calibration cannot be read there either: this raises until it can."""
         if self._depth is None:
+            if not self._tree:  # the robot was out of reach when the cockpit started (2026-11-20: a run's depth
+                self._read_mounting()  # frames were kept without their calibration, and no point cloud made)
             R, t = pose_in_base(self._tree, "tof_camera")
             ci = self.stub.GetTofCameraRosCameraInfo(pb2.GetRequest(), timeout=3).camera_info
             if not ci.width:

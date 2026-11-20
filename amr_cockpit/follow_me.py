@@ -227,13 +227,16 @@ def depth_points(frame: dict, cam: DepthCamera) -> np.ndarray:
     if key not in _RAYS:
         _RAYS[key] = _rays(cam.intrinsics, w, h)
     ok = (d > 0.05) & (d < TOF_MAX_M)
-    p = _RAYS[key][ok] * d[ok][:, None]  # camera frame, z along the optical axis
+    p = _RAYS[key][ok] * d[ok][:, None]  # camera frame: each pixel's range along its own direction
     base = p @ cam.R.T + cam.t
     keep = (base[:, 2] > TOF_Z[0]) & (base[:, 2] < TOF_Z[1])
     return base[keep, :2]
 
 
-_RAYS: dict = {}  # per depth camera and frame size: each pixel's undistorted direction (z = 1)
+# Per depth camera and frame size: each pixel's undistorted direction, of length 1. A depth frame's value is the
+# range along that direction, not the distance along the optical axis: on a Kachaka Pro, read as ranges 97% of the
+# points 10-45 cm up fell on what its lidar has standing, read along the axis 60% (2026-11-20, a capture run).
+_RAYS: dict = {}
 
 
 def _rays(intr: Intrinsics, w: int, h: int) -> np.ndarray:
@@ -246,7 +249,8 @@ def _rays(intr: Intrinsics, w: int, h: int) -> np.ndarray:
                                 np.array(intr.D, dtype=np.float64)).reshape(h, w, 2)
     except ImportError:
         n = np.stack([(u - cx) / fx, (v - cy) / fy], -1)
-    return np.concatenate([n, np.ones((h, w, 1))], -1).astype(np.float32)
+    rays = np.concatenate([n, np.ones((h, w, 1))], -1)
+    return (rays / np.linalg.norm(rays, axis=2, keepdims=True)).astype(np.float32)
 
 
 # ---------- the person ----------

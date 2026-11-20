@@ -92,7 +92,7 @@ TEXT = {
             "why": {"someone": "Somebody is using the robot.",
                     "someone_else": "Somebody is controlling the robot, not through the cockpit.",
                     "estop": "The emergency stop was pressed.", "battery": "The battery is low.",
-                    "patrol": "A patrol is running.", "stuck": "The robot is stuck and cannot move: somebody may need to look. It tries again every 15 minutes."},
+                    "patrol": "A patrol is running.", "stuck": "The robot is stuck and cannot get back to its charger: somebody needs to look, or its battery runs down there. It tries again every 15 minutes."},
             "back": "It goes on by itself once the robot has been left alone for 5 minutes.",
             "no_agent": "Sentry: no agent answers",
             "no_agent_body": "Smoke and somebody lying down need an agent to look at the pictures; until one answers, "
@@ -166,7 +166,7 @@ TEXT = {
             "started": "哨兵開始", "until": "到 {at}。",
             "paused": "哨兵暫停", "resumed": "哨兵繼續",
             "why": {"someone": "有人在用機器人。", "someone_else": "有人不是透過駕駛台在控制機器人。",
-                    "estop": "有人按了緊急停止。", "battery": "電量不夠。", "patrol": "排程巡檢在跑。", "stuck": "機器人卡住了，走不動，可能要有人去看看。它每 15 分鐘會自己再試一次。"},
+                    "estop": "有人按了緊急停止。", "battery": "電量不夠。", "patrol": "排程巡檢在跑。", "stuck": "機器人卡住了，也回不了充電座，要有人去看看，不然電會在那裡用完。它每 15 分鐘會自己再試一次。"},
             "back": "機器人閒置 5 分鐘後會自動繼續。",
             "no_agent": "哨兵：判讀服務沒連上",
             "no_agent_body": "冒煙和有人倒地要靠 AI 看照片判斷；判讀服務連上之前，哨兵只看有沒有人。",
@@ -240,7 +240,7 @@ TEXT = {
             "started": "見回り開始", "until": "{at} まで。",
             "paused": "見回り一時停止", "resumed": "見回り再開",
             "why": {"someone": "誰かがロボットを使っています。", "someone_else": "コックピット以外からロボットが操作されています。",
-                    "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "stuck": "ロボットが動けなくなっています。誰かが見に行く必要があるかもしれません。15 分ごとに自分でもう一度試します。"},
+                    "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "stuck": "ロボットが動けなくなり、充電ドックにも戻れません。誰かが見に行かないと、その場でバッテリーが切れます。15 分ごとに自分でもう一度試します。"},
             "back": "ロボットが 5 分間使われなければ、自動で再開します。",
             "no_agent": "見回り：判定サービスにつながっていません",
             "no_agent_body": "煙と倒れている人の判定には AI が写真を見る必要があります。つながるまでは人がいるかだけを見ます。",
@@ -541,8 +541,13 @@ class Alerts(PatrolHooks):
 
     def sentry_paused(self, s: SentrySession, why: str) -> None:
         st = self._t()["sentry"]
-        desc = st["why"][why] if why == "stuck" else f"{st['why'][why]}\n{st['back']}"
-        self.discord.post("", {"title": st["paused"], "description": desc, "color": COLOR["low"], **self._sentry_link(s.id)})
+        # stuck is with the mention: it could not get home either, and its battery runs down where it stands (on
+        # 2026-11-20 it stood stuck from 04:24 until it ran flat, told once without one)
+        stuck = why == "stuck"
+        desc = st["why"][why] if stuck else f"{st['why'][why]}\n{st['back']}"
+        self.discord.post(self.settings.get().discord.mention if stuck else "",
+                          {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
+                           **self._sentry_link(s.id)})
 
     def sentry_resumed(self, s: SentrySession) -> None:
         st = self._t()["sentry"]

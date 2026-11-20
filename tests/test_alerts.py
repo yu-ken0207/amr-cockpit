@@ -458,3 +458,17 @@ def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
     (c1, e1, _), (c2, e2, _) = d.posts
     assert c1 == "<@42>" and "冒煙或火光" in e1["title"] and "繼續哨兵" in e1["description"]
     assert c2 == "" and "又看到煙或火光" in e2["title"] and "沒有停下來" in e2["description"]
+
+
+def test_a_stuck_sentry_is_told_with_the_mention_other_pauses_without(tmp_path):
+    from amr_cockpit.protocol import SentrySession
+    st = PatrolSettingsStore(tmp_path)
+    update(st, language="zh-TW", mention="<@42>")
+    d = FakeDiscord()
+    d.webhook = lambda: HOOK
+    al = Alerts(st, d, lambda run, name: None)
+    s = SentrySession(id="20261120-000000", trigger="schedule", started=1, until=2)
+    al.sentry_paused(s, "stuck")
+    al.sentry_paused(s, "someone")
+    (c1, e1, _), (c2, _, _) = d.posts
+    assert c1 == "<@42>" and "回不了充電座" in e1["description"] and c2 == ""

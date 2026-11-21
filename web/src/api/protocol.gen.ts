@@ -2046,6 +2046,7 @@ export interface SentrySession {
   points: number;
   seen: number;
   unreachable: [number, number][];
+  home_failed: number[];
   walks: SentryWalk[];
   events: SentryEvent[];
   pauses: SentryPause[];

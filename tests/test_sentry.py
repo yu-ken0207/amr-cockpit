@@ -86,7 +86,7 @@ class Told:
 @pytest.fixture
 def quick(monkeypatch):
     for name, value in (("START_S", 0.5), ("TICK_S", 0.2), ("SETTLE_S", 0.2), ("IDLE_S", 2.0),
-                        ("PATROL_QUIET_S", 1.0), ("ASK_S", 0.2), ("UNREACHABLE_S", 5.0)):
+                        ("PATROL_QUIET_S", 1.0), ("ASK_S", 0.2), ("UNREACHABLE_S", (5.0, 20.0)), ("HOME_RETRY_S", 3.0)):
         monkeypatch.setattr(sn, name, value)
     monkeypatch.setattr(srv, "QUIET_S", 1.0)
 
@@ -214,13 +214,20 @@ def agent(ck, answer):
 
 def test_somebody_the_agent_does_not_see_is_not_told(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
-    asked = agent(ck, lambda q: "no")  # the detector sees somebody; the agent sees nobody in that picture
+    phases = []
+
+    def answer(q):  # the detector sees somebody; the agent sees nobody in that picture
+        if "real person" in q:
+            phases.append(ck.sentry.live.phase)
+        return "no"
+    asked = agent(ck, answer)
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
         wait_for(lambda: any("real person" in q for q in asked), 150, "asked whether somebody is there")
         time.sleep(10)
         assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
-        assert ck.sentry.dismissed  # and it does not stop there again for a while
+        assert phases[0] == "walking"  # asked while it walks on: it stops only for a yes
+        assert ck.sentry.asked_people  # and not asked of that place again at once
         n = sum("real person" in q for q in asked)
         time.sleep(5)
         assert sum("real person" in q for q in asked) == n
@@ -245,7 +252,6 @@ def test_somebody_the_agent_does_not_see_from_nearer_is_not_told(tmp_path, quick
         time.sleep(5)
         assert said[:2] == ["yes", "no"]
         assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
-        assert ck.sentry.dismissed
     finally:
         ck.sentry.stop()
         ck.close()
@@ -447,6 +453,46 @@ def test_points_out_of_reach_round_it_send_it_home_to_rest_not_stuck(tmp_path, q
         ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=False, detail="no_route")  # the points: out of reach
         wait_for(lambda: phase(ck) == "resting" and docked(robot), 120, "home to rest")
         assert not [c for c in told.calls if c[0] == "sentry_paused"]
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_a_point_out_of_reach_again_is_left_out_longer(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=False, detail="no_route")
+        wait_for(lambda: ck.sentry.failed, 30, "a point it could not get to")
+        i = next(iter(ck.sentry.failed))
+        assert ck.sentry.failed[i] == 1 and ck.sentry.away[i] - time.time() <= 5.0
+        ck.sentry.failed[i] = len(sn.UNREACHABLE_S)  # out of reach every time so far: the next is for the stretch
+        ck.sentry.away = {}
+        wait_for(lambda: ck.sentry.failed.get(i, 0) > len(sn.UNREACHABLE_S), 60, "out of reach again")
+        assert ck.sentry.away[i] == math.inf
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_home_but_not_on_the_dock_it_goes_home_again_and_does_not_walk(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=1, rest_min=1)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and not docked(robot), 30, "walking off the dock")
+        home, tries = ck.sentry.go_home, []
+
+        def misses():  # 2026-11-21: the way home ended beside the dock, and it rested there without charging
+            tries.append(time.time())
+            return sn.CommandResult(ok=False, detail="no_route") if len(tries) < 3 else home()
+        ck.sentry.go_home = misses
+        wait_for(lambda: len(tries) >= 2, 60, "home tried again")
+        assert len(ck.sentry.session.walks) == 1 and not docked(robot)  # no walk from where it stands
+        walks = []  # how many walks by the time it is docked: the rest only starts there
+        wait_for(lambda: docked(robot) and (walks.append(len(ck.sentry.session.walks)) or True), 60, "home on the third try")
+        assert len(ck.sentry.session.home_failed) == 2 and walks[0] == 1
+        assert "sentry_low" not in told.kinds() and "sentry_paused" not in told.kinds()
     finally:
         ck.sentry.stop()
         ck.close()

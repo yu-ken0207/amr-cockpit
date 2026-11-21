@@ -276,4 +276,18 @@ def test_going_home_fails_when_the_robot_still_does_not_charge(fake, monkeypatch
     runner = RouteRunner(r, lambda: [])
     runner.start([(0, 0), (2, 2)], Finish(kind="home"), "x")
     outcome, note = runner.wait(runner.run_id, 10)
-    assert outcome == "failed" and note.code == "dock_failed" and len(tries) == 2  # once more, not again and again
+    assert outcome == "failed" and note.code == "dock_failed" and len(tries) == route_runner.DOCK_TRIES
+
+
+def test_a_corner_out_of_reach_by_the_dock_is_left_for_the_robots_own_way_home(fake):
+    # 2026-11-21: the corner 0.35 m before the dock was "too narrow" for a Kachaka; the route ended beside the dock.
+    r = _recording_robot(fake)
+    r.data["pose"] = (2.0, 1.0, 0.0)  # a metre from the dock at (2, 2)
+    r.move_to_pose = lambda x, y, yaw: (r.calls.append(("pose", x, y)), CommandResult(ok=False, code=22002))[-1]
+    runner = RouteRunner(r, lambda: [ZONE])
+    runner.start([(2, 1), (1.9, 1.6), (2, 2)], Finish(kind="home"), "x")
+    assert runner.wait(runner.run_id, 5) == ("arrived", None) and r.calls[-1] == ("home",)
+    r.calls.clear()
+    r.data["pose"] = (0.0, 0.0, 0.0)  # far from the dock the route fails as before
+    runner.start([(0, 0), (0, 2), (2, 2)], Finish(kind="home"), "x")
+    assert runner.wait(runner.run_id, 5)[0] == "failed" and ("home",) not in r.calls

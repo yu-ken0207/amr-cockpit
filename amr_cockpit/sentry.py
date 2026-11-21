@@ -78,12 +78,13 @@ KNOWN_S = 30 * 60.0  # ...nor somebody lying within PERSON_M of where they lay, 
 AGAIN_S = 5 * 60.0  # smoke seen to, seen again from elsewhere: told briefly at most this often (it walks on)
 DOWN_BAND = (0.2, 0.7)  # somebody lying on the floor shows in this band of the picture's height (the camera low)...
 DOWN_PART = 0.56  # ...asked about in its left and right parts, this much of the width each, at twice the size
-DISMISS_S = 5 * 60.0  # somebody the agent did not see in the picture: not stopped for again near there for this long
+ASKED_S = 30.0  # whether somebody seen walking is a real person: asked at most this often per PERSON_M
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
 PATROL_QUIET_S = 60.0  # no patrol running or waiting this long: it goes on after one
-UNREACHABLE_S = 30 * 60.0  # a point it could not get to is left out this long
+UNREACHABLE_S = (30 * 60.0, 2 * 3600.0)  # a point it could not get to is left out this long, the first time and
+# the next running; a third time running, for the rest of the stretch (a door shut, a chair in the way)
 FAILED_S = 10 * 60.0  # after a stretch failed, none starts by itself for this long
 STUCK_LEGS, STUCK_M = 3, 0.3  # this many legs failed in a row with the robot within this of where it was: stuck
 STUCK_FREE_M = 0.5  # moved this far from where it stuck (somebody freed it): it goes on, once left alone
@@ -91,6 +92,8 @@ STUCK_RETRY_S = 15 * 60.0  # or tries again by itself this often
 LEG_TIMEOUT_S = 180.0
 WALK_BATTERY = 40
 HOME_BATTERY = 30
+HOME_RETRY_S = 5 * 60.0  # not on its dock after going home: it goes home again this often, and does not walk meanwhile
+FLAT_BATTERY = 15  # still off its dock at this: told, with the mention
 PATH_M = 0.3
 KEEP_DAYS = 30
 LIGHT_ON = 255
@@ -301,7 +304,8 @@ class Sentry:
         self.worst: dict[str, float] = {}  # priority area -> the longest a point of it went unseen (s)
         self.told_people: list[tuple[float, float, float]] = []  # x, y, when
         self.asked_lying: list[tuple[float, float, float]] = []
-        self.dismissed: list[tuple[float, float, float]] = []  # where the agent saw nobody: x, y, when
+        self.asked_people: list[tuple[float, float, float]] = []  # where the agent was asked of somebody: x, y, when
+        self.failed: dict[int, int] = {}  # point -> times running it could not get there
         self.no_smoke: list[tuple[float, float, float, float]] = []  # looking where it saw no smoke standing still
         # what it guarded and was told to leave: kind, x, y, the way it was seen (smoke), when
         self.known: list[tuple[str, float, float, float | None, float]] = []
@@ -312,6 +316,7 @@ class Sentry:
         self.rest_until = 0.0
         self.stuck_at: tuple[float, float] | None = None
         self.stuck_told: list[tuple[float, float]] = []  # where being stuck was told this stretch
+        self.home_tried, self.flat_told = 0.0, False  # when it last went home; told of its battery off the dock
 
     # ---------- from the page and the server ----------
     def start(self) -> None:
@@ -487,9 +492,11 @@ class Sentry:
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()
-            self.known, self.dismissed, self.no_smoke, self.again_at = [], [], [], 0.0
+            self.known, self.asked_people, self.no_smoke, self.again_at = [], [], [], 0.0
+            self.failed = {}
             self.late, self.worst = {}, {}
             self.stuck_at, self.stuck_told = None, []
+            self.home_tried, self.flat_told = 0.0, False
             self.rev = None
             self.live = P.SentryLive(session=sid, trigger=trigger, phase="resting", until=until,
                                      next_walk=now + START_S, points=0, seen=0, agent=self.asks.answerable)
@@ -535,6 +542,17 @@ class Sentry:
                 continue
             now = time.time()
             b = self._battery()
+            if self._missed_dock():  # again and again, and no walk from where it stands
+                if now - self.home_tried >= HOME_RETRY_S:
+                    self._home()
+                    continue
+                if b is not None and b <= FLAT_BATTERY and not self.flat_told and self.alerts is not None:
+                    self.flat_told = True
+                    self.alerts.sentry_low(self.session, b)
+                self._update(phase="resting", next_walk=None, walk_until=None, target=None)
+                self._sleep(TICK_S * 5)
+                continue
+            self.flat_told = False
             # a priority area's outing only once the stretch has walked: its first walk sees to the due points first
             due = bool(self.session and self.session.walks) and bool(self._due(now))
             if (now < self.rest_until and not due) or (b is not None and b < WALK_BATTERY):
@@ -647,14 +665,27 @@ class Sentry:
         self._update(phase="resting", why=None, next_walk=time.time())
         self._walks("resume")
 
+    def _missed_dock(self) -> bool:
+        """Off its dock, for a robot that has one to charge on (one without, home is where it was sent)."""
+        return "docking" in self.robot.features and not self.on_dock()
+
     def _home(self) -> None:
         with self.drive_lock:
             if self.paused is not None:
                 return
             self._update(phase="returning", target=None)
             r = self.go_home()
+        self.home_tried = time.time()
         if r.ok:
             self.wait(LEG_TIMEOUT_S)
+        if self.paused is None and not self._ending() and self._missed_dock():
+            _log("did not get onto the dock")
+            with self.lock:
+                session = self.session
+                if session is not None:
+                    session.home_failed.append(time.time())
+            if session is not None:
+                self.store.save(session)
 
     # ---------- walking ----------
     def _walk(self, why: str, only_due: bool) -> str:
@@ -741,7 +772,9 @@ class Sentry:
                 if self.pending is not None or self.paused is not None or self._ending():
                     continue
                 if outcome != "arrived":
-                    self.away[i] = time.time() + UNREACHABLE_S
+                    self.failed[i] = n_failed = self.failed.get(i, 0) + 1
+                    self.away[i] = (time.time() + UNREACHABLE_S[n_failed - 1] if n_failed <= len(UNREACHABLE_S)
+                                    else math.inf)
                     with self.lock:
                         if self.session is not None and not any(abs(u[0] - x) < 0.01 and abs(u[1] - y) < 0.01
                                                                 for u in self.session.unreachable):
@@ -757,6 +790,7 @@ class Sentry:
                             break
                     continue
                 fails.clear()
+                self.failed.pop(i, None)
                 if self._look_round():
                     self.seen[i] = time.time()
                     with self.lock:
@@ -901,13 +935,14 @@ class Sentry:
         return boxes
 
     def _someone(self, jpg: bytes, pose, boxes: list, camera: str = "front") -> None:
-        """A person in view of `camera`: worth stopping for unless told about lately there (or no more people, and
-        they are not lying down: asked at most every LYING_AGAIN_S per place)."""
+        """A person in view of `camera`. Somebody told about lately there (or no more people): asked whether they lie
+        down, at most every LYING_AGAIN_S per place. Somebody new: with an agent, it walks on while the agent is asked
+        whether the picture has a real person in it (the detector's score is low, to mask people: on 2026-11-21 it
+        stopped the walk 17 times in 15 minutes in an empty office), at most every ASKED_S per place, and stops only
+        on a yes or no answer at all; without an agent it stops."""
         box = max(boxes, key=lambda b: b[2] * b[3])
         xy = sighting.seen_at(self.robot, pose, jpg, box, camera) or self._ahead(pose, jpg, box, LOOK_M, camera)
         now = time.time()
-        if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= DISMISS_S for x, y, t in self.dismissed):
-            return
         known = any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= PERSON_S for x, y, t in self.told_people)
         if known or self.quiet:
             if any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= LYING_AGAIN_S
@@ -923,7 +958,21 @@ class Sentry:
                     self._spotted(Sighting("person_down", jpg, pose, box, note, camera))
             self._aside(lying_down)
             return
-        self._spotted(Sighting("person", jpg, pose, box, camera=camera))
+        s = Sighting("person", jpg, pose, box, camera=camera)
+        if not self.asks.answerable:
+            self._spotted(s)
+            return
+        if self.asking or any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= ASKED_S
+                              for x, y, t in self.asked_people):
+            return
+        self.asked_people = [a for a in self.asked_people if now - a[2] <= ASKED_S] + [(xy[0], xy[1], now)]
+
+        def real_person():
+            if self._sure(PERSON_Q, jpg, pose, camera) is False:
+                _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}), says the agent")
+            else:
+                self._spotted(s)
+        self._aside(real_person)
 
     def _aside(self, fn, *args) -> None:
         """A question beside the watch, which goes on looking for people meanwhile (an agent may take seconds)."""
@@ -1086,15 +1135,11 @@ class Sentry:
         return Sighting(s.kind, jpg, pose, max(boxes, key=lambda b: b[2] * b[3]), s.note)
 
     def _person(self, s: Sighting) -> str:
-        """Somebody new: with an agent, first whether the picture it was seen in has a person in it at all (the
-        detector's score is low, to mask people: in the office twin on 2026-11-18 it took blur for ten people in
-        fourteen minutes); an agent that says no has it walk on and not stop near there for DISMISS_S. Asked again on
-        the still picture from nearer: on 2026-11-19 the agent took an office chair for somebody in the frame the
-        robot was moving in, twice, and saw nobody in the photos taken once it stood there."""
+        """Somebody new (the agent, if there is one, saw a person in the picture taken walking: _someone): it goes
+        nearer and asks again on the still picture from there. On 2026-11-19 the agent took an office chair for
+        somebody in the frame the robot was moving in, twice, and saw nobody in the photos taken once it stood there."""
         xy = (sighting.seen_at(self.robot, s.pose, s.jpg, s.box, s.camera)
               or self._ahead(s.pose, s.jpg, s.box, LOOK_M, s.camera))
-        if self._sure(PERSON_Q, s.jpg, s.pose, s.camera) is False:
-            return self._nobody(xy)
         self.told_people.append((xy[0], xy[1], time.time()))  # the watch takes them for known from now
         self._update(phase="looking", target=xy)
         self._approach(xy, LOOK_M)
@@ -1103,7 +1148,9 @@ class Sentry:
         if jpg is None:
             jpg, pose, boxes, camera = s.jpg, s.pose, [s.box], s.camera
         elif self._sure(PERSON_Q, jpg, pose, camera) is False:
-            return self._nobody(xy, " from nearer")
+            _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, says the agent")
+            self._update(phase="walking", target=None)
+            return "walk"
         lying, note = self._ask(LYING_Q, jpg, pose, camera) if boxes else (False, "")
         if lying:
             return self._guard("person_down", xy, note, jpg, pose, camera)
@@ -1112,13 +1159,6 @@ class Sentry:
             text = sv.say.strip() or SAY.get(self.lang(), SAY["en"])
             threading.Thread(target=lambda: self.say(text), daemon=True).start()
         self._record("person", xy, jpg, pose, boxes, "", camera)  # the note said they are not lying: not what is told
-        self._update(phase="walking", target=None)
-        return "walk"
-
-    def _nobody(self, xy, how: str = "") -> str:
-        with self.lock:
-            self.dismissed.append((xy[0], xy[1], time.time()))
-        _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}){how}, says the agent")
         self._update(phase="walking", target=None)
         return "walk"
 
@@ -1311,7 +1351,7 @@ class Sentry:
                 if d[j] < 0.5:
                     seen[k] = old_seen[j]
         self.pts, self.seen, self.rev = new, seen, key
-        self.away = {}
+        self.away, self.failed = {}, {}
         self.areas = [(a, [i for i, (x, y) in enumerate(new) if a.x1 <= x <= a.x2 and a.y1 <= y <= a.y2]) for a in areas]
         if self.session is not None:
             self.session.points = len(new)

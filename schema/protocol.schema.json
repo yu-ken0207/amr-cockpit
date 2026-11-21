@@ -8864,6 +8864,14 @@
           "title": "Unreachable",
           "type": "array"
         },
+        "home_failed": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Home Failed",
+          "type": "array"
+        },
         "walks": {
           "default": [],
           "items": {
@@ -8920,6 +8928,7 @@
         "points",
         "seen",
         "unreachable",
+        "home_failed",
         "walks",
         "events",
         "pauses",

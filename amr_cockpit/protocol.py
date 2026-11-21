@@ -887,6 +887,7 @@ class SentrySession(Model):
     points: int = 0  # turning points laid out
     seen: int = 0  # of them seen at least once
     unreachable: list[Vec2] = []  # points it could not get to
+    home_failed: list[float] = []  # when it did not get onto its dock (it tries again by itself)
     walks: list[SentryWalk] = []
     events: list[SentryEvent] = []
     pauses: list[SentryPause] = []

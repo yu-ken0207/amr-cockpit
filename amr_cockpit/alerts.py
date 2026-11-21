@@ -104,6 +104,8 @@ TEXT = {
             "events": "Told: {list}", "nothing": "Nothing seen.",
             "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "smoke": "smoke {n}"},
             "unreachable": "Could not get to {n} points: {list}", "pauses": "Paused {n} times",
+            "home_failed": "Did not get onto the dock {n} times (it tried again by itself)",
+            "low": "Sentry: not on the dock, battery {b} %", "low_body": "It could not get back onto its dock and keeps trying. Please put it on the dock.",
             "outcome": {"done": "", "stopped": "Stopped by hand.", "failed": "It failed and stopped: see the server log.",
                         "running": ""},
         },
@@ -177,6 +179,8 @@ TEXT = {
             "events": "通知了：{list}", "nothing": "沒有發現異常。",
             "count": {"person": "有人 {n} 次", "person_down": "有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
             "unreachable": "去不了的點 {n} 個：{list}", "pauses": "暫停 {n} 次",
+            "home_failed": "回充電座失敗 {n} 次（已自己重試）",
+            "low": "哨兵：回不了充電座，電量剩 {b}%", "low_body": "機器人回不了充電座，還在自己重試。請把它放回充電座。",
             "outcome": {"done": "", "stopped": "有人手動停止。", "failed": "程式出錯停止了，請看伺服器紀錄。", "running": ""},
         },
     },
@@ -251,6 +255,8 @@ TEXT = {
             "events": "通知：{list}", "nothing": "異常は見つかりませんでした。",
             "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "smoke": "煙 {n} 回"},
             "unreachable": "行けなかった地点 {n} か所：{list}", "pauses": "一時停止 {n} 回",
+            "home_failed": "充電ドックに戻れなかった {n} 回（自動で再試行）",
+            "low": "見回り：充電ドックに戻れません、バッテリー残り {b}%", "low_body": "ロボットが充電ドックに戻れず、再試行を続けています。ドックに戻してください。",
             "outcome": {"done": "", "stopped": "手動で止めました。", "failed": "エラーで止まりました。サーバーのログを見てください。",
                         "running": ""},
         },
@@ -549,6 +555,13 @@ class Alerts(PatrolHooks):
                           {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
                            **self._sentry_link(s.id)})
 
+    def sentry_low(self, s: SentrySession, battery: float) -> None:
+        """Off its dock, which it could not get back onto, and the battery nearly flat: with the mention."""
+        st = self._t()["sentry"]
+        self.discord.post(self.settings.get().discord.mention,
+                          {"title": st["low"].format(b=round(battery)), "description": st["low_body"],
+                           "color": COLOR["medium"], **self._sentry_link(s.id)})
+
     def sentry_resumed(self, s: SentrySession) -> None:
         st = self._t()["sentry"]
         self.discord.post("", {"title": st["resumed"], "color": COLOR["ok"], **self._sentry_link(s.id)})
@@ -579,6 +592,9 @@ class Alerts(PatrolHooks):
         if s.unreachable:
             spots = t["sep"].join(t["map"].format(x=x, y=y) for x, y in s.unreachable[:5])
             lines.append(st["unreachable"].format(n=len(s.unreachable), list=spots))
+        home_failed = [at for at in s.home_failed if at >= since]
+        if home_failed:
+            lines.append(st["home_failed"].format(n=len(home_failed)))
         pauses = [p for p in s.pauses if p.at >= since and p.why != "patrol"]
         if pauses:
             lines.append(st["pauses"].format(n=len(pauses)))

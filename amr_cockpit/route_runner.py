@@ -26,7 +26,12 @@ STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this
 # ...except within this distance of a dock or saved place: the robot's own final approach (turning, backing onto
 # the dock) gains little distance for a while. On 2026-11-08 the rule cut a docking short 27 cm from the dock.
 FINAL_APPROACH_M = 1.0
-DOCK_WAIT_S = 8.0  # after going home, charging must start within this; the dock is tried once more if not
+DOCK_WAIT_S = 8.0  # after going home, charging must start within this; the dock is tried again if not
+DOCK_TRIES = 3  # the robot's own docking is asked for this many times before the route fails
+# A corner it cannot get to this near the dock is left for the robot's own way home. On 2026-11-21 a Kachaka could
+# not reach the corner 0.35 m before its dock ("the way is too narrow"), the route ended there and it stood beside
+# the dock without charging; its own docking, asked for by hand, took it in.
+HOME_OWN_M = 2.0
 # A planned corner this close to a zone (beyond the room kept from it) is always driven to. Between two corners
 # the robot picks its own way, and near a zone it must not: on 2026-11-09 a robot carrying a shelf, sent to a
 # corner beyond a zone, took its own way along the open corridor and into the zone.
@@ -202,17 +207,20 @@ class RouteRunner:
 
     def _run(self, run: int, steps, finish: Finish) -> None:
         failed: Note | None = None
-        for i, (x, y, yaw) in enumerate(steps):
+        n, i = len(steps), 0
+        while i < n:
+            x, y, yaw = steps[i]
             if not self._current(run):
                 return
             with self.lock:
                 if self.progress:
                     self.progress = self.progress.model_copy(update={"leg": i + 1})
                 self.leg_target = (x, y)
-            last = i == len(steps) - 1
+            last = i == n - 1
             if last and finish.kind == "home":
-                result = self.robot.return_home()
-            elif last and finish.kind == "place":
+                failed = self._home(run, (x, y), n)
+                break
+            if last and finish.kind == "place":
                 result = self.robot.move_to_location(finish.place)
             elif last and finish.kind == "shelf" and finish.place:
                 result = self.robot.move_shelf(finish.shelf, finish.place)
@@ -220,31 +228,69 @@ class RouteRunner:
                 result = self.robot.return_shelf(finish.shelf)
             else:
                 result = self.robot.move_to_pose(x, y, yaw)
+            why: Note | None = None
             if not result.ok:
-                _log(f"route leg {i + 1}/{len(steps)} refused: code={result.code} {result.detail}")
-                failed = self._stopped(run, i + 1, len(steps))
+                _log(f"route leg {i + 1}/{n} refused: code={result.code} {result.detail}")
+                ok = False
+            else:
+                own_finish = last and finish.kind in ("place", "shelf")
+                done, why = self._wait_leg(run, (x, y), None if last else ARRIVE_M, FINAL_APPROACH_M if own_finish else 0.0)
+                if why is not None:
+                    _log(f"route given up on leg {i + 1}/{n}: {why.code} {why.params}")
+                    self._cancel()
+                ok = why is None and done and self._near(x, y, ARRIVE_M if not last else ARRIVE_M * 2)
+                if why is None and not ok:
+                    _log(f"route stopped on leg {i + 1}/{n}")
+            if not ok:
+                if not self._current(run):
+                    return
+                if finish.kind == "home" and self._near(*steps[-1][:2], HOME_OWN_M):
+                    _log(f"route: leg {i + 1}/{n} left for the robot's own way home")
+                    i = n - 1
+                    continue
+                failed = self._stopped(run, i + 1, n, why)
                 break
-            own_finish = last and finish.kind in ("home", "place", "shelf")
-            done, why = self._wait_leg(run, (x, y), None if last else ARRIVE_M, FINAL_APPROACH_M if own_finish else 0.0)
-            if why is not None:
-                _log(f"route given up on leg {i + 1}/{len(steps)}: {why.code} {why.params}")
-                try:
-                    self.robot.cancel()
-                except Exception as e:  # noqa: BLE001  the alert still tells the user
-                    _log(f"cancel failed: {type(e).__name__}")
-                failed = self._stopped(run, i + 1, len(steps), why)
-                break
-            if not done or not self._near(x, y, ARRIVE_M if not last else ARRIVE_M * 2):
-                _log(f"route stopped on leg {i + 1}/{len(steps)}")
-                failed = self._stopped(run, i + 1, len(steps))
-                break
-            if last and finish.kind == "home" and "docking" in self.robot.features and not self._docked(run):
-                failed = self._stopped(run, i + 1, len(steps), Note(code="dock_failed"))
+            i += 1
         with self.lock:
             if run == self.run_id:
                 self.progress = None
                 self.leg_target = None
             self._end(run, "failed" if failed else "arrived", failed)
+
+    def _cancel(self) -> None:
+        try:
+            self.robot.cancel()
+        except Exception as e:  # noqa: BLE001  the alert still tells the user
+            _log(f"cancel failed: {type(e).__name__}")
+
+    def _home(self, run: int, dock: tuple[float, float], legs: int) -> Note | None:
+        """The last leg home, the robot's own docking: why it failed, or None. Back on the dock means charging. A
+        Kachaka sometimes ends its own docking beside the dock (11802, "failed to charge", 2026-11-09 after a patrol;
+        on 2026-11-21 once, and the next try took it in): it is asked DOCK_TRIES times before the route fails."""
+        docks = "docking" in self.robot.features
+        why: Note | None = None
+        for k in range(DOCK_TRIES if docks else 1):
+            if not self._current(run):
+                return None
+            if k:
+                _log(f"route: home, but not charging; trying the dock again ({k + 1}/{DOCK_TRIES})")
+            result = self.robot.return_home()
+            if not result.ok:
+                _log(f"route leg {legs}/{legs} refused: code={result.code} {result.detail}")
+                why = None
+                time.sleep(1.0)
+                continue
+            done, why = self._wait_leg(run, dock, None, FINAL_APPROACH_M)
+            if why is not None:
+                _log(f"route given up on leg {legs}/{legs}: {why.code} {why.params}")
+                self._cancel()
+            elif not done or not self._near(*dock, ARRIVE_M * 2):
+                _log(f"route stopped on leg {legs}/{legs}")
+            elif not docks or self._charging(run, DOCK_WAIT_S):
+                return None
+            else:
+                why = Note(code="dock_failed")
+        return self._stopped(run, legs, legs, why) if self._current(run) else None
 
     def _charging(self, run: int, wait: float) -> bool:
         deadline = time.time() + wait
@@ -256,20 +302,6 @@ class RouteRunner:
                 return False
             time.sleep(0.2)
         return False
-
-    def _docked(self, run: int) -> bool:
-        """Back on the dock means charging. A Kachaka sometimes ends its own docking beside the dock (11802,
-        "failed to charge", 2026-11-09 after a patrol): it is asked to dock once more before the route fails."""
-        if self._charging(run, DOCK_WAIT_S):
-            return True
-        if not self._current(run):
-            return False
-        _log("route: home, but not charging; trying the dock once more")
-        result = self.robot.return_home()
-        if not result.ok:
-            return False
-        self._wait_leg(run, self.leg_target or (0.0, 0.0), None, FINAL_APPROACH_M)
-        return self._charging(run, DOCK_WAIT_S)
 
     def _stopped(self, run: int, leg: int, total: int, why: Note | None = None) -> Note:
         note = (why or Note(code="route_failed"))

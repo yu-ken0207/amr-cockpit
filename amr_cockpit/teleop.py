@@ -36,6 +36,9 @@ DEFAULT_V, DEFAULT_W = 0.2, 0.4
 BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
 SPIN_BLOCKED_S = 2.0  # a turn on the spot held up this long by something in the way ends
+# ...and one without the robot's pose this long (it stands meanwhile): the link to a Kachaka drops for a second or
+# two now and then (15 of 1788 seconds on 2026-11-21), which ended turns at 80 of 90 degrees
+SPIN_STALE_S = 5.0
 SPIN_MIN_W = 0.12  # rad/s: the slowest a turn gets as it nears its end
 # Following a line the server asked for (a capture plan's leg): it aims at the line FOLLOW_AHEAD_M beyond where it
 # is nearest to it, turns on the spot first when that is more than FOLLOW_TURN_FIRST off its heading, and slows over
@@ -632,7 +635,7 @@ class Teleop:
             done = "spin_busy"
         elif odom is None or now - odom_t > SCAN_MAX_AGE:
             s["stale_since"] = s["stale_since"] or now
-            if now - s["stale_since"] > SPIN_BLOCKED_S:
+            if now - s["stale_since"] > SPIN_STALE_S:
                 done = "spin_stale"
         else:
             s["stale_since"] = None

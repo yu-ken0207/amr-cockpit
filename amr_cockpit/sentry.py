@@ -79,6 +79,12 @@ AGAIN_S = 5 * 60.0  # smoke seen to, seen again from elsewhere: told briefly at 
 DOWN_BAND = (0.2, 0.7)  # somebody lying on the floor shows in this band of the picture's height (the camera low)...
 DOWN_PART = 0.56  # ...asked about in its left and right parts, this much of the width each, at twice the size
 ASKED_S = 30.0  # whether somebody seen walking is a real person: asked at most this often per PERSON_M
+# somebody told about again and again at one place is a thing standing there (on 2026-11-21 to -23 fifteen of eighteen
+# tellings were of what stands on a cabinet by the printer, dark against a light, which the agent took for somebody
+# twice over each time): told STANDS_TIMES times there, the first of them STANDS_SPAN_S ago or more, it is told no
+# more while it goes on being seen, and for STANDS_KEEP_S after it was last. Where it was seen is worked out from a
+# picture taken moving, and was up to a metre off from one time to the next.
+STANDS_M, STANDS_TIMES, STANDS_SPAN_S, STANDS_KEEP_S = 1.2, 2, 2 * 3600.0, 7 * 86400.0
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
@@ -186,6 +192,40 @@ class SentryStore:
             if len(out) >= limit:
                 break
         return out
+
+    def _standing(self) -> list[dict]:
+        try:
+            return json.loads((self.dir / "standing.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def stands(self, map_id: str, xy, now: float) -> dict | None:
+        """The thing taken to stand where somebody is seen (see STANDS_M), or None: somebody is told about."""
+        for it in self._standing():
+            if (it["map"] == map_id and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M
+                    and now - it["last"] <= STANDS_KEEP_S and it["times"] >= STANDS_TIMES
+                    and now - it["first"] >= STANDS_SPAN_S):
+                return it
+        return None
+
+    def seen_standing(self, map_id: str, xy, now: float, told: bool) -> None:
+        """Somebody was seen at a place: told about (it counts toward a thing standing there), or not told because
+        a thing is taken to stand there (which keeps it so). Places not seen for STANDS_KEEP_S are forgotten."""
+        with self.lock:
+            kept = [it for it in self._standing() if now - it["last"] <= STANDS_KEEP_S]
+            at = next((it for it in kept if it["map"] == map_id
+                       and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M), None)
+            if at is None:
+                if not told:
+                    return
+                at = {"map": map_id, "x": round(xy[0], 2), "y": round(xy[1], 2), "first": now, "last": now, "times": 0}
+                kept.append(at)
+            at["last"] = now
+            at["times"] += 1 if told else 0
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.dir / "standing.json.tmp"
+            tmp.write_text(json.dumps(kept), encoding="utf-8")
+            tmp.replace(self.dir / "standing.json")
 
     def save_photo(self, sid: str, name: str, jpg: bytes) -> None:
         d = self.dir / sid / "photos"
@@ -963,8 +1003,18 @@ class Sentry:
             self._aside(lying_down)
             return
         s = Sighting("person", jpg, pose, box, camera=camera)
+
+        def somebody():
+            """Told about, unless a thing is taken to stand there: seen again, it stays so, and the walk goes on."""
+            thing = self.store.stands(self.map_id(), xy, time.time())
+            if thing is None:
+                self._spotted(s)
+                return
+            self.store.seen_standing(self.map_id(), xy, time.time(), told=False)
+            _log(f"what is seen at ({xy[0]:.2f}, {xy[1]:.2f}) stands there (told {thing['times']} times since "
+                 f"{time.strftime('%m-%d %H:%M', time.localtime(thing['first']))}): not told again")
         if not self.asks.answerable:
-            self._spotted(s)
+            somebody()
             return
         if self.asking or any(math.hypot(x - xy[0], y - xy[1]) <= PERSON_M and now - t <= ASKED_S
                               for x, y, t in self.asked_people):
@@ -975,7 +1025,7 @@ class Sentry:
             if self._sure(PERSON_Q, jpg, pose, camera) is False:
                 _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}), says the agent")
             else:
-                self._spotted(s)
+                somebody()
         self._aside(real_person)
 
     def _aside(self, fn, *args) -> None:
@@ -1162,6 +1212,7 @@ class Sentry:
         if self.say is not None and sv.speak:
             text = sv.say.strip() or SAY.get(self.lang(), SAY["en"])
             threading.Thread(target=lambda: self.say(text), daemon=True).start()
+        self.store.seen_standing(self.map_id(), xy, time.time(), told=True)
         self._record("person", xy, jpg, pose, boxes, "", camera)  # the note said they are not lying: not what is told
         self._update(phase="walking", target=None)
         return "walk"

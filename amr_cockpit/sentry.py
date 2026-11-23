@@ -81,10 +81,11 @@ DOWN_PART = 0.56  # ...asked about in its left and right parts, this much of the
 ASKED_S = 30.0  # whether somebody seen walking is a real person: asked at most this often per PERSON_M
 # somebody told about again and again at one place is a thing standing there (on 2026-11-21 to -23 fifteen of eighteen
 # tellings were of what stands on a cabinet by the printer, dark against a light, which the agent took for somebody
-# twice over each time): told STANDS_TIMES times there, the first of them STANDS_SPAN_S ago or more, it is told no
-# more while it goes on being seen, and for STANDS_KEEP_S after it was last. Where it was seen is worked out from a
-# picture taken moving, and was up to a metre off from one time to the next.
-STANDS_M, STANDS_TIMES, STANDS_SPAN_S, STANDS_KEEP_S = 1.2, 2, 2 * 3600.0, 7 * 86400.0
+# twice over each time): told STANDS_TIMES times there and seen there STANDS_SPAN_S after the first time or later
+# (nobody stays that long: somebody working late is told of all evening, and is no thing the night after), it is
+# told no more while it goes on being seen, and for STANDS_KEEP_S after it was last. Where it was seen is worked out
+# from a picture taken moving, and was up to a metre off from one time to the next.
+STANDS_M, STANDS_TIMES, STANDS_SPAN_S, STANDS_KEEP_S = 1.2, 2, 20 * 3600.0, 7 * 86400.0
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
@@ -204,7 +205,7 @@ class SentryStore:
         for it in self._standing():
             if (it["map"] == map_id and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M
                     and now - it["last"] <= STANDS_KEEP_S and it["times"] >= STANDS_TIMES
-                    and now - it["first"] >= STANDS_SPAN_S):
+                    and it["last"] - it["first"] >= STANDS_SPAN_S):
                 return it
         return None
 

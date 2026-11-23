@@ -258,26 +258,30 @@ def test_somebody_the_agent_does_not_see_from_nearer_is_not_told(tmp_path, quick
 
 
 def test_what_is_told_again_and_again_at_one_place_is_taken_to_stand_there(tmp_path):
-    store, now = sn.SentryStore(tmp_path), t("2026-11-22 20:00")
+    store, now, h = sn.SentryStore(tmp_path), t("2026-11-22 20:00"), 3600
     assert store.stands("m", (-3.0, -4.7), now) is None
     store.seen_standing("m", (-2.56, -4.96), now, told=True)
-    store.seen_standing("m", (-2.92, -4.62), now + 1800, told=True)  # the same thing, seen half a metre off
-    assert store.stands("m", (-3.1, -4.9), now + 3600) is None  # told twice, but within the hour: somebody may sit there
-    assert store.stands("m", (-3.1, -4.9), now + 4 * 3600)["times"] == 2  # hours on: it stands there
-    assert store.stands("m", (3.0, 6.0), now + 4 * 3600) is None and store.stands("other", (-3.1, -4.9), now + 4 * 3600) is None
-    store.seen_standing("m", (-3.6, -4.78), now + 4 * 3600, told=False)  # seen and not told: it goes on standing there
-    store.seen_standing("m", (5.0, 5.0), now + 4 * 3600, told=False)  # nothing is kept of a place nothing was told of
-    assert len(store._standing()) == 1 and store._standing()[0]["times"] == 2
-    week = now + 4 * 3600 + sn.STANDS_KEEP_S
+    store.seen_standing("m", (-2.92, -4.62), now + h / 2, told=True)  # the same thing, seen half a metre off
+    # told twice within the hour, and not seen since: somebody was there, whenever it is asked
+    assert store.stands("m", (-3.1, -4.9), now + 4 * h) is None and store.stands("m", (-3.1, -4.9), now + 30 * h) is None
+    store.seen_standing("m", (-3.1, -4.9), now + 5 * h, told=True)  # still there late that night: somebody working late
+    assert store.stands("m", (-3.1, -4.9), now + 6 * h) is None
+    store.seen_standing("m", (-3.1, -4.9), now + 26 * h, told=True)  # and there the night after: it stands there
+    assert store.stands("m", (-3.1, -4.9), now + 27 * h)["times"] == 4
+    assert store.stands("m", (3.0, 6.0), now + 27 * h) is None and store.stands("other", (-3.1, -4.9), now + 27 * h) is None
+    store.seen_standing("m", (-3.6, -4.78), now + 27 * h, told=False)  # seen and not told: it goes on standing there
+    store.seen_standing("m", (5.0, 5.0), now + 27 * h, told=False)  # nothing is kept of a place nothing was told of
+    assert len(store._standing()) == 1 and store._standing()[0]["times"] == 4
+    week = now + 27 * h + sn.STANDS_KEEP_S
     assert store.stands("m", (-3.1, -4.9), week - 60) is not None and store.stands("m", (-3.1, -4.9), week + 60) is None
     store.seen_standing("m", (-3.1, -4.9), week + 60, told=True)  # gone a week and seen again: told of afresh
-    assert store._standing()[0]["times"] == 1 and store.stands("m", (-3.1, -4.9), week + 9 * 3600) is None
+    assert store._standing()[0]["times"] == 1 and store.stands("m", (-3.1, -4.9), week + 9 * h) is None
 
 
 def test_somebody_seen_where_a_thing_stands_is_not_told_and_the_walk_goes_on(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
-    ck.sentry.store.seen_standing(ck.map_id, (3.2, 6.4), time.time() - 3 * 3600, told=True)
-    ck.sentry.store.seen_standing(ck.map_id, (3.2, 6.4), time.time() - 2 * 3600, told=True)
+    ck.sentry.store.seen_standing(ck.map_id, (3.2, 6.4), time.time() - 30 * 3600, told=True)  # the night before,
+    ck.sentry.store.seen_standing(ck.map_id, (3.2, 6.4), time.time() - 2 * 3600, told=True)  # and earlier tonight
     phases = []
 
     def answer(q):  # the agent takes it for somebody, as the detector does

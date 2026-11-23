@@ -1051,8 +1051,6 @@ class CaptureRunner:
         cams = [c.id for c in self.robot.cameras if c.id in settings.cameras]
         mounts = self.mounts()
         watching = {"page"} | {c.id for c in self.robot.cameras if c.id in cams and c.on_demand}
-        for w in watching:  # the sensors stay awake and the on-demand cameras send frames
-            self.robot.store.watch(w, +1)
         restore: dict[str, int] = {}
         done = missed = 0
         missed_at: list[P.CaptureMissedTurn] = []
@@ -1068,7 +1066,8 @@ class CaptureRunner:
                         save_depth=(lambda name, png: self.store.save_depth(run.id, name, png)) if depth else None)
         if depth:
             watching.add("tof")
-            self.robot.store.watch("tof", +1)
+        for w in watching:  # the sensors stay awake and the on-demand cameras send frames: held from here to the
+            self.robot.store.watch(w, +1)  # finally below, with nothing between that could fail
         try:
             if self.set_light is not None:
                 for which, level in light_levels(settings, self.lights, cams).items():
@@ -1140,14 +1139,14 @@ class CaptureRunner:
             _log("failed:\n" + traceback.format_exc())
             self._end_early("capture_failed", home=False)
         finally:
+            for w in watching:  # first, whatever else here fails: a stream left watched keeps the lidar turning
+                self.robot.store.watch(w, -1)
             frames.stop()
             for which, before in restore.items():
                 try:
                     self.set_light(which, before)
                 except Exception:  # noqa: BLE001
                     pass
-            for w in watching:
-                self.robot.store.watch(w, -1)
         self._phase("working_out", done)
         track = frames.track()
         self.store.save_json(run.id, "track.json", track)

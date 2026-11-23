@@ -716,13 +716,7 @@ class Sentry:
         self.headings = look_headings([(mounts[c].yaw if c in mounts else 0.0, sighting.fov(self.robot, c))
                                        for c in self.cams])
         watching = ["page"] + [c for c in self.cams if c != "front"]
-        for name in watching:
-            self.robot.store.watch(name, +1)
         lamps = {}
-        if self.light is not None:
-            for which in ("front", "back"):
-                if f"lights_{which}" in self.robot.features:
-                    lamps[which] = self.light(which, LIGHT_ON)
         rec = self.recorder(lambda name, jpg, boxes, raw: self._trail_photo(n, name, jpg, boxes)) \
             if self.recorder is not None else None
         stop = threading.Event()
@@ -730,7 +724,13 @@ class Sentry:
         watch.start()
         how = "time"
         fails: list[tuple[float, float]] = []  # where the robot stood at each of the legs failed in a row
+        for name in watching:  # held from here to the first thing done below when the walk is over, whatever the
+            self.robot.store.watch(name, +1)  # robot does meanwhile: a stream left watched keeps its lidar turning
         try:
+            if self.light is not None:
+                for which in ("front", "back"):
+                    if f"lights_{which}" in self.robot.features:
+                        lamps[which] = self.light(which, LIGHT_ON)
             while True:
                 if self._ending():
                     how = "ending"
@@ -799,21 +799,25 @@ class Sentry:
         finally:
             stop.set()
             watch.join(timeout=5)
-            self.teleop.stop_spin()
-            for which, before in lamps.items():
-                self.light(which, before)
-            for name in watching:
-                self.robot.store.watch(name, -1)
-            with self.lock:
-                self.walking = False
-                if self.walk is not None:
-                    self.walk.ended = time.time()
-                self.walk = None
-                session = self.session
-                if session is not None:
-                    session.seen = self._seen_count()
-            if session is not None:
-                self.store.save(session)
+            for name in watching:  # before anything is asked of the robot: with its link down that fails, and on
+                self.robot.store.watch(name, -1)  # 2026-11-22 the lidar then turned for 29 hours on its charger
+            try:
+                self.teleop.stop_spin()
+            finally:
+                try:
+                    for which, before in lamps.items():
+                        self.light(which, before)
+                finally:
+                    with self.lock:
+                        self.walking = False
+                        if self.walk is not None:
+                            self.walk.ended = time.time()
+                        self.walk = None
+                        session = self.session
+                        if session is not None:
+                            session.seen = self._seen_count()
+                    if session is not None:
+                        self.store.save(session)
         return how
 
     def _next(self, pose, now: float, only_due: bool) -> int | None:

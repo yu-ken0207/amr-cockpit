@@ -532,3 +532,25 @@ def test_somebody_behind_is_seen_by_the_back_camera_and_faced(tmp_path, quick):
         ck.sentry.stop()
         ck.close()
 
+
+
+def test_a_walk_cut_short_by_the_robots_link_leaves_nothing_watched(tmp_path, quick):
+    """On 2026-11-22 the robot's link dropped as a walk ended: putting its lights back failed before the walk let
+    go of the streams it watched, and the lidar turned for 29 hours on the charger (rest_on_dock never held)."""
+    robot, ck, _ = started(tmp_path)
+    lit = []
+
+    def light(which, level):  # the lights go on; putting them back, the link is down
+        lit.append(level)
+        if len(lit) > len([w for w in ("front", "back") if f"lights_{w}" in robot.features]):
+            raise RuntimeError("the robot does not answer")
+        return 0
+    ck.sentry.light = light
+    try:
+        assert not robot.store.watched()
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking" and robot.store.watched(), 30, "a walk, watching")
+        ck.sentry.stop()
+        wait_for(lambda: not robot.store.watched(), 30, "nothing watched any more")
+    finally:
+        ck.close()

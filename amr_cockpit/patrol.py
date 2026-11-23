@@ -519,8 +519,6 @@ class PatrolRunner:
         uses_back = any("back" in s.cameras for s in route.stops) or (
             recording and "back" in {c.id for c in self.robot.cameras})
         watching = {"page"} | ({"back"} if uses_back else set())
-        for name in watching:  # keep the lidar and the cameras the stops need running with no page open
-            self.robot.store.watch(name, +1)
         geometry_at_start = self.fingerprint(route)
         corridor = None
         if route.options.obstacles and self.baselines is not None:
@@ -535,6 +533,8 @@ class PatrolRunner:
                 self.live_cmp = self._live_start(route, self.run, recorder.reach)
             except Exception:  # noqa: BLE001  the fast layer is a help, not the run
                 _log("patrol fast layer failed to start:\n" + traceback.format_exc())
+        for name in watching:  # keep the lidar and the cameras the stops need running with no page open: held from
+            self.robot.store.watch(name, +1)  # here to the finally below, with nothing between that could fail
         try:
             if route.options.light and self.set_light is not None:  # the back light only when the back camera works
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
@@ -686,9 +686,9 @@ class PatrolRunner:
             restore = None
             if back:
                 self.robot.store.watch("back", +1)
-                if route.options.light and self.set_light is not None and "back" in self.lights:
-                    restore = self.set_light("back", LIGHT_ON)
             try:
+                if back and route.options.light and self.set_light is not None and "back" in self.lights:
+                    restore = self.set_light("back", LIGHT_ON)  # (in the try: the light may fail, the watch is let go)
                 photos = self._look_photos(len(self.run.looks) + 1, [c.id for c in self.robot.cameras])
             finally:
                 if back:

@@ -57,17 +57,17 @@ battery = 15               # go home below this battery percentage when nobody d
 idle_sec = 60
 
 # [sim2real]
-# twin_data = "../novacarter-agent-sim/assets/office/cockpit/data"
+# twin_data = "../../forward-looking/novacarter-agent-sim/assets/office/cockpit/data"
 #                          # the office twin's cockpit's data folder: its runs are set against this robot's
 #                          # (Patrol > Twin, docs/sim2real.md); relative to this file
 # twin_url = "http://127.0.0.1:8974"   # the twin's own cockpit, for Patrol > Twin sync
-# twin_up = ["../novacarter-agent-sim/scripts/office_twin/twin.sh", "up"]
-# twin_down = ["../novacarter-agent-sim/scripts/office_twin/twin.sh", "down"]
+# twin_up = ["../../forward-looking/novacarter-agent-sim/scripts/office_twin/twin.sh", "up"]
+# twin_down = ["../../forward-looking/novacarter-agent-sim/scripts/office_twin/twin.sh", "down"]
 #                          # Patrol > Twin sync and dry runs: the commands that start the twin and stop it (their
 #                          # program relative to this file); without them the tab only shows the robot
 # twin_follow = "127.0.0.1:8975"   # where the twin's scene takes poses (FOLLOW_UDP): it follows this robot
 
 # [capture]
-# build = ["../../lingbot-map/recon/patrol/3dgrut/remote_build.sh"]
+# build = ["../lingbot-map/recon/patrol/3dgrut/remote_build.sh"]
 #                          # Make a scene on a capture record: the command, given the run's folder, that makes it
 #                          # into a scene (docs/capture.md, Making a scene); its program relative to this file

@@ -10,7 +10,7 @@ In `cockpit.toml`, the twin's cockpit's data folder (relative to the file):
 
 ```toml
 [sim2real]
-twin_data = "../novacarter-agent-sim/assets/office/cockpit/data"
+twin_data = "../../forward-looking/novacarter-agent-sim/assets/office/cockpit/data"
 ```
 
 The page then lists the twin's finished runs of routes this cockpit has. Pick the real run, the twin's, and another real run as the ruler (by default the latest real run, the one before it, and the twin's latest), and **Compare**. It takes about half a minute; reports are kept in `data/sim2real/`.

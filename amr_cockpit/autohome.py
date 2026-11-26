@@ -13,11 +13,15 @@ every mode: it does not ask what has the robot, only whether the robot is being 
   flat            at `flat` or lower off the dock: told, once.
 
 An emergency stop is someone's wish that it stand where it is: it is not moved (and told when nearly flat).
+So is "stay" (the page's button, for a demonstration say): it is not sent home for standing there, until STAY_HOUR
+the next morning or until it is back on its dock; at low battery it goes home all the same.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
+from pathlib import Path
 from typing import Callable
 
 from .adapters.base import CommandResult, RobotAdapter
@@ -27,6 +31,7 @@ from .teleop import Teleop
 STALE_S = 15.0  # a status older than this is of a robot that does not answer: nothing can be asked of it
 LOW_GRACE_S = 60.0  # at low battery, what has the robot gets this long to end by itself before it is stood down
 DRIVEN_S = 5.0  # driven by hand this recently, it is being driven
+STAY_HOUR = 6  # asked to stay, it does until this hour comes round (local time)
 ROLLING = (0.02, 0.05)  # m/s, rad/s: faster than this it is being driven, by whatever (following someone sends speeds)
 
 
@@ -41,7 +46,7 @@ class AutoHomeWatch:
                  driving: Callable[[], bool] | None = None, homing: Callable[[], bool] = lambda: False,
                  stand_down: Callable[[str], None] = lambda why: None, kept: Callable[[], str | None] = lambda: None,
                  tell: Callable[..., None] = lambda kind, **what: None,
-                 away_sec: float = 600, retry_sec: float = 300, flat: int = 10):
+                 away_sec: float = 600, retry_sec: float = 300, flat: int = 10, kept_in: Path | None = None):
         self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot, self.teleop, self.go_home, self.busy = robot, teleop, go_home, busy
         self.driving, self.homing = driving or busy, homing
@@ -53,6 +58,28 @@ class AutoHomeWatch:
         self.active_at = time.time()  # when the robot was last on its dock or being driven
         self.low_since: float | None = None
         self.tries, self.tried_at, self.flat_told = 0, 0.0, False  # since it was last on its dock
+        self.away_in: int | None = None  # seconds until it is sent home for standing there, while that is counted
+        self.kept_in = kept_in  # where "stay" is kept over a restart
+        self.stay_until: float | None = None
+        if kept_in is not None and kept_in.exists():
+            self.stay_until = json.loads(kept_in.read_text(encoding="utf-8")).get("stay_until")
+
+    def stay(self, on: bool, now: float | None = None) -> None:
+        """Asked to stay where it stands (or no longer)."""
+        now = time.time() if now is None else now
+        until = None
+        if on:
+            at = time.localtime(now)
+            until = time.mktime((at.tm_year, at.tm_mon, at.tm_mday + (at.tm_hour >= STAY_HOUR), STAY_HOUR, 0, 0, 0, 0, -1))
+        self.stay_until = until
+        if self.kept_in is not None:
+            self.kept_in.write_text(json.dumps({"stay_until": until}), encoding="utf-8")
+        print(f"{time.strftime('%H:%M:%S')} autohome: " + (f"asked to stay until {time.strftime('%m-%d %H:%M', time.localtime(until))}"
+                                                            if on else "no longer asked to stay"), flush=True)
+
+    def view(self) -> AutoHome:
+        """The state, for the page."""
+        return self.state.model_copy(update={"away_in": self.away_in, "stay_until": self.stay_until})
 
     def close(self) -> None:
         """End the loops start() began, within a round (the server's shutdown, and tests)."""
@@ -76,9 +103,14 @@ class AutoHomeWatch:
         if not s or s["battery"] is None or now - at > STALE_S:
             return
         idle = AutoHome(state="idle", threshold=self.threshold)
+        self.away_in = None
+        if self.stay_until is not None and now >= self.stay_until:
+            self.stay(False)
         if s["power"] in ("charging", "full"):
             self.state, self.active_at, self.low_since = idle, now, None
             self.tries, self.flat_told = 0, False
+            if self.stay_until is not None:  # home: the next time out it is asked afresh
+                self.stay(False)
             return
         battery = s["battery"]
         _, odom = self.robot.get("odom")
@@ -112,9 +144,12 @@ class AutoHomeWatch:
                 self.state = AutoHome(state="waiting", reason="command_running", threshold=self.threshold)
                 return
             why = "battery"
-        elif self.kept() is None and now - self.active_at >= self.away_sec:
+        elif self.stay_until is not None or self.kept() is not None:
+            return
+        elif now - self.active_at >= self.away_sec:
             why = "idle"
         else:
+            self.away_in = int(self.away_sec - (now - self.active_at))
             return
         if self.tries:
             self.tell("home_failed", why=why, battery=battery, tries=self.tries)

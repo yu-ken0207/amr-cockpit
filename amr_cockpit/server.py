@@ -255,7 +255,7 @@ class Cockpit:
                                       stand_down=self.stand_down, kept=self._kept_out, tell=self.alerts.autohome,
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec,
                                       away_sec=cfg.autohome_away_sec, retry_sec=cfg.autohome_retry_sec,
-                                      flat=cfg.autohome_flat)
+                                      flat=cfg.autohome_flat, kept_in=cfg.data_dir / "autohome.json")
 
     def start(self) -> None:
         self.capture_store.prune()
@@ -462,7 +462,7 @@ class Cockpit:
             places_rev=self.places_rev,
             places_left=self.places_left,
             records_rev=self.records_rev,
-            autohome=self.autohome.state,
+            autohome=self.autohome.view(),
             lights=self.lights,
             route=self.route.progress,
             route_alert=self.route.alert or self.shelf_mover.alert,
@@ -1377,6 +1377,8 @@ class Cockpit:
             if t.estop is not None:
                 _log(f"emergency stop released by {me}")
             t.release_estop()
+        elif kind == "stay":  # anyone's, like the stop button
+            self.autohome.stay(msg.on)
         elif kind == "take":
             t.take(me)
         elif kind == "drop":

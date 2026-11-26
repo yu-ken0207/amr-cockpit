@@ -18,6 +18,7 @@ export interface Protocol {
     | DepartMsg
     | HomeMsg
     | CancelMsg
+    | StayMsg
     | RetraceMsg
     | CancelRetraceMsg
     | PhotoMsg
@@ -455,6 +456,8 @@ export interface AutoHome {
   reason: ("command_running" | "idle_wait" | "sent" | "failed") | null;
   seconds: number | null;
   threshold: number;
+  away_in: number | null;
+  stay_until: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1081,6 +1084,17 @@ export interface HomeMsg {
  */
 export interface CancelMsg {
   t: "cancel";
+}
+/**
+ * Off its dock the robot goes home by itself after a while with nothing driving it: `on` keeps it where it
+ * stands until the next morning or until it is back on the dock, whichever comes first. Anyone's, like stop.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StayMsg".
+ */
+export interface StayMsg {
+  t: "stay";
+  on: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

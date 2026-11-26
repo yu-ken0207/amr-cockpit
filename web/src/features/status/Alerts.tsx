@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useI18n } from "../../i18n";
-import { isCharging, useRobot } from "../../state/robot";
+import { isCharging, useLink, useRobot } from "../../state/robot";
 import styles from "./status.module.css";
 
 function notify(title: string, body: string) {
@@ -8,6 +8,8 @@ function notify(title: string, body: string) {
   if (Notification.permission === "granted") new Notification(title, { body });
   else if (Notification.permission !== "denied") void Notification.requestPermission();
 }
+
+const AWAY_SAID_S = 540; // of the ten minutes it may stand off its dock, said once the first has passed
 
 /** Robot errors, connection problems, battery and keep-out stops. New ones also raise a browser notification. */
 export function Alerts() {
@@ -22,6 +24,7 @@ export function Alerts() {
   const routeAlert = state?.route_alert ?? null;
   const estopBy = state?.estop?.by ?? null;
   const { hello } = useRobot();
+  const link = useLink();
 
   useEffect(() => {
     const prev = seen.current;
@@ -34,7 +37,7 @@ export function Alerts() {
   }, [errKey, auto?.state, zoneAlert, routeAlert, estopBy, hello?.you, errors, pick, note, t]);
 
   if (!state) return null;
-  const items: { tone: "bad" | "warn"; title: string; text: string }[] = [];
+  const items: { tone: "bad" | "warn"; title: string; text: string; action?: { label: string; run: () => void } }[] = [];
   for (const e of errors) items.push({ tone: "bad", title: t("alert.error", { code: e.code }), text: pick(e.texts) || t("alert.error.fallback") });
   if (zoneAlert) items.push({ tone: "bad", title: t("alert.zone"), text: note(zoneAlert) });
   if (routeAlert) items.push({ tone: "bad", title: t("alert.route"), text: note(routeAlert) });
@@ -53,11 +56,23 @@ export function Alerts() {
     items.push({ tone: "warn", title: t("alert.battery"), text: t("alert.battery.low", { pct: s.battery, threshold: auto.threshold }) });
   }
 
+  // Off its dock with nothing driving it, it goes home by itself: said from the first minute on, with the way to
+  // keep it there; and said for as long as it has been asked to stay.
+  if (auto?.stay_until != null) {
+    const until = new Date(auto.stay_until * 1000).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    items.push({ tone: "warn", title: t("alert.stay"), text: t("alert.stay.until", { until }),
+                 action: { label: t("alert.stay.off"), run: () => link.send({ t: "stay", on: false }) } });
+  } else if (auto?.away_in != null && auto.away_in <= AWAY_SAID_S) {
+    items.push({ tone: "warn", title: t("alert.away"), text: t("alert.away.in", { minutes: Math.max(1, Math.ceil(auto.away_in / 60)) }),
+                 action: { label: t("alert.stay.on"), run: () => link.send({ t: "stay", on: true }) } });
+  }
+
   return (
     <div className={styles.alerts} aria-live="polite">
       {items.map((a, i) => (
         <div key={i} className={`glass ${styles.alert} ${styles[a.tone]}`}>
           <b>{a.title}</b><span>{a.text}</span>
+          {a.action && <button className={styles.alertAction} onClick={a.action.run}>{a.action.label}</button>}
         </div>
       ))}
     </div>

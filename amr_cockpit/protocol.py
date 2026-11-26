@@ -207,6 +207,8 @@ class AutoHome(Model):
     reason: Literal["command_running", "idle_wait", "sent", "failed"] | None = None
     seconds: int | None = None
     threshold: int
+    away_in: int | None = None  # off its dock with nothing driving it: in this many seconds it goes home by itself
+    stay_until: float | None = None  # asked to stay where it stands: until then it does not (low battery still does)
 
 
 class Lights(Model):
@@ -412,6 +414,13 @@ class HomeMsg(Model):
 
 class CancelMsg(Model):
     t: Literal["cancel"]
+
+
+class StayMsg(Model):
+    """Off its dock the robot goes home by itself after a while with nothing driving it: `on` keeps it where it
+    stands until the next morning or until it is back on the dock, whichever comes first. Anyone's, like stop."""
+    t: Literal["stay"]
+    on: bool
 
 
 class RetraceMsg(Model):
@@ -686,7 +695,7 @@ class CuteStopMsg(Model):
 
 
 ClientMsg = Annotated[Union[
-    EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, RetraceMsg,
+    EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, StayMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,

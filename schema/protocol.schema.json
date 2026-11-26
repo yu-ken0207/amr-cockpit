@@ -328,13 +328,39 @@
         "threshold": {
           "title": "Threshold",
           "type": "integer"
+        },
+        "away_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Away In"
+        },
+        "stay_until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stay Until"
         }
       },
       "required": [
         "state",
         "reason",
         "seconds",
-        "threshold"
+        "threshold",
+        "away_in",
+        "stay_until"
       ],
       "title": "AutoHome",
       "type": "object"
@@ -10090,6 +10116,27 @@
       "title": "Status",
       "type": "object"
     },
+    "StayMsg": {
+      "additionalProperties": false,
+      "description": "Off its dock the robot goes home by itself after a while with nothing driving it: `on` keeps it where it\nstands until the next morning or until it is back on the dock, whichever comes first. Anyone's, like stop.",
+      "properties": {
+        "t": {
+          "const": "stay",
+          "title": "T",
+          "type": "string"
+        },
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "on"
+      ],
+      "title": "StayMsg",
+      "type": "object"
+    },
     "TakeMsg": {
       "additionalProperties": false,
       "properties": {
@@ -10607,6 +10654,7 @@
           "sentry_stop": "#/$defs/SentryMsg",
           "speak": "#/$defs/SpeakMsg",
           "speed": "#/$defs/SpeedMsg",
+          "stay": "#/$defs/StayMsg",
           "take": "#/$defs/TakeMsg",
           "tof": "#/$defs/TofMsg",
           "volume": "#/$defs/VolumeMsg"
@@ -10646,6 +10694,9 @@
         },
         {
           "$ref": "#/$defs/CancelMsg"
+        },
+        {
+          "$ref": "#/$defs/StayMsg"
         },
         {
           "$ref": "#/$defs/RetraceMsg"

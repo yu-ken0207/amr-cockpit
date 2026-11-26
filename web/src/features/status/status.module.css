@@ -53,5 +53,10 @@
 .alert.bad b { color: #ff6961; white-space: nowrap; }
 .alert.warn { background: rgba(255, 214, 10, .14); border-color: rgba(255, 214, 10, .45); }
 .alert.warn b { color: var(--warn); white-space: nowrap; }
+.alertAction {
+  margin-left: auto; padding: 4px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
+  color: var(--ink); background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .28);
+}
+.alertAction:hover { background: rgba(255, 255, 255, .22); }
 
 .alertDot { width: 7px; height: 7px; border-radius: 4px; background: var(--stop); box-shadow: 0 0 6px var(--stop); }

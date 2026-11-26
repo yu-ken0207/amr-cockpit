@@ -168,3 +168,34 @@ def test_a_robot_that_does_not_answer_is_asked_nothing(fake):
     w.check()
     assert did == []
 
+
+def test_asked_to_stay_it_stands_until_the_morning_or_the_dock_and_low_battery_still_takes_it_home(fake, tmp_path):
+    r, _, w, did = away(fake)
+    w.kept_in = tmp_path / "autohome.json"
+    w.active_at = time.time() - 300
+    w.check()
+    assert did == [] and 295 <= w.view().away_in <= 300  # five minutes of the ten are left
+    night = time.mktime((2026, 11, 26, 23, 0, 0, 0, 0, -1))
+    w.stay(True, now=night)
+    assert time.localtime(w.stay_until)[:5] == (2026, 11, 27, 6, 0)
+    w.stay(True, now=night + 4 * 3600)  # asked at three in the morning: the same morning's six
+    assert time.localtime(w.stay_until)[:5] == (2026, 11, 27, 6, 0)
+    w.stay(True)
+    w.active_at = time.time() - 3600
+    w.check()
+    assert did == [] and w.view().away_in is None and w.view().stay_until == w.stay_until
+    again = AutoHomeWatch(r, teleop.Teleop(r), lambda: CommandResult(ok=True), kept_in=w.kept_in)
+    assert again.stay_until == w.stay_until  # kept over a restart
+    r.data["status"]["battery"] = 20  # low: home, asked to stay or not
+    w.low_since = time.time() - 61
+    w.check()
+    assert did[:2] == ["stand_down battery", "home"]
+    r.data["status"]["power"] = "charging"
+    w.check()
+    assert w.stay_until is None  # back on the dock, it is no longer asked
+    w.stay(True)
+    w.stay_until = time.time() - 1  # the morning has come
+    r.data["status"].update(power="discharging", battery=80)
+    w.check()
+    assert w.stay_until is None
+

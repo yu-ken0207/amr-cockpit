@@ -291,3 +291,49 @@ def test_a_corner_out_of_reach_by_the_dock_is_left_for_the_robots_own_way_home(f
     r.data["pose"] = (0.0, 0.0, 0.0)  # far from the dock the route fails as before
     runner.start([(0, 0), (0, 2), (2, 2)], Finish(kind="home"), "x")
     assert runner.wait(runner.run_id, 5)[0] == "failed" and ("home",) not in r.calls
+
+
+def test_a_command_the_robot_does_not_answer_is_asked_again_and_then_the_route_ends_failed(fake, monkeypatch):
+    # 2026-11-25: one "go to pose" timed out between two stops of a patrol; the exception ended the route's thread
+    # without the route ending, the patrol waited for it all night and the robot stood there until it ran flat.
+    monkeypatch.setattr(route_runner, "ASK_WAIT_S", 0.01)
+    r = fake(pose=(0.0, 0.0, 0.0))
+    asked = []
+
+    def no_answer(x, y, yaw):
+        asked.append(1)
+        raise TimeoutError("Deadline Exceeded")
+    r.move_to_pose = no_answer
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    outcome, why = runner.wait(runner.run_id, 5)
+    assert (outcome, why.code, len(asked)) == ("failed", "robot_unreachable", route_runner.ASK_TRIES)
+    assert runner.progress is None
+
+
+def test_one_answer_missed_is_no_failure(fake, monkeypatch):
+    monkeypatch.setattr(route_runner, "ASK_WAIT_S", 0.01)
+    r = fake(pose=(2.0, 0.0, 0.0))  # there already: its command runs a moment and is done
+    asked = []
+
+    def second_time(x, y, yaw):
+        asked.append(1)
+        if len(asked) == 1:
+            raise TimeoutError("Deadline Exceeded")
+        r.data["status"]["command"] = "move_to_pose_command"
+        threading.Timer(0.5, lambda: r.data["status"].update(command=None)).start()
+        return CommandResult(ok=True)
+    r.move_to_pose = second_time
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    assert runner.wait(runner.run_id, 5)[0] == "arrived" and len(asked) == 2
+
+
+def test_a_bug_in_the_route_ends_it_failed_and_leaves_nobody_waiting(fake, monkeypatch):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.move_to_pose = lambda x, y, yaw: CommandResult(ok=True)
+    runner = RouteRunner(r, lambda: [])
+    monkeypatch.setattr(runner, "_wait_leg", lambda *a, **k: 1 / 0)
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    outcome, why = runner.wait(runner.run_id, 5)
+    assert (outcome, why.code) == ("failed", "route_failed") and runner.progress is None

@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+import traceback
 from dataclasses import dataclass
 from typing import Literal
 
@@ -41,6 +42,10 @@ CORNER_KEEP_M = 1.0
 # only the last metre there.
 OWN_LEG_M = 1.0
 ALERT_SEC = 8.0
+# A command the robot does not answer is asked again. On 2026-11-25 one "go to pose" timed out after 3 s between two
+# stops of a patrol, the exception ended the route's thread without the route ending, the patrol waited for it all
+# night, and the robot stood where it was until its battery ran flat.
+ASK_TRIES, ASK_WAIT_S = 3, 2.0
 
 
 @dataclass(frozen=True)
@@ -205,7 +210,30 @@ class RouteRunner:
         with self.lock:
             return run == self.run_id
 
+    def _ask(self, run: int, what: str, call) -> CommandResult:
+        """A command to the robot; one it does not answer (a timeout, the link down) is asked again, and after
+        ASK_TRIES is a command that failed."""
+        for k in range(ASK_TRIES):
+            try:
+                return call()
+            except Exception as e:  # noqa: BLE001  whatever the link threw: the route ends, it does not hang
+                _log(f"{what}: the robot did not answer ({type(e).__name__}), {k + 1}/{ASK_TRIES}")
+                if k + 1 < ASK_TRIES and self._current(run):
+                    time.sleep(ASK_WAIT_S)
+        return CommandResult(ok=False, detail="robot_unreachable")
+
     def _run(self, run: int, steps, finish: Finish) -> None:
+        try:
+            self._legs(run, steps, finish)
+        except Exception:  # noqa: BLE001  a bug must not leave whoever waits for the route waiting for ever
+            _log("route failed:\n" + traceback.format_exc())
+            with self.lock:
+                if run == self.run_id:
+                    self.progress = None
+                    self.leg_target = None
+                self._end(run, "failed", Note(code="route_failed"))
+
+    def _legs(self, run: int, steps, finish: Finish) -> None:
         failed: Note | None = None
         n, i = len(steps), 0
         while i < n:
@@ -221,17 +249,19 @@ class RouteRunner:
                 failed = self._home(run, (x, y), n)
                 break
             if last and finish.kind == "place":
-                result = self.robot.move_to_location(finish.place)
+                result = self._ask(run, "go to a place", lambda: self.robot.move_to_location(finish.place))
             elif last and finish.kind == "shelf" and finish.place:
-                result = self.robot.move_shelf(finish.shelf, finish.place)
+                result = self._ask(run, "move a shelf", lambda: self.robot.move_shelf(finish.shelf, finish.place))
             elif last and finish.kind == "shelf":
-                result = self.robot.return_shelf(finish.shelf)
+                result = self._ask(run, "return a shelf", lambda: self.robot.return_shelf(finish.shelf))
             else:
-                result = self.robot.move_to_pose(x, y, yaw)
+                result = self._ask(run, "go to a pose", lambda: self.robot.move_to_pose(x, y, yaw))  # noqa: B023
             why: Note | None = None
             if not result.ok:
                 _log(f"route leg {i + 1}/{n} refused: code={result.code} {result.detail}")
                 ok = False
+                if result.detail == "robot_unreachable":
+                    why = Note(code="robot_unreachable")
             else:
                 own_finish = last and finish.kind in ("place", "shelf")
                 done, why = self._wait_leg(run, (x, y), None if last else ARRIVE_M, FINAL_APPROACH_M if own_finish else 0.0)
@@ -274,10 +304,10 @@ class RouteRunner:
                 return None
             if k:
                 _log(f"route: home, but not charging; trying the dock again ({k + 1}/{DOCK_TRIES})")
-            result = self.robot.return_home()
+            result = self._ask(run, "return home", self.robot.return_home)
             if not result.ok:
                 _log(f"route leg {legs}/{legs} refused: code={result.code} {result.detail}")
-                why = None
+                why = Note(code="robot_unreachable") if result.detail == "robot_unreachable" else None
                 time.sleep(1.0)
                 continue
             done, why = self._wait_leg(run, dock, None, FINAL_APPROACH_M)

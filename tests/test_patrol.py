@@ -658,3 +658,42 @@ def test_without_an_agent_a_check_is_unknown_but_a_person_seen_is_not_nobody(fak
     assert runner.start(route).ok
     run = finish(runner)
     assert [(c.id, c.answer, c.ok) for c in run.stops[0].checks] == [("c1", None, False), ("c2", None, None)]
+
+
+def test_a_patrol_whose_robot_stops_answering_mid_way_ends_and_does_not_stay_running(fake, tmp_path, monkeypatch):
+    # 2026-11-25 22:02: on the way from the third stop to the fourth one "go to pose" timed out. With the route
+    # runner itself (no stand-in): the patrol must end, each stop it could not go to said, and say it is not home.
+    from amr_cockpit import route_runner
+    from amr_cockpit.route_runner import Finish, RouteRunner
+    monkeypatch.setattr(route_runner, "ASK_WAIT_S", 0.01)
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.cameras = (Camera("front", "front", x=0.2, z=0.07),)
+    r.data.update(front=jpeg(), detection=[])
+    answers = {"n": 0}
+
+    def move_to_pose(x, y, yaw):
+        answers["n"] += 1
+        if answers["n"] > 1:  # the first stop is driven; from then on the robot does not answer
+            raise TimeoutError("Deadline Exceeded")
+        r.data["pose"] = (x, y, yaw)
+        r.data["status"]["command"] = "move_to_pose_command"
+        threading.Timer(0.1, lambda: r.data["status"].update(command=None)).start()
+        return CommandResult(ok=True)
+
+    def return_home():
+        raise TimeoutError("Deadline Exceeded")
+    r.move_to_pose, r.return_home = move_to_pose, return_home
+    store, routes = PatrolStore(tmp_path), RouteRunner(r, lambda: [])
+    here = lambda: r.data["pose"][:2]  # noqa: E731
+    runner = PatrolRunner(r, store, routes,
+                          lambda stop: routes.start([here(), (stop.x, stop.y)], Finish(kind="point"), stop.name),
+                          lambda: routes.start([here(), (0.0, -3.0)], Finish(kind="home"), "home"),
+                          fingerprint=lambda route: "geo", battery_floor=15, emit=lambda **e: None)
+    route = PatrolRoute(id="r1", name="Night round", map_id="m",
+                        stops=[PatrolStop(id=f"s{i}", name=n, x=2.0 * (i + 1), y=0.0, dwell=0.0) for i, n in enumerate("ABC")])
+    store.save_route(route)
+    assert runner.start(route).ok
+    run = finish(runner, timeout=20)
+    assert [s.state for s in run.stops] == ["reached", "skipped", "skipped"]
+    assert [s.reason.code for s in run.stops[1:]] == ["robot_unreachable"] * 2
+    assert run.outcome == "incomplete" and not run.docked and run.reason.code == "home_failed"

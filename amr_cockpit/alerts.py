@@ -57,6 +57,17 @@ TEXT = {
         "offline": {"down": "The robot has not answered since {since}",
                     "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
                     "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
+        "autohome": {
+            "idle": "The robot stood off its dock with nothing driving it: sent home",
+            "idle_body": "No command ran and nobody drove it for {minutes} minutes. What had it was stopped. Battery {b}%.",
+            "battery": "Battery {b}%: work stopped, the robot sent home",
+            "battery_body": "At {floor}% or lower it goes home whatever is running.",
+            "not_sent": "The command home did not go out; it is tried again in {minutes} minutes.",
+            "failed": "The robot has not got back onto its dock (tried {n} times)",
+            "failed_body": "It is still off the dock, battery {b}%. It is sent again now. Somebody should look at it.",
+            "flat": "Battery {b}% and the robot is off its dock",
+            "flat_body": "Somebody should bring it back to the dock.",
+            "flat_stopped": "The emergency stop is on, so the cockpit does not move it. Somebody should bring it back to the dock."},
         "why": {"patrol_running": "a patrol was still out", "capture_running": "another capture was running",
                 "someone_driving": "someone was driving the robot", "estop_active": "the emergency stop was on",
                 "carrying_shelf": "a shelf was docked to the robot", "robot_error": "the robot reported an error",
@@ -139,6 +150,17 @@ TEXT = {
         "offline": {"down": "機器人從 {since} 起連不上",
                     "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
                     "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
+        "autohome": {
+            "idle": "機器人停在充電座外面沒人指揮，已叫它回充電座",
+            "idle_body": "連續 {minutes} 分鐘沒有任何指令，也沒有人在開。原本佔著它的工作已中止。電量 {b}%。",
+            "battery": "電量 {b}%，已中止工作叫機器人回充電座",
+            "battery_body": "電量到 {floor}% 以下，不管在跑什麼都會回充電座。",
+            "not_sent": "回充電座的指令沒有送出去，{minutes} 分鐘後再試。",
+            "failed": "機器人回不了充電座（已試 {n} 次）",
+            "failed_body": "它還在充電座外面，電量 {b}%。現在再試一次。請到現場看一下。",
+            "flat": "電量只剩 {b}%，機器人還在充電座外面",
+            "flat_body": "請把它帶回充電座。",
+            "flat_stopped": "緊急停止還沒解除，駕駛台不會動它。請把它帶回充電座。"},
         "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人",
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
@@ -213,6 +235,17 @@ TEXT = {
         "offline": {"down": "ロボットが {since} から応答しません",
                     "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
                     "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
+        "autohome": {
+            "idle": "ロボットが充電ドックの外で止まっていたため、戻るよう指示しました",
+            "idle_body": "{minutes} 分間、コマンドも手動操作もありませんでした。実行中だった作業は中止しました。電池 {b}%。",
+            "battery": "電池 {b}%：作業を中止し、充電ドックへ戻るよう指示しました",
+            "battery_body": "{floor}% 以下になると、何を実行していても充電ドックへ戻ります。",
+            "not_sent": "戻るコマンドを送れませんでした。{minutes} 分後にもう一度試します。",
+            "failed": "ロボットが充電ドックに戻れません（{n} 回試行）",
+            "failed_body": "まだ充電ドックの外にいます。電池 {b}%。今もう一度指示します。現場を確認してください。",
+            "flat": "電池が {b}% で、ロボットは充電ドックの外にいます",
+            "flat_body": "充電ドックまで運んでください。",
+            "flat_stopped": "非常停止が解除されていないため、コックピットは動かしません。充電ドックまで運んでください。"},
         "why": {"patrol_running": "巡回がまだ終わっていなかった", "capture_running": "別の撮影が実行中だった",
                 "someone_driving": "誰かがロボットを操作していた", "estop_active": "非常停止が解除されていなかった",
                 "carrying_shelf": "ロボットが棚を載せていた", "robot_error": "ロボットがエラーを報告した",
@@ -480,6 +513,26 @@ class Alerts(PatrolHooks):
         else:
             embed = {"title": t["down"].format(since=when), "description": t["down_body"], "color": COLOR["medium"]}
         self.discord.post(self.settings.get().discord.mention if not back else "", {**embed, **self._link()})
+
+    def autohome(self, kind: str, battery: int, why: str = "idle", sent: bool = True, tries: int = 0,
+                 stopped: bool = False, away_min: int = 10, retry_min: int = 5, floor: int = 20) -> None:
+        """What the watch over the robot off its dock did (autohome.py). It was sent home, left standing or low on
+        battery: told without the mention, it is seeing to itself. It did not get there, or is nearly flat out
+        there: with the mention, somebody has to go."""
+        t = self._t()["autohome"]
+        cfg = self.settings.get().discord
+        if kind == "going_home":
+            body = t[f"{why}_body"].format(minutes=away_min, b=battery, floor=floor)
+            if not sent:
+                body += "\n" + t["not_sent"].format(minutes=retry_min)
+            self.discord.post("", {"title": t[why].format(b=battery), "description": body, "color": COLOR["low"], **self._link()})
+        elif kind == "home_failed":
+            self.discord.post(cfg.mention, {"title": t["failed"].format(n=tries), "description": t["failed_body"].format(b=battery),
+                                            "color": COLOR["medium"], **self._link()})
+        elif kind == "flat":
+            self.discord.post(cfg.mention, {"title": t["flat"].format(b=battery),
+                                            "description": t["flat_stopped" if stopped else "flat_body"],
+                                            "color": COLOR["high"], **self._link()})
 
     def capture_skipped(self, name: str, at: float, code: str) -> None:
         """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""

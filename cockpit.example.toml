@@ -53,8 +53,11 @@ host = "192.0.2.10"      # the robot's IP address
 # places = [{ id = "home", name = "Start", x = 0.0, y = 0.0, theta = 0.0 }]
 
 [autohome]
-battery = 15               # go home below this battery percentage when nobody drives; 0 turns it off
-idle_sec = 60
+battery = 20               # at this battery percentage or lower it goes home whatever runs; 0 turns the watch off
+idle_sec = 60              # ...once nobody has driven it by hand for this long
+away_sec = 600             # off the dock with nothing driving it this long, it goes home
+retry_sec = 300            # not home this long after it was sent, it is sent again (and that is told)
+flat = 10                  # off the dock at this percentage or lower is told
 
 # [sim2real]
 # twin_data = "../../forward-looking/novacarter-agent-sim/assets/office/cockpit/data"

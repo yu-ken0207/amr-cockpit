@@ -1,6 +1,18 @@
-"""Send the robot home when the battery runs low and nobody is driving.
+"""Send the robot home when it is off its dock with nothing driving it, or its battery runs low.
 
-A robot that runs flat away from its dock needs someone on site, so this runs even with no page open.
+A robot that runs flat away from its dock needs someone on site, so this runs even with no page open, and over
+every mode: it does not ask what has the robot, only whether the robot is being driven.
+
+  left standing   off the dock and for `away_sec` no command ran, no route was driven and nobody drove: whatever
+                  has it is stood down and it goes home. On 2026-11-25 a patrol's route died between two stops,
+                  the patrol stayed "running" all night, and the robot stood there until its battery was flat.
+  low battery     at `threshold` or lower it goes home whatever runs, once nobody has driven it by hand for
+                  `idle_sec`; a mode gets LOW_GRACE_S to end by itself, and a drive home already under way is left.
+  again           still off the dock `retry_sec` after it was sent, with nothing driving it: sent again, and each
+                  time that is told as a failure.
+  flat            at `flat` or lower off the dock: told, once.
+
+An emergency stop is someone's wish that it stand where it is: it is not moved (and told when nearly flat).
 """
 from __future__ import annotations
 
@@ -12,17 +24,35 @@ from .adapters.base import CommandResult, RobotAdapter
 from .protocol import AutoHome
 from .teleop import Teleop
 
+STALE_S = 15.0  # a status older than this is of a robot that does not answer: nothing can be asked of it
+LOW_GRACE_S = 60.0  # at low battery, what has the robot gets this long to end by itself before it is stood down
+DRIVEN_S = 5.0  # driven by hand this recently, it is being driven
+ROLLING = (0.02, 0.05)  # m/s, rad/s: faster than this it is being driven, by whatever (following someone sends speeds)
+
 
 class AutoHomeWatch:
-    """`go_home` is the cockpit's way home (routed around keep-out zones); `busy` says a route is being driven."""
+    """`go_home` is the cockpit's way home (routed around keep-out zones). `busy`: a mode has the robot, or a route
+    is being driven. `driving`: something of the cockpit's is moving it now. `homing`: that is the way home.
+    `stand_down(why)`: every mode lets go of the robot ("battery" or "idle"). `kept`: why it may stand where it is
+    for now (a reason), or None. `tell(kind, **what)`: say what was done ("going_home", "home_failed", "flat")."""
 
     def __init__(self, robot: RobotAdapter, teleop: Teleop, go_home: Callable[[], CommandResult],
-                 busy: Callable[[], bool] = lambda: False, threshold: int = 15, idle_sec: float = 60):
+                 busy: Callable[[], bool] = lambda: False, threshold: int = 20, idle_sec: float = 60,
+                 driving: Callable[[], bool] | None = None, homing: Callable[[], bool] = lambda: False,
+                 stand_down: Callable[[str], None] = lambda why: None, kept: Callable[[], str | None] = lambda: None,
+                 tell: Callable[..., None] = lambda kind, **what: None,
+                 away_sec: float = 600, retry_sec: float = 300, flat: int = 10):
         self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot, self.teleop, self.go_home, self.busy = robot, teleop, go_home, busy
+        self.driving, self.homing = driving or busy, homing
+        self.stand_down, self.kept, self.tell = stand_down, kept, tell
         self.threshold, self.idle_sec = threshold, idle_sec
+        self.away_sec, self.retry_sec, self.flat = away_sec, retry_sec, flat
         self.enabled = {"battery", "docking"} <= set(robot.features) and threshold > 0
         self.state = AutoHome(state="idle" if self.enabled else "off", threshold=threshold)
+        self.active_at = time.time()  # when the robot was last on its dock or being driven
+        self.low_since: float | None = None
+        self.tries, self.tried_at, self.flat_told = 0, 0.0, False  # since it was last on its dock
 
     def close(self) -> None:
         """End the loops start() began, within a round (the server's shutdown, and tests)."""
@@ -35,32 +65,70 @@ class AutoHomeWatch:
     def _loop(self) -> None:
         while not self.closed.is_set():
             self.closed.wait(5)
-            self.check()
+            try:
+                self.check()
+            except Exception as e:  # noqa: BLE001  the watch over everything else must not end on a bug of its own
+                print(f"{time.strftime('%H:%M:%S')} autohome: check failed: {type(e).__name__}: {e}", flush=True)
 
     def check(self) -> None:
-        _, s = self.robot.get("status")
-        if not s or s["battery"] is None:
+        at, s = self.robot.get("status")
+        now = time.time()
+        if not s or s["battery"] is None or now - at > STALE_S:
             return
         idle = AutoHome(state="idle", threshold=self.threshold)
-        if s["power"] in ("charging", "full") or s["battery"] > self.threshold + 5:
-            self.state = idle
+        if s["power"] in ("charging", "full"):
+            self.state, self.active_at, self.low_since = idle, now, None
+            self.tries, self.flat_told = 0, False
             return
-        if s["battery"] > self.threshold or self.state.state == "sent":
-            return
-        if s["command"] or self.busy():
-            self.state = AutoHome(state="waiting", reason="command_running", threshold=self.threshold)
-            return
-        quiet = time.time() - self.teleop.drove_at
-        if quiet < self.idle_sec:
-            self.state = AutoHome(state="waiting", reason="idle_wait", seconds=int(self.idle_sec - quiet),
-                                  threshold=self.threshold)
-            return
+        battery = s["battery"]
+        _, odom = self.robot.get("odom")
+        rolling = bool(odom) and (abs(odom.get("v") or 0.0) > ROLLING[0] or abs(odom.get("w") or 0.0) > ROLLING[1])
+        moving = bool(s["command"]) or rolling or self.driving() or now - self.teleop.drove_at < DRIVEN_S
+        if moving:
+            self.active_at = now
+        if battery <= self.flat and not self.flat_told:
+            self.flat_told = True
+            self.tell("flat", battery=battery, stopped=self.teleop.estop is not None)
+        low = battery <= self.threshold
+        if low:
+            self.low_since = self.low_since or now
+        elif battery > self.threshold + 5:
+            self.low_since = None
+            if self.state.state != "idle" and not self.tries:
+                self.state = idle
         if self.teleop.estop is not None:
             return  # someone stopped the robot on purpose
+        if self.tries:  # sent home since it left the dock, and not there
+            if moving or now - max(self.active_at, self.tried_at) < self.retry_sec:
+                return
+            why = "battery" if low else "idle"
+        elif low:
+            quiet = now - self.teleop.drove_at
+            if quiet < self.idle_sec:
+                self.state = AutoHome(state="waiting", reason="idle_wait", seconds=int(self.idle_sec - quiet),
+                                      threshold=self.threshold)
+                return
+            if self.homing() or ((s["command"] or self.busy()) and now - self.low_since < LOW_GRACE_S):
+                self.state = AutoHome(state="waiting", reason="command_running", threshold=self.threshold)
+                return
+            why = "battery"
+        elif self.kept() is None and now - self.active_at >= self.away_sec:
+            why = "idle"
+        else:
+            return
+        if self.tries:
+            self.tell("home_failed", why=why, battery=battery, tries=self.tries)
         try:
+            self.stand_down(why)
             self.teleop.hand_over()
             ok = self.go_home().ok
-        except Exception:  # noqa: BLE001  network trouble: try again next round
+        except Exception:  # noqa: BLE001  network trouble: tried again after retry_sec
             ok = False
-        self.state = AutoHome(state="sent" if ok else "waiting", reason="sent" if ok else "failed", threshold=self.threshold)
-        print(f"{time.strftime('%H:%M:%S')} battery {s['battery']}%: return home {'sent' if ok else 'failed'}", flush=True)
+        self.tries, self.tried_at, self.active_at = self.tries + 1, now, now
+        if self.tries == 1:
+            self.tell("going_home", why=why, battery=battery, sent=ok, away_min=round(self.away_sec / 60),
+                      retry_min=round(self.retry_sec / 60), floor=self.threshold)
+        if low:
+            self.state = AutoHome(state="sent" if ok else "waiting", reason="sent" if ok else "failed", threshold=self.threshold)
+        print(f"{time.strftime('%H:%M:%S')} {'battery ' + str(battery) + '%' if why == 'battery' else 'left standing off the dock'}"
+              f": return home {'sent' if ok else 'failed'} ({self.tries})", flush=True)

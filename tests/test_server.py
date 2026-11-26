@@ -456,3 +456,48 @@ def test_a_stream_whose_loop_closed_does_not_stop_the_camera(tmp_path):
     store.put("front", b"jpg")  # the camera thread goes on
     store.put("front", b"jpg2")
     assert store.get("front")[1] == b"jpg2" and store._waiting["front"] == []
+
+
+def test_a_patrol_that_loses_the_robot_mid_way_ends_and_the_robot_left_standing_is_sent_home(tmp_path, monkeypatch):
+    """2026-11-25 22:02, end to end with the simulated robot: after the first stop the robot stops answering
+    commands. The patrol ends by itself (it had stayed "running" all night); the robot stands off its dock with
+    nothing driving it; once it answers again the watch sends it home, and says so."""
+    from amr_cockpit import route_runner
+    monkeypatch.setattr(route_runner, "ASK_WAIT_S", 0.05)
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
+    robot = MockAdapter()
+    ck = Cockpit(cfg, robot)
+    told = []
+    ck.autohome.tell = lambda kind, **what: told.append((kind, what.get("why")))
+    ck.start()
+    deadline = time.time() + 5
+    while ck.map is None and time.time() < deadline:
+        time.sleep(0.1)
+    stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=4.0),  # the link goes as it stands here
+             P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.2)]
+    ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=stops))
+    assert ck.start_patrol("r").ok
+    deadline = time.time() + 90
+    while time.time() < deadline and not (ck.patrol.live is not None and ck.patrol.live.phase == "at_stop"):
+        time.sleep(0.05)
+    answers = {name: getattr(robot, name) for name in ("move_to_pose", "move_to_location", "return_home")}
+
+    def no_answer(*a, **k):
+        raise TimeoutError("Deadline Exceeded")
+    for name in answers:
+        setattr(robot, name, no_answer)
+    deadline = time.time() + 60
+    while time.time() < deadline and ck.patrol.live is not None:
+        time.sleep(0.1)
+    run = ck.patrol_store.runs()[0]
+    assert ck.patrol.live is None and run.outcome == "incomplete" and not run.docked, run
+    assert run.stops[1].reason.code == "robot_unreachable"
+    for name, answer in answers.items():  # the link is back; nothing has the robot, and it stands where it was
+        setattr(robot, name, answer)
+    ck.autohome.away_sec = 2.0  # ten minutes, in the cockpit as it runs
+    deadline = time.time() + 120
+    while time.time() < deadline and robot.get("status")[1]["power"] not in ("charging", "full"):
+        ck.autohome.check()
+        time.sleep(0.5)
+    assert robot.get("status")[1]["power"] in ("charging", "full")
+    assert told == [("going_home", "idle")]

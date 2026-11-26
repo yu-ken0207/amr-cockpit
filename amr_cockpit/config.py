@@ -25,8 +25,11 @@ class Config:
     adapter: str = "mock"
     robot_name: str | None = None
     adapter_options: dict = field(default_factory=dict)
-    autohome_battery: int = 15  # 0 turns it off
+    autohome_battery: int = 20  # 0 turns it off
     autohome_idle_sec: float = 60
+    autohome_away_sec: float = 600  # off the dock with nothing driving it this long, it goes home
+    autohome_retry_sec: float = 300  # not home this long after it was sent, it is sent again
+    autohome_flat: int = 10  # off the dock at this or lower is told
     twin_data: Path | None = None  # the office twin's cockpit's data folder, for comparing its runs (sim2real.py)
     twin_url: str = "http://127.0.0.1:8974"  # the twin's cockpit, for Patrol > Twin sync (twin_sync.py)
     twin_up: list[str] = field(default_factory=list)  # the command that starts the twin following this robot
@@ -53,6 +56,9 @@ def load(path: Path | None) -> Config:
         cfg.adapter_options = dict(robot.get(cfg.adapter, {}))
         cfg.autohome_battery = int(autohome.get("battery", cfg.autohome_battery))
         cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
+        cfg.autohome_away_sec = float(autohome.get("away_sec", cfg.autohome_away_sec))
+        cfg.autohome_retry_sec = float(autohome.get("retry_sec", cfg.autohome_retry_sec))
+        cfg.autohome_flat = int(autohome.get("flat", cfg.autohome_flat))
         if "twin_data" in s2r:
             cfg.twin_data = (Path(path).parent / Path(s2r["twin_data"]).expanduser()).resolve()
         cfg.twin_url = str(s2r.get("twin_url", cfg.twin_url)).rstrip("/")

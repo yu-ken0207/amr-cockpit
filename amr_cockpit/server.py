@@ -89,6 +89,9 @@ STATE_HZ = 10
 TRUSTED_PROXIES = ("127.0.0.1", "::1")  # whose X-Forwarded-For and X-Forwarded-Proto are believed
 
 
+STAND_DOWN_S = 15.0  # stood down for the way home, the modes get this long to have ended
+
+
 def _log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
@@ -246,7 +249,13 @@ class Cockpit:
         self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
                                       busy=lambda: self.route.progress is not None or self.busy_with() is not None
                                       or self.shelf_mover.shelf is not None or self.cute.playing,
-                                      threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec)
+                                      driving=lambda: self.route.progress is not None or self.shelf_mover.shelf is not None
+                                      or self.cute.playing,
+                                      homing=lambda: (p := self.route.progress) is not None and p.kind == "home",
+                                      stand_down=self.stand_down, kept=self._kept_out, tell=self.alerts.autohome,
+                                      threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec,
+                                      away_sec=cfg.autohome_away_sec, retry_sec=cfg.autohome_retry_sec,
+                                      flat=cfg.autohome_flat)
 
     def start(self) -> None:
         self.capture_store.prune()
@@ -638,6 +647,34 @@ class Cockpit:
             self.robot.cancel()
         except Exception as e:  # noqa: BLE001  whoever halts it carries on; the robot reports what it does
             _log(f"cancel failed: {type(e).__name__}")
+
+    def stand_down(self, why: str) -> None:
+        """Every mode lets go of the robot, which is to go home (autohome.py): its battery is low ("battery"), or
+        it stood off its dock with nothing driving it ("idle"). Waits for them to have ended: one that halts the
+        robot as it ends must not halt the drive home that follows."""
+        note = "battery_low" if why == "battery" else "route_stuck"
+        _log(f"standing down for the way home ({why}): {self.busy_with() or 'no mode'}"
+             f"{', the sentry out' if self.sentry.out() else ''}")
+        if self.patrol.live is not None:
+            self.patrol.abort(note)
+        self.capture.stop(home=False)
+        self.reshoot.stop(False)
+        for mode in (self.follow, self.finder, self.delivery, self.guide):
+            mode.stop()
+        if self.sentry.out():
+            self.sentry.pause("stuck")
+        deadline = time.time() + STAND_DOWN_S
+        while self.busy_with() is not None and time.time() < deadline:
+            time.sleep(0.2)
+        self._halt()
+
+    def _kept_out(self) -> str | None:
+        """Why the robot may stand off its dock with nothing driving it, or None (autohome.py): the sentry stays by
+        somebody lying down or by smoke until someone has seen to it; with a shelf on board it cannot dock."""
+        _, status = self.robot.get("status")
+        if self.sentry.guarding():
+            return "guarding"
+        return "shelf" if status and status.get("shelf") else None
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""

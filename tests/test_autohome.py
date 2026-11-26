@@ -58,3 +58,113 @@ def test_not_during_an_emergency_stop(fake):
     t.emergency_stop("viewer")
     watch(r, t, calls).check()
     assert calls == []
+
+
+# ---------- off the dock with nothing driving it; told what was done ----------
+def away(fake, battery=80):
+    """A robot off its dock, the watch over it with what it did kept: stood down, sent home, told."""
+    r = fake()
+    r.data["status"]["battery"] = battery
+    t = teleop.Teleop(r)
+    t.drove_at = time.time() - 3600
+    did = []
+    w = AutoHomeWatch(r, t, lambda: did.append("home") or CommandResult(ok=True), busy=lambda: bool(r.mode),
+                      driving=lambda: False, stand_down=lambda why: did.append(f"stand_down {why}"),
+                      kept=lambda: r.kept, tell=lambda kind, **what: did.append((kind, what.get("why"), what.get("tries"))),
+                      threshold=20, idle_sec=60, away_sec=600, retry_sec=300, flat=10)
+    r.mode, r.kept = None, None
+    return r, t, w, did
+
+
+def test_a_patrol_left_running_with_nothing_driving_is_stood_down_and_the_robot_goes_home(fake):
+    # 2026-11-25: a patrol's route died between two stops; the patrol stayed "running" and the robot stood there
+    r, _, w, did = away(fake)
+    r.mode = "patrol_running"
+    w.active_at = time.time() - 599
+    w.check()
+    assert did == []
+    w.active_at = time.time() - 601
+    w.check()
+    assert did == ["stand_down idle", "home", ("going_home", "idle", None)]
+
+
+def test_being_driven_is_not_left_standing(fake):
+    for how in ("command", "speed", "hand"):
+        r, t, w, did = away(fake)
+        w.active_at = time.time() - 3600
+        if how == "command":
+            r.data["status"]["command"] = "move_to_pose"
+        elif how == "speed":  # following somebody sends speeds: no command, no route
+            r.data["odom"]["v"] = 0.2
+        else:
+            t.drove_at = time.time()
+        w.check()
+        assert did == [] and time.time() - w.active_at < 1, how
+
+
+def test_parked_by_hand_it_goes_home_as_well_and_an_emergency_stop_keeps_it(fake):
+    r, t, w, did = away(fake)
+    w.active_at = time.time() - 601
+    t.emergency_stop("viewer")
+    w.check()
+    assert did == []
+    t.estop = None
+    w.check()
+    assert did[:2] == ["stand_down idle", "home"]
+
+
+def test_the_sentry_by_somebody_lying_down_is_left_where_it_stands(fake):
+    r, _, w, did = away(fake)
+    w.active_at, r.kept = time.time() - 3600, "guarding"
+    w.check()
+    assert did == []
+
+
+def test_low_on_battery_a_mode_is_stood_down_once_it_had_a_minute_to_end_by_itself(fake):
+    r, _, w, did = away(fake, battery=20)
+    r.mode = "patrol_running"
+    w.check()
+    assert did == [] and w.state.reason == "command_running"
+    w.low_since = time.time() - 61
+    w.check()
+    assert did == ["stand_down battery", "home", ("going_home", "battery", None)] and w.state.state == "sent"
+
+
+def test_low_on_battery_a_drive_home_already_under_way_is_left(fake):
+    r, _, w, did = away(fake, battery=18)
+    w.homing = lambda: True
+    w.low_since = time.time() - 600
+    w.check()
+    assert did == []
+
+
+def test_not_home_five_minutes_after_it_was_sent_it_is_sent_again_and_that_is_told_as_a_failure(fake):
+    r, _, w, did = away(fake)
+    w.active_at = time.time() - 601
+    w.check()
+    del did[:]
+    w.check()  # just sent: not again yet
+    assert did == []
+    w.tried_at = w.active_at = time.time() - 301
+    w.check()
+    assert did == [("home_failed", "idle", 1), "stand_down idle", "home"]
+    r.data["status"]["power"] = "charging"  # home: the next time off the dock starts afresh
+    w.check()
+    assert w.tries == 0
+
+
+def test_nearly_flat_off_the_dock_is_told_once_even_under_an_emergency_stop(fake):
+    r, t, w, did = away(fake, battery=9)
+    t.emergency_stop("viewer")
+    w.check()
+    w.check()
+    assert did == [("flat", None, None)]
+
+
+def test_a_robot_that_does_not_answer_is_asked_nothing(fake):
+    r, _, w, did = away(fake)
+    w.active_at = time.time() - 3600
+    r.get = lambda name: (time.time() - 60, r.data.get(name))  # its last word a minute old
+    w.check()
+    assert did == []
+

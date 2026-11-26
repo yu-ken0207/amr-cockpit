@@ -21,6 +21,10 @@ StandardOutput=append:%h/amr-cockpit/data/cockpit.log
 StandardError=append:%h/amr-cockpit/data/cockpit.log
 Restart=always
 RestartSec=5
+# The watch over the robot off its dock says it is alive every few seconds (autohome.py); a cockpit that hangs
+# stops saying so and is restarted. Hung but still connected, it would keep the robot's own return home from acting.
+WatchdogSec=120
+NotifyAccess=main
 
 [Install]
 WantedBy=default.target

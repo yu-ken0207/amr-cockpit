@@ -199,3 +199,18 @@ def test_asked_to_stay_it_stands_until_the_morning_or_the_dock_and_low_battery_s
     w.check()
     assert w.stay_until is None
 
+
+def test_each_round_of_the_watch_tells_systemd_it_is_alive(fake, tmp_path, monkeypatch):
+    import socket
+
+    from amr_cockpit import autohome
+    heard = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    heard.bind(str(tmp_path / "notify"))
+    heard.settimeout(5)
+    monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "notify"))
+    autohome.alive()
+    assert heard.recv(64) == b"WATCHDOG=1"
+    monkeypatch.delenv("NOTIFY_SOCKET")
+    autohome.alive()  # not run by systemd: nothing, and no error
+    heard.close()
+

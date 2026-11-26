@@ -19,12 +19,18 @@ connected to it, it was back on the dock within 30 minutes, and a second time wi
 did not go: not in ten minutes that morning, nor in three and a half hours the night before. So the two do not
 overlap: the cockpit's watch while it runs, the robot's own once it does not.
 
+A cockpit that runs but hangs is the one case neither covers: still connected, it keeps the robot's own return
+from acting, and its own watch does nothing. So each round of the watch tells systemd it is alive (alive below);
+the unit's WatchdogSec restarts a cockpit that has stopped saying so, and the restarted one watches again.
+
 So is "stay" (the page's button, for a demonstration say): it is not sent home for standing there, until STAY_HOUR
 the next morning or until it is back on its dock; at low battery it goes home all the same.
 """
 from __future__ import annotations
 
 import json
+import os
+import socket
 import threading
 import time
 from pathlib import Path
@@ -39,6 +45,19 @@ LOW_GRACE_S = 60.0  # at low battery, what has the robot gets this long to end b
 DRIVEN_S = 5.0  # driven by hand this recently, it is being driven
 STAY_HOUR = 6  # asked to stay, it does until this hour comes round (local time)
 ROLLING = (0.02, 0.05)  # m/s, rad/s: faster than this it is being driven, by whatever (following someone sends speeds)
+
+
+def alive() -> None:
+    """Tell systemd's watchdog this process is alive (sd_notify WATCHDOG=1). Nothing when not run by systemd with
+    a watchdog set."""
+    to = os.environ.get("NOTIFY_SOCKET")
+    if not to:
+        return
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"WATCHDOG=1", "\0" + to[1:] if to.startswith("@") else to)
+    except OSError:
+        pass  # said again next round
 
 
 class AutoHomeWatch:
@@ -92,12 +111,14 @@ class AutoHomeWatch:
         self.closed.set()
 
     def start(self) -> None:
-        if self.enabled:
-            threading.Thread(target=self._loop, daemon=True, name="autohome").start()
+        threading.Thread(target=self._loop, daemon=True, name="autohome").start()
 
     def _loop(self) -> None:
         while not self.closed.is_set():
             self.closed.wait(5)
+            alive()  # each round, whatever the robot: a round that never ends is a cockpit to be restarted
+            if not self.enabled:
+                continue
             try:
                 self.check()
             except Exception as e:  # noqa: BLE001  the watch over everything else must not end on a bug of its own

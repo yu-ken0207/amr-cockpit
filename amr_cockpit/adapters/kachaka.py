@@ -337,7 +337,12 @@ class KachakaAdapter(RobotAdapter):
     def _start(self, command, cancel_all: bool = True) -> CommandResult:
         if self.foreign:
             self.foreign.starting()
-        resp = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=cancel_all), timeout=3)
+        try:
+            resp = self.stub.StartCommand(pb2.StartCommandRequest(command=command, cancel_all=cancel_all), timeout=3)
+        except Exception:  # no answer: it may run all the same, and is ours if it does (foreign.py)
+            if self.foreign:
+                self.foreign.unanswered()
+            raise
         if self.foreign:
             self.foreign.issued(resp.command_id)
         r = resp.result

@@ -14,6 +14,10 @@ import time
 from typing import Callable
 
 GRACE_S = 3.0  # a command of ours can show as running before its id comes back from the robot
+# A start the robot did not answer in time may have been taken all the same: the next command seen running under an
+# id not known, within this long, is that one. On 2026-11-26 at 23:00 a "go to pose" of the sentry's timed out,
+# ran, and was told as somebody else's: the sentry made way for itself and its owner was called for nothing.
+UNANSWERED_S = 15.0
 COOLDOWN_S = 60.0
 KEEP = 200  # command ids remembered (ours, and others already told)
 
@@ -28,7 +32,7 @@ class ForeignWatch:
         self.lock = threading.Lock()
         self.ours: collections.deque[str] = collections.deque(maxlen=KEEP)
         self.told: collections.deque[str] = collections.deque(maxlen=KEEP)
-        self.started = self.drove = float("-inf")
+        self.started = self.drove = self.unanswered_at = float("-inf")
         self.last: dict[str, float] = {}  # kind -> when it was last told
         self.manual: bool | None = None  # as last seen; None before the first look
 
@@ -36,6 +40,11 @@ class ForeignWatch:
         """The cockpit is about to start a command."""
         with self.lock:
             self.started = self.now()
+
+    def unanswered(self) -> None:
+        """A start of ours went out and no answer came back: the robot may run it under an id never told."""
+        with self.lock:
+            self.unanswered_at = self.now()
 
     def issued(self, command_id: str) -> None:
         """The robot took a command of ours under this id."""
@@ -60,6 +69,10 @@ class ForeignWatch:
                 self.manual = manual
                 return
             tell = []
+            if command and command_id and command_id not in self.ours and command_id not in self.told \
+                    and t - self.unanswered_at <= UNANSWERED_S:
+                self.ours.append(command_id)  # the start that was not answered
+                self.unanswered_at = float("-inf")
             if command and command_id and command_id not in self.ours and command_id not in self.told \
                     and t - self.started > self.grace_s:
                 self.told.append(command_id)

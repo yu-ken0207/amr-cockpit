@@ -134,3 +134,19 @@ def test_the_cockpit_tells_only_when_the_setting_is_on(tmp_path):
     assert not ck.patrol_settings.get().discord.foreign
     ck._someone_else("manual", None)
     assert len(d.posts) == 1
+
+
+def test_a_start_the_robot_did_not_answer_but_runs_is_ours_and_a_stranger_after_it_is_still_told():
+    # 2026-11-26 23:00: the sentry's "go to pose" timed out after 3 s, ran all the same, and was told as somebody
+    # else's; the sentry made way for itself.
+    w, told, clock = watch()
+    w.look("", None, False)
+    w.starting()
+    clock.t += 3.5  # the start's 3 s went by with no answer: no id of ours came back
+    w.unanswered()
+    clock.t += 1.5
+    w.look("that-one", "move_to_pose_command", False)
+    assert told == []
+    clock.t += 5.0
+    w.look("a-stranger", "return_home_command", False)  # one start unanswered excuses one command, not the next
+    assert told == [("command", "return_home_command")]

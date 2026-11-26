@@ -13,6 +13,12 @@ every mode: it does not ask what has the robot, only whether the robot is being 
   flat            at `flat` or lower off the dock: told, once.
 
 An emergency stop is someone's wish that it stand where it is: it is not moved (and told when nearly flat).
+With the cockpit not running, nothing here can do any of this, and the robot's own return has to. A Kachaka's
+(auto homing, on by default) was measured on 2026-11-26: sent to a place 1.9 m from its dock and left with no program
+connected to it, it was back on the dock within 30 minutes, and a second time within 10. With the cockpit connected it
+did not go: not in ten minutes that morning, nor in three and a half hours the night before. So the two do not
+overlap: the cockpit's watch while it runs, the robot's own once it does not.
+
 So is "stay" (the page's button, for a demonstration say): it is not sent home for standing there, until STAY_HOUR
 the next morning or until it is back on its dock; at low battery it goes home all the same.
 """

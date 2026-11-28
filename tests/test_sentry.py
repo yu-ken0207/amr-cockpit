@@ -423,6 +423,92 @@ def test_somebody_lying_seen_to_is_not_told_again(tmp_path, quick, monkeypatch):
         ck.close()
 
 
+def test_a_picture_too_dark_shows_nobody():
+    """On 2026-11-28 two all but black frames were told as somebody there (mean grey 8.6 and 15.6)."""
+    def grey(level):
+        buf = io.BytesIO()
+        Image.new("RGB", (640, 360), (level,) * 3).save(buf, "JPEG")
+        return buf.getvalue()
+    assert sn.too_dark(grey(9)) and sn.too_dark(grey(16)) and not sn.too_dark(grey(64))
+
+
+def test_somebody_the_agent_cannot_make_out_from_nearer_is_not_told(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    said = []
+
+    def answer(q):  # somebody, it says of the picture taken moving; it cannot tell, of the still one from nearer
+        if "real person" not in q:
+            return "no"
+        said.append("yes" if not said else "unsure")
+        return said[-1]
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: len(said) >= 2, 150, "asked again from nearer")
+        time.sleep(5)
+        assert said[:2] == ["yes", "unsure"]
+        assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_what_lies_on_the_floor_in_a_part_but_not_in_the_whole_picture_is_not_guarded(tmp_path, quick):
+    """On 2026-11-28 shoes and bags by a wall were somebody lying there in the floor band's part, twice; of the
+    whole picture from 3 m the agent says nobody is. It stood guarding them for two hours."""
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    spot = (3.2, 6.4)
+    whole = []
+
+    def answer(q, ask):
+        if "on the floor in this picture" not in q:
+            return "no"
+        if Image.open(io.BytesIO(ck.asks.photo(ask.id))).size != (716, 360):  # the whole picture, from nearer
+            whole.append(ask.id)
+            return "no"
+        near = ask.x is not None and math.hypot(ask.x - spot[0], ask.y - spot[1]) < 4.0
+        return "yes" if near else "no"
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: whole, 150, "asked about the whole picture from nearer")
+        time.sleep(5)
+        assert phase(ck) != "guarding"
+        assert not ck.sentry.session.events and "sentry_event" not in told.kinds()
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_guarding_nobody_answers_it_goes_home_and_tells(tmp_path, quick, monkeypatch):
+    monkeypatch.setattr(sn, "GUARD_S", 3.0)
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
+    agent(ck, lambda q: "yes" if "lying" in q or "real person" in q else "no")
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "guarding", 150, "guarding somebody lying down")
+        wait_for(lambda: "sentry_unanswered" in told.kinds(), 30, "told that nobody answered")
+        wait_for(lambda: phase(ck) == "resting" and docked(robot), 90, "home to rest")
+        assert [e.kind for e in ck.sentry.session.events] == ["person_down"]
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_its_points_keep_clear_of_keep_out_zones(tmp_path, quick):
+    robot, ck, _ = started(tmp_path)
+    try:
+        _, pts = ck._sentry_points(ck.patrol_settings.sentry().spacing_m)
+        x, y = pts[len(pts) // 2]
+        ck.zone_store.save(ck.map_id, [P.Zone(id="z1", x1=x + 0.5, y1=y - 0.3, x2=x + 1.1, y2=y + 0.3)])
+        _, after = ck._sentry_points(ck.patrol_settings.sentry().spacing_m)
+        assert after
+        for px, py in after:
+            assert math.hypot(max(x + 0.5 - px, 0.0, px - (x + 1.1)), max(y - 0.3 - py, 0.0, py - (y + 0.3))) >= srv.ZONE_ROOM_M
+    finally:
+        ck.close()
+
+
 def test_a_command_pauses_it_and_it_goes_on_once_left_alone(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
     try:
@@ -576,6 +662,31 @@ def test_somebody_behind_is_seen_by_the_back_camera_and_faced(tmp_path, quick):
         ck.sentry.stop()
         ck.close()
 
+
+
+def test_a_light_the_robot_did_not_take_does_not_end_the_watch(tmp_path, quick, monkeypatch):
+    """On 2026-11-28 at 21:14 one call putting a light back as a walk ended was not answered: the sentry closed as
+    failed and the robot stood where it was until it was sent home for standing there."""
+    monkeypatch.setattr(sn, "LAMP_WAIT_S", 0.01)
+    robot, ck, _ = started(tmp_path)
+    asked = []
+
+    def light(which, level):  # every other call is not answered
+        asked.append((which, level))
+        if len(asked) % 2:
+            raise RuntimeError("the robot does not answer")
+        return 0
+    ck.sentry.light = light
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "a walk")
+        ck.sentry.stop()
+        wait_for(lambda: ck.sentry_store.sessions()[0].outcome != "running", 30, "the stretch closed")
+        last = ck.sentry_store.sessions()[0]
+        assert last.outcome == "stopped"
+        assert [a for a in asked if a[1] == 0], "the lights were put back"
+    finally:
+        ck.close()
 
 
 def test_a_walk_cut_short_by_the_robots_link_leaves_nothing_watched(tmp_path, quick):

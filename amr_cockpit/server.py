@@ -89,6 +89,9 @@ STATE_HZ = 10
 TRUSTED_PROXIES = ("127.0.0.1", "::1")  # whose X-Forwarded-For and X-Forwarded-Proto are believed
 
 
+# The sentry's points keep this far from keep-out zones. From 2026-11-21 to 11-28 its two points 0.5 and 0.6 m from
+# a zone were out of reach on most nights, and 19 of the 21 drives cancelled at a zone's edge were at that zone.
+ZONE_ROOM_M = 0.8
 STAND_DOWN_S = 15.0  # stood down for the way home, the modes get this long to have ended
 
 
@@ -604,7 +607,12 @@ class Cockpit:
         if not isinstance(lay, P.CaptureLayout):
             return lay.code
         # inside the range: a turn snapped onto the middle of a corridor may lie just past its edge
-        pts = [(t.x, t.y) for t in lay.turns if t.fits == "full" and x1 <= t.x <= x2 and y1 <= t.y <= y2]
+        # and clear of the keep-out zones by ZONE_ROOM_M: on its way to a point nearer one, the robot's own drive
+        # swings towards the zone and is cancelled there (teleop._watch_navigation), and so is its next drive away
+        pts = [(t.x, t.y) for t in lay.turns if t.fits == "full" and x1 <= t.x <= x2 and y1 <= t.y <= y2
+               and all(math.hypot(max(min(z.x1, z.x2) - t.x, 0.0, t.x - max(z.x1, z.x2)),
+                                  max(min(z.y1, z.y2) - t.y, 0.0, t.y - max(z.y1, z.y2))) >= ZONE_ROOM_M
+                       for z in self.current_zones())]
         if not pts:
             return "sentry_nowhere"
         self.sentry_layout = (key, pts)

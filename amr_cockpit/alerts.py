@@ -19,6 +19,7 @@ from typing import Callable
 from .discord import Discord
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
+from .sentry import GUARD_S
 from .protocol import PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun, SentryEvent, SentrySession
 
 SUMMARY_WAIT_S = 150.0  # the longest a summary waits for agents' verdicts on the last stops and the changes
@@ -94,7 +95,9 @@ TEXT = {
         "sentry": {
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
-            "guarding": "The robot stays facing it until someone presses Continue or Home.",
+            "guarding": "The robot stays facing it until someone presses Continue or Home, {minutes} minutes at most.",
+            "unanswered": "Sentry: nobody answered, back to the charger",
+            "unanswered_body": "It stood facing what it reported ({what}) for {minutes} minutes and nobody pressed Continue or Home. It goes back to its charger and walks again after its rest; that spot is not told again for half an hour.",
             "again_title": "Sentry: smoke or flames again",
             "again": "Maybe what was seen to before (the distance to smoke cannot be measured). The robot did not stop: it walks on.",
             "open": "Open the title's link for the robot's camera now.",
@@ -183,7 +186,9 @@ TEXT = {
         },
         "sentry": {
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
-            "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」。",
+            "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」，最多 {minutes} 分鐘。",
+            "unanswered": "哨兵：沒有人處理，先回充電座",
+            "unanswered_body": "機器人對著通報的地方（{what}）看守了 {minutes} 分鐘，沒有人按「繼續哨兵」或「回充電座」。它先回充電座，休息後繼續巡；同一處半小時內不再通報。",
             "again_title": "哨兵：又看到煙或火光",
             "again": "可能是剛才那一處（量不到煙的距離）。機器人沒有停下來，繼續巡。",
             "open": "點上面的標題可以打開機器人現在的畫面。",
@@ -270,7 +275,9 @@ TEXT = {
         },
         "sentry": {
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
-            "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで動きません。",
+            "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで、最長 {minutes} 分間動きません。",
+            "unanswered": "見回り：対応がないため充電ドックへ戻ります",
+            "unanswered_body": "通報した場所（{what}）を {minutes} 分間見張りましたが、「続ける」も「充電ドックへ」も押されませんでした。充電ドックに戻り、休憩後に見回りを続けます。同じ場所は 30 分間は通報しません。",
             "again_title": "見回り：また煙や炎",
             "again": "先ほどと同じ場所かもしれません（煙までの距離は測れません）。ロボットは止まらずに見回りを続けます。",
             "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
@@ -587,7 +594,8 @@ class Alerts(PatrolHooks):
         st = t["sentry"]
         sev = "medium" if ev.kind == "person" or ev.again else "high"
         x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
-        guard = st["again"] if ev.again else st["guarding"] if ev.kind != "person" else ""
+        guard = (st["again"] if ev.again else
+                 st["guarding"].format(minutes=round(GUARD_S / 60)) if ev.kind != "person" else "")
         desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
         fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
                   {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
@@ -607,6 +615,15 @@ class Alerts(PatrolHooks):
         self.discord.post(self.settings.get().discord.mention if stuck else "",
                           {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
                            **self._sentry_link(s.id)})
+
+    def sentry_unanswered(self, s: SentrySession, ev: SentryEvent, minutes: int) -> None:
+        """It guarded what it told for `minutes` and nobody pressed Continue or Home: it goes home. With the mention:
+        if somebody does lie there, nobody has come."""
+        st = self._t()["sentry"]
+        what = st["kind"][ev.kind].split(":")[-1].split("：")[-1].strip()
+        self.discord.post(self.settings.get().discord.mention,
+                          {"title": st["unanswered"], "description": st["unanswered_body"].format(what=what, minutes=minutes),
+                           "color": COLOR["medium"], **self._sentry_link(s.id, ev.id)})
 
     def sentry_low(self, s: SentrySession, battery: float) -> None:
         """Off its dock, which it could not get back onto, and the battery nearly flat: with the mention."""

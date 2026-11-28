@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageStat
 
 from . import privacy, sighting
 from . import protocol as P
@@ -88,6 +88,12 @@ ASKED_S = 30.0  # whether somebody seen walking is a real person: asked at most 
 STANDS_M, STANDS_TIMES, STANDS_SPAN_S, STANDS_KEEP_S = 1.2, 2, 20 * 3600.0, 7 * 86400.0
 LOOK_M = 2.0  # it goes this close to somebody to photograph them
 GUARD_M = 3.0  # and stays this far from somebody lying down
+# ...for this long, told; then it goes home and tells that nobody answered. On 2026-11-28, a Saturday, it took a
+# pair of shoes by a wall for somebody lying there and stood facing them for two hours, until its battery was low.
+GUARD_S = 15 * 60.0
+# A picture darker than this (mean of its grey levels, 0 to 255) shows nobody, whatever a detector boxes in it: on
+# 2026-11-28 two all but black frames (8.6 and 15.6; the lit office is about 65) were told as somebody there.
+DARK = 20.0
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
 PATROL_QUIET_S = 60.0  # no patrol running or waiting this long: it goes on after one
 UNREACHABLE_S = (30 * 60.0, 2 * 3600.0)  # a point it could not get to is left out this long, the first time and
@@ -104,6 +110,7 @@ FLAT_BATTERY = 15  # still off its dock at this: told, with the mention
 PATH_M = 0.3
 KEEP_DAYS = 30
 LIGHT_ON = 255
+LAMP_TRIES, LAMP_WAIT_S = 3, 2.0  # a light the robot did not take is set again, this often, this far apart
 SAFE = re.compile(r"^\d{8}-\d{6}$")
 SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Lamps and screens, haze, glare, reflections and "
                  "shadows are not.",
@@ -263,6 +270,11 @@ def look_headings(cams: list[tuple[float, float]]) -> list[float]:
         if all(any(abs(math.remainder(a - d, math.tau)) <= half for d, half in views) for a in around):
             return [k * step for k in range(n)]
     return [k * math.tau / MAX_HEADINGS for k in range(MAX_HEADINGS)]
+
+
+def too_dark(jpg: bytes) -> bool:
+    """Too dark a picture to make anybody out in (DARK)."""
+    return ImageStat.Stat(Image.open(io.BytesIO(jpg)).convert("L")).mean[0] < DARK
 
 
 def floor_halves(jpg: bytes) -> list[tuple[bytes, tuple[int, int, int, int]]]:
@@ -771,7 +783,9 @@ class Sentry:
             if self.light is not None:
                 for which in ("front", "back"):
                     if f"lights_{which}" in self.robot.features:
-                        lamps[which] = self.light(which, LIGHT_ON)
+                        before = self._lamp(which, LIGHT_ON)
+                        if before is not None:
+                            lamps[which] = before
             while True:
                 if self._ending():
                     how = "ending"
@@ -847,7 +861,7 @@ class Sentry:
             finally:
                 try:
                     for which, before in lamps.items():
-                        self.light(which, before)
+                        self._lamp(which, before)
                 finally:
                     with self.lock:
                         self.walking = False
@@ -860,6 +874,21 @@ class Sentry:
                     if session is not None:
                         self.store.save(session)
         return how
+
+    def _lamp(self, which: str, level: int) -> int | None:
+        """Sets a light and returns what it was; None when the robot did not take it in LAMP_TRIES tries. A light
+        is not what a night's watch ends over: on 2026-11-28 one unanswered call putting a light back as a walk
+        ended closed the sentry as failed, and the robot stood where it was."""
+        for k in range(LAMP_TRIES):
+            try:
+                return self.light(which, level)
+            except Exception as e:  # noqa: BLE001  the robot's link drops an answer now and then
+                _log(f"{which} light to {level}: {type(e).__name__}, {k + 1}/{LAMP_TRIES}")
+                if self.closed:
+                    break
+                if k + 1 < LAMP_TRIES:
+                    time.sleep(LAMP_WAIT_S)
+        return None
 
     def _next(self, pose, now: float, only_due: bool) -> int | None:
         """The point to go to next: a due priority point (the longest overdue first, less FAR_S a metre), or else
@@ -1003,6 +1032,8 @@ class Sentry:
                     self._spotted(Sighting("person_down", jpg, pose, box, note, camera))
             self._aside(lying_down)
             return
+        if too_dark(jpg):
+            return
         s = Sighting("person", jpg, pose, box, camera=camera)
 
         def somebody():
@@ -1100,7 +1131,20 @@ class Sentry:
                 _log("nobody down there on a still picture, says the agent")
             self._update(phase="walking", target=None)
             return "walk"
-        return self._guard("person_down", xy, note or s.note)
+        return self._down_near(xy, note or s.note)
+
+    def _down_near(self, xy, note: str) -> str:
+        """Somebody lying at `xy`, the agent said of part of a picture: it goes to GUARD_M from there and asks of the
+        whole picture. No: it walks on. On 2026-11-28 the agent said yes twice of the floor band's right part, shoes
+        and bags by a wall; asked afterwards about the whole picture taken from 3 m, it said nobody was there."""
+        self._update(phase="looking", target=xy)
+        self._approach(xy, GUARD_M)
+        jpg, pose, _ = self._picture()
+        if jpg is not None and self._said(DOWN_Q, jpg, pose, "front") == "no":
+            _log(f"nobody down at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, says the agent")
+            self._update(phase="walking", target=None)
+            return "walk"
+        return self._guard("person_down", xy, note)
 
     def _next_picture(self, camera: str, jpg: bytes, pose) -> tuple[bytes, tuple]:
         """The next picture of `camera` after `jpg` (within 3 s; else `jpg` again) and the pose then."""
@@ -1115,14 +1159,19 @@ class Sentry:
         _, now_pose = self.robot.get("pose")
         return again, tuple(now_pose) if now_pose is not None else tuple(pose)
 
-    def _sure(self, question: dict, jpg: bytes, pose, camera: str) -> bool | None:
-        """The agent's yes or no; None without an agent, no answer in time, or unsure."""
+    def _said(self, question: dict, jpg: bytes, pose, camera: str) -> str | None:
+        """The agent's "yes", "no" or "unsure"; None without an agent or with no answer in time."""
         if not self.asks.answerable:
             return None
         q = question.get(self.lang(), question["en"])
         ans = self.asks.ask("sentry", q, jpg, camera, pose, {"sentry": self.session.id if self.session else ""},
                             ASK_TIMEOUT_S)
-        return None if ans is None or ans.answer not in ("yes", "no") else ans.answer == "yes"
+        return ans.answer if ans is not None and ans.answer in ("yes", "no", "unsure") else None
+
+    def _sure(self, question: dict, jpg: bytes, pose, camera: str) -> bool | None:
+        """The agent's yes or no; None without an agent, no answer in time, or unsure."""
+        said = self._said(question, jpg, pose, camera)
+        return said == "yes" if said in ("yes", "no") else None
 
     def _ask(self, question: dict, jpg: bytes, pose, camera: str = "front") -> tuple[bool, str]:
         if not self.asks.answerable:
@@ -1168,7 +1217,7 @@ class Sentry:
         if s.kind == "person_down":
             xy = (sighting.seen_at(self.robot, s.pose, s.jpg, s.box, s.camera)
                   or self._ahead(s.pose, s.jpg, s.box, GUARD_M, s.camera))
-            return self._guard("person_down", xy, s.note)
+            return self._down_near(xy, s.note)
         b = sighting.bearing(self.robot, s.jpg, s.box, s.camera)
         self._face(s.pose[2] + b)
         jpg, pose, _ = self._picture()  # standing still: on 2026-11-19 a lamp was flames in two frames taken moving
@@ -1202,10 +1251,16 @@ class Sentry:
         camera = "front"
         if jpg is None:
             jpg, pose, boxes, camera = s.jpg, s.pose, [s.box], s.camera
-        elif self._sure(PERSON_Q, jpg, pose, camera) is False:
-            _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, says the agent")
-            self._update(phase="walking", target=None)
-            return "walk"
+        else:
+            # Told on the agent's yes, or with nobody answering (no agent, or it is not answering now: the detector
+            # is all there is). Not on its no, nor when it cannot tell, nor of a picture too dark to show anybody.
+            said = "dark" if too_dark(jpg) else self._said(PERSON_Q, jpg, pose, camera)
+            if said in ("dark", "no", "unsure"):
+                _log(f"nobody at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, " +
+                     {"dark": "the picture is too dark to tell", "no": "says the agent",
+                      "unsure": "the agent cannot tell"}[said])
+                self._update(phase="walking", target=None)
+                return "walk"
         lying, note = self._ask(LYING_Q, jpg, pose, camera) if boxes else (False, "")
         if lying:
             return self._guard("person_down", xy, note, jpg, pose, camera)
@@ -1220,7 +1275,7 @@ class Sentry:
 
     def _guard(self, kind: str, xy, note: str, jpg: bytes | None = None, pose=None, camera: str = "front") -> str:
         """Somebody lying down (from GUARD_M) or smoke (from where it is): photographed, told, faced until
-        Continue, Home, a pause or the stretch's end."""
+        Continue, Home, a pause, the stretch's end, or GUARD_S with nobody answering (then home, and told so)."""
         self._update(phase="looking", target=xy)
         if xy is not None:
             self._approach(xy, GUARD_M)
@@ -1235,6 +1290,7 @@ class Sentry:
         self._update(phase="guarding", event=ev, target=None)
         _log(f"guarding: {kind}")
         how = "ending"
+        since = time.time()
         while not self._ending(guarding=True):
             with self.lock:
                 if "continue" in self.flags or "home" in self.flags:
@@ -1249,6 +1305,9 @@ class Sentry:
             if b is not None and b < HOME_BATTERY:
                 how = "battery"
                 break
+            if time.time() - since >= GUARD_S:
+                how = "unanswered"
+                break
             self._sleep(TICK_S)
         with self.lock:
             if self.session is not None:
@@ -1260,7 +1319,10 @@ class Sentry:
                 session = None
         if session is not None:
             self.store.save(session)
-        if how in ("continue", "home"):  # somebody has seen to it: not told again for a while (KNOWN_S)
+        if how == "unanswered" and self.alerts is not None and session is not None:
+            self.alerts.sentry_unanswered(session, ev, round(GUARD_S / 60))
+        # somebody has seen to it, or nobody answered: not told again for a while (KNOWN_S)
+        if how in ("continue", "home", "unanswered"):
             at = xy if xy is not None else pose[:2]
             way = None if xy is not None else self._looking(pose, camera)
             with self.lock:

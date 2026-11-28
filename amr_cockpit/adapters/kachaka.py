@@ -262,6 +262,7 @@ class KachakaAdapter(RobotAdapter):
     def _poll_status(self) -> None:
         last_codes = last_power = None
         last_rest = False
+        last_place = ""  # the id of the last "go to a place" logged
         while not self.closed.is_set():
             try:
                 g = pb2.GetRequest()
@@ -283,6 +284,13 @@ class KachakaAdapter(RobotAdapter):
                 # driving (on 2026-11-12 following someone ended each time the robot said something).
                 running = (None if cmd.state != pb2.COMMAND_STATE_RUNNING
                            or (which := cmd.command.WhichOneof("command")) == "speak_command" else which)
+                # Where a "go to a place" goes is logged: on 2026-11-28 one that was nobody's ran right after the
+                # charging contact dropped ten times in a minute, the robot's history did not keep it, and whether
+                # it was the robot putting itself back on its charger could not be told afterwards.
+                if running == "move_to_location_command" and cmd.command_id != last_place:
+                    last_place = cmd.command_id
+                    print(f"{time.strftime('%H:%M:%S')} go to a place running: to "
+                          f"{cmd.command.move_to_location_command.target_location_id or '?'}, power {power}", flush=True)
                 if self.foreign:
                     self.foreign.look(cmd.command_id, running, manual.enabled)
                 self.store.put("status", {

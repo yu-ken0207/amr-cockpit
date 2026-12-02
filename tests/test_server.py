@@ -501,3 +501,20 @@ def test_a_patrol_that_loses_the_robot_mid_way_ends_and_the_robot_left_standing_
         time.sleep(0.5)
     assert robot.get("status")[1]["power"] in ("charging", "full")
     assert told == [("going_home", "idle")]
+
+
+def test_with_no_way_home_on_the_map_the_robot_s_own_return_home_takes_it(tmp_path, monkeypatch):
+    # 2026-12-02: the robot said it stood where no route home was found, and for three hours nothing was asked of it
+    from amr_cockpit import server as server_mod
+    monkeypatch.setattr(server_mod, "OWN_HOME_SHOWS_S", 0.0)
+    ck, _ = make(tmp_path)
+    ck.robot.store.put("pose", (3.0, 2.0, math.pi))
+    ck.plan = lambda *a, **k: None
+    asked = []
+    ck.robot.return_home = lambda: asked.append("home") or server_mod.CommandResult(ok=True)
+    assert ck.go_home().ok and asked == ["home"] and ck.route.progress is None
+    ck.robot.store.put("status", {"battery": 80, "power": "charging", "command": None, "errors": []})
+    assert ck._route_done(5.0) == "arrived"
+    assert ck.go_home().ok
+    ck.robot.store.put("status", {"battery": 80, "power": "discharging", "command": None, "errors": []})
+    assert ck._route_done(5.0) == "failed"  # its command over and not on the dock

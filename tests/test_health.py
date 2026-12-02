@@ -12,13 +12,14 @@ from amr_cockpit.server import Cockpit, create_app
 class Robot:
     def __init__(self):
         self.status, self.at = None, 0.0
+        self.pose, self.pose_at = None, 0.0
 
     def set(self, at, **status):
         self.at = at
         self.status = {"battery": 80, "power": "discharging", "command": None, "errors": [], **status}
 
     def get(self, name):
-        return self.at, self.status
+        return (self.at, self.status) if name == "status" else (self.pose_at, self.pose)
 
     def error_texts(self, code):
         return {"en": f"error {code}"}
@@ -126,3 +127,36 @@ def test_while_the_robot_is_silent_the_schedule_keeps_its_routes_and_waits_for_i
     ck.patrol_store.save_route(P.PatrolRoute(id="other", name="Other", map_id="another-map", stops=[stop]))
     assert ck.map is None and [(r.id, r.validated) for r in ck._schedulable()] == [("night", True)]
     assert ck.departure_blocker() == ("robot_unreachable", False)
+
+
+def test_back_from_a_restart_somewhere_else_than_it_stood_it_may_be_lost(tmp_path):
+    # 2026-12-02 03:07: out of reach for four minutes at (0.60, 12.11), then at (-10.46, 8.75) and no way home
+    r = Robot()
+    log = health.HealthLog(tmp_path, r, lambda: False)
+    t = 1_000_000.0
+
+    def at(now, pose, **status):
+        r.set(now, **status)
+        r.pose, r.pose_at = pose, now
+        log.check(now)
+
+    at(t, (0.6, 12.1, 0.0))
+    log.check(t + 30)
+    log.check(t + 280)  # silent for four minutes
+    at(t + 290, (-10.46, 8.75, 0.0))
+    assert log.jumped["m"] == 11.6 and log.jumped["minutes"] == 4
+    at(t + 300, (-10.46, 8.75, 0.0))
+    assert log.jumped is not None  # until it charges again
+    at(t + 900, (0.9, 1.3, 0.0), power="charging")
+    assert log.jumped is None
+    # back where it stood, or after a short drop, or onto its dock: not lost
+    at(t + 1000, (3.0, 3.0, 0.0))
+    log.check(t + 1300)
+    at(t + 1310, (3.5, 3.0, 0.0))
+    assert log.jumped is None
+    log.check(t + 1330)
+    at(t + 1340, (9.0, 3.0, 0.0))  # 20 s: it drove on meanwhile
+    assert log.jumped is None
+    log.check(t + 1700)
+    at(t + 1710, (0.9, 1.3, 0.0), power="charging")
+    assert log.jumped is None

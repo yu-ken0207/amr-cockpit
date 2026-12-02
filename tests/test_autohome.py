@@ -138,7 +138,7 @@ def test_low_on_battery_a_drive_home_already_under_way_is_left(fake):
     assert did == []
 
 
-def test_not_home_five_minutes_after_it_was_sent_it_is_sent_again_and_that_is_told_as_a_failure(fake):
+def test_not_home_five_minutes_after_it_was_sent_it_is_sent_again_and_the_first_time_that_is_told(fake):
     r, _, w, did = away(fake)
     w.active_at = time.time() - 601
     w.check()
@@ -148,6 +148,10 @@ def test_not_home_five_minutes_after_it_was_sent_it_is_sent_again_and_that_is_to
     w.tried_at = w.active_at = time.time() - 301
     w.check()
     assert did == [("home_failed", "idle", 1), "stand_down idle", "home"]
+    del did[:]
+    w.tried_at = w.active_at = time.time() - 301
+    w.check()  # and again, which is not told each time (2026-12-02: forty messages in a night)
+    assert did == ["stand_down idle", "home"] and w.tries == 3
     r.data["status"]["power"] = "charging"  # home: the next time off the dock starts afresh
     w.check()
     assert w.tries == 0

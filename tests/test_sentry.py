@@ -4,7 +4,7 @@ import io
 import math
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
@@ -708,4 +708,34 @@ def test_a_walk_cut_short_by_the_robots_link_leaves_nothing_watched(tmp_path, qu
         ck.sentry.stop()
         wait_for(lambda: not robot.store.watched(), 30, "nothing watched any more")
     finally:
+        ck.close()
+
+
+def test_it_stays_on_its_dock_while_the_robot_restarts_itself():
+    # 2026-12-02: a Kachaka restarts itself every night about 03:05; that night it was 11 m out on a walk
+    window, lead = ("02:50", "03:20"), 20 * 60.0  # a 15 minute walk and the way home
+    assert sn.kept_in(t("2026-12-02 02:29"), window, lead) is None  # a walk begun now is home in time
+    assert sn.kept_in(t("2026-12-02 02:30"), window, lead) == t("2026-12-02 03:20")
+    assert sn.kept_in(t("2026-12-02 03:19"), window, lead) == t("2026-12-02 03:20")
+    assert sn.kept_in(t("2026-12-02 03:20"), window, lead) is None
+    assert sn.kept_in(t("2026-12-02 03:00"), None, lead) is None  # a robot that does not
+    over = ("23:50", "00:10")  # past midnight
+    assert sn.kept_in(t("2026-12-02 23:40"), over, lead) == t("2026-12-03 00:10")
+    assert sn.kept_in(t("2026-12-03 00:05"), over, lead) == t("2026-12-03 00:10")
+    assert sn.kept_in(t("2026-12-03 00:10"), over, lead) is None
+
+
+def test_in_the_time_the_robot_restarts_itself_it_does_not_walk(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    now = datetime.now()
+    ck.sentry.restarts = ((now - timedelta(minutes=5)).strftime("%H:%M"), (now + timedelta(minutes=30)).strftime("%H:%M"))
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "resting", 10, "resting")
+        time.sleep(3.0)
+        assert phase(ck) == "resting" and docked(robot) and not ck.sentry.session.walks
+        ck.sentry.restarts, ck.sentry.rest_until = None, 0.0  # over: it walks
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+    finally:
+        ck.sentry.stop()
         ck.close()

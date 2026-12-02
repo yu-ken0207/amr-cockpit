@@ -105,6 +105,7 @@ STUCK_RETRY_S = 15 * 60.0  # or tries again by itself this often
 LEG_TIMEOUT_S = 180.0
 WALK_BATTERY = 40
 HOME_BATTERY = 30
+HOME_LEAD_S = 5 * 60.0  # a walk is to be over this long before the robot restarts itself: the way home, and to spare
 HOME_RETRY_S = 5 * 60.0  # not on its dock after going home: it goes home again this often, and does not walk meanwhile
 FLAT_BATTERY = 15  # still off its dock at this: told, with the mention
 PATH_M = 0.3
@@ -160,6 +161,22 @@ def hours_end(t: float, s: P.SentrySettings, h: P.WorkHours) -> float:
             return m.timestamp()
         started = started or now_in
     return m.timestamp()
+
+
+def kept_in(t: float, window: tuple[str, str] | None, lead_s: float) -> float | None:
+    """The robot restarts itself somewhere in `window` each day ("HH:MM" to "HH:MM", local time; past midnight when
+    the end is before the start) and is to be on its dock for it: when that is over, for a `t` in it or within
+    `lead_s` before it (a walk begun then would not be home in time); None any other time."""
+    if window is None:
+        return None
+    first, last = _minutes(window[0]), _minutes(window[1])
+    day = datetime.fromtimestamp(t).replace(hour=0, minute=0, second=0, microsecond=0)
+    for back in (1, 0, -1):
+        start = day + timedelta(days=-back, minutes=first)
+        end = start + timedelta(minutes=(last - first) % (24 * 60))
+        if start.timestamp() - lead_s <= t < end.timestamp():
+            return end.timestamp()
+    return None
 
 
 # ---------- records ----------
@@ -308,7 +325,9 @@ class Sentry:
     map, or a note code; `areas()`: the priority areas there; `go(x, y, yaw)` drives the cockpit's own route
     there and `wait(timeout)` waits for it ("arrived" or how it failed); `idle()`: nobody else drives or commands
     the robot; `patrol_wanted()`: a patrol runs or waits to set off; `recorder(save_photo)`: a trail recorder (as a
-    patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the Discord messages."""
+    patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the Discord messages;
+    `restarts`: when the robot restarts itself each day ("HH:MM", "HH:MM"), which it is on its dock for (on
+    2026-12-02 a Kachaka restarted 11 m out on a walk, came back not knowing where it stood, and ran flat there)."""
 
     def __init__(self, robot: RobotAdapter, teleop, store: SentryStore,
                  settings: Callable[[], tuple[P.SentrySettings, P.WorkHours]],
@@ -319,8 +338,9 @@ class Sentry:
                  asks, map_id: Callable[[], str | None], people=None, say: Callable[[str], object] | None = None,
                  alerts=None, recorder: Callable[[Callable], object] | None = None,
                  light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
-                 minute_s: float = 60.0):
+                 minute_s: float = 60.0, restarts: tuple[str, str] | None = None):
         self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
+        self.restarts = restarts
         self.points_of, self.areas_of, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
         self.on_dock, self.idle, self.patrol_wanted, self.asks, self.map_id = on_dock, idle, patrol_wanted, asks, map_id
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
@@ -608,7 +628,10 @@ class Sentry:
             self.flat_told = False
             # a priority area's outing only once the stretch has walked: its first walk sees to the due points first
             due = bool(self.session and self.session.walks) and bool(self._due(now))
-            if (now < self.rest_until and not due) or (b is not None and b < WALK_BATTERY):
+            kept = self._kept_in(now)
+            if kept is not None:  # not even a priority area's outing: the robot restarts itself
+                self.rest_until = max(self.rest_until, kept)
+            if kept is not None or (now < self.rest_until and not due) or (b is not None and b < WALK_BATTERY):
                 if b is not None and b < WALK_BATTERY:
                     self.rest_until = max(self.rest_until, now + 60.0)
                 self._update(phase="resting", next_walk=self.rest_until, walk_until=None, target=None)
@@ -716,7 +739,12 @@ class Sentry:
         if self.alerts is not None and why != "stuck":  # trying again after being stuck is no news
             self.alerts.sentry_resumed(session)
         self._update(phase="resting", why=None, next_walk=time.time())
-        self._walks("resume")
+        if self._kept_in(time.time()) is None:  # else home and no walk, from the stretch
+            self._walks("resume")
+
+    def _kept_in(self, now: float) -> float | None:
+        """Until when it stays on its dock for the robot's own restart (kept_in), or None."""
+        return kept_in(now, self.restarts, self._minutes(self.settings()[0].walk_min) + HOME_LEAD_S)
 
     def _missed_dock(self) -> bool:
         """Off its dock, for a robot that has one to charge on (one without, home is where it was sent)."""

@@ -58,6 +58,11 @@ TEXT = {
         "offline": {"down": "The robot has not answered since {since}",
                     "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
                     "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
+        "lost": {
+            "title": "The robot may not know where it is, and cannot get back to its dock",
+            "body": "It was out of reach for {minutes} minutes (most likely a restart of its own) and came back saying "
+                    "it stands {m} m from where it stood. It does not get back to the dock from there. Somebody should "
+                    "carry it back to the dock. It keeps trying by itself; this is told once."},
         "autohome": {
             "idle": "The robot stood off its dock with nothing driving it: sent home",
             "idle_body": "No command ran and nobody drove it for {minutes} minutes. What had it was stopped. Battery {b}%.",
@@ -65,7 +70,8 @@ TEXT = {
             "battery_body": "At {floor}% or lower it goes home whatever is running.",
             "not_sent": "The command home did not go out; it is tried again in {minutes} minutes.",
             "failed": "The robot has not got back onto its dock (tried {n} times)",
-            "failed_body": "It is still off the dock, battery {b}%. It is sent again now. Somebody should look at it.",
+            "failed_body": "It is still off the dock, battery {b}%. It is sent again now, and every few minutes until it is "
+                           "there: that is not told each time, only when the battery is nearly flat. Somebody should look at it.",
             "flat": "Battery {b}% and the robot is off its dock",
             "flat_body": "Somebody should bring it back to the dock.",
             "flat_stopped": "The emergency stop is on, so the cockpit does not move it. Somebody should bring it back to the dock."},
@@ -153,6 +159,10 @@ TEXT = {
         "offline": {"down": "機器人從 {since} 起連不上",
                     "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
                     "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
+        "lost": {
+            "title": "機器人的定位可能跑掉了，回不了充電座",
+            "body": "它斷線 {minutes} 分鐘（多半是自己重開），回來後回報的位置離原本 {m} 公尺，從那裡回不了充電座。"
+                    "請把它搬回充電座。它會繼續自己重試，這件事只通知這一次。"},
         "autohome": {
             "idle": "機器人停在充電座外面沒人指揮，已叫它回充電座",
             "idle_body": "連續 {minutes} 分鐘沒有任何指令，也沒有人在開。原本佔著它的工作已中止。電量 {b}%。",
@@ -160,7 +170,7 @@ TEXT = {
             "battery_body": "電量到 {floor}% 以下，不管在跑什麼都會回充電座。",
             "not_sent": "回充電座的指令沒有送出去，{minutes} 分鐘後再試。",
             "failed": "機器人回不了充電座（已試 {n} 次）",
-            "failed_body": "它還在充電座外面，電量 {b}%。現在再試一次。請到現場看一下。",
+            "failed_body": "它還在充電座外面，電量 {b}%。現在再試一次，之後每幾分鐘會自己重試，不再每次通知，電量快用完時會再說。請到現場看一下。",
             "flat": "電量只剩 {b}%，機器人還在充電座外面",
             "flat_body": "請把它帶回充電座。",
             "flat_stopped": "緊急停止還沒解除，駕駛台不會動它。請把它帶回充電座。"},
@@ -240,6 +250,10 @@ TEXT = {
         "offline": {"down": "ロボットが {since} から応答しません",
                     "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
                     "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
+        "lost": {
+            "title": "ロボットが自分の位置を見失った可能性があります。充電ドックに戻れません",
+            "body": "{minutes} 分間応答がなく（おそらく自動再起動）、復帰後に報告した位置が元の位置から {m} m ずれています。"
+                    "そこからは充電ドックへ戻れません。充電ドックまで運んでください。自動で再試行を続けます。この通知は一度だけです。"},
         "autohome": {
             "idle": "ロボットが充電ドックの外で止まっていたため、戻るよう指示しました",
             "idle_body": "{minutes} 分間、コマンドも手動操作もありませんでした。実行中だった作業は中止しました。電池 {b}%。",
@@ -247,7 +261,7 @@ TEXT = {
             "battery_body": "{floor}% 以下になると、何を実行していても充電ドックへ戻ります。",
             "not_sent": "戻るコマンドを送れませんでした。{minutes} 分後にもう一度試します。",
             "failed": "ロボットが充電ドックに戻れません（{n} 回試行）",
-            "failed_body": "まだ充電ドックの外にいます。電池 {b}%。今もう一度指示します。現場を確認してください。",
+            "failed_body": "まだ充電ドックの外にいます。電池 {b}%。今もう一度指示します。その後も数分ごとに自動で再試行しますが、毎回は通知しません（電池が切れそうなときに通知します）。現場を確認してください。",
             "flat": "電池が {b}% で、ロボットは充電ドックの外にいます",
             "flat_body": "充電ドックまで運んでください。",
             "flat_stopped": "非常停止が解除されていないため、コックピットは動かしません。充電ドックまで運んでください。"},
@@ -320,12 +334,15 @@ class Alerts(PatrolHooks):
                  settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
                  verdicts: Callable[[str], dict[str, str]] | None = None,
                  held: Callable[[PatrolRun, PatrolChange], str | None] | None = None,
-                 near: Callable[[float, float], str | None] | None = None):
+                 near: Callable[[float, float], str | None] | None = None,
+                 jumped: Callable[[], dict | None] = lambda: None):
         """`verdicts(run_id)`: the agents' latest verdict on each target of a run (normal, abnormal, unclear).
         `held(run, change)`: why a change is only recorded, not told: "quiet" (in a record-only area), "first" (the
-        route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any."""
+        route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any.
+        `jumped()`: the robot came back from being out of reach somewhere else than it stood (health.py), or None."""
         self.settings, self.discord, self.photo, self.near = settings, discord, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
+        self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
         self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
         self.lock = threading.Lock()
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
@@ -521,6 +538,21 @@ class Alerts(PatrolHooks):
             embed = {"title": t["down"].format(since=when), "description": t["down_body"], "color": COLOR["medium"]}
         self.discord.post(self.settings.get().discord.mention if not back else "", {**embed, **self._link()})
 
+    def _lost(self, link: dict) -> bool:
+        """The robot cannot get home, and came back from being out of reach somewhere else than it stood: it most
+        likely does not know where it is, which is told in place of the failure, once a jump and with the mention
+        (on 2026-12-02 that night's forty messages all said it had not got onto its dock)."""
+        jump = self.jumped()
+        if jump is None:
+            return False
+        if self.lost_told != jump["at"]:
+            self.lost_told = jump["at"]
+            t = self._t()["lost"]
+            self.discord.post(self.settings.get().discord.mention, {
+                "title": t["title"], "description": t["body"].format(minutes=jump["minutes"], m=jump["m"]),
+                "color": COLOR["high"], **link})
+        return True
+
     def autohome(self, kind: str, battery: int, why: str = "idle", sent: bool = True, tries: int = 0,
                  stopped: bool = False, away_min: int = 10, retry_min: int = 5, floor: int = 20) -> None:
         """What the watch over the robot off its dock did (autohome.py). It was sent home, left standing or low on
@@ -534,6 +566,8 @@ class Alerts(PatrolHooks):
                 body += "\n" + t["not_sent"].format(minutes=retry_min)
             self.discord.post("", {"title": t[why].format(b=battery), "description": body, "color": COLOR["low"], **self._link()})
         elif kind == "home_failed":
+            if self._lost(self._link()):
+                return
             self.discord.post(cfg.mention, {"title": t["failed"].format(n=tries), "description": t["failed_body"].format(b=battery),
                                             "color": COLOR["medium"], **self._link()})
         elif kind == "flat":
@@ -611,6 +645,8 @@ class Alerts(PatrolHooks):
         # stuck is with the mention: it could not get home either, and its battery runs down where it stands (on
         # 2026-11-20 it stood stuck from 04:24 until it ran flat, told once without one)
         stuck = why == "stuck"
+        if stuck and self._lost(self._sentry_link(s.id)):
+            return
         desc = st["why"][why] if stuck else f"{st['why'][why]}\n{st['back']}"
         self.discord.post(self.settings.get().discord.mention if stuck else "",
                           {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],

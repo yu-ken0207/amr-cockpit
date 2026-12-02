@@ -8,8 +8,8 @@ every mode: it does not ask what has the robot, only whether the robot is being 
                   the patrol stayed "running" all night, and the robot stood there until its battery was flat.
   low battery     at `threshold` or lower it goes home whatever runs, once nobody has driven it by hand for
                   `idle_sec`; a mode gets LOW_GRACE_S to end by itself, and a drive home already under way is left.
-  again           still off the dock `retry_sec` after it was sent, with nothing driving it: sent again, and each
-                  time that is told as a failure.
+  again           still off the dock `retry_sec` after it was sent, with nothing driving it: sent again, as often
+                  as it takes; the first time that is told as a failure.
   flat            at `flat` or lower off the dock: told, once.
 
 An emergency stop is someone's wish that it stand where it is: it is not moved (and told when nearly flat).
@@ -178,7 +178,7 @@ class AutoHomeWatch:
         else:
             self.away_in = int(self.away_sec - (now - self.active_at))
             return
-        if self.tries:
+        if self.tries == 1:  # the tries after it are not told: nearly flat is (on 2026-12-02, forty in a night)
             self.tell("home_failed", why=why, battery=battery, tries=self.tries)
         try:
             self.stand_down(why)

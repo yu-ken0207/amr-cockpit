@@ -9,6 +9,7 @@ counted: while it was off, nothing was watching.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -21,6 +22,8 @@ SAMPLE_S = 60.0
 CHECK_S = 2.0
 STALE_S = 10.0  # no status from the robot for this long: it cannot be reached
 OFFLINE_TELL_S = 600.0  # unreachable this long, it is told (a reboot or a short Wi-Fi drop is not)
+JUMP_OUT_S = 60.0  # out of reach this long (a restart of its own, not a short Wi-Fi drop)...
+JUMP_M = 3.0  # ...and back this far from where it stood, off its dock: it may not know where it is any more
 STARTUP_S = 15.0  # the robot gets this long to report after the cockpit starts, before anything is written down
 HEALTH_DAYS = 90
 MAX_POINTS = 1500  # a window is shown in at most this many steps
@@ -46,6 +49,12 @@ class HealthLog:
         self.texts: dict[int, dict[str, str]] = {}
         self.down_since: float | None = None  # unreachable since (the cockpit's start, when it never answered)
         self.down_told = False
+        self.stood: tuple[float, float] | None = None  # where the robot last said it stood, while it answered
+        self.back: tuple[float, float, tuple[float, float]] | None = None  # back at, after this long, from there
+        # Back off its dock and somewhere else than it stood: {"at", "m", "minutes"}, until it charges again. On
+        # 2026-12-02 a Kachaka restarted itself 11 m from its dock (it does every night, about 03:05, for four
+        # minutes), said afterwards it stood 11.5 m further west, and no way home was found from there.
+        self.jumped: dict | None = None
 
     def close(self) -> None:
         """End the loops start() began, within a round (the server's shutdown, and tests)."""
@@ -90,6 +99,7 @@ class HealthLog:
         }
         before = self.last
         self.last = seen
+        self._jump(up, now, seen["power"] in ("charging", "full"))
         self._tell_offline(up, now)
         if before is None:
             return seen
@@ -107,6 +117,27 @@ class HealthLog:
         if before["up"] and before["power"] is not None and (before["power"] in ("charging", "full")) != charging:
             self._write({"t": now, "event": "charging" if charging else "discharging", "battery": seen["battery"]})
         return seen
+
+    def _jump(self, up: bool, now: float, charging: bool) -> None:
+        """Where the robot says it stands, before it went silent and after: see `jumped`."""
+        if not up:
+            return
+        at, pose = self.robot.get("pose")
+        if charging:
+            self.jumped = self.back = None
+        elif self.down_since is not None and self.stood is not None and now - self.down_since >= JUMP_OUT_S:
+            self.back = (now, now - self.down_since, self.stood)
+        if pose is None or now - at > STALE_S:
+            return
+        if self.back is not None and at >= self.back[0]:  # the first it says since it is back
+            _, out, stood = self.back
+            self.back = None
+            m = math.hypot(pose[0] - stood[0], pose[1] - stood[1])
+            if m >= JUMP_M:
+                self.jumped = {"at": now, "m": round(m, 1), "minutes": round(out / 60)}
+                print(f"{time.strftime('%H:%M:%S')} health: back after {out / 60:.0f} min and {m:.1f} m from where "
+                      f"it stood ({stood[0]:.2f}, {stood[1]:.2f}) -> ({pose[0]:.2f}, {pose[1]:.2f})", flush=True)
+        self.stood = (float(pose[0]), float(pose[1]))
 
     def _tell_offline(self, up: bool, now: float) -> None:
         if not up:

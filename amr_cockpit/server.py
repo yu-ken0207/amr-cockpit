@@ -80,6 +80,7 @@ DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "pla
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
+OWN_HOME_SHOWS_S = 3.0  # the robot's own return home, just started, shows as its running command within this
 PERSIST_M = 0.5  # a change counts as still there when the last compared run had one of its kind this close
 SAME_FRAME = 0.8  # a map drawn again with this share of its old walls still in place kept its frame
 MAP_VERSION_S = 30.0  # how often the server asks whether the map was drawn again under the same id
@@ -149,6 +150,8 @@ class Cockpit:
         self.lights = P.Lights()
         self.reversing_light = ReversingLight(self._set_light, lambda: self.lights.back)
         self.places: list = []
+        # the way home is the robot's own command (go_home found no route): the route run it came after
+        self.own_home: int | None = None
         self.patrol_store = PatrolStore(cfg.data_dir)
         self.patrol_store.close_unfinished()
         self.baselines = BaselineStore(cfg.data_dir)
@@ -160,7 +163,7 @@ class Cockpit:
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
                              settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held,
-                             near=self._place_near)
+                             near=self._place_near, jumped=lambda: self.health.jumped)
         if robot.foreign is not None:
             robot.foreign.notify = self._someone_else
         if hasattr(robot, "moved"):
@@ -245,7 +248,8 @@ class Cockpit:
                              idle=self._left_alone, patrol_wanted=self._patrol_wanted, asks=self.asks,
                              map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
                              recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
-                             lang=lambda: self.patrol_settings.get().discord.language)
+                             lang=lambda: self.patrol_settings.get().discord.language,
+                             restarts=cfg.robot_restarts)
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -570,6 +574,16 @@ class Cockpit:
         return [(t.x, t.y) for t in lay.turns if t.fits in ("full", "sector")] if isinstance(lay, P.CaptureLayout) else lay.code
 
     def _route_done(self, timeout: float = 180.0) -> str:
+        if self.own_home == self.route.run_id:  # no route since: the robot's own return home (go_home), left to run
+            self.own_home = None
+            end = time.time() + timeout
+            time.sleep(OWN_HOME_SHOWS_S)
+            while time.time() < end and not self._on_dock():
+                _, status = self.robot.get("status")
+                if status is None or not status["command"]:
+                    break
+                time.sleep(1.0)
+            return "arrived" if self._on_dock() else "failed"
         outcome, _ = self.route.wait(self.route.run_id, timeout)
         if outcome == "running":
             self.route.cancel()
@@ -1354,11 +1368,20 @@ class Cockpit:
         return run
 
     def go_home(self) -> CommandResult:
-        """Back to the dock around keep-out zones; the robot's own docking does the last bit."""
+        """Back to the dock around keep-out zones; the robot's own docking does the last bit. With no way there
+        on the map from where the robot says it stands (in a zone, against a wall, or not where it thinks it is),
+        the robot's own return home, which knows no zones: better than standing there until it is flat, as on
+        2026-12-02, three hours with nothing asked of it."""
         dock = self._place(DOCK) if self.map is not None else None
         if dock is None:
             return self.robot.return_home()
-        return self.go(dock.x, dock.y, Finish(kind="home"), "")
+        r = self.go(dock.x, dock.y, Finish(kind="home"), "")
+        if r.detail != "no_route":
+            return r
+        _log("no way home on the map from here: the robot's own return home")
+        r = self.robot.return_home()
+        self.own_home = self.route.run_id if r.ok else None
+        return r
 
     # ---------- commands ----------
     def _fail(self, what: str, note: str | None = None, detail: str = "", code: int | None = None) -> P.ResultMsg:

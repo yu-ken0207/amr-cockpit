@@ -22,6 +22,8 @@ allow_networks = ["127.0.0.0/8", "::1/128"]
 [robot]
 adapter = "mock"           # mock | kachaka | ros2
 # name = "Kachaka in the lab"
+# restarts = ["02:50", "03:20"]   # when the robot restarts itself each day (a Kachaka: about 03:05): the sentry is on
+                                 # its dock from the first to the second (docs/sentry.md)
 
 [robot.kachaka]
 host = "192.0.2.10"      # the robot's IP address

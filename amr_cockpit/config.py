@@ -25,6 +25,7 @@ class Config:
     adapter: str = "mock"
     robot_name: str | None = None
     adapter_options: dict = field(default_factory=dict)
+    robot_restarts: tuple[str, str] | None = None  # [robot] restarts: when it restarts itself each day, HH:MM to HH:MM
     autohome_battery: int = 20  # 0 turns it off
     autohome_idle_sec: float = 60
     autohome_away_sec: float = 600  # off the dock with nothing driving it this long, it goes home
@@ -54,6 +55,9 @@ def load(path: Path | None) -> Config:
         cfg.adapter = robot.get("adapter", cfg.adapter)
         cfg.robot_name = robot.get("name")
         cfg.adapter_options = dict(robot.get(cfg.adapter, {}))
+        if "restarts" in robot:
+            first, last = robot["restarts"]
+            cfg.robot_restarts = (str(first), str(last))
         cfg.autohome_battery = int(autohome.get("battery", cfg.autohome_battery))
         cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
         cfg.autohome_away_sec = float(autohome.get("away_sec", cfg.autohome_away_sec))

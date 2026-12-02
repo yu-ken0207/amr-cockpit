@@ -619,6 +619,8 @@ class Sentry:
             if self._missed_dock():  # again and again, and no walk from where it stands
                 if now - self.home_tried >= HOME_RETRY_S:
                     self._home()
+                    if not self._missed_dock():  # the rest starts on the dock, not where the first try ended
+                        self.rest_until = time.time() + self._minutes(self.settings()[0].rest_min)
                     continue
                 if b is not None and b <= FLAT_BATTERY and not self.flat_told and self.alerts is not None:
                     self.flat_told = True

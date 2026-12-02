@@ -622,6 +622,9 @@ def test_home_but_not_on_the_dock_it_goes_home_again_and_does_not_walk(tmp_path,
         walks = []  # how many walks by the time it is docked: the rest only starts there
         wait_for(lambda: docked(robot) and (walks.append(len(ck.sentry.session.walks)) or True), 60, "home on the third try")
         assert len(ck.sentry.session.home_failed) == 2 and walks[0] == 1
+        # 2026-12-02: the rest was counted from the first try, so it was over by the time it docked and it walked at once
+        time.sleep(0.5 * ck.sentry.minute_s)
+        assert len(ck.sentry.session.walks) == 1 and docked(robot)
         assert "sentry_low" not in told.kinds() and "sentry_paused" not in told.kinds()
     finally:
         ck.sentry.stop()

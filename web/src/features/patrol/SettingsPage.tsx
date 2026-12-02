@@ -262,6 +262,12 @@ export function SettingsPage() {
               <span className={styles.main}>{t("patrol.set.metres")}</span>
             </div>
             <div className={styles.setRow}>
+              <span>{t("patrol.set.sentryWall")}</span>
+              <input className="field" type="number" min={0.2} max={1} step={0.05} value={sentry.wall_m} style={{ width: 64 }}
+                onChange={(e) => sentryTo({ wall_m: Number(e.target.value) })} />
+              <span className={styles.main}>{t("patrol.set.metres")}</span>
+            </div>
+            <div className={styles.setRow}>
               <span className={styles.main}>{t("patrol.set.sentrySpeak")}</span>
               <button className={`${styles.switch} ${sentry.speak ? styles.on : ""}`} aria-pressed={sentry.speak}
                 aria-label={t("patrol.set.sentrySpeak")} onClick={() => sentryTo({ speak: !sentry.speak })} />

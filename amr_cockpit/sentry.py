@@ -322,7 +322,7 @@ class Sighting:
 
 
 class Sentry:
-    """`settings()`: (SentrySettings, WorkHours); `points(spacing)`: (revision, the turning points) on the current
+    """`settings()`: (SentrySettings, WorkHours); `points(spacing, wall_m)`: (revision, the turning points) on the current
     map, or a note code; `areas()`: the priority areas there; `go(x, y, yaw)` drives the cockpit's own route
     there and `wait(timeout)` waits for it: ("arrived" or how it failed, the note why); `idle()`: nobody else drives or commands
     the robot; `patrol_wanted()`: a patrol runs or waits to set off; `recorder(save_photo)`: a trail recorder (as a
@@ -332,7 +332,7 @@ class Sentry:
 
     def __init__(self, robot: RobotAdapter, teleop, store: SentryStore,
                  settings: Callable[[], tuple[P.SentrySettings, P.WorkHours]],
-                 points: Callable[[float], tuple[int, list[tuple[float, float]]] | str],
+                 points: Callable[[float, float], tuple[int, list[tuple[float, float]]] | str],
                  areas: Callable[[], list[P.SentryArea]], go: Callable[[float, float, float | None], CommandResult],
                  wait: Callable[[float], tuple[str, P.Note | None]], go_home: Callable[[], CommandResult], halt: Callable[[], None],
                  on_dock: Callable[[], bool], idle: Callable[[], bool], patrol_wanted: Callable[[], bool],
@@ -1478,7 +1478,7 @@ class Sentry:
     def _lay_out(self, now: float) -> None:
         """The turning points (again when the map, zones or areas changed), keeping what was seen of those still there."""
         s, _ = self.settings()
-        got = self.points_of(s.spacing_m)
+        got = self.points_of(s.spacing_m, s.wall_m)
         if isinstance(got, str):
             self.pts, self.seen, self.areas = np.empty((0, 2)), np.empty(0), []
             return

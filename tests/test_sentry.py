@@ -498,10 +498,10 @@ def test_guarding_nobody_answers_it_goes_home_and_tells(tmp_path, quick, monkeyp
 def test_its_points_keep_clear_of_keep_out_zones(tmp_path, quick):
     robot, ck, _ = started(tmp_path)
     try:
-        _, pts = ck._sentry_points(ck.patrol_settings.sentry().spacing_m)
+        _, pts = ck._sentry_points(ck.patrol_settings.sentry().spacing_m, ck.patrol_settings.sentry().wall_m)
         x, y = pts[len(pts) // 2]
         ck.zone_store.save(ck.map_id, [P.Zone(id="z1", x1=x + 0.5, y1=y - 0.3, x2=x + 1.1, y2=y + 0.3)])
-        _, after = ck._sentry_points(ck.patrol_settings.sentry().spacing_m)
+        _, after = ck._sentry_points(ck.patrol_settings.sentry().spacing_m, ck.patrol_settings.sentry().wall_m)
         assert after
         for px, py in after:
             assert math.hypot(max(x + 0.5 - px, 0.0, px - (x + 1.1)), max(y - 0.3 - py, 0.0, py - (y + 0.3))) >= srv.ZONE_ROOM_M
@@ -545,9 +545,9 @@ def test_a_patrol_due_has_it_make_way_home(tmp_path, quick):
 def test_its_range_keeps_its_points_inside(tmp_path, quick):
     robot, ck, told = started(tmp_path)
     try:
-        whole = ck._sentry_points(3.0)[1]
+        whole = ck._sentry_points(3.0, 0.45)[1]
         ck.sentry_range.save(ck.map_id, [P.Zone(id="r", x1=0.5, y1=0.5, x2=6.0, y2=6.0)])
-        inside = ck._sentry_points(3.0)[1]
+        inside = ck._sentry_points(3.0, 0.45)[1]
         assert 0 < len(inside) < len(whole)
         assert all(0.5 <= x <= 6.0 and 0.5 <= y <= 6.0 for x, y in inside)
     finally:

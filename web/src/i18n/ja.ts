@@ -732,6 +732,7 @@ export const ja: Messages = {
   "patrol.set.sentryWalk": "歩く時間",
   "patrol.set.sentryRest": "休憩時間",
   "patrol.set.minutes": "分",
+  "patrol.set.sentryWall": "壁からの最低距離",
   "patrol.set.sentrySpacing": "立ち止まって見回す地点の間隔",
   "patrol.set.metres": "m",
   "patrol.set.sentrySpeak": "人に会ったら声をかける",

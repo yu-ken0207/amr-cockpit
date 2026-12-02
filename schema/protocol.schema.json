@@ -7404,6 +7404,7 @@
             "walk_min": 15,
             "rest_min": 15,
             "spacing_m": 3.0,
+            "wall_m": 0.45,
             "speak": true,
             "say": "",
             "mask_sent": true
@@ -9104,6 +9105,13 @@
           "title": "Spacing M",
           "type": "number"
         },
+        "wall_m": {
+          "default": 0.45,
+          "maximum": 1.0,
+          "minimum": 0.2,
+          "title": "Wall M",
+          "type": "number"
+        },
         "speak": {
           "default": true,
           "title": "Speak",
@@ -9128,6 +9136,7 @@
         "walk_min",
         "rest_min",
         "spacing_m",
+        "wall_m",
         "speak",
         "say",
         "mask_sent"

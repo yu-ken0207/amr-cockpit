@@ -1124,6 +1124,9 @@ class SentrySettings(Model):
     walk_min: int = Field(15, ge=1, le=120)  # walking...
     rest_min: int = Field(15, ge=1, le=240)  # ...then this long on the dock, in turn
     spacing_m: float = Field(3.0, ge=1.0, le=5.0)  # between the points it turns round at
+    # a point is this far from the map's walls at least: nearer, a Kachaka's own planner may find the way too narrow
+    # (on 2026-12-02 one 0.35 m from a desk had been given up on 72 times, the robot saying 22002, road too narrow)
+    wall_m: float = Field(0.45, ge=0.2, le=1.0)
     speak: bool = True  # it speaks to somebody it meets (off: it says nothing, as when people work there)
     say: str = Field("", max_length=200)  # said to somebody it meets; empty: a greeting in the messages' language
     mask_sent: bool = True  # people masked in the photos sent to Discord too (its records always mask the trail)

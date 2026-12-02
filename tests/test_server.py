@@ -5,6 +5,7 @@ import re
 import threading
 import time
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -539,3 +540,13 @@ def test_a_zone_kept_out_of_after_hours_holds_only_then_and_leaves_the_trial_alo
     c.post("/api/login", json={"token": "tok"})
     night[0] = False
     assert [z["id"] for z in c.get("/api/zones").json()["zones"]] == ["room"]  # the page edits it in the day too
+
+
+def test_sentry_points_keep_from_the_walls_as_far_as_its_settings_say(tmp_path):
+    # 2026-12-02: a point 0.35 m from a desk was given up on 72 times, the robot saying the road was too narrow
+    ck, _ = make(tmp_path)
+    near = ck._sentry_points(1.5, 0.2)
+    far = ck._sentry_points(1.5, 0.6)
+    assert not isinstance(near, str) and not isinstance(far, str)
+    assert 0 < len(far[1]) < len(near[1])
+    assert all(float(np.hypot(ck.walls[:, 0] - x, ck.walls[:, 1] - y).min()) >= 0.6 for x, y in far[1])

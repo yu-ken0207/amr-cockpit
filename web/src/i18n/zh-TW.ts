@@ -732,6 +732,7 @@ export const zhTW: Messages = {
   "patrol.set.sentryWalk": "每次走",
   "patrol.set.sentryRest": "接著休息",
   "patrol.set.minutes": "分鐘",
+  "patrol.set.sentryWall": "點離牆至少",
   "patrol.set.sentrySpacing": "停下來看四周的點，間隔",
   "patrol.set.metres": "公尺",
   "patrol.set.sentrySpeak": "看到人時說一句話",

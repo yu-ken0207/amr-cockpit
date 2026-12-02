@@ -93,9 +93,6 @@ TRUSTED_PROXIES = ("127.0.0.1", "::1")  # whose X-Forwarded-For and X-Forwarded-
 # The sentry's points keep this far from keep-out zones. From 2026-11-21 to 11-28 its two points 0.5 and 0.6 m from
 # a zone were out of reach on most nights, and 19 of the 21 drives cancelled at a zone's edge were at that zone.
 ZONE_ROOM_M = 0.8
-# a sentry point is this far from the map's walls at least: nearer, a Kachaka's own planner may find the way too
-# narrow (on 2026-12-02 one 0.35 m from a desk was given up on 72 times, the robot saying error 22002, road too narrow)
-SENTRY_CLEAR_M = 0.45
 STAND_DOWN_S = 15.0  # stood down for the way home, the modes get this long to have ended
 
 
@@ -612,7 +609,7 @@ class Cockpit:
         return out
 
     # ---------- the sentry (sentry.py) ----------
-    def _sentry_points(self, spacing: float) -> tuple[tuple, list[tuple[float, float]]] | str:
+    def _sentry_points(self, spacing: float, wall_m: float) -> tuple[tuple, list[tuple[float, float]]] | str:
         """Where the sentry turns round: its range (the whole map without one) laid out as a capture plan's area
         (one lane, a turn every `spacing` m, round the keep-out zones), the places it can reach from the dock with
         room to turn right round (on 2026-11-18 the twin, sent to one with room for part of a turn, wedged itself
@@ -621,7 +618,7 @@ class Cockpit:
             return "no_map"
         rng = self.sentry_range.get(self.map_id)
         zones = self.current_zones()
-        key = (self.map_id, self.map.version, self.zone_store.rev, spacing,
+        key = (self.map_id, self.map.version, self.zone_store.rev, spacing, wall_m,
                tuple((z.x1, z.y1, z.x2, z.y2) for z in rng), tuple(z.id for z in zones))
         if self.sentry_layout is not None and self.sentry_layout[0] == key:
             return key, self.sentry_layout[1]
@@ -636,14 +633,14 @@ class Cockpit:
         # inside the range: a turn snapped onto the middle of a corridor may lie just past its edge
         # and clear of the keep-out zones by ZONE_ROOM_M: on its way to a point nearer one, the robot's own drive
         # swings towards the zone and is cancelled there (teleop._watch_navigation), and so is its next drive away;
-        # and SENTRY_CLEAR_M from the walls. The zones kept out of after hours count in the sentry's hours only, so
+        # and `wall_m` from the walls (the sentry's settings). The zones kept out of after hours count in the sentry's hours only, so
         # the points are laid out again when those come and go (the key above).
         walls = self.walls
         pts = [(t.x, t.y) for t in lay.turns if t.fits == "full" and x1 <= t.x <= x2 and y1 <= t.y <= y2
                and all(math.hypot(max(min(z.x1, z.x2) - t.x, 0.0, t.x - max(z.x1, z.x2)),
                                   max(min(z.y1, z.y2) - t.y, 0.0, t.y - max(z.y1, z.y2))) >= ZONE_ROOM_M
                        for z in zones)
-               and (len(walls) == 0 or float(np.hypot(walls[:, 0] - t.x, walls[:, 1] - t.y).min()) >= SENTRY_CLEAR_M)]
+               and (len(walls) == 0 or float(np.hypot(walls[:, 0] - t.x, walls[:, 1] - t.y).min()) >= wall_m)]
         if not pts:
             return "sentry_nowhere"
         self.sentry_layout = (key, pts)
@@ -2281,7 +2278,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.get("/api/sentry/points")
     async def sentry_points() -> P.SentryPoints:
-        got = await asyncio.to_thread(ck._sentry_points, ck.patrol_settings.sentry().spacing_m)
+        s = ck.patrol_settings.sentry()
+        got = await asyncio.to_thread(ck._sentry_points, s.spacing_m, s.wall_m)
         if isinstance(got, str):
             return P.SentryPoints(points=[], code=got)
         return P.SentryPoints(points=[(round(x, 2), round(y, 2)) for x, y in got[1]])

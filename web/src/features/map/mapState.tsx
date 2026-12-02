@@ -210,12 +210,15 @@ export function useMapState(): MapState {
 }
 
 /** "12.4 m · about 45 s" for a route. */
+const ALMOST_S = 8; // less time left than this: "almost there"
+
 export function useRouteSummary(): (r: Route) => string {
   const { t } = useI18n();
   const caps = useCaps();
   return (r) => {
     const sec = r.length / (caps?.nav_speed || 0.3);
-    const time = sec < 90 ? t("route.seconds", { n: Math.max(5, Math.round(sec / 5) * 5) }) : t("route.minutes", { n: Math.round(sec / 60) });
+    if (sec < ALMOST_S) return t("route.almost", { distance: r.length.toFixed(1) }); // "about 5 s" would stand still here
+    const time = sec < 90 ? t("route.seconds", { n: Math.round(sec / 5) * 5 }) : t("route.minutes", { n: Math.round(sec / 60) });
     return t("route.summary", { distance: r.length.toFixed(1), time });
   };
 }

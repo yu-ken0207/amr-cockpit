@@ -17,10 +17,10 @@ type Tab = (typeof MAIN)[number] | (typeof MORE)[number];
 
 /** Patrol: routes (stops, options, schedule), the records of past runs and the stops over time; under "More",
  *  capturing a place for a twin and comparing with it. What patrols watch for is in Settings. */
-export function PatrolModal({ onClose }: { onClose: () => void }) {
+export function PatrolModal({ onClose, start = "routes" }: { onClose: () => void; start?: Tab }) {
   const { t } = useI18n();
   const pd = usePatrol();
-  const [tab, setTab] = useState<Tab>("routes");
+  const [tab, setTab] = useState<Tab>(start);
   const [more, setMore] = useState(false);
   const { reload } = pd;
 

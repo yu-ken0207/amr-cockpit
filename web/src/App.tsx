@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api/rest";
 import { Login } from "./features/auth/Login";
 import { Windshield } from "./features/cameras/Windshield";
@@ -23,6 +23,7 @@ import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
 import { PatrolModal } from "./features/patrol/PatrolModal";
 import { PatrolProvider } from "./features/patrol/patrolState";
+import { outcomeChip } from "./features/patrol/RecordsPage";
 import { PhotosModal } from "./features/photos/PhotosModal";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import type { Section } from "./features/settings/settings";
@@ -60,7 +61,7 @@ function Cockpit() {
   const { state, canAct, connected } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
-  const [patrolOpen, setPatrolOpen] = useState(false);
+  const [patrolOpen, setPatrolOpen] = useState<"routes" | "records" | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
   const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
@@ -70,7 +71,7 @@ function Cockpit() {
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const modal = mapOpen || patrolOpen || healthOpen || !!settingsAt || !!photosAt;
+  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt;
   const drive = useDriveKeys(!modal);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
@@ -99,6 +100,22 @@ function Cockpit() {
     const reason = e?.note ? note(e.note) : (e?.texts && pick(e.texts)) || (e?.code ? t("alert.error", { code: e.code }) : e?.detail ?? "");
     toast(t("toast.failed", { what: t(`cmd.${m.what}` as const), reason }), true);
   }), [link, toast, t, note, pick]);
+
+  // A patrol (or a trial run) ends: how it went, and the way to its record.
+  const runNow = state?.patrol?.run ?? null;
+  const lastRun = useRef<string | null>(null);
+  useEffect(() => {
+    const ended = lastRun.current;
+    lastRun.current = runNow;
+    if (!ended || ended === runNow) return;
+    void api.patrolRuns().then((runs) => {
+      const run = runs?.find((r) => r.id === ended);
+      if (!run || run.outcome === "running") return;
+      const how = outcomeChip(run);
+      toast(t(run.trial ? "patrol.endedTrial" : "patrol.ended", { name: run.name, how: t(how.key, { n: how.n ?? 0 }) }),
+        run.outcome !== "completed", { label: t("patrol.viewRecord"), run: () => setPatrolOpen("records") });
+    });
+  }, [runNow, toast, t]);
 
   // Reversing shows the rear camera big; switch back 0.8 s after, so the view does not flicker.
   const backing = drive.keys.down || (state?.teleop.sent[0] ?? 0) < -0.005;
@@ -145,7 +162,7 @@ function Cockpit() {
       <Windshield reversing={reversing} />
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen(true)}
+        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         openPhotos={() => setPhotosAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
@@ -178,7 +195,7 @@ function Cockpit() {
         </div>
       )}
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
-      {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
+      {patrolOpen && <PatrolModal start={patrolOpen} onClose={() => setPatrolOpen(null)} />}
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
       {settingsAt && <SettingsModal start={settingsAt.section} signedIn={signedIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}

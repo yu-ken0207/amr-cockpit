@@ -49,8 +49,8 @@
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stop); transition: background .3s; }
 .ok { background: var(--go); box-shadow: 0 0 8px var(--go); }
 .bad { color: var(--warn); }
-.estopButton {
-  background: var(--stop); color: #fff; border: 2px solid rgba(255, 255, 255, .85);
+.estopButton { /* a deeper red than --stop: white on it reads at 5.4:1 (3.4:1 on --stop) */
+  background: #d70015; color: #fff; border: 2px solid rgba(255, 255, 255, .85);
   font-weight: 800; letter-spacing: .02em; box-shadow: 0 4px 18px rgba(255, 69, 58, .45);
 }
 .estopBanner {

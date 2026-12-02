@@ -66,7 +66,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const { t, note } = useI18n();
   const { state } = useRobot();
   const { map, locations } = useStatic();
-  const { zones, add, update, remove, clear } = useZones();
+  const { zones, add, update, remove, clear, set: setZones } = useZones();
   const [canDry, setCanDry] = useState(false);
   const [dry, setDryState] = useState(storedDry);
   useEffect(() => { void api.twinSync().then((s) => setCanDry(!!s?.configured)); }, []);
@@ -164,8 +164,20 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
     addZone: (z) => { void add({ ...z, after_hours: false }).then((ok) => toast(t(ok ? "toast.zoneAdded" : "toast.zoneSaveFailed"), !ok)); },
     updateZone: (z) => { void update(z).then((ok) => toast(t(ok ? "toast.zoneResized" : "toast.zoneSaveFailed"), !ok)); },
     removeZone: (id) => { void remove(id).then((ok) => toast(t(ok ? "toast.zoneRemoved" : "toast.zoneSaveFailed"), !ok)); },
-    clearZones: () => { void clear().then((ok) => toast(t(ok ? "toast.zonesCleared" : "toast.zoneSaveFailed"), !ok)); },
-    trail, clearTrail: () => { setTrail([]); toast(t("toast.trailCleared")); },
+    clearZones: () => {
+      const before = zones;
+      void clear().then((ok) => {
+        if (!ok) { toast(t("toast.zoneSaveFailed"), true); return; }
+        toast(t("toast.zonesCleared", { n: before.length }), false, { label: t("toast.undo"), run: () => {
+          void setZones(before).then((back) => toast(t(back ? "toast.zonesBack" : "toast.zoneSaveFailed"), !back));
+        } });
+      });
+    },
+    trail, clearTrail: () => {
+      const before = trail;
+      setTrail([]);
+      toast(t("toast.trailCleared"), false, { label: t("toast.undo"), run: () => setTrail((now) => [...before, ...now]) });
+    },
     pin, setPin: (p) => { setPin(p); if (p) setDest(""); },
     dest, setDest: (id) => { setDest(id); if (id) setPin(null); },
     nav, preview, route, routeMissing,

@@ -65,5 +65,6 @@ function useRects<T extends Zone>(load: () => Promise<T[] | null>, store: (z: T[
     update: (z: T) => save(zones.map((old) => (old.id === z.id ? z : old))),
     remove: (id: string) => save(zones.filter((z) => z.id !== id)),
     clear: () => save([]),
+    set: save, // all of them at once: what an undo puts back
   };
 }

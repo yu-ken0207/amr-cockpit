@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, EvidencePhotos, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -72,6 +72,8 @@ export const api = {
   sim2realMap: (id: string) => `/api/sim2real/reports/${encodeURIComponent(id)}/map.png`,
   twinPhoto: (run: string, name: string) => `/api/sim2real/twin/${encodeURIComponent(run)}/photos/${encodeURIComponent(name)}`,
   health: (hours: number) => request<HealthDoc>(`/api/health?hours=${hours}`),
+  photos: () => request<EvidencePhotos>("/api/photos"),
+  photo: (id: string, camera: string) => `/api/photos/${encodeURIComponent(id)}/${encodeURIComponent(camera)}.jpg`,
   /** The saved settings, or why they were refused. */
   savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {
     try {

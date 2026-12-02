@@ -17,13 +17,13 @@ export function DriveSliders({ drive }: { drive: DriveControls }) {
         <span>{t("gauge.maxSpeed")}</span>
         <input type="range" min={0.05} max={caps?.max_linear ?? 0.3} step={0.05} value={drive.maxV}
           onChange={(e) => drive.setMaxV(+e.target.value)} />
-        <b className="num">{drive.maxV.toFixed(2)} m/s</b>
+        <b className="num">{t("gauge.speedValue", { cm: Math.round(drive.maxV * 100) })}</b>
       </label>
       <label className={styles.line}>
         <span>{t("gauge.turn")}</span>
         <input type="range" min={0.1} max={Math.min(1.2, caps?.max_angular ?? 1.2)} step={0.05} value={drive.maxW}
           onChange={(e) => drive.setMaxW(+e.target.value)} />
-        <b className="num">{drive.maxW.toFixed(2)} rad/s</b>
+        <b className="num">{t("gauge.turnValue", { deg: Math.round((drive.maxW * 180) / Math.PI) })}</b>
       </label>
     </>
   );

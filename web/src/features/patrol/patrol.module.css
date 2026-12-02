@@ -18,6 +18,23 @@
   font: inherit; font-size: 13.5px; cursor: pointer;
 }
 .seg button.on { background: rgba(255, 255, 255, .2); color: var(--ink); font-weight: 600; }
+.seg button { white-space: nowrap; }
+.moreAnchor { position: relative; display: flex; }
+.moreShade { position: fixed; inset: 0; z-index: 9; }
+.moreTab { position: relative; z-index: 11; } /* above the shade: it closes the menu too */
+.moreMenu {
+  position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; width: min(300px, calc(100vw - 24px));
+  display: flex; flex-direction: column; padding: 6px; border-radius: 14px;
+  background: #26262b; border: 1px solid var(--edge); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); /* solid: a blur inside a blurred dialog does not blur */
+}
+.moreMenu button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 48px; padding: 8px 10px;
+  border: none; border-radius: 9px; background: none; text-align: left; cursor: pointer; white-space: normal;
+}
+.moreMenu button b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.moreMenu button span { font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+.moreMenu button:hover { background: rgba(255, 255, 255, .08); }
+.moreMenu button.on b { color: var(--accent); }
 .spacer { flex: 1; }
 .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--stop); display: inline-block; margin-left: 6px; vertical-align: 2px; }
 
@@ -44,6 +61,15 @@
 .itemSub { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
 .add { color: #64b0ff; background: none; border: none; font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; }
 .empty { font-size: 13px; color: var(--ink-2); padding: 12px; line-height: 1.6; }
+/* no route yet: how to make the first one */
+.firstSteps { margin: 12px; padding: 14px 16px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.firstSteps h3 { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.firstSteps ol { list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; }
+.firstSteps li { counter-increment: step; display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; line-height: 1.5; }
+.firstSteps li::before {
+  content: counter(step); flex: none; width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center;
+  background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
+}
 
 .chip {
   display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px; border-radius: 11px;
@@ -112,9 +138,6 @@
 .switch:disabled { opacity: .45; cursor: not-allowed; }
 
 .days { display: flex; gap: 6px; }
-.holidays { display: flex; flex-wrap: wrap; gap: 6px; }
-.holiday { height: 26px; padding: 0 9px; border-radius: 13px; border: none; font: inherit; font-size: 12px; background: rgba(255, 255, 255, .1); color: var(--ink-2); cursor: pointer; }
-.holiday:hover { background: rgba(255, 69, 58, .25); color: var(--ink); }
 .day { width: 32px; height: 32px; border-radius: 16px; border: none; font: inherit; font-size: 12.5px; background: rgba(255, 255, 255, .1); color: var(--ink-3); cursor: pointer; }
 .day.on { background: rgba(10, 132, 255, .9); color: #fff; font-weight: 600; }
 .tag { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: 13px; }
@@ -194,14 +217,6 @@
 .found { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 159, 10, .16); color: #ff9f0a; font-size: 12px; }
 
 /* events and reactions */
-.settings { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px; min-height: 0; overflow: auto; }
-.setMain, .setSide { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.events { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.events th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--edge); }
-.events td { padding: 9px 8px; border-bottom: 1px solid rgba(255, 255, 255, .07); vertical-align: middle; }
-.events select { min-width: 96px; font-family: inherit; line-height: 1.3; color: var(--ink); }
-.addEvent { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 8px; }
-.setField { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
 .setRow { display: flex; align-items: center; gap: 10px; }
 
 /* a change: the earlier run's photo and this run's, side by side under its text */
@@ -231,8 +246,6 @@
   .left { border-right: none; border-bottom: 1px solid var(--edge); max-height: 34vh; }
   .center { min-height: 56vh; }
   .right { border-left: none; border-top: 1px solid var(--edge); overflow: visible; }
-  .settings { grid-template-columns: minmax(0, 1fr); }
-  .addEvent { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* a stop's checks */

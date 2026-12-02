@@ -274,7 +274,8 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   return (
     <div className={styles.body}>
       <div className={styles.left}>
-        {routes.map((r) => {
+        {routes.map((saved) => {
+          const r = draft?.id === saved.id ? draft : saved; // the one being edited as it is now, before it is saved
           const st = routeStatus(r);
           const next = nextRun(r);
           return (
@@ -365,7 +366,12 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       </div>
 
       <div className={styles.right}>
-        {!draft ? <p className={styles.empty}>{t("patrol.noRoutes")}</p> : (
+        {!draft ? (routes.length ? <p className={styles.empty}>{t("patrol.pickRoute")}</p> : (
+          <div className={styles.firstSteps}>
+            <h3>{t("patrol.first.title")}</h3>
+            <ol>{(["1", "2", "3", "4"] as const).map((n) => <li key={n}>{t(`patrol.first.${n}`)}</li>)}</ol>
+          </div>
+        )) : (
           <>
             <div className="row">
               <input className={`field ${styles.nameField}`} value={draft.name} aria-label={t("patrol.name")} maxLength={100}

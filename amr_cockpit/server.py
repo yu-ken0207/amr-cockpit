@@ -1467,7 +1467,7 @@ class Cockpit:
         elif kind == "speed":
             t.set_speed(me, msg.v, msg.w)
         elif kind == "photo":
-            path, saved = photos.take(r, self.cfg.data_dir)
+            path, saved = photos.take(r, self.cfg.data_dir, self.map_id)
             return P.ResultMsg(what="photo", ok=True, path=path) if saved else self._fail("photo", detail="no camera frame")
         elif not t.is_owner(me):
             return self._fail(_what(kind), note="not_owner")
@@ -2211,6 +2211,17 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         items = await asyncio.to_thread(robot.shelves)
         ck.shelves = {s.id: s for s in items}
         return [P.Shelf(id=s.id, name=s.name, x=s.x, y=s.y, home=s.home, size=s.size) for s in items]
+
+    @app.get("/api/photos")
+    async def evidence_photos() -> P.EvidencePhotos:
+        return P.EvidencePhotos(photos=await asyncio.to_thread(photos.listing, ck.cfg.data_dir))
+
+    @app.get("/api/photos/{photo}/{name}")
+    async def evidence_picture(photo: str, name: str):
+        path = photos.picture(ck.cfg.data_dir, photo, name.removesuffix(".jpg")) if name.endswith(".jpg") else None
+        if path is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/health")
     async def health(hours: float = 24) -> P.HealthDoc:

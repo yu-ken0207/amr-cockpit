@@ -23,6 +23,9 @@ import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
 import { PatrolModal } from "./features/patrol/PatrolModal";
 import { PatrolProvider } from "./features/patrol/patrolState";
+import { PhotosModal } from "./features/photos/PhotosModal";
+import { SettingsModal } from "./features/settings/SettingsModal";
+import type { Section } from "./features/settings/settings";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
 import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
@@ -54,18 +57,21 @@ function Cockpit() {
   const link = useLink();
   const toast = useToast();
   const { t, note, pick } = useI18n();
-  const { state, canAct } = useRobot();
+  const { state, canAct, connected } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
   const [patrolOpen, setPatrolOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
+  const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
   const [panel, setPanel] = useState<PanelName>(null);
   const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const drive = useDriveKeys(!mapOpen && !patrolOpen && !healthOpen);
+  const modal = mapOpen || patrolOpen || healthOpen || !!settingsAt || !!photosAt;
+  const drive = useDriveKeys(!modal);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
   const features = caps?.features ?? [];
@@ -84,7 +90,8 @@ function Cockpit() {
     if (m.what === "photo" && m.ok) {
       setFlash(true);
       setTimeout(() => setFlash(false), 60);
-      toast(t("toast.photo", { path: m.path ?? "" }));
+      const id = m.path?.split("/").pop() ?? null; // photos/<time>
+      toast(t("toast.photo"), false, { label: t("toast.view"), run: () => setPhotosAt({ focus: id }) });
       return;
     }
     if (m.ok) return;
@@ -113,7 +120,7 @@ function Cockpit() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (mapOpen || patrolOpen || healthOpen) return;
+      if (modal) return;
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p") takePhoto();
@@ -130,7 +137,8 @@ function Cockpit() {
     tp?.note ? { text: note(tp.note), tone: tp.note.code === "retrace_done" ? "ok" : "warn" }
       : reversing && caps?.rear_blind_spot ? { text: t("keys.hint.reverse"), tone: "warn" }
         : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
-          : { text: t(!canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
+          : !connected ? { text: t("link.lost"), tone: "warn" }
+            : { text: t(!canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
   return (
     <>
@@ -138,7 +146,8 @@ function Cockpit() {
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)}
-        openHealth={() => setHealthOpen(true)}
+        openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
+        openPhotos={() => setPhotosAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
@@ -151,7 +160,7 @@ function Cockpit() {
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}
       {panel === "find" && <FindPanel />}
-      {panel === "sentry" && <SentryPanel focus={sentryFocus} />}
+      {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={() => setSettingsAt({ section: "sentry" })} />}
       <FollowEndToast />
       <GuideEndToast />
       {tofOn && <TofCard />}
@@ -159,18 +168,20 @@ function Cockpit() {
         <div className={`${styles.cluster} ${styles.compactCluster}`}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} compact /> : <div />}
           <Gauges drive={drive} compact />
-          <TouchStick drive={drive} note={keyNote} />
+          <TouchStick drive={drive} note={keyNote} locked={!canAct} />
         </div>
       ) : (
         <div className={styles.cluster}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} /> : <div />}
-          {touch ? <TouchStick drive={drive} note={keyNote} /> : <KeyPad drive={drive} note={keyNote} />}
+          {touch ? <TouchStick drive={drive} note={keyNote} locked={!canAct} /> : <KeyPad drive={drive} note={keyNote} locked={!canAct} />}
           <Gauges drive={drive} />
         </div>
       )}
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
       {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
+      {settingsAt && <SettingsModal start={settingsAt.section} onClose={() => setSettingsAt(null)} />}
+      {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
     </>
   );
 }

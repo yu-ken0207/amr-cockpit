@@ -75,6 +75,7 @@ export interface Protocol {
   ask_answer: AskAnswer;
   find_run: FindRun;
   sentry_session: SentrySession;
+  evidence_photos: EvidencePhotos;
   sentry_areas_doc: SentryAreasDoc;
   sentry_areas_update: SentryAreasUpdate;
   sentry_points: SentryPoints;
@@ -2136,6 +2137,28 @@ export interface SentryAreaReport {
   every_min: number;
   late: number;
   worst_min: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EvidencePhotos".
+ */
+export interface EvidencePhotos {
+  photos: EvidencePhoto[];
+}
+/**
+ * A photo taken with the photo button (data/photos/<id>/): each camera's picture and what the robot was doing.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EvidencePhoto".
+ */
+export interface EvidencePhoto {
+  id: string;
+  time: string;
+  cameras: string[];
+  battery: number | null;
+  x: number | null;
+  y: number | null;
+  map_id: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

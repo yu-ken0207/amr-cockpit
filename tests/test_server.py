@@ -550,3 +550,41 @@ def test_sentry_points_keep_from_the_walls_as_far_as_its_settings_say(tmp_path):
     assert not isinstance(near, str) and not isinstance(far, str)
     assert 0 < len(far[1]) < len(near[1])
     assert all(float(np.hypot(ck.walls[:, 0] - x, ck.walls[:, 1] - y).min()) >= 0.6 for x, y in far[1])
+
+
+def test_evidence_photos_are_listed_newest_first_and_only_their_pictures_are_served(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"token": "tok"})
+    old, new = tmp_path / "photos" / "20261110-163859", tmp_path / "photos" / "20261202-160358"
+    for folder in (old, new):
+        folder.mkdir(parents=True)
+        (folder / "back.jpg").write_bytes(b"back")
+        (folder / "front.jpg").write_bytes(b"front")
+    (old / "info.json").write_text(json.dumps({"time": "2026-11-10 16:38:59", "map_pose": [0.4, 0.3, 0.0],
+                                               "status": {"battery": 94}}))  # before photos said their map
+    (new / "info.json").write_text(json.dumps({"time": "2026-12-02 16:03:58", "map_id": "mock-office",
+                                               "map_pose": [2.0, 1.5, 1.0], "status": {"battery": 81}}))
+    (tmp_path / "photos" / "notes").mkdir()  # not a photo
+    got = P.EvidencePhotos.model_validate(c.get("/api/photos").json()).photos
+    assert [p.id for p in got] == [new.name, old.name]
+    assert got[0].cameras == ["front", "back"] and (got[0].x, got[0].y, got[0].battery) == (2.0, 1.5, 81)
+    assert got[0].map_id == "mock-office" and got[1].map_id is None
+    assert c.get(f"/api/photos/{new.name}/front.jpg").content == b"front"
+    for wrong in (f"/api/photos/{new.name}/info.json", f"/api/photos/{new.name}/side.jpg", "/api/photos/notes/front.jpg",
+                  f"/api/photos/{new.name}/..%2Finfo.jpg"):
+        assert c.get(wrong).status_code == 404, wrong
+
+
+def test_a_photo_says_which_map_its_place_is_on(tmp_path):
+    class Robot:
+        name = "R"
+        cameras = [type("Cam", (), {"id": "front"})()]
+
+        def get(self, what):
+            return 0.0, {"front": b"jpg", "pose": [1.0, 2.0, 0.0], "status": {"battery": 50}, "detection": []}[what]
+
+    from amr_cockpit import photos
+    path, saved = photos.take(Robot(), tmp_path, "map-1")
+    assert saved == ["front"]
+    got = photos.listing(tmp_path)[0]
+    assert f"photos/{got.id}" == path and (got.map_id, got.x, got.y, got.battery) == ("map-1", 1.0, 2.0, 50)

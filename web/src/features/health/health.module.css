@@ -63,5 +63,6 @@
 @media (max-width: 900px) {
   .panel { width: 100vw; height: 100%; border-radius: 0; }
   .head { padding: max(10px, env(safe-area-inset-top)) 12px 10px; }
+  .head .seg { order: 1; } /* Close stays on the first line, by the title */
   .body { padding: 12px; }
 }

@@ -3641,6 +3641,99 @@
       "title": "EStopReleaseMsg",
       "type": "object"
     },
+    "EvidencePhoto": {
+      "additionalProperties": false,
+      "description": "A photo taken with the photo button (data/photos/<id>/): each camera's picture and what the robot was doing.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        },
+        "cameras": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cameras",
+          "type": "array"
+        },
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Y"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Map Id"
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "cameras",
+        "battery",
+        "x",
+        "y",
+        "map_id"
+      ],
+      "title": "EvidencePhoto",
+      "type": "object"
+    },
+    "EvidencePhotos": {
+      "additionalProperties": false,
+      "properties": {
+        "photos": {
+          "items": {
+            "$ref": "#/$defs/EvidencePhoto"
+          },
+          "title": "Photos",
+          "type": "array"
+        }
+      },
+      "required": [
+        "photos"
+      ],
+      "title": "EvidencePhotos",
+      "type": "object"
+    },
     "FindHit": {
       "additionalProperties": false,
       "properties": {
@@ -10976,6 +11069,9 @@
     "sentry_session": {
       "$ref": "#/$defs/SentrySession"
     },
+    "evidence_photos": {
+      "$ref": "#/$defs/EvidencePhotos"
+    },
     "sentry_areas_doc": {
       "$ref": "#/$defs/SentryAreasDoc"
     },
@@ -11085,6 +11181,7 @@
     "ask_answer",
     "find_run",
     "sentry_session",
+    "evidence_photos",
     "sentry_areas_doc",
     "sentry_areas_update",
     "sentry_points",

@@ -7,26 +7,34 @@ import { CapturePage } from "./CapturePage";
 import { HistoryPage } from "./HistoryPage";
 import { RecordsPage } from "./RecordsPage";
 import { RoutesPage } from "./RoutesPage";
-import { SettingsPage } from "./SettingsPage";
 import { Sim2RealPage } from "./Sim2RealPage";
 import { TwinSyncPage } from "./TwinSyncPage";
 import styles from "./patrol.module.css";
 
-/** Patrol: routes (stops, options, schedule), the records of past runs, and what patrols watch for. */
+const MAIN = ["routes", "records", "history"] as const;
+const MORE = ["capture", "sim2real", "sync"] as const; // used now and then: under "More"
+type Tab = (typeof MAIN)[number] | (typeof MORE)[number];
+
+/** Patrol: routes (stops, options, schedule), the records of past runs and the stops over time; under "More",
+ *  capturing a place for a twin and comparing with it. What patrols watch for is in Settings. */
 export function PatrolModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const pd = usePatrol();
-  const [tab, setTab] = useState<"routes" | "records" | "history" | "settings" | "capture" | "sim2real" | "sync">("routes");
+  const [tab, setTab] = useState<Tab>("routes");
+  const [more, setMore] = useState(false);
   const { reload } = pd;
 
   useEffect(reload, [reload]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !(e.target as HTMLElement).closest("input, select, textarea")) onClose();
+      if (e.key !== "Escape" || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (more) setMore(false); else onClose();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, more]);
+  const inMore = (MORE as readonly string[]).includes(tab);
+  const go = (to: Tab) => { setTab(to); setMore(false); };
 
   return (
     <div className={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -34,28 +42,35 @@ export function PatrolModal({ onClose }: { onClose: () => void }) {
         <header className={styles.head}>
           <h2>{t("patrol.title")}</h2>
           <div className={styles.seg} role="tablist">
-            <button role="tab" aria-selected={tab === "routes"} className={tab === "routes" ? styles.on : ""}
-              onClick={() => setTab("routes")}>{t("patrol.tab.routes")}</button>
-            <button role="tab" aria-selected={tab === "records"} className={tab === "records" ? styles.on : ""}
-              onClick={() => setTab("records")}>
-              {t("patrol.tab.records")}{pd.unseen && tab !== "records" && <span className={styles.dot} />}
-            </button>
-            <button role="tab" aria-selected={tab === "history"} className={tab === "history" ? styles.on : ""}
-              onClick={() => setTab("history")}>{t("patrol.tab.history")}</button>
-            <button role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? styles.on : ""}
-              onClick={() => setTab("settings")}>{t("patrol.tab.settings")}</button>
-            <button role="tab" aria-selected={tab === "capture"} className={tab === "capture" ? styles.on : ""}
-              onClick={() => setTab("capture")}>{t("patrol.tab.capture")}</button>
-            <button role="tab" aria-selected={tab === "sim2real"} className={tab === "sim2real" ? styles.on : ""}
-              onClick={() => setTab("sim2real")}>{t("patrol.tab.sim2real")}</button>
-            <button role="tab" aria-selected={tab === "sync"} className={tab === "sync" ? styles.on : ""}
-              onClick={() => setTab("sync")}>{t("patrol.tab.sync")}</button>
+            {MAIN.map((k) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? styles.on : ""} onClick={() => go(k)}>
+                {t(`patrol.tab.${k}`)}{k === "records" && pd.unseen && tab !== "records" && <span className={styles.dot} />}
+              </button>
+            ))}
+            <span className={styles.moreAnchor}>
+              <button role="tab" aria-selected={inMore} aria-expanded={more} className={`${styles.moreTab} ${inMore ? styles.on : ""}`}
+                onClick={() => setMore(!more)}>
+                {inMore ? t(`patrol.tab.${tab}`) : t("patrol.tab.more")} ▾
+              </button>
+              {more && (
+                <>
+                  <div className={styles.moreShade} onPointerDown={() => setMore(false)} />
+                  <div className={styles.moreMenu} role="menu">
+                    {MORE.map((k) => (
+                      <button key={k} role="menuitem" className={tab === k ? styles.on : ""} onClick={() => go(k)}>
+                        <b>{t(`patrol.tab.${k}`)}</b><span>{t(`patrol.tab.${k}.hint`)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </span>
           </div>
           <div className={styles.spacer} />
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
         {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage />
-          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage /> : tab === "sim2real" ? <Sim2RealPage /> : tab === "sync" ? <TwinSyncPage /> : <SettingsPage />}
+          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage /> : tab === "sim2real" ? <Sim2RealPage /> : <TwinSyncPage />}
       </div>
     </div>
   );

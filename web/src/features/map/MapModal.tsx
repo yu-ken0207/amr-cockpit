@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
+import { useLayout } from "../../ui/useLayout";
 import { liveStops } from "../patrol/PatrolModal";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
@@ -14,6 +15,17 @@ import { GRIP_PX, gripAt, gripCursor, normalized, resized, sameZone, zoneAt, typ
 import styles from "./map.module.css";
 
 const cm = (v: number) => Math.round(v * 100) / 100;
+type DrawKind = "zone" | "record" | "priority" | "range";
+const HELP_SEEN = "amr_cockpit_map_help_seen";
+
+/** True only the first time the map is opened in this browser. */
+function firstLook(): boolean {
+  try {
+    if (localStorage.getItem(HELP_SEEN)) return false;
+    localStorage.setItem(HELP_SEEN, "1");
+  } catch { /* storage blocked: show it */ }
+  return true;
+}
 
 /** Full map: scroll to zoom, drag to pan, click to drop a pin, draw keep-out zones, click one to resize or delete it. */
 export function MapModal({ onClose }: { onClose: () => void }) {
@@ -54,6 +66,15 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const [edit, setEdit] = useState<{ zone: KeepOut; grip: Grip; offset: Vec2 } | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
 
+  const { compact } = useLayout(); // a phone: "go to pin" only once there is a pin
+  const [drawMenu, setDrawMenu] = useState(false);
+  const [help, setHelp] = useState(firstLook); // the first time the map is opened, how it works shows by itself
+  const kind: DrawKind | null = drawing ? "zone" : drawRecord ? "record" : drawPrio ? "priority" : drawRange ? "range" : null;
+  const kinds: DrawKind[] = canNavigate ? ["zone", "record", "priority", "range"] : ["zone", "record"];
+  const startDraw = (k: DrawKind | null) => {
+    setDrawing(k === "zone"); setDrawRecord(k === "record"); setDrawPrio(k === "priority"); setDrawRange(k === "range");
+    setSelected(null); setRecordSel(null); setPrioSel(null); setDrawMenu(false);
+  };
   const chosen = ms.zones.find((z) => z.id === selected) ?? null;
   useEffect(() => { if (selected && !chosen) setSelected(null); }, [selected, chosen]); // deleted elsewhere
   const zones = edit ? ms.zones.map((z) => (z.id === edit.zone.id ? edit.zone : z)) : ms.zones;
@@ -210,33 +231,43 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           {canNavigate && (
             <>
               <span className={styles.summary}>{ms.pin && (ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…")}</span>
-              <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.pin || !ms.route}
-                onClick={() => { ms.goPin(); onClose(); }}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
+              {(ms.pin || !compact) && (
+                <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.pin || !ms.route}
+                  onClick={() => { ms.goPin(); onClose(); }}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
+              )}
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
             </>
           )}
-          <button className={`btn ${drawing ? "on" : ""}`}
-            onClick={() => { setDrawing(!drawing); setDrawRecord(false); setDrawPrio(false); setDrawRange(false); setSelected(null); }}>
-            {t(drawing ? "map.drawing" : "map.drawZone")}
-          </button>
-          <button className={`btn ${drawRecord ? "on" : ""}`} title={t("map.record.hint")}
-            onClick={() => { setDrawRecord(!drawRecord); setDrawing(false); setDrawPrio(false); setDrawRange(false); setRecordSel(null); }}>
-            {t(drawRecord ? "map.drawing" : "map.drawRecord")}
-          </button>
-          {canNavigate && (
-            <button className={`btn ${drawPrio ? "on" : ""}`} title={t("map.priority.hint")}
-              onClick={() => { setDrawPrio(!drawPrio); setDrawing(false); setDrawRecord(false); setDrawRange(false); setPrioSel(null); }}>
-              {t(drawPrio ? "map.drawing" : "map.drawPriority")}
+          {kind ? (
+            <button className="btn on" onClick={() => startDraw(null)}>
+              {t("map.drawingKind", { kind: t(`map.kind.${kind}`) })} ✕
             </button>
+          ) : (
+            <span className={styles.anchor}>
+              <button className={`btn ${styles.opener}`} aria-expanded={drawMenu} onClick={() => setDrawMenu(!drawMenu)}>{t("map.draw")} ▾</button>
+              {drawMenu && (
+                <>
+                  <div className={styles.menuShade} onPointerDown={() => setDrawMenu(false)} />
+                  <div className={styles.menu} role="menu">
+                    {kinds.map((k) => (
+                      <button key={k} role="menuitem" onClick={() => startDraw(k)}>
+                        <b>{t(`map.kind.${k}`)}</b><span>{t(`map.kind.${k}.hint`)}</span>
+                      </button>
+                    ))}
+                    <hr />
+                    <button role="menuitem" disabled={!ms.zones.length} onClick={() => { setDrawMenu(false); ms.clearZones(); }}>
+                      <b className={styles.danger}>{t("map.clearZones")}</b>
+                    </button>
+                    <button role="menuitem" disabled={!ms.trail.length} onClick={() => { setDrawMenu(false); ms.clearTrail(); }}>
+                      <b className={styles.danger}>{t("map.clearTrail")}</b>
+                    </button>
+                  </div>
+                </>
+              )}
+            </span>
           )}
-          {canNavigate && (
-            <button className={`btn ${drawRange ? "on" : ""}`} title={t("map.range.hint")}
-              onClick={() => { setDrawRange(!drawRange); setDrawing(false); setDrawRecord(false); setDrawPrio(false); setPrioSel(null); }}>
-              {t(drawRange ? "map.drawing" : "map.drawRange")}
-            </button>
-          )}
-          <button className="btn" onClick={ms.clearZones}>{t("map.clearZones")}</button>
-          <button className="btn" onClick={ms.clearTrail}>{t("map.clearTrail")}</button>
+          <button className={`btn ${help ? "on" : ""}`} aria-pressed={help} aria-label={t("map.help")} title={t("map.help")}
+            onClick={() => setHelp(!help)}>?</button>
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
         <div className={styles.big}>
@@ -253,21 +284,21 @@ export function MapModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {recordSel && (
-            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawRecord")}>
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.kind.record")}>
               <span>{t("map.record.hint")}</span>
               <button className="btn danger" onClick={removeRecord}>{t("map.zone.delete")}</button>
               <button className="btn" onClick={() => setRecordSel(null)}>{t("map.zone.done")}</button>
             </div>
           )}
           {drawRange && (
-            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawRange")}>
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.kind.range")}>
               <span>{t("map.range.hint")}</span>
               {range.zones.length > 0 && <button className="btn danger" onClick={removeRange}>{t("map.range.delete")}</button>}
               <button className="btn" onClick={() => setDrawRange(false)}>{t("map.zone.done")}</button>
             </div>
           )}
           {prioArea && (
-            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.drawPriority")}>
+            <div className={styles.zoneBar} role="toolbar" aria-label={t("map.kind.priority")}>
               <input className="field" style={{ width: 120 }} maxLength={40} placeholder={t("map.priority.name")}
                 aria-label={t("map.priority.name")} value={prioEdit.name}
                 onChange={(e) => setPrioEdit({ ...prioEdit, name: e.target.value })} />
@@ -288,7 +319,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
             <button className={styles.tool} title={t("map.follow")} aria-label={t("map.follow")} onClick={follow}>◎</button>
           </div>
         </div>
-        <p className={styles.tip}>{t("map.tip")}</p>
+        {(kind || help) && <p className={styles.tip}>{kind ? t("map.drawing") : t("map.tip")}</p>}
       </div>
     </div>
   );

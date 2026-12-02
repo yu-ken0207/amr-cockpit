@@ -751,6 +751,21 @@ class HealthErrorSummary(Model):
     last: float
 
 
+class EvidencePhoto(Model):
+    """A photo taken with the photo button (data/photos/<id>/): each camera's picture and what the robot was doing."""
+    id: str  # YYYYMMDD-HHMMSS, its folder
+    time: str  # "YYYY-MM-DD HH:MM:SS", local time
+    cameras: list[str]  # <camera>.jpg in the folder, the front first
+    battery: int | None
+    x: float | None  # where the robot was (m, map frame)
+    y: float | None
+    map_id: str | None  # on which map (photos taken before 2026-12-02 do not say)
+
+
+class EvidencePhotos(Model):
+    photos: list[EvidencePhoto]  # newest first
+
+
 class HealthDoc(Model):
     """How the robot has been over a window, for finding recurring problems and measuring availability."""
     since: float
@@ -1831,6 +1846,7 @@ class Protocol(Model):
     ask_answer: AskAnswer
     find_run: FindRun
     sentry_session: SentrySession
+    evidence_photos: EvidencePhotos
     sentry_areas_doc: SentryAreasDoc
     sentry_areas_update: SentryAreasUpdate
     sentry_points: SentryPoints

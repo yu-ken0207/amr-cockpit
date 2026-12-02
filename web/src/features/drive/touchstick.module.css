@@ -21,3 +21,12 @@
 .warn { color: var(--warn); font-weight: 600; }
 .ok { color: var(--go); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
+@media (max-width: 340px) {
+  .wrap .base { width: 104px; height: 104px; }
+  .thumb { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .note { max-width: 104px; }
+}
+
+/* someone else drives: grayed, and the line under it says so */
+.wrap[aria-disabled="true"] > :not(.note) { opacity: .35; filter: grayscale(1); pointer-events: none; }
+.wrap[aria-disabled="true"] .note { color: var(--warn); }

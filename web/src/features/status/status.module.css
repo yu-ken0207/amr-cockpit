@@ -14,7 +14,8 @@
 .name, .mode { overflow: hidden; text-overflow: ellipsis; }
 /* a phone: the status gives way first (its words, never the battery); the stop button and ⋯ keep their size */
 .compact .group:first-child { min-width: 0; flex: 0 1 auto; }
-.compact .status { min-width: 0; flex: 0 1 auto; }
+.compact .status { min-width: 0; flex: 0 1 auto; padding: 7px 10px; gap: 6px; }
+.compact .group:last-child { flex: none; } /* the menu button never gives way */
 .compact .mode { min-width: 0; }
 .keep { flex: none; white-space: nowrap; }
 .slowDot { background: var(--warn); }

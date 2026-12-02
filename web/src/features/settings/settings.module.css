@@ -24,6 +24,7 @@
 .navRow:hover { background: rgba(255, 255, 255, .06); }
 .navRow.on { background: rgba(255, 255, 255, .14); font-weight: 600; }
 .chevron { color: var(--ink-3); font-size: 18px; }
+.signOut { margin-top: auto; color: #ff6961; } /* at the foot of the list, apart from the sections */
 
 .page { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 24px; overflow-y: auto; min-height: 0; }
 .pageTitle { font-size: 20px; font-weight: 700; }
@@ -69,7 +70,8 @@
   .nav { border-right: none; padding: 10px 12px; }
   .navRow { min-height: 48px; font-size: 15px; background: rgba(255, 255, 255, .06); border-radius: 0; }
   .navRow:first-child { border-radius: 12px 12px 0 0; }
-  .navRow:last-child { border-radius: 0 0 12px 12px; }
+  .navRow:last-child, .navRow:has(+ .signOut) { border-radius: 0 0 12px 12px; }
+  .nav .signOut { margin-top: 24px; border-radius: 12px; border-top: none; } /* a group of its own, as on a phone */
   .navRow + .navRow { border-top: 1px solid rgba(255, 255, 255, .07); }
   .nav { gap: 0; }
   .page { padding: 12px 12px 24px; }

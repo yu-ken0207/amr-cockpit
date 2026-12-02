@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 const COMPACT = "(max-width: 760px), (max-height: 520px)"; // a phone, either way up
-const NARROW = "(max-width: 1040px)"; // too narrow for every button on the top bar
+const NARROW = "(max-width: 1110px)"; // too narrow for every button on the top bar
 const TOUCH = "(pointer: coarse)";
 
 const query = (q: string) => (typeof matchMedia === "function" ? matchMedia(q).matches : false);

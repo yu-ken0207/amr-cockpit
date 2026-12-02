@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useI18n, type UiKey } from "../../i18n";
-import { api } from "../../api/rest";
 import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
 import type { DriveControls } from "../drive/useDriveKeys";
 import { DriveSliders } from "../gauges/Gauges";
@@ -18,7 +17,6 @@ interface Props {
   toggleTof: () => void;
   takePhoto: () => void;
   toggleLights: () => void;
-  signedIn: boolean;
   openPatrol: () => void;
   openHealth: () => void;
   openSettings: () => void;
@@ -28,8 +26,9 @@ interface Props {
 }
 
 /** The top bar: status (it opens the health page), the stop button and, while someone holds it, who drives; then the
- *  tools used while driving, the patrol and the sentry, the other tasks in one menu, and ⋯ (photos, settings). */
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, signedIn, openPatrol, openHealth,
+ *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
+ *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth,
   openSettings, openPhotos, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
@@ -154,6 +153,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} aria-pressed={tofOn}
         onClick={toggleTof}>{t("chip.tof")}</button>}
       <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>
+      <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
     </>
   );
@@ -167,19 +167,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         onClick={() => toggle("sentry")}>{t(state?.sentry ? "chip.sentry.live" : "chip.sentry")}</button>
     </>
   );
-  const pages = (
-    <div className={styles.menuList}>
-      <button className={styles.menuRow} onClick={() => { close(); openPhotos(); }}><b>{t("menu.photos")}</b></button>
-      <button className={styles.menuRow} onClick={() => { close(); openSettings(); }}><b>{t("menu.settings")}</b></button>
-      {signedIn && (
-        <>
-          <hr className={styles.menuRule} />
-          <button className={styles.menuRow} onClick={() => { void api.logout().then(() => location.reload()); }}>
-            <b>{t("logout")}</b>
-          </button>
-        </>
-      )}
-    </div>
+  const settingsButton = (
+    <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
   const popover = (which: "menu" | "tasks", button: ReactNode, inside: ReactNode) => (
     <span className={styles.anchor}>
@@ -192,10 +181,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       )}
     </span>
   );
-  const moreButton = (
+  const menuButton = (
     <button className={`chip glass ${styles.opener} ${open === "menu" ? "on" : ""}`} aria-expanded={open === "menu"}
-      aria-label={t("menu.more")} onClick={() => setOpen(open === "menu" ? null : "menu")}>
-      ⋯{compact && unseen && <span className={styles.alertDot} />}
+      onClick={() => setOpen(open === "menu" ? null : "menu")}>
+      {t("menu.label")}{unseen && <span className={styles.alertDot} />}
     </button>
   );
   const phoneMenu = menuPage === "tasks" ? (
@@ -217,7 +206,9 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         )}
       </div>
       <DriveSliders drive={drive} />
-      {pages}
+      <div className={styles.menuList}>
+        <button className={styles.menuRow} onClick={() => { close(); openSettings(); }}><b>{t("menu.settings")} ›</b></button>
+      </div>
     </>
   );
 
@@ -235,7 +226,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       </div>
       {compact ? (
         <div className={styles.group}>
-          {popover("menu", moreButton, phoneMenu)}
+          {popover("menu", menuButton, phoneMenu)}
         </div>
       ) : (
         <div className={styles.group}>
@@ -249,7 +240,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
                 {liveTask ? t(liveTask.live!) : t("chip.moreTasks")} ▾
               </button>, taskRows)}
           </span>
-          {popover("menu", moreButton, pages)}
+          {settingsButton}
         </div>
       )}
     </div>

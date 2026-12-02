@@ -145,7 +145,7 @@ function Cockpit() {
       <Windshield reversing={reversing} />
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} signedIn={signedIn} openPatrol={() => setPatrolOpen(true)}
+        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen(true)}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         openPhotos={() => setPhotosAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
@@ -180,7 +180,7 @@ function Cockpit() {
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
       {patrolOpen && <PatrolModal onClose={() => setPatrolOpen(false)} />}
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
-      {settingsAt && <SettingsModal start={settingsAt.section} onClose={() => setSettingsAt(null)} />}
+      {settingsAt && <SettingsModal start={settingsAt.section} signedIn={signedIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
     </>
   );

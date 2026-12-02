@@ -53,7 +53,7 @@ function useSettings() {
 }
 
 /** Settings, the way iOS has them: a list of sections, each its own page; changes are saved as they are made. */
-export function SettingsModal({ onClose, start }: { onClose: () => void; start?: Section }) {
+export function SettingsModal({ onClose, start, signedIn }: { onClose: () => void; start?: Section; signedIn: boolean }) {
   const { t } = useI18n();
   const { compact } = useLayout();
   const [section, setSection] = useState<Section | null>(start ?? (compact ? null : "notify"));
@@ -74,6 +74,11 @@ export function SettingsModal({ onClose, start }: { onClose: () => void; start?:
           <span>{t(`settings.${k}` as UiKey)}</span>{compact && <span className={s.chevron}>›</span>}
         </button>
       ))}
+      {signedIn && (
+        <button className={`${s.navRow} ${s.signOut}`} onClick={() => { void api.logout().then(() => location.reload()); }}>
+          {t("logout")}
+        </button>
+      )}
     </nav>
   );
   const page = section && (

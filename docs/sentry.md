@@ -4,7 +4,7 @@ After hours the robot walks the place by itself and watches for three things: so
 
 ## When it runs
 
-- **Its hours**: on work days from its start to its end (22:00 to 06:00 by default; the next morning when the end is at or before the start), and all day on days off. Which days are work days is the patrol settings' work hours (⋯ › Settings › Work hours and holidays): the week's work days, less the dates listed as holidays (public holidays, a day in lieu, a typhoon day). A Friday night runs on through the weekend to Monday morning as one stretch. The holidays count for "somebody there after hours" too.
+- **Its hours**: on work days from its start to its end (22:00 to 06:00 by default; the next morning when the end is at or before the start), and all day on days off. Which days are work days is the patrol settings' work hours (Settings › Work hours and holidays): the week's work days, less the dates listed as holidays (public holidays, a day in lieu, a typhoon day). A Friday night runs on through the weekend to Monday morning as one stretch. The holidays count for "somebody there after hours" too.
 - With **On by itself in its hours** it starts in its hours by itself. It is off until that is switched on: a new cockpit never sets off on its own.
 - **Start** (the Sentry chip on the main page) runs a stretch from now until Stop, or until the end of the hours it is in or comes to. **Stop** ends it (home), and it does not start by itself again before its hours come round again.
 

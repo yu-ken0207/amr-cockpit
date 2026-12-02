@@ -23,6 +23,12 @@ export interface DriveControls {
   setStick: (p: [number, number] | null) => void;
   /** Stop: what Space does. */
   stop: () => void;
+  /** An on-screen key held down or let go (by mouse): as the keyboard's, taking control first. */
+  press: (key: keyof DriveKeys, down: boolean) => void;
+  /** The on-screen slow key: on until clicked again (Shift is held instead). */
+  toggleSlow: () => void;
+  /** The on-screen stop key: what Space does (stops what this page drives, else the emergency stop). */
+  brake: () => void;
   slow: boolean;
   braking: boolean;
   maxV: number;
@@ -105,6 +111,16 @@ export function useDriveKeys(enabled: boolean): DriveControls {
     if (s.status?.command) link.send({ t: "cancel" });
   }, [link, pushKeys]);
 
+  const brake = useCallback(() => {
+    if (link.isOwner) stop();
+    else if (!link.snapshot.state?.estop) { link.send({ t: "estop" }); toast(t("estop.pressed"), true); }
+  }, [link, stop, toast, t]);
+
+  const press = useCallback((key: keyof DriveKeys, down: boolean) => {
+    if (down && !startDriving()) return;
+    pushKeys({ ...keysRef.current, [key]: down });
+  }, [pushKeys, startDriving]);
+
   const releaseAll = useCallback(() => {
     pushKeys(NONE);
     setSlow((s) => { if (s) sendSpeed(prefs, false); return false; });
@@ -123,8 +139,7 @@ export function useDriveKeys(enabled: boolean): DriveControls {
       if (e.code === "Space") {
         e.preventDefault();
         setBraking(true);
-        if (link.isOwner) stop();
-        else if (!link.snapshot.state?.estop) { link.send({ t: "estop" }); toast(t("estop.pressed"), true); }
+        brake();
         return;
       }
       if (key === "shift") { setSlow((s) => { if (!s) sendSpeed(prefs, true); return true; }); return; }
@@ -152,10 +167,11 @@ export function useDriveKeys(enabled: boolean): DriveControls {
       removeEventListener("blur", releaseAll);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [enabled, link, toast, t, pushKeys, releaseAll, sendSpeed, prefs, startDriving, stop]);
+  }, [enabled, pushKeys, releaseAll, sendSpeed, prefs, startDriving, brake]);
 
   return {
-    keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW, startDriving, setStick, stop,
+    keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW, startDriving, setStick, stop, press, brake,
+    toggleSlow: () => setSlow((on) => { sendSpeed(prefs, !on); return !on; }),
     setMaxV: (v) => update({ ...prefs, maxV: v }),
     setMaxW: (w) => update({ ...prefs, maxW: w }),
   };

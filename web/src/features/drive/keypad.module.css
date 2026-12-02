@@ -7,7 +7,9 @@
   background: rgba(255, 255, 255, .07);
   border: 1px solid var(--edge); border-bottom-width: 3px;
   transition: transform .06s, background .06s, color .06s;
+  cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; font-family: inherit;
 }
+.key:hover:not(.on) { background: rgba(255, 255, 255, .14); color: var(--ink); }
 .mid { width: 76px; font-size: 12px; }
 .wide { width: 112px; font-size: 12px; }
 .on { background: var(--accent); color: #fff; transform: translateY(2px); border-bottom-width: 1px; }

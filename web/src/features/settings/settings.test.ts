@@ -6,6 +6,7 @@ const doc = {
   events: [], compare: { min_size: 0.15, judged: 10, looks: false, live: false, persist: true },
   hours: { days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00", holidays: [] },
   sentry: { scheduled: true } as unknown as PatrolSettings["sentry"],
+  guard: { home_at: 30 } as unknown as PatrolSettings["guard"],
   discord: { webhook_set: true, webhook_hint: "…abcd", mention: "@here", link: "", summary: true, foreign: false, offline: true, language: "en" },
 } as PatrolSettings;
 

@@ -7,7 +7,7 @@ import { usePatrol } from "../patrol/patrolState";
 import { netLine } from "./net";
 import styles from "./status.module.css";
 
-export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | null;
+export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | null;
 type Task = { panel: Exclude<PanelName, null>; name: UiKey; live: UiKey | null; hint: UiKey };
 
 interface Props {
@@ -69,6 +69,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const mode = (() => {
     if (!state) return t("link.connecting");
     const tp = state.teleop, st = state.status;
+    if (state.guard) return t("mode.guard");
     if (tp.retrace.active) return t("mode.retracing");
     if (state.follow) return t("mode.following");
     if (state.guide) return t("mode.guiding");
@@ -92,6 +93,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       live: state?.follow ? "chip.follow.live" : state?.guide ? "chip.guide.live" : null } as const] : []),
     ...(canPatrol ? [{ panel: "find", name: "chip.find", live: state?.find ? "chip.find.live" : null, hint: "chip.find.hint" } as const] : []),
     ...(canCute ? [{ panel: "cute", name: "chip.cute", live: state?.cute ? "chip.cute" : null, hint: "chip.cute.hint" } as const] : []),
+    ...(canPatrol ? [{ panel: "guard", name: "chip.guard", live: state?.guard ? "chip.guard.live" : null, hint: "chip.guard.hint" } as const] : []),
   ];
   const liveTask = tasks.find((k) => k.live);
   const taskOpen = tasks.some((k) => k.panel === panel);

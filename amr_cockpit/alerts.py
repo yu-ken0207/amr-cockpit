@@ -20,7 +20,8 @@ from .discord import Discord
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
 from .sentry import GUARD_S
-from .protocol import PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun, SentryEvent, SentrySession
+from .protocol import (GuardSession, GuardSighting, PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun,
+                       SentryEvent, SentrySession)
 
 SUMMARY_WAIT_S = 150.0  # the longest a summary waits for agents' verdicts on the last stops and the changes
 SETTLE_POLL_S = 1.0
@@ -76,7 +77,7 @@ TEXT = {
             "flat_body": "Somebody should bring it back to the dock.",
             "flat_stopped": "The emergency stop is on, so the cockpit does not move it. Somebody should bring it back to the dock."},
         "why": {"patrol_running": "a patrol was still out", "capture_running": "another capture was running",
-                "someone_driving": "someone was driving the robot", "estop_active": "the emergency stop was on",
+                "someone_driving": "someone was driving the robot", "guard_running": "the robot was standing guard", "estop_active": "the emergency stop was on",
                 "carrying_shelf": "a shelf was docked to the robot", "robot_error": "the robot reported an error",
                 "battery_low": "not enough battery for the plan and the way back",
                 "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
@@ -98,6 +99,18 @@ TEXT = {
                     "lock_command": "lock", "localize_command": "find itself on the map",
                     "move_by_velocity_with_muted_sensors_command": "drive with its sensors muted"},
         },
+        "guard": {
+            "sure": "🚨 Guard: somebody there", "unsure": "⚠️ Guard: somebody there perhaps",
+            "by": {"agent": "The agent saw a person in the picture.", "detector": "The robot's person detector saw a person.",
+                   "dark": "Too dark to tell: the lidar saw something the size of a person moving. The light was not turned on to make sure.",
+                   "lidar": "The lidar saw something the size of a person moving."},
+            "at": "Guarding {where}.", "dock": "the dock",
+            "lit": "Guard: with the light on", "lit_body": "The front light went on after the message above.",
+            "open": "Open the title's link for the robot's camera now.",
+            "failed": "Guard stopped", "failed_body": {"guard_unreachable": "It could not get to its spot.",
+                                                      "dock_failed": "It could not get onto its dock.",
+                                                      "": "It failed and stopped: see the server log."},
+        },
         "sentry": {
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
@@ -112,7 +125,7 @@ TEXT = {
             "why": {"someone": "Somebody is using the robot.",
                     "someone_else": "Somebody is controlling the robot, not through the cockpit.",
                     "estop": "The emergency stop was pressed.", "battery": "The battery is low.",
-                    "patrol": "A patrol is running.", "stuck": "The robot is stuck and cannot get back to its charger: somebody needs to look, or its battery runs down there. It tries again every 15 minutes."},
+                    "patrol": "A patrol is running.", "guard": "The robot is standing guard.", "stuck": "The robot is stuck and cannot get back to its charger: somebody needs to look, or its battery runs down there. It tries again every 15 minutes."},
             "back": "It goes on by itself once the robot has been left alone for 5 minutes.",
             "no_agent": "Sentry: no agent answers",
             "no_agent_body": "Smoke and somebody lying down need an agent to look at the pictures; until one answers, "
@@ -174,7 +187,7 @@ TEXT = {
             "flat": "電量只剩 {b}%，機器人還在充電座外面",
             "flat_body": "請把它帶回充電座。",
             "flat_stopped": "緊急停止還沒解除，駕駛台不會動它。請把它帶回充電座。"},
-        "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人",
+        "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人", "guard_running": "機器人在警戒",
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
                 "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行",
@@ -194,6 +207,18 @@ TEXT = {
                     "rotate_in_place_command": "原地轉向", "lock_command": "鎖定", "localize_command": "在地圖上重新定位",
                     "move_by_velocity_with_muted_sensors_command": "關掉感測器直接移動"},
         },
+        "guard": {
+            "sure": "🚨 警戒：有人", "unsure": "⚠️ 警戒：疑似有人",
+            "by": {"agent": "AI 看照片確認有人。", "detector": "機器人的人物偵測看到人。",
+                   "dark": "畫面太暗看不清楚：光達看到大小像人的東西在動，沒有先開燈確認。",
+                   "lidar": "光達看到大小像人的東西在動。"},
+            "at": "警戒地點：{where}。", "dock": "充電座",
+            "lit": "警戒：開燈後的照片", "lit_body": "發出上一則通知後，機器人打開了前燈。",
+            "open": "點上面的標題可以打開機器人現在的畫面。",
+            "failed": "警戒中斷", "failed_body": {"guard_unreachable": "機器人到不了警戒點。",
+                                                  "dock_failed": "機器人回不了充電座。",
+                                                  "": "程式出錯停止了，請看伺服器紀錄。"},
+        },
         "sentry": {
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
             "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」，最多 {minutes} 分鐘。",
@@ -205,7 +230,7 @@ TEXT = {
             "started": "哨兵開始", "until": "到 {at}。",
             "paused": "哨兵暫停", "resumed": "哨兵繼續",
             "why": {"someone": "有人在用機器人。", "someone_else": "有人不是透過駕駛台在控制機器人。",
-                    "estop": "有人按了緊急停止。", "battery": "電量不夠。", "patrol": "排程巡檢在跑。", "stuck": "機器人卡住了，也回不了充電座，要有人去看看，不然電會在那裡用完。它每 15 分鐘會自己再試一次。"},
+                    "estop": "有人按了緊急停止。", "battery": "電量不夠。", "patrol": "排程巡檢在跑。", "guard": "機器人在警戒。", "stuck": "機器人卡住了，也回不了充電座，要有人去看看，不然電會在那裡用完。它每 15 分鐘會自己再試一次。"},
             "back": "機器人閒置 5 分鐘後會自動繼續。",
             "no_agent": "哨兵：判讀服務沒連上",
             "no_agent_body": "冒煙和有人倒地要靠 AI 看照片判斷；判讀服務連上之前，哨兵只看有沒有人。",
@@ -266,7 +291,7 @@ TEXT = {
             "flat_body": "充電ドックまで運んでください。",
             "flat_stopped": "非常停止が解除されていないため、コックピットは動かしません。充電ドックまで運んでください。"},
         "why": {"patrol_running": "巡回がまだ終わっていなかった", "capture_running": "別の撮影が実行中だった",
-                "someone_driving": "誰かがロボットを操作していた", "estop_active": "非常停止が解除されていなかった",
+                "someone_driving": "誰かがロボットを操作していた", "guard_running": "ロボットが警戒中だった", "estop_active": "非常停止が解除されていなかった",
                 "carrying_shelf": "ロボットが棚を載せていた", "robot_error": "ロボットがエラーを報告した",
                 "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
                 "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
@@ -287,6 +312,18 @@ TEXT = {
                     "rotate_in_place_command": "その場で回転", "lock_command": "ロック", "localize_command": "地図上で位置合わせ",
                     "move_by_velocity_with_muted_sensors_command": "センサーを止めて移動"},
         },
+        "guard": {
+            "sure": "🚨 警戒：人がいる", "unsure": "⚠️ 警戒：人がいるかもしれない",
+            "by": {"agent": "AI が写真で人を確認しました。", "detector": "ロボットの人物検出が人を見つけました。",
+                   "dark": "暗くて判別できません：人くらいの大きさの物が動くのを LiDAR が捉えました。気づかれないよう、確認のためのライトはつけていません。",
+                   "lidar": "人くらいの大きさの物が動くのを LiDAR が捉えました。"},
+            "at": "警戒場所：{where}。", "dock": "充電ドック",
+            "lit": "警戒：ライト点灯後の写真", "lit_body": "上の通知のあと、前のライトをつけました。",
+            "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
+            "failed": "警戒中断", "failed_body": {"guard_unreachable": "警戒する場所まで行けませんでした。",
+                                                  "dock_failed": "充電ドックに戻れませんでした。",
+                                                  "": "エラーで止まりました。サーバーのログを見てください。"},
+        },
         "sentry": {
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
             "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで、最長 {minutes} 分間動きません。",
@@ -298,7 +335,7 @@ TEXT = {
             "started": "見回り開始", "until": "{at} まで。",
             "paused": "見回り一時停止", "resumed": "見回り再開",
             "why": {"someone": "誰かがロボットを使っています。", "someone_else": "コックピット以外からロボットが操作されています。",
-                    "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "stuck": "ロボットが動けなくなり、充電ドックにも戻れません。誰かが見に行かないと、その場でバッテリーが切れます。15 分ごとに自分でもう一度試します。"},
+                    "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "guard": "ロボットが警戒中です。", "stuck": "ロボットが動けなくなり、充電ドックにも戻れません。誰かが見に行かないと、その場でバッテリーが切れます。15 分ごとに自分でもう一度試します。"},
             "back": "ロボットが 5 分間使われなければ、自動で再開します。",
             "no_agent": "見回り：判定サービスにつながっていません",
             "no_agent_body": "煙と倒れている人の判定には AI が写真を見る必要があります。つながるまでは人がいるかだけを見ます。",
@@ -639,6 +676,39 @@ class Alerts(PatrolHooks):
                           {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
                            "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
         return True
+
+    # ---------- the guard (guard.py) ----------
+    def guard_event(self, s: GuardSession, g: GuardSighting, photo: bytes | None, mention: bool) -> bool:
+        """Somebody there (the agent or a detector saw them), or perhaps (too dark): with the picture taken with the
+        lights off and the link to the live camera. Whether it went out."""
+        if self.discord.webhook() is None:
+            return False
+        t = self._t()
+        gt = t["guard"]
+        sure = g.verdict == "person"
+        where = gt["dock"] if s.where == "dock" or s.spot is None else self._spot(s.spot[0], s.spot[1])
+        desc = "\n".join((gt["by"][g.by], gt["at"].format(where=where), gt["open"]))
+        fields = [{"name": t["where"], "value": self._spot(g.x, g.y), "inline": True},
+                  {"name": t["time"], "value": _hhmm(g.at), "inline": True}]
+        self.discord.post(self.settings.get().discord.mention if mention else "",
+                          {"title": gt["sure" if sure else "unsure"], "description": desc,
+                           "color": COLOR["high" if sure else "medium"], "fields": fields, **self._link()}, photo)
+        return True
+
+    def guard_lit(self, s: GuardSession, g: GuardSighting, photo: bytes) -> None:
+        """The second picture, the light on, after the message it follows (no mention)."""
+        if self.discord.webhook() is None:
+            return
+        gt = self._t()["guard"]
+        self.discord.post("", {"title": gt["lit"], "description": gt["lit_body"], "color": COLOR["low"], **self._link()},
+                          photo)
+
+    def guard_failed(self, s: GuardSession) -> None:
+        """It stopped guarding on its own: with the mention, nobody guards now."""
+        gt = self._t()["guard"]
+        why = gt["failed_body"].get(s.note.code if s.note else "", gt["failed_body"][""])
+        self.discord.post(self.settings.get().discord.mention,
+                          {"title": gt["failed"], "description": why, "color": COLOR["medium"], **self._link()})
 
     def sentry_paused(self, s: SentrySession, why: str) -> None:
         st = self._t()["sentry"]

@@ -339,7 +339,8 @@ class Sentry:
                  asks, map_id: Callable[[], str | None], people=None, say: Callable[[str], object] | None = None,
                  alerts=None, recorder: Callable[[Callable], object] | None = None,
                  light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
-                 minute_s: float = 60.0, restarts: tuple[str, str] | None = None):
+                 minute_s: float = 60.0, restarts: tuple[str, str] | None = None,
+                 guard_on: Callable[[], bool] = lambda: False):
         self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
         self.restarts = restarts
         self.points_of, self.areas_of, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
@@ -347,6 +348,7 @@ class Sentry:
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
         self.say, self.alerts, self.recorder, self.light, self.lang = say, alerts, recorder, light, lang
         self.minute_s = minute_s
+        self.guard_on = guard_on  # the guard stands (guard.py): it has the robot, the sentry stands down
         # The state: held only briefly (never over a drive, a file or a question), and not at all to read `live`,
         # which the server's event loop reads ten times a second.
         self.lock = threading.RLock()
@@ -611,8 +613,8 @@ class Sentry:
             if self.paused is not None:
                 self._paused()
                 continue
-            if self.patrol_wanted():
-                self._wait_patrol()
+            if self.patrol_wanted() or self.guard_on():
+                self._wait_patrol("guard" if self.guard_on() else "patrol")
                 continue
             now = time.time()
             b = self._battery()
@@ -689,12 +691,12 @@ class Sentry:
         if self.alerts is not None and not told:
             self.alerts.sentry_paused(session, "stuck")
 
-    def _wait_patrol(self) -> None:
-        """A patrol has the robot (started while it rested): waited for, without touching its drive."""
+    def _wait_patrol(self, why: str = "patrol") -> None:
+        """A patrol or the guard has the robot (started while it rested): waited for, without touching its drive."""
         with self.lock:
             if self.session is None or self.paused is not None:
                 return
-            self._paused_now("patrol")
+            self._paused_now(why)
 
     def _minutes(self, m: float) -> float:
         return m * self.minute_s
@@ -708,7 +710,7 @@ class Sentry:
         why = self.paused
         alone_since, since = None, time.time()
         while not self._ending():
-            quiet = self.idle() and not self.patrol_wanted()
+            quiet = self.idle() and not self.patrol_wanted() and not self.guard_on()
             now = time.time()
             alone_since = (alone_since or now) if quiet else None
             if why == "stuck":
@@ -718,7 +720,7 @@ class Sentry:
                 if alone_since is not None and ((freed and now - alone_since >= PATROL_QUIET_S)
                                                 or now - since >= STUCK_RETRY_S):
                     break
-            elif alone_since is not None and now - alone_since >= (PATROL_QUIET_S if why == "patrol" else IDLE_S):
+            elif alone_since is not None and now - alone_since >= (PATROL_QUIET_S if why in ("patrol", "guard") else IDLE_S):
                 break
             self._sleep(TICK_S)
         if self._ending():
@@ -735,7 +737,7 @@ class Sentry:
             session = self.session
         self.store.save(session)
         _log(f"going on after: {why}")
-        if why == "patrol":
+        if why in ("patrol", "guard"):
             self.rest_until = time.time() + self._minutes(self.settings()[0].rest_min)
             self._update(phase="resting", why=None, next_walk=self.rest_until)
             return

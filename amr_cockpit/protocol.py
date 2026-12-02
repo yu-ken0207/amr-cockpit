@@ -55,6 +55,7 @@ NoteCode = Literal[
     "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_twin_no_route", "unknown_place",
     "nothing_to_drive",
     "sentry_running", "sentry_making_way", "sentry_guarding", "sentry_off", "sentry_nowhere",  # the sentry (sentry.py)
+    "guard_running", "guard_off", "guard_no_map", "guard_unreachable", "guard_bad_spot", "guard_bad_until",  # guard.py
 ]
 
 
@@ -326,6 +327,7 @@ class StateMsg(Model):
     guide_end: GuideEnd | None = None  # how the last one ended, for a while after
     dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
     sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
+    guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
 
 
 CommandKind = Literal[
@@ -334,7 +336,7 @@ CommandKind = Literal[
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
-    "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet",
+    "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "guard_start", "guard_stop",
 ]
 
 
@@ -607,6 +609,20 @@ class SentryMsg(Model):
     t: Literal["sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"]
 
 
+class GuardStartMsg(Model):
+    """Stand guard on the dock, or at a spot (x, y, facing yaw; map frame), until a time (Unix s; None: until Stop)."""
+    t: Literal["guard_start"]
+    where: Literal["dock", "spot"]
+    x: float | None = None
+    y: float | None = None
+    yaw: float | None = None
+    until: float | None = None
+
+
+class GuardStopMsg(Model):
+    t: Literal["guard_stop"]
+
+
 class DeliveryRequest(Model):
     """Bring a shelf to a saved place and wait there, shelf on board, for someone to take what is on it; then the
     shelf goes home and the robot to its dock (delivery.py, docs/delivery.md)."""
@@ -700,7 +716,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -906,7 +922,7 @@ class SentryWalk(Model):
 class SentryPause(Model):
     at: float
     until: float | None = None
-    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck"]
+    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck", "guard"]
 
 
 class SentryAreaReport(Model):
@@ -941,7 +957,7 @@ class SentryLive(Model):
     session: str
     trigger: Literal["schedule", "manual"]
     phase: Literal["resting", "walking", "looking", "guarding", "paused", "returning"]
-    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck"] | None = None  # paused: why
+    why: Literal["patrol", "someone", "someone_else", "estop", "battery", "stuck", "guard"] | None = None  # paused: why
     until: float  # the stretch ends
     next_walk: float | None = None  # resting: it sets off again
     walk_until: float | None = None  # walking: it heads home
@@ -952,6 +968,62 @@ class SentryLive(Model):
     events: int = 0
     quiet_people: bool = False  # nobody told about people for the rest of the stretch
     agent: bool = False  # an agent answers (smoke and somebody lying down need one)
+
+
+# ---------- the guard (guard.py, docs/guard.md) ----------
+
+class GuardSighting(Model):
+    """Somebody (perhaps) the lidar saw moving, and what came of it."""
+    id: str
+    at: float
+    x: float  # where the lidar saw them (map frame, m)
+    y: float
+    # person: the agent (or the robot's detector) saw a person; unsure: too dark to tell; not_person: not one;
+    # unseen: out of the front camera's view on the dock (the lidar's word only)
+    verdict: Literal["person", "unsure", "not_person", "unseen"]
+    by: Literal["agent", "detector", "dark", "lidar"]
+    photo: str | None = None  # with the lights off
+    lit_photo: str | None = None  # after the light went on
+    told: bool = False
+    quiet: bool = False  # the same place told lately: kept, not told
+    left: float | None = None  # when the lidar lost them
+
+
+class GuardSession(Model):
+    id: str
+    started: float
+    ended: float | None = None
+    until: float | None = None  # when it was to end; None: until Stop
+    where: Literal["dock", "spot"]
+    spot: Pose | None = None
+    map_id: str | None = None
+    outcome: Literal["running", "stopped", "ended", "failed"] = "running"  # stopped: Stop; ended: its time came
+    note: Note | None = None  # why it failed
+    sightings: list[GuardSighting] = []
+    charges: int = 0  # times it went home from its spot to charge
+
+
+class GuardMark(Model):
+    """Where somebody (perhaps) was seen, for the map: x, y (map frame) and what the picture said."""
+    x: float
+    y: float
+    verdict: Literal["person", "unsure", "not_person", "unseen"]
+
+
+class GuardLive(Model):
+    session: str
+    where: Literal["dock", "spot"]
+    spot: Pose | None = None
+    # going: to its place; learning: how the room looks; watching; looking: at somebody; charging: on the dock,
+    # watching from there; returning: to the spot after charging
+    phase: Literal["going", "learning", "watching", "looking", "charging", "returning"]
+    until: float | None = None
+    sightings: int = 0
+    told: int = 0
+    target: Vec2 | None = None  # somebody being watched (map frame)
+    lit: bool = False
+    agent: bool = False  # an agent answers whether it is a person
+    marks: list[GuardMark] = []  # this guard's sightings, for the map
 
 
 class VolumeInfo(Model):
@@ -1147,12 +1219,33 @@ class SentrySettings(Model):
     mask_sent: bool = True  # people masked in the photos sent to Discord too (its records always mask the trail)
 
 
+class GuardSettings(Model):
+    """The guard (guard.py, docs/guard.md): the robot stands at one place and tells when somebody turns up."""
+    learn_s: int = Field(60, ge=10, le=600)  # how long it records the room before it watches
+    min_width: float = Field(0.2, ge=0.05, le=1.0)  # a clump of lidar points this wide...
+    max_width: float = Field(0.8, ge=0.2, le=2.0)  # ...to this wide is somebody perhaps,
+    moving_s: float = Field(1.0, ge=0.2, le=10.0)  # once it keeps moving this long
+    gone_s: int = Field(30, ge=5, le=600)  # unseen this long: gone
+    quiet_min: int = Field(10, ge=0, le=240)  # the same place is not told again for this long
+    same_m: float = Field(1.5, ge=0.3, le=5.0)  # within this of a place told about is the same place
+    follow: bool = True  # on a spot, it turns to keep them in view
+    lights: bool = True  # the front light goes on last
+    speak: bool = False  # and the sentry's line is said
+    tell_unsure: bool = True  # somebody perhaps (too dark to tell) is told too
+    mask_sent: bool = True  # people masked in the photos kept and sent (as the sentry's)
+    mention_sure: bool = True  # the mention, somebody the agent saw
+    mention_unsure: bool = False  # the mention, somebody perhaps
+    home_at: int = Field(30, ge=15, le=80)  # on a spot, home to charge at this battery...
+    back_at: int = Field(90, ge=40, le=100)  # ...and back to it at this
+
+
 class PatrolSettings(Model):
     events: list[PatrolEventType]
     discord: DiscordSettings
     compare: CompareSettings = CompareSettings()
     hours: WorkHours = WorkHours()
     sentry: SentrySettings = SentrySettings()
+    guard: GuardSettings = GuardSettings()
 
 
 class PatrolSettingsUpdate(Model):
@@ -1160,6 +1253,7 @@ class PatrolSettingsUpdate(Model):
     compare: CompareSettings | None = None  # None keeps the stored ones
     hours: WorkHours | None = None  # None keeps the stored ones
     sentry: SentrySettings | None = None  # None keeps the stored ones
+    guard: GuardSettings | None = None  # None keeps the stored ones
     mention: str = Field("", max_length=100)
     link: str = Field("", max_length=200)
     summary: bool = True
@@ -1846,6 +1940,7 @@ class Protocol(Model):
     ask_answer: AskAnswer
     find_run: FindRun
     sentry_session: SentrySession
+    guard_session: GuardSession
     evidence_photos: EvidencePhotos
     sentry_areas_doc: SentryAreasDoc
     sentry_areas_update: SentryAreasUpdate

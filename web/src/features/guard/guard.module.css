@@ -1,0 +1,10 @@
+/* The guard's panel: a small map to set its spot and the way it faces. */
+.mapBox { position: relative; height: 220px; border-radius: 12px; overflow: hidden; background: var(--map-bg); }
+.mapBox canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.mapHint {
+  position: absolute; left: 8px; top: 8px; right: 8px; padding: 5px 9px; border-radius: 8px; font-size: 12px; line-height: 1.4;
+  background: rgba(0, 0, 0, .62); color: #fff; pointer-events: none;
+}
+.until { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.until select { flex: 1; color: var(--ink); }
+.until select option { color: #000; }

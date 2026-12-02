@@ -57,6 +57,7 @@ from .planner import Planner
 from .recording import Recorder
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
+from .guard import Guard, GuardStore
 from .sentry import Sentry, SentryStore, in_hours
 from .shelf_mover import ShelfMover, standing_at
 from .sim2real import Sim2Real
@@ -68,6 +69,8 @@ from .zones import ZoneStore
 PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
+# what else waits while the guard stands (docs/guard.md): it has the robot and its light
+GUARD_HOLDS = {"cancel", "lights", "sentry_start", "cute_try"}
 # A turn may be blocked by something the lidar saw in the latest run, again and again (15 scans at least), within
 # 0.2 m and not on the map. Against the 2026-11-11 night run's own lidar this flagged 13 of its 90 turns, among them
 # 7 of the 15 it could not make (wider or with fewer scans, far more turns that it did make). Coarse: a warning.
@@ -227,6 +230,7 @@ class Cockpit:
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None,
                                 offline=lambda back, since: self.alerts.offline(back, since))
         self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
+        self.guard_store = GuardStore(cfg.data_dir)  # before the scheduler, which prunes it
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
             patrol_jobs(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
                         self.departure_blocker,
@@ -235,7 +239,7 @@ class Cockpit:
                                            if p.schedule.enabled],
                  start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
                  blocker=self.capture_blocker, record=self._capture_not_started),
-        ], prune=[self.patrol_store.prune, self.capture_store.prune])
+        ], prune=[self.patrol_store.prune, self.capture_store.prune, self.guard_store.prune])
         self.sentry_areas = ZoneStore(cfg.data_dir / "patrol", folder="sentry_areas", model=P.SentryArea)
         self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
         self.sentry_store = SentryStore(cfg.data_dir)
@@ -249,7 +253,15 @@ class Cockpit:
                              map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
                              recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
                              lang=lambda: self.patrol_settings.get().discord.language,
-                             restarts=cfg.robot_restarts)
+                             restarts=cfg.robot_restarts, guard_on=lambda: self.guard.live is not None)
+        self.guard = Guard(robot, self.teleop, self.guard_store,
+                           settings=lambda: (self.patrol_settings.guard(), self.patrol_settings.sentry()),
+                           go=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True),
+                           wait=self._route_end, go_home=self.go_home, halt=self._halt, on_dock=self._on_dock,
+                           reachable=lambda x, y: self.plan(x, y, True) is not None, asks=self.asks,
+                           map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
+                           light=self._light, lang=lambda: self.patrol_settings.get().discord.language,
+                           estop=lambda: self.teleop.estop is not None)
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -284,8 +296,8 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.health, self.cute, self.autohome, self.teleop, self.twin,
-                     self.robot):
+        for part in (self.scheduler, self.sentry, self.guard, self.health, self.cute, self.autohome, self.teleop,
+                     self.twin, self.robot):
             part.close()
 
     def _pose(self) -> tuple[float, float, float] | None:
@@ -483,7 +495,7 @@ class Cockpit:
             capture=self.capture.live, capture_series=self.reshoot.state(),
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
-            shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(),
+            shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(), guard=self.guard.state(),
         )
 
     # ---------- routes ----------
@@ -697,6 +709,7 @@ class Cockpit:
         self.reshoot.stop(False)
         for mode in (self.follow, self.finder, self.delivery, self.guide):
             mode.stop()
+        self.guard.stop()
         if self.sentry.out():
             self.sentry.pause("stuck")
         deadline = time.time() + STAND_DOWN_S
@@ -714,7 +727,8 @@ class Cockpit:
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""
-        for live, code in ((self.patrol.live, "patrol_running"), (self.capture.live, "capture_running"),
+        for live, code in ((self.guard.live, "guard_running"), (self.patrol.live, "patrol_running"),
+                           (self.capture.live, "capture_running"),
                            (self.reshoot.live, "capture_running"),
                            (self.follow.live, "follow_me_running"), (self.finder.live, "find_running"),
                            (self.delivery.live, "delivery_running"), (self.guide.live, "guide_running")):
@@ -1438,6 +1452,8 @@ class Cockpit:
             self.finder.stop()
         elif kind in ("sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"):  # anyone's, like stop
             return self._sentry_control(kind)
+        elif kind == "guard_stop":  # anyone's, like stop
+            return None if self.guard.stop() else self._fail(kind, note="guard_off")
         elif kind == "guide_stop":
             self.guide.stop("stopped")
         elif kind == "delivery_stop":
@@ -1446,6 +1462,8 @@ class Cockpit:
             done = self.delivery.received(msg.run, me)
             return P.ResultMsg(what=kind, ok=True) if done.ok else self._fail(kind, note=done.detail)
         elif kind == "keys":
+            if self.guard.live is not None:
+                return None  # standing guard, nobody drives (the page grays its keys)
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
                 self.sentry.pause("someone")  # it waits until the robot has been left alone
@@ -1478,6 +1496,8 @@ class Cockpit:
                 return self._fail("retrace", note="estop_active")
             if self.follow.live is not None:
                 return self._fail("retrace", note="follow_me_running")
+            if self.guard.live is not None:
+                return self._fail("retrace", note="guard_running")
             ok, reason = t.start_retrace(me)
             return P.ResultMsg(what="retrace", ok=ok, error=None if ok else P.CommandError(note=reason))
         else:
@@ -1566,6 +1586,18 @@ class Cockpit:
             self.cute.stop()  # a greeting gives way to anything else asked of the robot
             if kind == "cancel":
                 return None
+        if self.guard.live is not None and (kind in MOTION or kind in GUARD_HOLDS):
+            return self._fail(kind, note="guard_running")  # the guard has the robot (docs/guard.md)
+        if kind == "guard_start":
+            if (why := self.busy_with()) is not None:
+                return self._fail(kind, note=why)
+            if t.estop is not None:
+                return self._fail(kind, note="estop_active")
+            result = self.guard.begin(msg)
+            if not result.ok:
+                return self._fail(kind, note=result.detail)
+            self.sentry.pause("guard")  # it stands down, and goes on a minute after the guard ends
+            return P.ResultMsg(what=kind, ok=True)
         if kind == "sentry_start":
             result = self.sentry.begin()
             return P.ResultMsg(what=kind, ok=True) if result.ok else self._fail(kind, note=result.detail)
@@ -2294,6 +2326,23 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if isinstance(got, str):
             return P.SentryPoints(points=[], code=got)
         return P.SentryPoints(points=[(round(x, 2), round(y, 2)) for x, y in got[1]])
+
+    # ---------- the guard (guard.py) ----------
+    @app.get("/api/guard/sessions")
+    async def guard_sessions() -> list[P.GuardSession]:
+        return await asyncio.to_thread(ck.guard_store.sessions)
+
+    @app.get("/api/guard/sessions/{sid}")
+    async def guard_session(sid: str):
+        found = await asyncio.to_thread(ck.guard_store.session, sid)
+        return found if found is not None else JSONResponse({"detail": "unknown guard"}, status_code=404)
+
+    @app.get("/api/guard/sessions/{sid}/photos/{name}")
+    async def guard_photo(sid: str, name: str):
+        path = ck.guard_store.photo(sid, name)
+        if path is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/sentry/sessions")
     async def sentry_sessions() -> list[P.SentrySession]:

@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  CameraInfo, EvidencePhotos, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -37,6 +37,8 @@ export const api = {
   sentryRange: () => request<ZonesDoc>("/api/sentry/range"),
   saveSentryRange: (zones: Zone[]) => request<ZonesDoc>("/api/sentry/range", json("PUT", { zones })),
   sentrySessions: () => request<SentrySession[]>("/api/sentry/sessions"),
+  guardSessions: () => request<GuardSession[]>("/api/guard/sessions"),
+  guardPhoto: (id: string, name: string) => `/api/guard/sessions/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}`,
   sentrySession: (id: string) => request<SentrySession>(`/api/sentry/sessions/${encodeURIComponent(id)}`),
   route: (body: RouteRequest) => request<RoutePlan>("/api/route", json("POST", body)),
   patrolRoutes: () => request<PatrolRoute[]>("/api/patrol/routes"),

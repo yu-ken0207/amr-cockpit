@@ -1,3 +1,4 @@
+import { guardLayers } from "../guard/GuardPanel";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
@@ -72,9 +73,10 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
         map, image: m.image, zones: m.zones, trail: m.trail, route: m.route, locations, shelves, pin: m.pin,
         twin: s.dry_run ? { pose: s.dry_run.pose, trail: s.dry_run.trail } : null,
         placesLeft: s.places_left.map((p) => ({ at: p.at, to: p.to, label: "" })),
-        carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "", stops: liveStops(s.patrol),
+        carrying: s.status?.shelf, pose, labels: false, dpr, font, homeLabel: "",
+        stops: [...liveStops(s.patrol), ...guardLayers(s.guard ?? null).stops], marks: guardLayers(s.guard ?? null).marks,
         found: (s?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
-        person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(s.follow?.target ?? s.guide?.target),
+        person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(s.follow?.target ?? s.guide?.target) ?? s.guard?.target ?? null,
       });
     };
     frame = requestAnimationFrame(tick);

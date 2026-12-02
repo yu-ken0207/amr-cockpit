@@ -5,6 +5,7 @@ import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
+import { guardLayers } from "../guard/GuardPanel";
 import { liveStops } from "../patrol/PatrolModal";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
@@ -97,9 +98,12 @@ export function MapModal({ onClose }: { onClose: () => void }) {
       placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
       pin: ms.pin, carrying: state?.status?.shelf,
       found: (state?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
-      person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(state?.follow?.target ?? state?.guide?.target),
+      person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(state?.follow?.target ?? state?.guide?.target)
+        ?? state?.guard?.target ?? null,
+      marks: guardLayers(state?.guard ?? null).marks,
       pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, labels: true, dpr,
-      font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"), stops: liveStops(state?.patrol),
+      font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
+      stops: [...liveStops(state?.patrol), ...guardLayers(state?.guard ?? null).stops],
     } : null,
     onClick: (p) => {
       const hit = zoneAt(ms.zones, p);

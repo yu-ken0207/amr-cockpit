@@ -45,7 +45,9 @@ export interface Protocol {
     | DeliveryStopMsg
     | GuideStartMsg
     | GuideStopMsg
-    | SentryMsg;
+    | SentryMsg
+    | GuardStartMsg
+    | GuardStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -75,6 +77,7 @@ export interface Protocol {
   ask_answer: AskAnswer;
   find_run: FindRun;
   sentry_session: SentrySession;
+  guard_session: GuardSession;
   evidence_photos: EvidencePhotos;
   sentry_areas_doc: SentryAreasDoc;
   sentry_areas_update: SentryAreasUpdate;
@@ -229,6 +232,7 @@ export interface StateMsg {
   guide_end: GuideEnd | null;
   dry_run: DryRunLive | null;
   sentry: SentryLive | null;
+  guard: GuardLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -393,7 +397,13 @@ export interface Note {
     | "sentry_making_way"
     | "sentry_guarding"
     | "sentry_off"
-    | "sentry_nowhere";
+    | "sentry_nowhere"
+    | "guard_running"
+    | "guard_off"
+    | "guard_no_map"
+    | "guard_unreachable"
+    | "guard_bad_spot"
+    | "guard_bad_until";
   params: {
     [k: string]: number | string;
   };
@@ -761,7 +771,7 @@ export interface SentryLive {
   session: string;
   trigger: "schedule" | "manual";
   phase: "resting" | "walking" | "looking" | "guarding" | "paused" | "returning";
-  why: ("patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck") | null;
+  why: ("patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck" | "guard") | null;
   until: number;
   next_walk: number | null;
   walk_until: number | null;
@@ -793,6 +803,34 @@ export interface SentryEvent {
   told: boolean;
   guarded_until: number | null;
   again: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardLive".
+ */
+export interface GuardLive {
+  session: string;
+  where: "dock" | "spot";
+  spot: [number, number, number] | null;
+  phase: "going" | "learning" | "watching" | "looking" | "charging" | "returning";
+  until: number | null;
+  sightings: number;
+  told: number;
+  target: [number, number] | null;
+  lit: boolean;
+  agent: boolean;
+  marks: GuardMark[];
+}
+/**
+ * Where somebody (perhaps) was seen, for the map: x, y (map frame) and what the picture said.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardMark".
+ */
+export interface GuardMark {
+  x: number;
+  y: number;
+  verdict: "person" | "unsure" | "not_person" | "unseen";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -836,7 +874,9 @@ export interface ResultMsg {
     | "sentry_stop"
     | "sentry_continue"
     | "sentry_home"
-    | "sentry_quiet";
+    | "sentry_quiet"
+    | "guard_start"
+    | "guard_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -1418,6 +1458,27 @@ export interface GuideStopMsg {
  */
 export interface SentryMsg {
   t: "sentry_start" | "sentry_stop" | "sentry_continue" | "sentry_home" | "sentry_quiet";
+}
+/**
+ * Stand guard on the dock, or at a spot (x, y, facing yaw; map frame), until a time (Unix s; None: until Stop).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardStartMsg".
+ */
+export interface GuardStartMsg {
+  t: "guard_start";
+  where: "dock" | "spot";
+  x: number | null;
+  y: number | null;
+  yaw: number | null;
+  until: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardStopMsg".
+ */
+export interface GuardStopMsg {
+  t: "guard_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2125,7 +2186,7 @@ export interface SentryWalk {
 export interface SentryPause {
   at: number;
   until: number | null;
-  why: "patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck";
+  why: "patrol" | "someone" | "someone_else" | "estop" | "battery" | "stuck" | "guard";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2137,6 +2198,42 @@ export interface SentryAreaReport {
   every_min: number;
   late: number;
   worst_min: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardSession".
+ */
+export interface GuardSession {
+  id: string;
+  started: number;
+  ended: number | null;
+  until: number | null;
+  where: "dock" | "spot";
+  spot: [number, number, number] | null;
+  map_id: string | null;
+  outcome: "running" | "stopped" | "ended" | "failed";
+  note: Note | null;
+  sightings: GuardSighting[];
+  charges: number;
+}
+/**
+ * Somebody (perhaps) the lidar saw moving, and what came of it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardSighting".
+ */
+export interface GuardSighting {
+  id: string;
+  at: number;
+  x: number;
+  y: number;
+  verdict: "person" | "unsure" | "not_person" | "unseen";
+  by: "agent" | "detector" | "dark" | "lidar";
+  photo: string | null;
+  lit_photo: string | null;
+  told: boolean;
+  quiet: boolean;
+  left: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2317,6 +2414,12 @@ export interface SentryPoints {
         | "sentry_guarding"
         | "sentry_off"
         | "sentry_nowhere"
+        | "guard_running"
+        | "guard_off"
+        | "guard_no_map"
+        | "guard_unreachable"
+        | "guard_bad_spot"
+        | "guard_bad_until"
       )
     | null;
 }
@@ -2581,6 +2684,7 @@ export interface PatrolSettings {
   compare: CompareSettings;
   hours: WorkHours;
   sentry: SentrySettings;
+  guard: GuardSettings;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2633,6 +2737,27 @@ export interface SentrySettings {
   mask_sent: boolean;
 }
 /**
+ * The guard (guard.py, docs/guard.md): the robot stands at one place and tells when somebody turns up.
+ */
+export interface GuardSettings {
+  learn_s: number;
+  min_width: number;
+  max_width: number;
+  moving_s: number;
+  gone_s: number;
+  quiet_min: number;
+  same_m: number;
+  follow: boolean;
+  lights: boolean;
+  speak: boolean;
+  tell_unsure: boolean;
+  mask_sent: boolean;
+  mention_sure: boolean;
+  mention_unsure: boolean;
+  home_at: number;
+  back_at: number;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolSettingsUpdate".
  */
@@ -2641,6 +2766,7 @@ export interface PatrolSettingsUpdate {
   compare: CompareSettings1 | null;
   hours: WorkHours1 | null;
   sentry: SentrySettings1 | null;
+  guard: GuardSettings1 | null;
   mention: string;
   link: string;
   summary: boolean;
@@ -2693,6 +2819,30 @@ export interface SentrySettings1 {
   speak: boolean;
   say: string;
   mask_sent: boolean;
+}
+/**
+ * The guard (guard.py, docs/guard.md): the robot stands at one place and tells when somebody turns up.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardSettings".
+ */
+export interface GuardSettings1 {
+  learn_s: number;
+  min_width: number;
+  max_width: number;
+  moving_s: number;
+  gone_s: number;
+  quiet_min: number;
+  same_m: number;
+  follow: boolean;
+  lights: boolean;
+  speak: boolean;
+  tell_unsure: boolean;
+  mask_sent: boolean;
+  mention_sure: boolean;
+  mention_unsure: boolean;
+  home_at: number;
+  back_at: number;
 }
 /**
  * How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.

@@ -14,8 +14,8 @@ import threading
 import time
 from pathlib import Path
 
-from .protocol import (CompareSettings, DiscordSettings, PatrolEventType, PatrolSettings, PatrolSettingsUpdate,
-                       SentrySettings, WorkHours)
+from .protocol import (CompareSettings, DiscordSettings, GuardSettings, PatrolEventType, PatrolSettings,
+                       PatrolSettingsUpdate, SentrySettings, WorkHours)
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
@@ -87,7 +87,7 @@ class PatrolSettingsStore:
         discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
                                   **{k: raw[k] for k in ("mention", "link", "summary", "foreign", "offline", "language") if k in raw})
         return PatrolSettings(events=self.events(), discord=discord, compare=self.compare(), hours=self.hours(),
-                              sentry=self.sentry())
+                              sentry=self.sentry(), guard=self.guard())
 
     def compare(self) -> CompareSettings:
         try:
@@ -106,6 +106,12 @@ class PatrolSettingsStore:
             return SentrySettings.model_validate(self._load().get("sentry", {}))
         except ValueError:
             return SentrySettings()
+
+    def guard(self) -> GuardSettings:
+        try:
+            return GuardSettings.model_validate(self._load().get("guard", {}))
+        except ValueError:
+            return GuardSettings()
 
     def after_hours(self, t: float) -> bool:
         """Whether time `t` (epoch seconds) is outside the work hours."""
@@ -136,13 +142,15 @@ class PatrolSettingsStore:
         compare = (u.compare or self.compare()).model_dump()
         hours = (u.hours or self.hours()).model_dump()
         sentry = (u.sentry or self.sentry()).model_dump()
+        guard = (u.guard or self.guard()).model_dump()
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
                                                  "foreign": u.foreign, "offline": u.offline, "language": u.language},
                    "compare": compare,
                    "hours": hours,
-                   "sentry": sentry}
+                   "sentry": sentry,
+                   "guard": guard}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)

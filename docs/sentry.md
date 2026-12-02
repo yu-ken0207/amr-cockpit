@@ -36,6 +36,7 @@ After hours the robot walks the place by itself and watches for three things: so
 
 ## Giving way
 
+- **The guard** (`docs/guard.md`) comes first: started while the sentry is on, the sentry stands down (paused, `guard`) and goes on a minute after the guard has ended, resting first; a stretch that comes round while the robot stands guard waits the same way.
 - **A scheduled patrol or capture plan** wants to leave: the sentry pauses, goes home if it is out (the patrol waits for it: "the sentry is making way"), and goes on resting once no patrol runs or waits for a minute. A scheduled patrol that finds the sentry guarding something waits the usual 5 minutes, then is skipped ("the sentry is staying at a scene").
 - **Anyone driving or commanding the robot** here (a drive key, Go, Stop, another mode), **somebody controlling it round the cockpit** (the robot's own app), or **an emergency stop**: it pauses at once, and goes on walking once the robot has been left alone for 5 minutes. Both are told on Discord.
 

@@ -16,6 +16,7 @@ import { CuteBanner, CutePanel } from "./features/cute/CutePanel";
 import { FollowBanner, FollowEndToast, FollowPanel } from "./features/follow/FollowPanel";
 import { FindBanner, FindPanel } from "./features/follow/FindPanel";
 import { SentryBanner, SentryPanel, type SentryFocus } from "./features/sentry/SentryPanel";
+import { GuardBanner, GuardPanel } from "./features/guard/GuardPanel";
 import { GuideBanner, GuideEndToast } from "./features/follow/GuidePane";
 import { DeliveryBanner } from "./features/shelf/DeliveryBanner";
 import { CaptureBanner } from "./features/patrol/CaptureBanner";
@@ -155,6 +156,7 @@ function Cockpit() {
       : reversing && caps?.rear_blind_spot ? { text: t("keys.hint.reverse"), tone: "warn" }
         : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
           : !connected ? { text: t("link.lost"), tone: "warn" }
+            : state?.guard ? { text: t("keys.hint.guard"), tone: "warn" }
             : { text: t(!canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
   return (
@@ -168,7 +170,8 @@ function Cockpit() {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
-        {state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+        {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
+          : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <DryRunBanner />
         <Alerts />
       </div>
@@ -177,6 +180,7 @@ function Cockpit() {
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}
       {panel === "find" && <FindPanel />}
+      {panel === "guard" && <GuardPanel />}
       {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={() => setSettingsAt({ section: "sentry" })} />}
       <FollowEndToast />
       <GuideEndToast />
@@ -185,12 +189,12 @@ function Cockpit() {
         <div className={`${styles.cluster} ${styles.compactCluster}`}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} compact /> : <div />}
           <Gauges drive={drive} compact />
-          <TouchStick drive={drive} note={keyNote} locked={!canAct} />
+          <TouchStick drive={drive} note={keyNote} locked={!canAct || !!state?.guard} />
         </div>
       ) : (
         <div className={styles.cluster}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} /> : <div />}
-          {touch ? <TouchStick drive={drive} note={keyNote} locked={!canAct} /> : <KeyPad drive={drive} note={keyNote} locked={!canAct} />}
+          {touch ? <TouchStick drive={drive} note={keyNote} locked={!canAct || !!state?.guard} /> : <KeyPad drive={drive} note={keyNote} locked={!canAct || !!state?.guard} />}
           <Gauges drive={drive} />
         </div>
       )}

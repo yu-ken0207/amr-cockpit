@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -8,6 +8,7 @@ import { useMapState } from "../map/mapState";
 import type { PaintCover, PaintLeg, PaintLook, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
+import { GuardRecord } from "../guard/GuardRecord";
 import { SentryRecord } from "../sentry/SentryRecord";
 import { usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
@@ -94,8 +95,11 @@ export function RecordsPage() {
   const [at, setAt] = useState<number | null>(null);
   const [sentries, setSentries] = useState<SentrySession[]>([]); // the sentry's stretches, listed with the runs
   const { markSeen } = pd;
+  const [guards, setGuards] = useState<GuardSession[]>([]); // the guard's watches, listed with them
   useEffect(() => { void api.sentrySessions().then((got) => { if (got) setSentries(got); }); }, [pd.runs.length]);
+  useEffect(() => { void api.guardSessions().then((got) => { if (got) setGuards(got); }); }, [pd.runs.length]);
   const sentrySel = selId?.startsWith("sentry:") ? sentries.find((x) => `sentry:${x.id}` === selId) ?? null : null;
+  const guardSel = selId?.startsWith("guard:") ? guards.find((x) => `guard:${x.id}` === selId) ?? null : null;
 
   useEffect(markSeen, [markSeen]); // looking at the records clears the dot on the patrol button
 
@@ -128,7 +132,9 @@ export function RecordsPage() {
   for (const r of pd.runs) days.set(r.id.slice(0, 8), [...(days.get(r.id.slice(0, 8)) ?? []), r]);
   const sentryDays = new Map<string, SentrySession[]>();
   for (const x of sentries) sentryDays.set(x.id.slice(0, 8), [...(sentryDays.get(x.id.slice(0, 8)) ?? []), x]);
-  const dayKeys = [...new Set([...days.keys(), ...sentryDays.keys()])].sort().reverse();
+  const guardDays = new Map<string, GuardSession[]>();
+  for (const x of guards) guardDays.set(x.id.slice(0, 8), [...(guardDays.get(x.id.slice(0, 8)) ?? []), x]);
+  const dayKeys = [...new Set([...days.keys(), ...sentryDays.keys(), ...guardDays.keys()])].sort().reverse();
   const dayLabel = (key: string) => {
     const d = new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6, 8)));
     return `${d.getMonth() + 1}/${d.getDate()} (${t(`day.${(d.getDay() + 6) % 7}` as UiKey)})`;
@@ -205,6 +211,16 @@ export function RecordsPage() {
         {dayKeys.map((key) => (
           <div key={key}>
             <div className={styles.group}>{dayLabel(key)}</div>
+            {(guardDays.get(key) ?? []).map((x) => (
+              <button key={x.id} className={`${styles.item} ${selId === `guard:${x.id}` ? styles.on : ""}`}
+                onClick={() => setSelId(`guard:${x.id}`)}>
+                <div className={styles.itemTitle}>{hhmm(x.started)} <small>{t("guard.record.tag")}</small></div>
+                <div className={styles.itemSub}>
+                  {t("guard.session", { start: hhmm(x.started), end: x.ended ? hhmm(x.ended) : "--:--", n: x.sightings.length,
+                    told: x.sightings.filter((g) => g.told).length })}
+                </div>
+              </button>
+            ))}
             {(sentryDays.get(key) ?? []).map((x) => (
               <button key={x.id} className={`${styles.item} ${selId === `sentry:${x.id}` ? styles.on : ""}`}
                 onClick={() => setSelId(`sentry:${x.id}`)}>
@@ -222,7 +238,7 @@ export function RecordsPage() {
               const bad = r.annotations.filter((a) => a.verdict === "abnormal").length;
               const changed = r.changes.filter((c) => !c.normal).length;
               return (
-                <button key={r.id} className={`${styles.item} ${!sentrySel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
+                <button key={r.id} className={`${styles.item} ${!sentrySel && !guardSel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
@@ -237,10 +253,10 @@ export function RecordsPage() {
             })}
           </div>
         ))}
-        {!pd.runs.length && !sentries.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}
+        {!pd.runs.length && !sentries.length && !guards.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}
       </div>
 
-      {sentrySel ? <SentryRecord session={sentrySel} /> : <>
+      {guardSel ? <GuardRecord session={guardSel} /> : sentrySel ? <SentryRecord session={sentrySel} /> : <>
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} {...mc.handlers} />

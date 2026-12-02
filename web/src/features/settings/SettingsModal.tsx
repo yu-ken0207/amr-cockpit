@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
+import type { GuardSettings, PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
 import { useRobot } from "../../state/robot";
@@ -88,6 +88,7 @@ export function SettingsModal({ onClose, start, signedIn }: { onClose: () => voi
         : section === "notify" ? <Notify doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />
             : section === "sentry" ? <Sentry doc={doc} save={save} />
+            : section === "guard" ? <Guard doc={doc} save={save} />
               : section === "events" ? <Events doc={doc} save={save} compact={compact} goNotify={() => setSection("notify")} />
                 : <Compare doc={doc} save={save} />}
     </div>
@@ -339,6 +340,61 @@ function Sentry({ doc, save }: PageProps) {
         <Toggle label={t("patrol.set.sentryMask")} on={v.mask_sent} onChange={(on) => to({ mask_sent: on })} />
       </Card>
       <p className={s.foot}>{t("patrol.set.sentryHint")}</p>
+    </>
+  );
+}
+
+function Guard({ doc, save }: PageProps) {
+  const { t } = useI18n();
+  const g = doc.guard;
+  const to = (upd: Partial<GuardSettings>) => save({ ...doc, guard: { ...g, ...upd } });
+  const m = t("patrol.set.metres"), sec = t("guard.set.seconds"), pct = t("guard.set.percent");
+  return (
+    <>
+      <p className={s.lead}>{t("guard.about")}</p>
+      <Card>
+        <Item label={t("guard.set.learn")}>
+          <NumberField label={t("guard.set.learn")} value={g.learn_s} lo={10} hi={600} step={5} unit={sec} onSave={(n) => to({ learn_s: n })} />
+        </Item>
+        <Item label={t("guard.set.size")}>
+          <span className={s.inline}>
+            <NumberField label={t("guard.set.size")} value={g.min_width} lo={0.05} hi={1} step={0.05} onSave={(n) => to({ min_width: n })} />
+            <span className={s.unit}>{t("guard.set.sizeTo")}</span>
+            <NumberField label={t("guard.set.size")} value={g.max_width} lo={0.2} hi={2} step={0.05} unit={m} onSave={(n) => to({ max_width: n })} />
+          </span>
+        </Item>
+        <Item label={t("guard.set.moving")}>
+          <NumberField label={t("guard.set.moving")} value={g.moving_s} lo={0.2} hi={10} step={0.1} unit={sec} onSave={(n) => to({ moving_s: n })} />
+        </Item>
+        <Item label={t("guard.set.gone")}>
+          <NumberField label={t("guard.set.gone")} value={g.gone_s} lo={5} hi={600} step={5} unit={sec} onSave={(n) => to({ gone_s: n })} />
+        </Item>
+        <Item label={t("guard.set.quiet")}>
+          <NumberField label={t("guard.set.quiet")} value={g.quiet_min} lo={0} hi={240} step={1} unit={t("patrol.set.minutes")} onSave={(n) => to({ quiet_min: n })} />
+        </Item>
+        <Item label={t("guard.set.same")}>
+          <NumberField label={t("guard.set.same")} value={g.same_m} lo={0.3} hi={5} step={0.1} unit={m} onSave={(n) => to({ same_m: n })} />
+        </Item>
+      </Card>
+      <Card>
+        <Toggle label={t("guard.set.follow")} on={g.follow} onChange={(on) => to({ follow: on })} />
+        <Toggle label={t("guard.set.lights")} on={g.lights} onChange={(on) => to({ lights: on })} />
+        <Toggle label={t("guard.set.speak")} hint={t("guard.set.speakHint")} on={g.speak} onChange={(on) => to({ speak: on })} />
+        <Toggle label={t("guard.set.mask")} on={g.mask_sent} onChange={(on) => to({ mask_sent: on })} />
+      </Card>
+      <Card>
+        <Toggle label={t("guard.set.tellUnsure")} on={g.tell_unsure} onChange={(on) => to({ tell_unsure: on })} />
+        <Toggle label={t("guard.set.mentionSure")} on={g.mention_sure} onChange={(on) => to({ mention_sure: on })} />
+        <Toggle label={t("guard.set.mentionUnsure")} on={g.mention_unsure} onChange={(on) => to({ mention_unsure: on })} />
+      </Card>
+      <Card>
+        <Item label={t("guard.set.homeAt")}>
+          <NumberField label={t("guard.set.homeAt")} value={g.home_at} lo={15} hi={80} step={5} unit={pct} onSave={(n) => to({ home_at: n })} />
+        </Item>
+        <Item label={t("guard.set.backAt")}>
+          <NumberField label={t("guard.set.backAt")} value={g.back_at} lo={40} hi={100} step={5} unit={pct} onSave={(n) => to({ back_at: n })} />
+        </Item>
+      </Card>
     </>
   );
 }

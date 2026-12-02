@@ -4474,6 +4474,619 @@
       "title": "GotoPoseMsg",
       "type": "object"
     },
+    "GuardLive": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "title": "Session",
+          "type": "string"
+        },
+        "where": {
+          "enum": [
+            "dock",
+            "spot"
+          ],
+          "title": "Where",
+          "type": "string"
+        },
+        "spot": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spot"
+        },
+        "phase": {
+          "enum": [
+            "going",
+            "learning",
+            "watching",
+            "looking",
+            "charging",
+            "returning"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        },
+        "sightings": {
+          "default": 0,
+          "title": "Sightings",
+          "type": "integer"
+        },
+        "told": {
+          "default": 0,
+          "title": "Told",
+          "type": "integer"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "lit": {
+          "default": false,
+          "title": "Lit",
+          "type": "boolean"
+        },
+        "agent": {
+          "default": false,
+          "title": "Agent",
+          "type": "boolean"
+        },
+        "marks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GuardMark"
+          },
+          "title": "Marks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "session",
+        "where",
+        "spot",
+        "phase",
+        "until",
+        "sightings",
+        "told",
+        "target",
+        "lit",
+        "agent",
+        "marks"
+      ],
+      "title": "GuardLive",
+      "type": "object"
+    },
+    "GuardMark": {
+      "additionalProperties": false,
+      "description": "Where somebody (perhaps) was seen, for the map: x, y (map frame) and what the picture said.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "verdict": {
+          "enum": [
+            "person",
+            "unsure",
+            "not_person",
+            "unseen"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "verdict"
+      ],
+      "title": "GuardMark",
+      "type": "object"
+    },
+    "GuardSession": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        },
+        "where": {
+          "enum": [
+            "dock",
+            "spot"
+          ],
+          "title": "Where",
+          "type": "string"
+        },
+        "spot": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spot"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
+        "outcome": {
+          "default": "running",
+          "enum": [
+            "running",
+            "stopped",
+            "ended",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sightings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GuardSighting"
+          },
+          "title": "Sightings",
+          "type": "array"
+        },
+        "charges": {
+          "default": 0,
+          "title": "Charges",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "started",
+        "ended",
+        "until",
+        "where",
+        "spot",
+        "map_id",
+        "outcome",
+        "note",
+        "sightings",
+        "charges"
+      ],
+      "title": "GuardSession",
+      "type": "object"
+    },
+    "GuardSettings": {
+      "additionalProperties": false,
+      "description": "The guard (guard.py, docs/guard.md): the robot stands at one place and tells when somebody turns up.",
+      "properties": {
+        "learn_s": {
+          "default": 60,
+          "maximum": 600,
+          "minimum": 10,
+          "title": "Learn S",
+          "type": "integer"
+        },
+        "min_width": {
+          "default": 0.2,
+          "maximum": 1.0,
+          "minimum": 0.05,
+          "title": "Min Width",
+          "type": "number"
+        },
+        "max_width": {
+          "default": 0.8,
+          "maximum": 2.0,
+          "minimum": 0.2,
+          "title": "Max Width",
+          "type": "number"
+        },
+        "moving_s": {
+          "default": 1.0,
+          "maximum": 10.0,
+          "minimum": 0.2,
+          "title": "Moving S",
+          "type": "number"
+        },
+        "gone_s": {
+          "default": 30,
+          "maximum": 600,
+          "minimum": 5,
+          "title": "Gone S",
+          "type": "integer"
+        },
+        "quiet_min": {
+          "default": 10,
+          "maximum": 240,
+          "minimum": 0,
+          "title": "Quiet Min",
+          "type": "integer"
+        },
+        "same_m": {
+          "default": 1.5,
+          "maximum": 5.0,
+          "minimum": 0.3,
+          "title": "Same M",
+          "type": "number"
+        },
+        "follow": {
+          "default": true,
+          "title": "Follow",
+          "type": "boolean"
+        },
+        "lights": {
+          "default": true,
+          "title": "Lights",
+          "type": "boolean"
+        },
+        "speak": {
+          "default": false,
+          "title": "Speak",
+          "type": "boolean"
+        },
+        "tell_unsure": {
+          "default": true,
+          "title": "Tell Unsure",
+          "type": "boolean"
+        },
+        "mask_sent": {
+          "default": true,
+          "title": "Mask Sent",
+          "type": "boolean"
+        },
+        "mention_sure": {
+          "default": true,
+          "title": "Mention Sure",
+          "type": "boolean"
+        },
+        "mention_unsure": {
+          "default": false,
+          "title": "Mention Unsure",
+          "type": "boolean"
+        },
+        "home_at": {
+          "default": 30,
+          "maximum": 80,
+          "minimum": 15,
+          "title": "Home At",
+          "type": "integer"
+        },
+        "back_at": {
+          "default": 90,
+          "maximum": 100,
+          "minimum": 40,
+          "title": "Back At",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "learn_s",
+        "min_width",
+        "max_width",
+        "moving_s",
+        "gone_s",
+        "quiet_min",
+        "same_m",
+        "follow",
+        "lights",
+        "speak",
+        "tell_unsure",
+        "mask_sent",
+        "mention_sure",
+        "mention_unsure",
+        "home_at",
+        "back_at"
+      ],
+      "title": "GuardSettings",
+      "type": "object"
+    },
+    "GuardSighting": {
+      "additionalProperties": false,
+      "description": "Somebody (perhaps) the lidar saw moving, and what came of it.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "verdict": {
+          "enum": [
+            "person",
+            "unsure",
+            "not_person",
+            "unseen"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "by": {
+          "enum": [
+            "agent",
+            "detector",
+            "dark",
+            "lidar"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "lit_photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lit Photo"
+        },
+        "told": {
+          "default": false,
+          "title": "Told",
+          "type": "boolean"
+        },
+        "quiet": {
+          "default": false,
+          "title": "Quiet",
+          "type": "boolean"
+        },
+        "left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Left"
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "x",
+        "y",
+        "verdict",
+        "by",
+        "photo",
+        "lit_photo",
+        "told",
+        "quiet",
+        "left"
+      ],
+      "title": "GuardSighting",
+      "type": "object"
+    },
+    "GuardStartMsg": {
+      "additionalProperties": false,
+      "description": "Stand guard on the dock, or at a spot (x, y, facing yaw; map frame), until a time (Unix s; None: until Stop).",
+      "properties": {
+        "t": {
+          "const": "guard_start",
+          "title": "T",
+          "type": "string"
+        },
+        "where": {
+          "enum": [
+            "dock",
+            "spot"
+          ],
+          "title": "Where",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        }
+      },
+      "required": [
+        "t",
+        "where",
+        "x",
+        "y",
+        "yaw",
+        "until"
+      ],
+      "title": "GuardStartMsg",
+      "type": "object"
+    },
+    "GuardStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "guard_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "GuardStopMsg",
+      "type": "object"
+    },
     "GuideEnd": {
       "additionalProperties": false,
       "properties": {
@@ -5627,7 +6240,13 @@
             "sentry_making_way",
             "sentry_guarding",
             "sentry_off",
-            "sentry_nowhere"
+            "sentry_nowhere",
+            "guard_running",
+            "guard_off",
+            "guard_no_map",
+            "guard_unreachable",
+            "guard_bad_spot",
+            "guard_bad_until"
           ],
           "title": "Code",
           "type": "string"
@@ -7502,6 +8121,27 @@
             "say": "",
             "mask_sent": true
           }
+        },
+        "guard": {
+          "$ref": "#/$defs/GuardSettings",
+          "default": {
+            "learn_s": 60,
+            "min_width": 0.2,
+            "max_width": 0.8,
+            "moving_s": 1.0,
+            "gone_s": 30,
+            "quiet_min": 10,
+            "same_m": 1.5,
+            "follow": true,
+            "lights": true,
+            "speak": false,
+            "tell_unsure": true,
+            "mask_sent": true,
+            "mention_sure": true,
+            "mention_unsure": false,
+            "home_at": 30,
+            "back_at": 90
+          }
         }
       },
       "required": [
@@ -7509,7 +8149,8 @@
         "discord",
         "compare",
         "hours",
-        "sentry"
+        "sentry",
+        "guard"
       ],
       "title": "PatrolSettings",
       "type": "object"
@@ -7550,6 +8191,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/SentrySettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "guard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardSettings"
             },
             {
               "type": "null"
@@ -7613,6 +8265,7 @@
         "compare",
         "hours",
         "sentry",
+        "guard",
         "mention",
         "link",
         "summary",
@@ -8006,7 +8659,9 @@
             "sentry_stop",
             "sentry_continue",
             "sentry_home",
-            "sentry_quiet"
+            "sentry_quiet",
+            "guard_start",
+            "guard_stop"
           ],
           "title": "What",
           "type": "string"
@@ -8659,7 +9314,8 @@
                 "someone_else",
                 "estop",
                 "battery",
-                "stuck"
+                "stuck",
+                "guard"
               ],
               "type": "string"
             },
@@ -8822,7 +9478,8 @@
             "someone_else",
             "estop",
             "battery",
-            "stuck"
+            "stuck",
+            "guard"
           ],
           "title": "Why",
           "type": "string"
@@ -8976,7 +9633,13 @@
                 "sentry_making_way",
                 "sentry_guarding",
                 "sentry_off",
-                "sentry_nowhere"
+                "sentry_nowhere",
+                "guard_running",
+                "guard_off",
+                "guard_no_map",
+                "guard_unreachable",
+                "guard_bad_spot",
+                "guard_bad_until"
               ],
               "type": "string"
             },
@@ -10191,6 +10854,17 @@
             }
           ],
           "default": null
+        },
+        "guard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -10229,7 +10903,8 @@
         "guide",
         "guide_end",
         "dry_run",
-        "sentry"
+        "sentry",
+        "guard"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -10832,6 +11507,8 @@
           "follow_stop": "#/$defs/FollowStopMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
+          "guard_start": "#/$defs/GuardStartMsg",
+          "guard_stop": "#/$defs/GuardStopMsg",
           "guide_start": "#/$defs/GuideStartMsg",
           "guide_stop": "#/$defs/GuideStopMsg",
           "home": "#/$defs/HomeMsg",
@@ -10978,6 +11655,12 @@
         },
         {
           "$ref": "#/$defs/SentryMsg"
+        },
+        {
+          "$ref": "#/$defs/GuardStartMsg"
+        },
+        {
+          "$ref": "#/$defs/GuardStopMsg"
         }
       ],
       "title": "Client"
@@ -11068,6 +11751,9 @@
     },
     "sentry_session": {
       "$ref": "#/$defs/SentrySession"
+    },
+    "guard_session": {
+      "$ref": "#/$defs/GuardSession"
     },
     "evidence_photos": {
       "$ref": "#/$defs/EvidencePhotos"
@@ -11181,6 +11867,7 @@
     "ask_answer",
     "find_run",
     "sentry_session",
+    "guard_session",
     "evidence_photos",
     "sentry_areas_doc",
     "sentry_areas_update",

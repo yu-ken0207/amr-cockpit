@@ -104,6 +104,7 @@ export interface MapLayers {
   pin: Vec2 | null;
   person?: Vec2 | null; // the person it follows
   found?: Vec2[]; // where a search found what it looks for
+  marks?: { at: Vec2; color: string }[]; // where the guard saw somebody (perhaps): coloured dots
   pose: Pose | null;
   twin?: { pose: Pose | null; trail: Vec2[] } | null; // a dry run: the twin's way and where it is (dry_run.py)
   labels: boolean;
@@ -456,6 +457,11 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.fillStyle = "rgba(48,209,88,.25)";
     g.beginPath(); g.arc(x, y, 12 * dpr, 0, Math.PI * 2); g.fill();
     g.fillStyle = "#30d158"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+    g.beginPath(); g.arc(x, y, 5 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  for (const m of L.marks ?? []) {
+    const [x, y] = v.toCanvas(m.at[0], m.at[1]);
+    g.fillStyle = m.color; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
     g.beginPath(); g.arc(x, y, 5 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
   }
   if (L.person) {

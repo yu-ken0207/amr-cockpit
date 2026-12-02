@@ -90,7 +90,7 @@ class ZoneStore:
         return sorted(p.stem for p in self.dir.glob("*.json")) if self.dir.exists() else []
 
     def save(self, map_id: str, zones: list[Zone]) -> int:
-        zones = [normalized(z) for z in zones]
+        zones = [normalized(self.model.model_validate(z.model_dump())) for z in zones]  # kept as this store's kind
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             self._path(map_id).write_text(json.dumps([z.model_dump() for z in zones], indent=1), encoding="utf-8")

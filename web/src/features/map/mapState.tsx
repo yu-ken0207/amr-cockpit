@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/rest";
-import type { DryRunRequest, NoteCode, RoutePlan, Vec2, Zone } from "../../api/protocol";
+import type { DryRunRequest, KeepOut, NoteCode, Rect, RoutePlan, Vec2 } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import { useZones } from "../../state/zones";
@@ -16,9 +16,9 @@ export interface Target {
 
 interface MapState {
   image: HTMLImageElement | null;
-  zones: Zone[];
-  addZone: (z: Omit<Zone, "id">) => void;
-  updateZone: (z: Zone) => void;
+  zones: KeepOut[];
+  addZone: (z: Rect) => void;
+  updateZone: (z: KeepOut) => void;
   removeZone: (id: string) => void;
   clearZones: () => void;
   trail: Vec2[];
@@ -161,7 +161,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
 
   const value: MapState = {
     image, zones,
-    addZone: (z) => { void add(z).then((ok) => toast(t(ok ? "toast.zoneAdded" : "toast.zoneSaveFailed"), !ok)); },
+    addZone: (z) => { void add({ ...z, after_hours: false }).then((ok) => toast(t(ok ? "toast.zoneAdded" : "toast.zoneSaveFailed"), !ok)); },
     updateZone: (z) => { void update(z).then((ok) => toast(t(ok ? "toast.zoneResized" : "toast.zoneSaveFailed"), !ok)); },
     removeZone: (id) => { void remove(id).then((ok) => toast(t(ok ? "toast.zoneRemoved" : "toast.zoneSaveFailed"), !ok)); },
     clearZones: () => { void clear().then((ok) => toast(t(ok ? "toast.zonesCleared" : "toast.zoneSaveFailed"), !ok)); },

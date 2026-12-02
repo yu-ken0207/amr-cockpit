@@ -1,4 +1,4 @@
-import type { Location, MapInfo, Pose, Shelf, Vec2, Zone } from "../../api/protocol";
+import type { KeepOut, Location, MapInfo, Pose, Rect, Shelf, Vec2, Zone } from "../../api/protocol";
 import type { MapView } from "./mapView";
 import type { Route } from "./mapState";
 import { grips, sizeText } from "./zoneEdit";
@@ -76,10 +76,10 @@ export interface PaintLook {
 export interface MapLayers {
   map: MapInfo;
   image: HTMLImageElement;
-  zones: Zone[];
-  draft?: Omit<Zone, "id"> | null;
-  area?: Omit<Zone, "id"> | null; // a capture plan's area: green, dashed
-  box?: Omit<Zone, "id"> | null; // a rectangle being drawn to sweep back and forth: orange, dashed
+  zones: KeepOut[];
+  draft?: Rect | null;
+  area?: Rect | null; // a capture plan's area: green, dashed
+  box?: Rect | null; // a rectangle being drawn to sweep back and forth: orange, dashed
   vertices?: Vec2[]; // the selected leg's points, to drag: small squares...
   vertex?: number | null; // ...this one selected
   selected?: Zone | null; // the zone being edited: drawn with its grips and its size
@@ -91,11 +91,11 @@ export interface MapLayers {
   looks?: PaintLook[];
   quietZones?: boolean; // keep-out zones in grey: under a coverage layer, red means missed
   recordOnly?: Zone[]; // record-only areas: blue, dashed
-  recordDraft?: Omit<Zone, "id"> | null;
-  priority?: { zone: Omit<Zone, "id">; label: string }[]; // the sentry's priority areas: amber, dotted, named
-  priorityDraft?: Omit<Zone, "id"> | null;
+  recordDraft?: Rect | null;
+  priority?: { zone: Rect; label: string }[]; // the sentry's priority areas: amber, dotted, named
+  priorityDraft?: Rect | null;
   sentryPoints?: Vec2[]; // where the sentry turns round: small amber dots
-  sentryRange?: { zone: Omit<Zone, "id">; label: string; strong: boolean } | null; // where the sentry walks: teal
+  sentryRange?: { zone: Rect; label: string; strong: boolean } | null; // where the sentry walks: teal
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
   placesLeft?: { at: Vec2; to: Vec2; label: string }[]; // saved places to drag in the robot's app: from where, to where
@@ -165,12 +165,13 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   g.setTransform(1, 0, 0, 1, 0, 0);
 
   for (const z of L.draft ? [...L.zones, L.draft] : L.zones) {
+    const night = "after_hours" in z && z.after_hours; // a keep-out zone held only after hours: lighter, dashed
     polyline(g, v, [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]);
     g.closePath();
-    g.fillStyle = L.quietZones ? "rgba(142,142,147,.14)" : "rgba(255,69,58,.22)";
+    g.fillStyle = L.quietZones ? "rgba(142,142,147,.14)" : night ? "rgba(255,69,58,.10)" : "rgba(255,69,58,.22)";
     g.strokeStyle = L.quietZones ? "rgba(99,99,102,.8)" : "rgba(255,69,58,.9)";
     g.lineWidth = (L.quietZones ? 1.5 : 2) * dpr;
-    if (L.quietZones) g.setLineDash([6 * dpr, 4 * dpr]);
+    if (L.quietZones || night) g.setLineDash([6 * dpr, 4 * dpr]);
     g.fill();
     g.stroke();
     g.setLineDash([]);

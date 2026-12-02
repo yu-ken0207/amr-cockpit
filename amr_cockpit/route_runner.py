@@ -349,6 +349,7 @@ class RouteRunner:
         of the goal it is never "stuck": that is the robot's own final approach."""
         started, t0 = False, time.time()
         error_since: float | None = None
+        seen: set[str] = set()  # the robot's error codes during the leg, told with being stuck (22002: too narrow)
         best, best_left, best_at = math.inf, math.inf, time.time()
         while self._current(run):
             _, status = self.robot.get("status")
@@ -356,6 +357,7 @@ class RouteRunner:
             if status and status["command"]:
                 started = True
                 errors = status["errors"]
+                seen.update(str(e["code"]) for e in errors)
                 error_since = (error_since or now) if errors else None
                 if error_since is not None and now - error_since >= ERROR_GRACE_S:
                     return False, Note(code="route_blocked", params={"codes": ", ".join(str(e["code"]) for e in errors)})
@@ -372,7 +374,7 @@ class RouteRunner:
                 elif left is not None and left < best_left - PROGRESS_M:
                     best_left, best_at = left, now
                 elif now - best_at >= STUCK_S:
-                    return False, Note(code="route_stuck")
+                    return False, Note(code="route_stuck", params={"codes": ", ".join(sorted(seen))} if seen else {})
             elif started or now - t0 > START_WAIT_S:
                 return started, None
             time.sleep(0.2)

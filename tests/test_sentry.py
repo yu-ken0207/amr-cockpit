@@ -739,3 +739,16 @@ def test_in_the_time_the_robot_restarts_itself_it_does_not_walk(tmp_path, quick)
     finally:
         ck.sentry.stop()
         ck.close()
+
+
+def test_a_point_the_robot_says_is_too_narrow_is_left_out_for_the_stretch(tmp_path, quick):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    try:
+        ck.sentry.go = lambda x, y, yaw: sn.CommandResult(ok=True)
+        ck.sentry.wait = lambda timeout: ("failed", P.Note(code="route_stuck", params={"codes": sn.NARROW}))
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.unreachable, 60, "a point out of reach")
+        assert ck.sentry.away and all(t == float("inf") for t in ck.sentry.away.values())
+    finally:
+        ck.sentry.stop()
+        ck.close()

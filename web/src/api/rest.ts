@@ -1,4 +1,5 @@
 import type {
+  KeepOut, KeepOutDoc,
   CameraInfo, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
@@ -26,8 +27,8 @@ export const api = {
   shelves: () => request<Shelf[]>("/api/shelves"),
   cameraInfo: (id: string) => request<CameraInfo>(`/api/camera_info/${encodeURIComponent(id)}`),
   volume: () => request<VolumeInfo>("/api/volume"),
-  zones: () => request<ZonesDoc>("/api/zones"),
-  saveZones: (zones: Zone[]) => request<ZonesDoc>("/api/zones", json("PUT", { zones })),
+  zones: () => request<KeepOutDoc>("/api/zones"),
+  saveZones: (zones: KeepOut[]) => request<KeepOutDoc>("/api/zones", json("PUT", { zones })),
   recordOnly: () => request<ZonesDoc>("/api/patrol/record-only"),
   saveRecordOnly: (zones: Zone[]) => request<ZonesDoc>("/api/patrol/record-only", json("PUT", { zones })),
   sentryAreas: () => request<SentryAreasDoc>("/api/sentry/areas"),

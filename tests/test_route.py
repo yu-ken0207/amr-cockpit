@@ -337,3 +337,13 @@ def test_a_bug_in_the_route_ends_it_failed_and_leaves_nobody_waiting(fake, monke
     assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
     outcome, why = runner.wait(runner.run_id, 5)
     assert (outcome, why.code) == ("failed", "route_failed") and runner.progress is None
+
+
+def test_being_stuck_tells_the_errors_the_robot_said_on_the_way(fake, monkeypatch):
+    # 2026-12-02: a Kachaka said 22002 ("the road is too narrow") a second before the leg was given up as stuck
+    monkeypatch.setattr(route_runner, "STUCK_S", 0.4)
+    r = _stuck_robot(fake, errors=[22002])
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    _wait(runner)
+    assert runner.alert.code == "route_stuck" and runner.alert.params["codes"] == "22002"

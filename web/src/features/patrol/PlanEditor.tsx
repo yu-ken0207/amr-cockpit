@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
   CaptureArea, CaptureAuto, CaptureClash, CaptureEstimate, CaptureForecast, CaptureLeg, CapturePlan, CaptureSettings,
-  CaptureTurn, Vec2, Zone,
+  CaptureTurn, Vec2, Rect,
 } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
@@ -115,8 +115,8 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
   const [sel, setSel] = useState<number | null>(null); // a turn...
   const [selLeg, setSelLeg] = useState<number | null>(null); // ...or a leg, and maybe one of its points
   const [selPt, setSelPt] = useState<number | null>(null);
-  const [areaDraft, setAreaDraft] = useState<Omit<Zone, "id"> | null>(null);
-  const [boxDraft, setBoxDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [areaDraft, setAreaDraft] = useState<Rect | null>(null);
+  const [boxDraft, setBoxDraft] = useState<Rect | null>(null);
   const [lineDraft, setLineDraft] = useState<Vec2[]>([]);
   const [spacing, setSpacing] = useState(1.0);
   const [est, setEst] = useState<CaptureEstimate | null>(null);

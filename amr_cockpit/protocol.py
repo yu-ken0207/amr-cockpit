@@ -35,7 +35,7 @@ NoteCode = Literal[
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
-    "retrace_at_dock", "goal_in_zone", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
+    "retrace_at_dock", "goal_in_zone", "goal_after_hours", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
     "dock_failed",
     "no_route", "estop_active", "shelf_other", "shelf_not_docked", "shelf_not_set_down",
     # patrols
@@ -801,12 +801,30 @@ class CameraInfo(Model):
 
 
 class Zone(Model):
-    """Keep-out rectangle in the map frame (m)."""
+    """A rectangle in the map frame (m): a keep-out zone (KeepOut), a record-only or a sentry's area, its range."""
     id: str = Field(min_length=1, max_length=64)
     x1: float
     y1: float
     x2: float
     y2: float
+
+
+class KeepOut(Zone):
+    """A keep-out zone. `after_hours`: kept out of only in the sentry's hours (weeknights, days off): a room whose
+    glass door is left half shut at night, which the lidar does not see (on 2026-11-24, 11-27 and 12-01 the 22:00
+    patrol stood at the small meeting room's door for half a minute and gave the stop up)."""
+    after_hours: bool = False
+
+
+class KeepOutDoc(Model):
+    """All the keep-out zones of the map, those in force now or not."""
+    map_id: str | None
+    rev: int
+    zones: list[KeepOut]
+
+
+class KeepOutUpdate(Model):
+    zones: list[KeepOut] = Field(max_length=200)
 
 
 class ZonesDoc(Model):
@@ -1790,6 +1808,8 @@ class Protocol(Model):
     camera_info: CameraInfo
     zones: ZonesDoc
     zones_update: ZonesUpdate
+    keep_out: KeepOutDoc
+    keep_out_update: KeepOutUpdate
     volume: VolumeInfo
     route_request: RouteRequest
     route_plan: RoutePlan

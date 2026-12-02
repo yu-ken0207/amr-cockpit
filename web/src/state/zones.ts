@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { SentryArea, Zone } from "../api/protocol";
+import type { KeepOut, SentryArea, Zone } from "../api/protocol";
 import { api } from "../api/rest";
 import { useRobot } from "./robot";
 
@@ -10,7 +10,7 @@ function newId(): string {
 }
 
 const loadZones = () => api.zones().then((d) => d?.zones ?? null);
-const storeZones = (z: Zone[]) => api.saveZones(z).then((d) => d?.zones ?? null);
+const storeZones = (z: KeepOut[]) => api.saveZones(z).then((d) => d?.zones ?? null);
 const loadRecordOnly = () => api.recordOnly().then((d) => d?.zones ?? null);
 const storeRecordOnly = (z: Zone[]) => api.saveRecordOnly(z).then((d) => d?.zones ?? null);
 const loadSentryAreas = () => api.sentryAreas().then((d) => d?.areas ?? null);

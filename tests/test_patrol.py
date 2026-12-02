@@ -12,7 +12,7 @@ from amr_cockpit import compare, coverage, patrol, privacy, recording
 from amr_cockpit.adapters.base import Camera, CommandResult
 from amr_cockpit.patrol import RUN_KEEP_DAYS, TRAIL_KEEP_DAYS, PatrolRunner, PatrolStore, geometry
 from amr_cockpit.protocol import (CompareSettings, Note, PatrolAnnotation, PatrolEventType, PatrolFrame, PatrolLookPlan,
-                                  PatrolLookPoint, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint, Zone)
+                                  PatrolLookPoint, PatrolRoute, PatrolRun, PatrolStop, PatrolTrack, TrailPoint, KeepOut)
 
 
 def jpeg(color=(200, 200, 200), size=(160, 120)) -> bytes:
@@ -222,7 +222,7 @@ def test_trail_photos_go_after_a_month_and_runs_after_a_year(tmp_path):
 
 def test_the_trial_is_tied_to_stops_zones_and_places():
     route = PatrolRoute(id="r", name="n", map_id="m", stops=[PatrolStop(id="a", name="A", x=1.0, y=2.0)])
-    zone = Zone(id="z", x1=0, y1=0, x2=1, y2=1)
+    zone = KeepOut(id="z", x1=0, y1=0, x2=1, y2=1)
     base = geometry(route, [zone], [])
     moved = route.model_copy(update={"stops": [PatrolStop(id="a", name="A", x=1.5, y=2.0)]})
     assert geometry(moved, [zone], []) != base

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Vec2, Zone } from "../../api/protocol";
+import type { KeepOut, Rect, Vec2 } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
@@ -26,23 +26,23 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const summary = useRouteSummary();
   const canNavigate = useFeature("navigation");
   const [drawing, setDrawing] = useState(false);
-  const [draft, setDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [draft, setDraft] = useState<Rect | null>(null);
   // record-only areas: what patrols find changed in them is written down, never alerted
   const record = useRecordOnly();
   const [drawRecord, setDrawRecord] = useState(false);
-  const [recordDraft, setRecordDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [recordDraft, setRecordDraft] = useState<Rect | null>(null);
   const [recordSel, setRecordSel] = useState<string | null>(null);
   // the sentry's priority areas: their points seen at least every so many minutes (sentry.py)
   const prio = useSentryAreas();
   const [drawPrio, setDrawPrio] = useState(false);
-  const [prioDraft, setPrioDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [prioDraft, setPrioDraft] = useState<Rect | null>(null);
   const [prioSel, setPrioSel] = useState<string | null>(null);
   const [prioEdit, setPrioEdit] = useState({ name: "", every: 10 });
   const [sentryPoints, setSentryPoints] = useState<Vec2[]>([]);
   // the sentry's range: it walks only inside it (none: the whole map); drawn and changed only in its own mode
   const range = useSentryRange();
   const [drawRange, setDrawRange] = useState(false);
-  const [rangeDraft, setRangeDraft] = useState<Omit<Zone, "id"> | null>(null);
+  const [rangeDraft, setRangeDraft] = useState<Rect | null>(null);
   const shownRange = rangeDraft ?? range.zones[0] ?? null;
   const prioArea = prio.zones.find((a) => a.id === prioSel) ?? null;
   useEffect(() => { if (prioArea) setPrioEdit({ name: prioArea.name, every: prioArea.every_min }); }, [prioArea]);
@@ -51,7 +51,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   }, [drawPrio, prioSel, drawRange, ms.zones, range.zones]);
   const [selected, setSelected] = useState<string | null>(null);
   // a resize under way: the zone as it is now, the grip held, and where on the grip the pointer took it
-  const [edit, setEdit] = useState<{ zone: Zone; grip: Grip; offset: Vec2 } | null>(null);
+  const [edit, setEdit] = useState<{ zone: KeepOut; grip: Grip; offset: Vec2 } | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
 
   const chosen = ms.zones.find((z) => z.id === selected) ?? null;
@@ -146,7 +146,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
       setRangeDraft(null);
       if (edit && chosen && !sameZone(edit.zone, chosen)) {
         const z = edit.zone;
-        ms.updateZone({ id: z.id, x1: cm(z.x1), y1: cm(z.y1), x2: cm(z.x2), y2: cm(z.y2) });
+        ms.updateZone({ ...z, x1: cm(z.x1), y1: cm(z.y1), x2: cm(z.x2), y2: cm(z.y2) });
       }
       setEdit(null);
     },
@@ -244,6 +244,10 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           {chosen && (
             <div className={styles.zoneBar} role="toolbar" aria-label={t("map.zone.title")}>
               <span>{t("map.zone.hint")}</span>
+              <button className="btn" aria-pressed={chosen.after_hours}
+                onClick={() => ms.updateZone({ ...chosen, after_hours: !chosen.after_hours })}>
+                {t(chosen.after_hours ? "map.zone.afterHoursOn" : "map.zone.afterHoursOff")}
+              </button>
               <button className="btn danger" onClick={remove}>{t("map.zone.delete")}</button>
               <button className="btn" onClick={() => setSelected(null)}>{t("map.zone.done")}</button>
             </div>

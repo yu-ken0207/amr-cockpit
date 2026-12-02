@@ -48,7 +48,7 @@ from pydantic import TypeAdapter
 
 from .protocol import (CompareSettings, Note, PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolEventStop,
                        PatrolEventType, PatrolFinding, PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun,
-                       PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial, Zone)
+                       KeepOut, PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial)
 from .recording import Recorder, look_plan
 from .route_runner import RouteRunner
 
@@ -62,7 +62,7 @@ TRAIL_KEEP_DAYS = 30
 RUN_KEEP_DAYS = 365
 ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
-RESULT_NOTES = {"no_route", "goal_in_zone", "place_missing"}
+RESULT_NOTES = {"no_route", "goal_in_zone", "goal_after_hours", "place_missing"}
 STOP_PHOTO = re.compile(r"^\d+-stop-(\w+)\.jpg$")
 LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
 LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
@@ -108,12 +108,15 @@ def _boxes(rec, mine, ref, c) -> tuple:
     return box(mine), box(ref)
 
 
-def geometry(route: PatrolRoute, zones: list[Zone], places: list[Place]) -> str:
-    """Fingerprint of what a trial run proves: where the stops are, the keep-out zones, the saved places used."""
+def geometry(route: PatrolRoute, zones: list[KeepOut], places: list[Place]) -> str:
+    """Fingerprint of what a trial run proves: where the stops are, the keep-out zones, the saved places used.
+    Zones kept out of only after hours are not in it: they take stops out at night, which a daytime trial cannot
+    prove anything about, and a new one would otherwise stop the schedule until a trial run."""
     where = {p.id: (round(p.x, 2), round(p.y, 2), round(p.theta, 2)) for p in places}
     stops = [("place", s.place, where.get(s.place)) if s.place else
              ("point", round(s.x, 2), round(s.y, 2), None if s.yaw is None else round(s.yaw, 2)) for s in route.stops]
-    fences = sorted((z.id, round(z.x1, 2), round(z.y1, 2), round(z.x2, 2), round(z.y2, 2)) for z in zones)
+    fences = sorted((z.id, round(z.x1, 2), round(z.y1, 2), round(z.x2, 2), round(z.y2, 2)) for z in zones
+                    if not z.after_hours)
     return hashlib.sha256(json.dumps([route.map_id, stops, fences]).encode()).hexdigest()[:16]
 
 
@@ -361,7 +364,7 @@ class PatrolRunner:
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)), emit: Callable[..., None] = lambda **e: None,
                  people: Callable[[bytes], list] | None = None,
                  go_look: Callable[[float, float, float], CommandResult] | None = None,
-                 hooks: PatrolHooks | None = None, zones: Callable[[], list[Zone]] = lambda: [],
+                 hooks: PatrolHooks | None = None, zones: Callable[[], list[KeepOut]] = lambda: [],
                  compare_settings: Callable[[], CompareSettings] = CompareSettings,
                  map_move: Callable[[str, str], object | None] = lambda old, new: None, look_model=None,
                  ask: Callable[..., object] | None = None):

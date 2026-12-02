@@ -4947,6 +4947,102 @@
       "title": "HomeMsg",
       "type": "object"
     },
+    "KeepOut": {
+      "additionalProperties": false,
+      "description": "A keep-out zone. `after_hours`: kept out of only in the sentry's hours (weeknights, days off): a room whose\nglass door is left half shut at night, which the lidar does not see (on 2026-11-24, 11-27 and 12-01 the 22:00\npatrol stood at the small meeting room's door for half a minute and gave the stop up).",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "after_hours": {
+          "default": false,
+          "title": "After Hours",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "after_hours"
+      ],
+      "title": "KeepOut",
+      "type": "object"
+    },
+    "KeepOutDoc": {
+      "additionalProperties": false,
+      "description": "All the keep-out zones of the map, those in force now or not.",
+      "properties": {
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Map Id"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "integer"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/KeepOut"
+          },
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "map_id",
+        "rev",
+        "zones"
+      ],
+      "title": "KeepOutDoc",
+      "type": "object"
+    },
+    "KeepOutUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/KeepOut"
+          },
+          "maxItems": 200,
+          "title": "Zones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "zones"
+      ],
+      "title": "KeepOutUpdate",
+      "type": "object"
+    },
     "KeysMsg": {
       "additionalProperties": false,
       "properties": {
@@ -5350,6 +5446,7 @@
             "retrace_too_far",
             "retrace_at_dock",
             "goal_in_zone",
+            "goal_after_hours",
             "not_supported",
             "not_owner",
             "route_failed",
@@ -8697,6 +8794,7 @@
                 "retrace_too_far",
                 "retrace_at_dock",
                 "goal_in_zone",
+                "goal_after_hours",
                 "not_supported",
                 "not_owner",
                 "route_failed",
@@ -10479,7 +10577,7 @@
     },
     "Zone": {
       "additionalProperties": false,
-      "description": "Keep-out rectangle in the map frame (m).",
+      "description": "A rectangle in the map frame (m): a keep-out zone (KeepOut), a record-only or a sentry's area, its range.",
       "properties": {
         "id": {
           "maxLength": 64,
@@ -10809,6 +10907,12 @@
     "zones_update": {
       "$ref": "#/$defs/ZonesUpdate"
     },
+    "keep_out": {
+      "$ref": "#/$defs/KeepOutDoc"
+    },
+    "keep_out_update": {
+      "$ref": "#/$defs/KeepOutUpdate"
+    },
     "volume": {
       "$ref": "#/$defs/VolumeInfo"
     },
@@ -10952,6 +11056,8 @@
     "camera_info",
     "zones",
     "zones_update",
+    "keep_out",
+    "keep_out_update",
     "volume",
     "route_request",
     "route_plan",

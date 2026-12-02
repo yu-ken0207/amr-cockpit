@@ -518,3 +518,24 @@ def test_with_no_way_home_on_the_map_the_robot_s_own_return_home_takes_it(tmp_pa
     assert ck.go_home().ok
     ck.robot.store.put("status", {"battery": 80, "power": "discharging", "command": None, "errors": []})
     assert ck._route_done(5.0) == "failed"  # its command over and not on the dock
+
+
+def test_a_zone_kept_out_of_after_hours_holds_only_then_and_leaves_the_trial_alone(tmp_path, monkeypatch):
+    # 2026-12-02: the 22:00 patrol kept giving the small meeting room up at its glass door, half shut at night
+    from amr_cockpit import server as server_mod
+    ck, c = make(tmp_path)
+    night = [False]
+    monkeypatch.setattr(server_mod, "in_hours", lambda *a: night[0])
+    route = P.PatrolRoute(id="r", name="r", map_id="mock-office", stops=[P.PatrolStop(id="s", name="s", x=3.3, y=5.6)])
+    before = ck.fingerprint(route)
+    ck.zone_store.save("mock-office", [P.KeepOut(id="room", x1=3.0, y1=5.0, x2=4.0, y2=6.0, after_hours=True)])
+    assert ck.fingerprint(route) == before  # the daytime trial still holds
+    assert ck.current_zones() == []
+    assert ck.go(3.3, 5.6, route_runner.Finish(kind="point"), "").detail != "goal_after_hours"
+    ck.route.cancel()
+    night[0] = True
+    assert [z.id for z in ck.current_zones()] == ["room"]
+    assert ck.go(3.3, 5.6, route_runner.Finish(kind="point"), "").detail == "goal_after_hours"
+    c.post("/api/login", json={"token": "tok"})
+    night[0] = False
+    assert [z["id"] for z in c.get("/api/zones").json()["zones"]] == ["room"]  # the page edits it in the day too

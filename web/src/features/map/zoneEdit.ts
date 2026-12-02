@@ -8,8 +8,8 @@ export const GRIP_PX = 14; // how close the pointer must be to a grip (CSS pixel
 export const MIN_ZONE_M = 0.1; // the smallest side a zone keeps while it is being resized
 
 /** x1 < x2 and y1 < y2, as the server keeps them. Drawn zones can come either way round. */
-export function normalized(z: Zone): Zone {
-  return { id: z.id, x1: Math.min(z.x1, z.x2), y1: Math.min(z.y1, z.y2), x2: Math.max(z.x1, z.x2), y2: Math.max(z.y1, z.y2) };
+export function normalized<T extends Zone>(z: T): T {
+  return { ...z, x1: Math.min(z.x1, z.x2), y1: Math.min(z.y1, z.y2), x2: Math.max(z.x1, z.x2), y2: Math.max(z.y1, z.y2) };
 }
 
 /** The zone under a map point; where zones overlap, the one drawn last (on top). */
@@ -42,7 +42,7 @@ export function gripAt(zone: Zone, view: MapView, px: Vec2, radius: number): { g
 }
 
 /** `zone` with the edges a grip holds moved to `p`. It never turns inside out: each side keeps MIN_ZONE_M. */
-export function resized(zone: Zone, grip: Grip, p: Vec2): Zone {
+export function resized<T extends Zone>(zone: T, grip: Grip, p: Vec2): T {
   const z = normalized(zone);
   if (grip.includes("n")) z.y2 = Math.max(p[1], z.y1 + MIN_ZONE_M);
   if (grip.includes("s")) z.y1 = Math.min(p[1], z.y2 - MIN_ZONE_M);

@@ -55,6 +55,8 @@ export interface Protocol {
   camera_info: CameraInfo;
   zones: ZonesDoc;
   zones_update: ZonesUpdate;
+  keep_out: KeepOutDoc;
+  keep_out_update: KeepOutUpdate;
   volume: VolumeInfo;
   route_request: RouteRequest;
   route_plan: RoutePlan;
@@ -302,6 +304,7 @@ export interface Note {
     | "retrace_too_far"
     | "retrace_at_dock"
     | "goal_in_zone"
+    | "goal_after_hours"
     | "not_supported"
     | "not_owner"
     | "route_failed"
@@ -1491,7 +1494,7 @@ export interface ZonesDoc {
   zones: Zone[];
 }
 /**
- * Keep-out rectangle in the map frame (m).
+ * A rectangle in the map frame (m): a keep-out zone (KeepOut), a record-only or a sentry's area, its range.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "Zone".
@@ -1509,6 +1512,40 @@ export interface Zone {
  */
 export interface ZonesUpdate {
   zones: Zone[];
+}
+/**
+ * All the keep-out zones of the map, those in force now or not.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KeepOutDoc".
+ */
+export interface KeepOutDoc {
+  map_id: string | null;
+  rev: number;
+  zones: KeepOut[];
+}
+/**
+ * A keep-out zone. `after_hours`: kept out of only in the sentry's hours (weeknights, days off): a room whose
+ * glass door is left half shut at night, which the lidar does not see (on 2026-11-24, 11-27 and 12-01 the 22:00
+ * patrol stood at the small meeting room's door for half a minute and gave the stop up).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KeepOut".
+ */
+export interface KeepOut {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  after_hours: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KeepOutUpdate".
+ */
+export interface KeepOutUpdate {
+  zones: KeepOut[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2168,6 +2205,7 @@ export interface SentryPoints {
         | "retrace_too_far"
         | "retrace_at_dock"
         | "goal_in_zone"
+        | "goal_after_hours"
         | "not_supported"
         | "not_owner"
         | "route_failed"

@@ -96,6 +96,7 @@ GUARD_S = 15 * 60.0
 DARK = 20.0
 IDLE_S = 5 * 60.0  # left alone this long after somebody used the robot: it goes on
 PATROL_QUIET_S = 60.0  # no patrol running or waiting this long: it goes on after one
+NARROW = "22002"  # a Kachaka's "road too narrow": a point it says this of on the way is left out for the stretch
 UNREACHABLE_S = (30 * 60.0, 2 * 3600.0)  # a point it could not get to is left out this long, the first time and
 # the next running; a third time running, for the rest of the stretch (a door shut, a chair in the way)
 FAILED_S = 10 * 60.0  # after a stretch failed, none starts by itself for this long
@@ -323,7 +324,7 @@ class Sighting:
 class Sentry:
     """`settings()`: (SentrySettings, WorkHours); `points(spacing)`: (revision, the turning points) on the current
     map, or a note code; `areas()`: the priority areas there; `go(x, y, yaw)` drives the cockpit's own route
-    there and `wait(timeout)` waits for it ("arrived" or how it failed); `idle()`: nobody else drives or commands
+    there and `wait(timeout)` waits for it: ("arrived" or how it failed, the note why); `idle()`: nobody else drives or commands
     the robot; `patrol_wanted()`: a patrol runs or waits to set off; `recorder(save_photo)`: a trail recorder (as a
     patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the Discord messages;
     `restarts`: when the robot restarts itself each day ("HH:MM", "HH:MM"), which it is on its dock for (on
@@ -333,7 +334,7 @@ class Sentry:
                  settings: Callable[[], tuple[P.SentrySettings, P.WorkHours]],
                  points: Callable[[float], tuple[int, list[tuple[float, float]]] | str],
                  areas: Callable[[], list[P.SentryArea]], go: Callable[[float, float, float | None], CommandResult],
-                 wait: Callable[[float], str], go_home: Callable[[], CommandResult], halt: Callable[[], None],
+                 wait: Callable[[float], tuple[str, P.Note | None]], go_home: Callable[[], CommandResult], halt: Callable[[], None],
                  on_dock: Callable[[], bool], idle: Callable[[], bool], patrol_wanted: Callable[[], bool],
                  asks, map_id: Callable[[], str | None], people=None, say: Callable[[str], object] | None = None,
                  alerts=None, recorder: Callable[[Callable], object] | None = None,
@@ -851,18 +852,21 @@ class Sentry:
                             self._paused_now("patrol")
                         continue
                     r = self.go(x, y, None)
-                outcome = self.wait(LEG_TIMEOUT_S) if r.ok else "failed"
+                outcome, why = self.wait(LEG_TIMEOUT_S) if r.ok else ("failed", None)
                 if self.pending is not None or self.paused is not None or self._ending():
                     continue
                 if outcome != "arrived":
                     self.failed[i] = n_failed = self.failed.get(i, 0) + 1
-                    self.away[i] = (time.time() + UNREACHABLE_S[n_failed - 1] if n_failed <= len(UNREACHABLE_S)
-                                    else math.inf)
+                    narrow = why is not None and NARROW in str(why.params.get("codes", "")).split(", ")
+                    self.away[i] = (math.inf if narrow or n_failed > len(UNREACHABLE_S)
+                                    else time.time() + UNREACHABLE_S[n_failed - 1])
+                    if narrow:
+                        _log(f"({x:.2f}, {y:.2f}) is too narrow, says the robot: left out for the stretch")
                     with self.lock:
                         if self.session is not None and not any(abs(u[0] - x) < 0.01 and abs(u[1] - y) < 0.01
                                                                 for u in self.session.unreachable):
                             self.session.unreachable.append((round(x, 2), round(y, 2)))
-                    _log(f"could not get to ({x:.2f}, {y:.2f}): {r.detail or outcome}")
+                    _log(f"could not get to ({x:.2f}, {y:.2f}): {r.detail or (why.code if why else outcome)}")
                     _, now_pose = self.robot.get("pose")
                     if now_pose is not None:
                         fails.append((float(now_pose[0]), float(now_pose[1])))

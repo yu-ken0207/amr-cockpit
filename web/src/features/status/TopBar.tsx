@@ -110,7 +110,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
 
   const slowHere = compact && net.slow; // a phone has no room for a chip of its own: the status says it
   const status = (
-    <button className={`chip glass ${styles.status}`} title={net.slow ? net.detail : t("status.hint")}
+    <button className={`chip glass ${styles.status}`} title={net.slow ? net.detail : t(connected ? "status.hint" : "status.hintLost")}
       onClick={() => { close(); openHealth(); }}>
       <span className={`${styles.dot} ${connected ? (slowHere ? styles.slowDot : styles.ok) : ""}`} />
       {!compact && <span className={styles.name}>{hello?.robot.name ?? t("app.title")}</span>}
@@ -156,7 +156,8 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         onClick={toggleTof}>{t("chip.tof")}</button>}
       <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>
       <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
-      {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
+      {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} title={t("chip.talk.hint")}
+        onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
     </>
   );
   const patrolAndSentry = canPatrol && (

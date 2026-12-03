@@ -13,7 +13,7 @@ export function DriveSliders({ drive }: { drive: DriveControls }) {
   const caps = useCaps();
   return (
     <>
-      <label className={styles.line}>
+      <label className={styles.line} title={t("gauge.maxSpeed.hint")}>
         <span>{t("gauge.maxSpeed")}</span>
         <input type="range" min={0.05} max={caps?.max_linear ?? 0.3} step={0.05} value={drive.maxV}
           onChange={(e) => drive.setMaxV(+e.target.value)} />

@@ -907,6 +907,10 @@ class SentryEvent(Model):
     told: bool = False  # sent to Discord
     guarded_until: float | None = None  # it stayed facing it until then (somebody lying down, smoke)
     again: bool = False  # smoke seen again after somebody saw to smoke (maybe the same): told briefly, not guarded
+    # somebody lying down perhaps: the agent could not tell from nearer (or the picture was too dark): told without
+    # the mention, not guarded, and it walks on
+    unsure: bool = False
+    standing: bool = False  # somebody said it is a thing standing there: not told again
 
 
 class SentryWalk(Model):

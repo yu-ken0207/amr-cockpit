@@ -803,6 +803,8 @@ export interface SentryEvent {
   told: boolean;
   guarded_until: number | null;
   again: boolean;
+  unsure: boolean;
+  standing: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

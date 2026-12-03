@@ -112,6 +112,9 @@ TEXT = {
                                                       "": "It failed and stopped: see the server log."},
         },
         "sentry": {
+            "unsure_down": "⚠️ Sentry: somebody lying on the floor perhaps",
+            "unsure_body": "The agent could not tell from nearer whether somebody lies there. The robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
+            "standing_hint": "A thing standing there, not a person? Open the title's link and press “A thing standing there”: it is not told again.",
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
             "guarding": "The robot stays facing it until someone presses Continue or Home, {minutes} minutes at most.",
@@ -135,7 +138,7 @@ TEXT = {
             "area": "{name}: every {every} min, late {late} times, at most {worst:.0f} min unseen",
             "area_name": "Priority area {n}",
             "events": "Told: {list}", "nothing": "Nothing seen.",
-            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "smoke": "smoke {n}"},
+            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "person_down_unsure": "lying down perhaps {n}", "smoke": "smoke {n}"},
             "unreachable": "Could not get to {n} points: {list}", "pauses": "Paused {n} times",
             "home_failed": "Did not get onto the dock {n} times (it tried again by itself)",
             "low": "Sentry: not on the dock, battery {b} %", "low_body": "It could not get back onto its dock and keeps trying. Please put it on the dock.",
@@ -220,6 +223,9 @@ TEXT = {
                                                   "": "程式出錯停止了，請看伺服器紀錄。"},
         },
         "sentry": {
+            "unsure_down": "⚠️ 哨兵：疑似有人倒地",
+            "unsure_body": "AI 靠近看了還是不確定是不是有人倒地。機器人沒有停下來守著，繼續巡。點上面的標題可以看照片和現在的畫面。",
+            "standing_hint": "如果是固定擺著的東西，點上面的標題打開，按「這是固定的東西」，之後就不會再報。",
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
             "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」，最多 {minutes} 分鐘。",
             "unanswered": "哨兵：沒有人處理，先回充電座",
@@ -239,7 +245,7 @@ TEXT = {
             "area": "{name}：每 {every} 分鐘看一次，超過時間 {late} 次，最久 {worst:.0f} 分鐘沒看",
             "area_name": "重點區 {n}",
             "events": "通知了：{list}", "nothing": "沒有發現異常。",
-            "count": {"person": "有人 {n} 次", "person_down": "有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
+            "count": {"person": "有人 {n} 次", "person_down": "有人倒地 {n} 次", "person_down_unsure": "疑似有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
             "unreachable": "去不了的點 {n} 個：{list}", "pauses": "暫停 {n} 次",
             "home_failed": "回充電座失敗 {n} 次（已自己重試）",
             "low": "哨兵：回不了充電座，電量剩 {b}%", "low_body": "機器人回不了充電座，還在自己重試。請把它放回充電座。",
@@ -325,6 +331,9 @@ TEXT = {
                                                   "": "エラーで止まりました。サーバーのログを見てください。"},
         },
         "sentry": {
+            "unsure_down": "⚠️ 見回り：人が倒れているかもしれない",
+            "unsure_body": "近くから見ても AI は人が倒れているか判断できませんでした。ロボットはとどまらず見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
+            "standing_hint": "人ではなく置いてある物なら、タイトルのリンクを開いて「置いてある物」を押すと、以後は通知しません。",
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
             "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで、最長 {minutes} 分間動きません。",
             "unanswered": "見回り：対応がないため充電ドックへ戻ります",
@@ -344,7 +353,7 @@ TEXT = {
             "area": "{name}：{every} 分ごと、遅れ {late} 回、最長 {worst:.0f} 分見ていない",
             "area_name": "重点エリア {n}",
             "events": "通知：{list}", "nothing": "異常は見つかりませんでした。",
-            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "smoke": "煙 {n} 回"},
+            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "person_down_unsure": "倒れているかもしれない人 {n} 回", "smoke": "煙 {n} 回"},
             "unreachable": "行けなかった地点 {n} か所：{list}", "pauses": "一時停止 {n} 回",
             "home_failed": "充電ドックに戻れなかった {n} 回（自動で再試行）",
             "low": "見回り：充電ドックに戻れません、バッテリー残り {b}%", "low_body": "ロボットが充電ドックに戻れず、再試行を続けています。ドックに戻してください。",
@@ -670,6 +679,12 @@ class Alerts(PatrolHooks):
         desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
         fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
                   {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
+        if ev.unsure:  # somebody lying down perhaps: without the mention, and it walked on
+            self.discord.post("", {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, st["unsure_body"]) if l),
+                                   "color": COLOR["medium"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
+            return True
+        if ev.kind == "person":  # a thing taken for somebody: one press on the page the link opens, and never again
+            desc = "\n".join(line for line in (desc, st["standing_hint"]) if line)
         title = st["again_title"] if ev.again else st["kind"][ev.kind]
         # seen again: briefly, without the mention (somebody already saw to it)
         self.discord.post("" if ev.again else self.settings.get().discord.mention,
@@ -761,7 +776,7 @@ class Alerts(PatrolHooks):
                                            worst=a.worst_min))
         events = [e for e in s.events if e.at >= since]
         if events:
-            counts = collections.Counter(e.kind for e in events)
+            counts = collections.Counter("person_down_unsure" if e.unsure else e.kind for e in events)
             lines.append(st["events"].format(list=t["sep"].join(st["count"][k].format(n=n) for k, n in counts.items())))
         else:
             lines.append(st["nothing"])

@@ -1,4 +1,5 @@
-import type { SentrySession } from "../../api/protocol";
+import { useState } from "react";
+import type { SentryEvent, SentrySession } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useMapState } from "../map/mapState";
@@ -6,23 +7,28 @@ import type { PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import styles from "../patrol/patrol.module.css";
+import { StandingButton, useEventName } from "./Standing";
 
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 const photo = (s: SentrySession, name: string) => `/api/sentry/sessions/${s.id}/photos/${name}`;
 const COLOR = { person: "#0a84ff", person_down: "#ff453a", smoke: "#ff453a" } as const;
+const UNSURE = "#8e8e93"; // somebody lying down perhaps: told, not guarded
 
 /** A stretch of the sentry in the records: where it walked, what it saw, and how it went. */
 export function SentryRecord({ session: s }: { session: SentrySession }) {
   const { t } = useI18n();
   const { map, locations } = useStatic();
   const ms = useMapState();
+  const eventName = useEventName();
+  const [changed, setChanged] = useState<Record<string, SentryEvent>>({}); // what "a thing standing there" changed
+  const events = s.events.map((e) => changed[e.id] ?? e);
   const end = s.ended ?? Date.now() / 1000;
   const minutes = Math.round(s.walks.reduce((a, w) => a + ((w.ended ?? end) - w.started), 0) / 60);
   const metres = Math.round(s.walks.reduce((a, w) => a + w.distance, 0));
   const legs: PaintLeg[] = s.walks.filter((w) => w.path.length > 1).map((w) => ({ points: w.path, kind: "driven" }));
-  const stops: PaintStop[] = s.events.map((e, i) => ({
-    x: e.x ?? e.from_x, y: e.y ?? e.from_y, text: String(i + 1), color: COLOR[e.kind],
-    label: `${i + 1} ${t(`sentry.kind.${e.kind}`)}`,
+  const stops: PaintStop[] = events.map((e, i) => ({
+    x: e.x ?? e.from_x, y: e.y ?? e.from_y, text: String(i + 1), color: e.unsure ? UNSURE : COLOR[e.kind],
+    label: `${i + 1} ${eventName(e)}`,
   }));
   const mc = useMapCanvas({
     map,
@@ -60,17 +66,20 @@ export function SentryRecord({ session: s }: { session: SentrySession }) {
           {s.pauses.length > 0 && t("sentry.record.pauses", { n: s.pauses.length })}
         </p>
         <div className={styles.group}>{t("sentry.record.events")}</div>
-        {!s.events.length && <p className={styles.empty}>{t("sentry.record.none")}</p>}
-        {s.events.map((e, i) => (
+        {!events.length && <p className={styles.empty}>{t("sentry.record.none")}</p>}
+        {events.map((e, i) => (
           <div key={e.id} className={styles.item}>
-            <div className={styles.itemTitle}>{i + 1}. {t(`sentry.kind.${e.kind}`)} <small>{hhmm(e.at)}</small></div>
+            <div className={styles.itemTitle}>{i + 1}. {eventName(e)} <small>{hhmm(e.at)}</small></div>
             {e.note && <div className={styles.itemSub}>{e.note}</div>}
             {e.photo && (
               <a href={photo(s, e.photo)} target="_blank" rel="noreferrer">
-                <img src={photo(s, e.photo)} alt={t(`sentry.kind.${e.kind}`)} loading="lazy"
+                <img src={photo(s, e.photo)} alt={eventName(e)} loading="lazy"
                   style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
               </a>
             )}
+            <div style={{ marginTop: 6 }}>
+              <StandingButton session={s.id} ev={e} onChange={(got) => setChanged((c) => ({ ...c, [got.id]: got }))} />
+            </div>
           </div>
         ))}
       </div>

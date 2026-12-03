@@ -2353,6 +2353,27 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         found = await asyncio.to_thread(ck.sentry_store.session, sid)
         return found if found is not None else JSONResponse({"detail": "unknown session"}, status_code=404)
 
+    @app.put("/api/sentry/sessions/{sid}/events/{eid}/standing")
+    async def sentry_standing(sid: str, eid: str, on: bool = True):
+        """Somebody says what the sentry told about is a thing standing there (on), or takes that back: the place is
+        not told again (docs/sentry.md). Somebody there only, at a place the sentry could tell."""
+        def mark():
+            s = ck.sentry_store.session(sid)
+            ev = next((e for e in s.events if e.id == eid), None) if s is not None else None
+            if s is None or ev is None or ev.kind != "person" or ev.x is None or ev.y is None or s.map_id is None:
+                return None
+            ck.sentry_store.mark_standing(s.map_id, (ev.x, ev.y), time.time(), on)
+            with ck.sentry.lock:  # the stretch running now keeps its own copy: the same event there too
+                live = ck.sentry.session if ck.sentry.session is not None and ck.sentry.session.id == sid else None
+                for e in (live.events if live is not None else []):
+                    if e.id == eid:
+                        e.standing = on
+            ev.standing = on
+            ck.sentry_store.save(live if live is not None else s)
+            return ev
+        ev = await asyncio.to_thread(mark)
+        return ev if ev is not None else JSONResponse({"detail": "not somebody told about at a known place"}, status_code=404)
+
     @app.get("/api/sentry/sessions/{sid}/photos/{name}")
     async def sentry_photo(sid: str, name: str):
         path = ck.sentry_store.photo(sid, name)

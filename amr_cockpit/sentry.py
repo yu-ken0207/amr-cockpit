@@ -229,8 +229,8 @@ class SentryStore:
         """The thing taken to stand where somebody is seen (see STANDS_M), or None: somebody is told about."""
         for it in self._standing():
             if (it["map"] == map_id and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M
-                    and now - it["last"] <= STANDS_KEEP_S and it["times"] >= STANDS_TIMES
-                    and it["last"] - it["first"] >= STANDS_SPAN_S):
+                    and now - it["last"] <= STANDS_KEEP_S
+                    and (it.get("marked") or (it["times"] >= STANDS_TIMES and it["last"] - it["first"] >= STANDS_SPAN_S))):
                 return it
         return None
 
@@ -248,6 +248,25 @@ class SentryStore:
                 kept.append(at)
             at["last"] = now
             at["times"] += 1 if told else 0
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.dir / "standing.json.tmp"
+            tmp.write_text(json.dumps(kept), encoding="utf-8")
+            tmp.replace(self.dir / "standing.json")
+
+    def mark_standing(self, map_id: str, xy, now: float, on: bool = True) -> None:
+        """Somebody said what was told about at `xy` is a thing standing there (on), or took that back: marked, a
+        place is a thing at once; the rule above (told twice, a day apart) still holds besides."""
+        with self.lock:
+            kept = [it for it in self._standing() if now - it["last"] <= STANDS_KEEP_S]
+            at = next((it for it in kept if it["map"] == map_id
+                       and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M), None)
+            if at is None:
+                if not on:
+                    return
+                at = {"map": map_id, "x": round(xy[0], 2), "y": round(xy[1], 2), "first": now, "last": now, "times": 0}
+                kept.append(at)
+            at["marked"] = on
+            at["last"] = max(at["last"], now)
             self.dir.mkdir(parents=True, exist_ok=True)
             tmp = self.dir / "standing.json.tmp"
             tmp.write_text(json.dumps(kept), encoding="utf-8")
@@ -1176,11 +1195,25 @@ class Sentry:
         self._update(phase="looking", target=xy)
         self._approach(xy, GUARD_M)
         jpg, pose, _ = self._picture()
-        if jpg is not None and self._said(DOWN_Q, jpg, pose, "front") == "no":
+        said = None if jpg is None or too_dark(jpg) else self._said(DOWN_Q, jpg, pose, "front")
+        if said == "no":
             _log(f"nobody down at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, says the agent")
             self._update(phase="walking", target=None)
             return "walk"
-        return self._guard("person_down", xy, note)
+        if said == "yes":
+            return self._guard("person_down", xy, note)
+        # The agent cannot tell from nearer, does not answer, or the picture is too dark: somebody lying down
+        # perhaps, told without the mention and not guarded (2026-12-03: on 2026-11-28 shoes and bags by a
+        # wall had them woken twice and the robot standing there); the place is left alone for KNOWN_S.
+        if pose is None:
+            _, pose = self.robot.get("pose")
+        pose = tuple(pose) if pose is not None else (xy[0], xy[1], 0.0)
+        _log(f"somebody down perhaps at ({xy[0]:.2f}, {xy[1]:.2f}): the agent cannot tell from nearer")
+        with self.lock:
+            self.known.append(("person_down", xy[0], xy[1], None, time.time()))
+        self._record("person_down", xy, jpg, pose, [], note, unsure=True)
+        self._update(phase="walking", target=None)
+        return "walk"
 
     def _next_picture(self, camera: str, jpg: bytes, pose) -> tuple[bytes, tuple]:
         """The next picture of `camera` after `jpg` (within 3 s; else `jpg` again) and the pose then."""
@@ -1426,7 +1459,7 @@ class Sentry:
         return jpg, tuple(pose), self._people_in(jpg)
 
     def _record(self, kind: str, xy, jpg: bytes | None, pose, boxes: list, note: str,
-                camera: str = "front", again: bool = False) -> P.SentryEvent:
+                camera: str = "front", again: bool = False, unsure: bool = False) -> P.SentryEvent:
         """Keeps what it saw, its photo (from `camera`) as it is sent (people masked unless the settings say not),
         and tells."""
         s, _ = self.settings()
@@ -1442,7 +1475,7 @@ class Sentry:
             self.store.save_photo(session.id, name, sent)
         ev = P.SentryEvent(id=f"e{n}", kind=kind, at=time.time(), x=xy[0] if xy else None, y=xy[1] if xy else None,
                            from_x=round(pose[0], 2), from_y=round(pose[1], 2), heading=round(pose[2], 3), photo=name,
-                           note=note[:200], again=again)
+                           note=note[:200], again=again, unsure=unsure)
         with self.lock:
             if self.session is not None:
                 self.session.events.append(ev)

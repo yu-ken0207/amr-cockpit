@@ -2,7 +2,7 @@ import type {
   KeepOut, KeepOutDoc,
   CameraInfo, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
-  SentryArea, SentryAreasDoc, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
+  SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
@@ -38,6 +38,9 @@ export const api = {
   saveSentryRange: (zones: Zone[]) => request<ZonesDoc>("/api/sentry/range", json("PUT", { zones })),
   sentrySessions: () => request<SentrySession[]>("/api/sentry/sessions"),
   guardSessions: () => request<GuardSession[]>("/api/guard/sessions"),
+  /** Somebody told about is a thing standing there (on), or that is taken back: the event as it is now. */
+  sentryStanding: (sid: string, eid: string, on: boolean) => request<SentryEvent>(
+    `/api/sentry/sessions/${encodeURIComponent(sid)}/events/${encodeURIComponent(eid)}/standing?on=${on}`, { method: "PUT" }),
   guardPhoto: (id: string, name: string) => `/api/guard/sessions/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}`,
   sentrySession: (id: string) => request<SentrySession>(`/api/sentry/sessions/${encodeURIComponent(id)}`),
   route: (body: RouteRequest) => request<RoutePlan>("/api/route", json("POST", body)),

@@ -9258,6 +9258,16 @@
           "default": false,
           "title": "Again",
           "type": "boolean"
+        },
+        "unsure": {
+          "default": false,
+          "title": "Unsure",
+          "type": "boolean"
+        },
+        "standing": {
+          "default": false,
+          "title": "Standing",
+          "type": "boolean"
         }
       },
       "required": [
@@ -9273,7 +9283,9 @@
         "note",
         "told",
         "guarded_until",
-        "again"
+        "again",
+        "unsure",
+        "standing"
       ],
       "title": "SentryEvent",
       "type": "object"

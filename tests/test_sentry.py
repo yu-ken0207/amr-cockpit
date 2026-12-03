@@ -108,6 +108,12 @@ def started(tmp_path, walk_min=2, rest_min=1, **mock):
     return robot, ck, told
 
 
+def frame_size(robot) -> tuple[int, int]:
+    """The front camera's picture size: the whole picture asked about (a part of the floor band is another size)."""
+    _, jpg = robot.get("front")
+    return Image.open(io.BytesIO(jpg)).size
+
+
 def wait_for(cond, secs=120.0, what=""):
     deadline = time.time() + secs
     while time.time() < deadline:
@@ -463,7 +469,7 @@ def test_what_lies_on_the_floor_in_a_part_but_not_in_the_whole_picture_is_not_gu
     def answer(q, ask):
         if "on the floor in this picture" not in q:
             return "no"
-        if Image.open(io.BytesIO(ck.asks.photo(ask.id))).size != (716, 360):  # the whole picture, from nearer
+        if Image.open(io.BytesIO(ck.asks.photo(ask.id))).size == frame_size(robot):  # the whole picture, from nearer
             whole.append(ask.id)
             return "no"
         near = ask.x is not None and math.hypot(ask.x - spot[0], ask.y - spot[1]) < 4.0
@@ -752,6 +758,75 @@ def test_a_point_the_robot_says_is_too_narrow_is_left_out_for_the_stretch(tmp_pa
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
         wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.unreachable, 60, "a point out of reach")
         assert ck.sentry.away and all(t == float("inf") for t in ck.sentry.away.values())
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_a_place_marked_as_a_thing_standing_there_is_not_told_again_and_can_be_taken_back(tmp_path):
+    """2026-12-03: one press on the page a message's link opens stops a thing being told about; the
+    automatic rule (told twice, a day apart) stays besides."""
+    store = sn.SentryStore(tmp_path)
+    now = time.time()
+    store.seen_standing("m", (5.9, 12.4), now - 60, told=True)  # told once tonight: not a thing yet
+    assert store.stands("m", (5.9, 12.4), now) is None
+    store.mark_standing("m", (6.0, 12.3), now)
+    assert store.stands("m", (5.9, 12.4), now) is not None and store.stands("x", (5.9, 12.4), now) is None
+    store.mark_standing("m", (6.0, 12.3), now, on=False)
+    assert store.stands("m", (5.9, 12.4), now) is None
+    store.mark_standing("m", (1.0, 1.0), now)  # never told about there: marked all the same
+    assert store.stands("m", (1.2, 1.1), now) is not None
+
+
+def test_the_page_marks_what_it_told_about_as_a_thing_standing_there(tmp_path):
+    robot = MockAdapter()
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), robot)
+    from fastapi.testclient import TestClient
+    from amr_cockpit.server import create_app
+    c = TestClient(create_app(ck))
+    c.post("/api/login", json={"token": "tok"})
+    s = P.SentrySession(id="20261202-220001", trigger="schedule", started=time.time() - 3600, until=time.time() + 3600,
+                        map_id="mock-office", events=[
+                            P.SentryEvent(id="e1", kind="person", at=time.time(), x=5.9, y=12.4, from_x=4.0, from_y=11.0, heading=0.0),
+                            P.SentryEvent(id="e2", kind="smoke", at=time.time(), from_x=4.0, from_y=11.0, heading=0.0)])
+    ck.sentry_store.save(s)
+    r = c.put(f"/api/sentry/sessions/{s.id}/events/e1/standing")
+    assert r.status_code == 200 and r.json()["standing"] is True
+    assert ck.sentry_store.session(s.id).events[0].standing
+    assert ck.sentry_store.stands("mock-office", (5.9, 12.4), time.time()) is not None
+    assert c.put(f"/api/sentry/sessions/{s.id}/events/e1/standing?on=false").json()["standing"] is False
+    assert ck.sentry_store.stands("mock-office", (5.9, 12.4), time.time()) is None
+    assert c.put(f"/api/sentry/sessions/{s.id}/events/e2/standing").status_code == 404  # smoke is not a thing standing
+    assert c.put("/api/sentry/sessions/20261202-220001/events/e9/standing").status_code == 404
+    ck.close()
+
+
+def test_somebody_lying_down_perhaps_is_told_without_guarding_and_the_walk_goes_on(tmp_path, quick):
+    """2026-12-03: the agent cannot tell from 3 m whether somebody lies there: told without the mention,
+    not guarded (on 2026-11-28 shoes and bags had them woken twice and the robot standing there)."""
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    spot = (3.2, 6.4)
+    phases = []
+
+    def answer(q, ask):
+        if "on the floor in this picture" not in q:
+            return "no"
+        if Image.open(io.BytesIO(ck.asks.photo(ask.id))).size == frame_size(robot):  # the whole picture, from nearer
+            return "unsure"
+        near = ask.x is not None and math.hypot(ask.x - spot[0], ask.y - spot[1]) < 4.0
+        return "yes" if near else "no"
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "told of it")
+        ev = ck.sentry.session.events[0]
+        assert ev.kind == "person_down" and ev.unsure
+        for _ in range(30):
+            phases.append(phase(ck))
+            time.sleep(0.1)
+        assert "guarding" not in phases
+        _, (sess, told_ev, photo) = next(c for c in told.calls if c[0] == "sentry_event")
+        assert told_ev.unsure
     finally:
         ck.sentry.stop()
         ck.close()

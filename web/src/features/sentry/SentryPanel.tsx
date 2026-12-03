@@ -7,6 +7,7 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "../follow/follow.module.css";
+import { StandingButton, useEventName } from "./Standing";
 
 /** A sentry event a link opened (?sentry=<stretch>&event=<id>, from its Discord message). */
 export interface SentryFocus { session: string; event: string }
@@ -40,6 +41,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
   const link = useLink();
   const toast = useToast();
   const where = useWhere();
+  const eventName = useEventName();
   const { state, canAct } = useRobot();
   const s = state?.sentry ?? null;
   const [linked, setLinked] = useState<{ session: string; ev: SentryEvent } | null>(null);
@@ -50,7 +52,9 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
       if (got && ev) setLinked({ session: got.id, ev });
     });
   }, [focus]);
-  const shown = s?.event ? { session: s.session, ev: s.event } : linked;
+  const [marked, setMarked] = useState<SentryEvent | null>(null); // the event as "a thing standing there" left it
+  const live = s?.event ? { session: s.session, ev: s.event } : linked;
+  const shown = live && marked?.id === live.ev.id ? { ...live, ev: marked } : live;
   const guarding = s?.phase === "guarding";
   const send = (msg: Parameters<typeof link.send>[0]) => link.send(msg);
   const start = () => { if (!link.act({ t: "sentry_start" })) toast(t("toast.someoneElse"), true); };
@@ -80,13 +84,13 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
           <div className={styles.card}>
             {shown.ev.photo && (
               <a href={`/api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} target="_blank" rel="noreferrer">
-                <img src={`/api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} alt={t(`sentry.kind.${shown.ev.kind}`)}
+                <img src={`/api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} alt={eventName(shown.ev)}
                   style={{ width: "100%", display: "block" }} />
               </a>
             )}
             <div className={styles.row}>
               <div className={styles.main}>
-                <div className={styles.name}>{t(`sentry.kind.${shown.ev.kind}`)}</div>
+                <div className={styles.name}>{eventName(shown.ev)}</div>
                 <div className={styles.sub}>
                   {t("sentry.event", { time: hhmm(shown.ev.at), where: shown.ev.x != null && shown.ev.y != null
                     ? where(shown.ev.x, shown.ev.y) : where(shown.ev.from_x, shown.ev.from_y) })}
@@ -94,6 +98,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
                 </div>
               </div>
             </div>
+            <div className={styles.row}><StandingButton session={shown.session} ev={shown.ev} onChange={setMarked} /></div>
           </div>
         )}
         {guarding && <div className={styles.hint}>{t("sentry.guardHint")}</div>}

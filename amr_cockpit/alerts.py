@@ -115,6 +115,8 @@ TEXT = {
             "unsure_down": "⚠️ Sentry: somebody lying on the floor perhaps",
             "unsure_body": "The agent could not tell from nearer whether somebody lies there. The robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
             "standing_hint": "A thing standing there, not a person? Open the title's link and press “A thing standing there”: it is not told again.",
+            "standing_hint_down": "A thing standing there, not a person? Open the title's link and press “A thing standing there”: from then on, somebody lying down seen here is told without the mention, and the robot does not stay.",
+            "marked_body": "Somebody marked a thing standing here, so nobody is mentioned and the robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
             "guarding": "The robot stays facing it until someone presses Continue or Home, {minutes} minutes at most.",
@@ -226,6 +228,8 @@ TEXT = {
             "unsure_down": "⚠️ 哨兵：疑似有人倒地",
             "unsure_body": "AI 靠近看了還是不確定是不是有人倒地。機器人沒有停下來守著，繼續巡。點上面的標題可以看照片和現在的畫面。",
             "standing_hint": "如果是固定擺著的東西，點上面的標題打開，按「這是固定的東西」，之後就不會再報。",
+            "standing_hint_down": "如果是固定擺著的東西，點上面的標題打開，按「這是固定的東西」，之後這裡再看到倒地就不 @、機器人也不停下來守。",
+            "marked_body": "這裡標過是固定的東西，所以沒有 @，機器人也沒停下來守，繼續巡。點上面的標題可以看照片和現在的畫面。",
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
             "guarding": "機器人會留在原地對著那裡，直到有人按「繼續哨兵」或「回充電座」，最多 {minutes} 分鐘。",
             "unanswered": "哨兵：沒有人處理，先回充電座",
@@ -334,6 +338,8 @@ TEXT = {
             "unsure_down": "⚠️ 見回り：人が倒れているかもしれない",
             "unsure_body": "近くから見ても AI は人が倒れているか判断できませんでした。ロボットはとどまらず見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
             "standing_hint": "人ではなく置いてある物なら、タイトルのリンクを開いて「置いてある物」を押すと、以後は通知しません。",
+            "standing_hint_down": "人ではなく置いてある物なら、タイトルのリンクを開いて「置いてある物」を押すと、以後ここで倒れている人を見ても、メンションせず、ロボットもとどまりません。",
+            "marked_body": "ここは置いてある物として登録されているため、メンションせず、ロボットもとどまらずに見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
             "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで、最長 {minutes} 分間動きません。",
             "unanswered": "見回り：対応がないため充電ドックへ戻ります",
@@ -679,12 +685,16 @@ class Alerts(PatrolHooks):
         desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
         fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
                   {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
+        # a thing taken for somebody: one press on the page the link opens, and it is not told again (somebody there)
+        # or told without the mention and not guarded (lying down)
+        hint = {"person": st["standing_hint"], "person_down": st["standing_hint_down"]}.get(ev.kind, "")
         if ev.unsure:  # somebody lying down perhaps: without the mention, and it walked on
-            self.discord.post("", {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, st["unsure_body"]) if l),
+            body = (st["marked_body"], "") if ev.standing else (st["unsure_body"], hint)
+            self.discord.post("", {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, *body) if l),
                                    "color": COLOR["medium"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
             return True
-        if ev.kind == "person":  # a thing taken for somebody: one press on the page the link opens, and never again
-            desc = "\n".join(line for line in (desc, st["standing_hint"]) if line)
+        if not ev.again:
+            desc = "\n".join(line for line in (desc, hint) if line)
         title = st["again_title"] if ev.again else st["kind"][ev.kind]
         # seen again: briefly, without the mention (somebody already saw to it)
         self.discord.post("" if ev.again else self.settings.get().discord.mention,

@@ -444,6 +444,8 @@ export const en = {
   "sentry.standing.mark": "A thing standing there",
   "sentry.standing.hint": "It is a thing, not somebody: the place is kept and not told about again",
   "sentry.standing.done": "Kept: a thing stands here; it is not told about again",
+  "sentry.standing.hintDown": "It is a thing, not somebody: the place is kept, and lying down seen here is told without the mention, the robot not staying",
+  "sentry.standing.doneDown": "Kept: lying down seen here is told without the mention, and the robot does not stay",
   "sentry.standing.marked": "Kept as a thing standing there",
   "sentry.standing.forget": "Take back",
   "sentry.standing.failed": "Not kept; press it again",

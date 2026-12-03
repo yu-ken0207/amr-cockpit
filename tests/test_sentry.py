@@ -776,6 +776,10 @@ def test_a_place_marked_as_a_thing_standing_there_is_not_told_again_and_can_be_t
     assert store.stands("m", (5.9, 12.4), now) is None
     store.mark_standing("m", (1.0, 1.0), now)  # never told about there: marked all the same
     assert store.stands("m", (1.2, 1.1), now) is not None
+    assert store.marked("m", (1.2, 1.1), now) and not store.marked("m", (8.0, 8.0), now)
+    for _ in range(2):  # told twice a day apart: a thing standing there, yet nobody marked it
+        store.seen_standing("m", (8.0, 8.0), now - 86400 if _ == 0 else now, told=True)
+    assert store.stands("m", (8.0, 8.0), now) is not None and not store.marked("m", (8.0, 8.0), now)
 
 
 def test_the_page_marks_what_it_told_about_as_a_thing_standing_there(tmp_path):
@@ -788,7 +792,8 @@ def test_the_page_marks_what_it_told_about_as_a_thing_standing_there(tmp_path):
     s = P.SentrySession(id="20261202-220001", trigger="schedule", started=time.time() - 3600, until=time.time() + 3600,
                         map_id="mock-office", events=[
                             P.SentryEvent(id="e1", kind="person", at=time.time(), x=5.9, y=12.4, from_x=4.0, from_y=11.0, heading=0.0),
-                            P.SentryEvent(id="e2", kind="smoke", at=time.time(), from_x=4.0, from_y=11.0, heading=0.0)])
+                            P.SentryEvent(id="e2", kind="smoke", at=time.time(), from_x=4.0, from_y=11.0, heading=0.0),
+                            P.SentryEvent(id="e3", kind="person_down", at=time.time(), x=4.6, y=2.0, from_x=4.0, from_y=5.0, heading=0.0)])
     ck.sentry_store.save(s)
     r = c.put(f"/api/sentry/sessions/{s.id}/events/e1/standing")
     assert r.status_code == 200 and r.json()["standing"] is True
@@ -797,6 +802,8 @@ def test_the_page_marks_what_it_told_about_as_a_thing_standing_there(tmp_path):
     assert c.put(f"/api/sentry/sessions/{s.id}/events/e1/standing?on=false").json()["standing"] is False
     assert ck.sentry_store.stands("mock-office", (5.9, 12.4), time.time()) is None
     assert c.put(f"/api/sentry/sessions/{s.id}/events/e2/standing").status_code == 404  # smoke is not a thing standing
+    assert c.put(f"/api/sentry/sessions/{s.id}/events/e3/standing").json()["standing"] is True  # nor lying down
+    assert ck.sentry_store.marked("mock-office", (4.6, 2.0), time.time())
     assert c.put("/api/sentry/sessions/20261202-220001/events/e9/standing").status_code == 404
     ck.close()
 
@@ -827,6 +834,38 @@ def test_somebody_lying_down_perhaps_is_told_without_guarding_and_the_walk_goes_
         assert "guarding" not in phases
         _, (sess, told_ev, photo) = next(c for c in told.calls if c[0] == "sentry_event")
         assert told_ev.unsure
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_somebody_lying_down_where_a_thing_is_marked_to_stand_is_told_without_guarding(tmp_path, quick):
+    """2026-12-03: shoes and bags by a wall were somebody lying there on 2026-11-28 and -29, the agent saying
+    yes from 3 m; marked as a thing standing there, lying down seen there is told without the mention, not guarded."""
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    spot = (3.2, 6.4)
+    phases = []
+
+    def answer(q, ask):
+        if "on the floor in this picture" not in q:
+            return "no"
+        if Image.open(io.BytesIO(ck.asks.photo(ask.id))).size == frame_size(robot):  # the whole picture, from nearer
+            ck.sentry.store.mark_standing(ck.sentry.map_id(), ck.sentry.state().target, time.time())
+            return "yes"
+        near = ask.x is not None and math.hypot(ask.x - spot[0], ask.y - spot[1]) < 4.0
+        return "yes" if near else "no"
+    agent(ck, answer)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "told of it")
+        ev = ck.sentry.session.events[0]
+        assert ev.kind == "person_down" and ev.unsure and ev.standing
+        for _ in range(30):
+            phases.append(phase(ck))
+            time.sleep(0.1)
+        assert "guarding" not in phases
+        _, (sess, told_ev, photo) = next(c for c in told.calls if c[0] == "sentry_event")
+        assert told_ev.unsure and told_ev.standing
     finally:
         ck.sentry.stop()
         ck.close()

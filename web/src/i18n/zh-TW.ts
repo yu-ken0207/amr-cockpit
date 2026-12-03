@@ -444,6 +444,8 @@ export const zhTW: Messages = {
   "sentry.standing.mark": "這是固定的東西",
   "sentry.standing.hint": "這裡擺的是東西不是人：記住這個位置，之後看到不再通知",
   "sentry.standing.done": "已記住：這裡是固定的東西，之後看到不再通知",
+  "sentry.standing.hintDown": "這裡擺的是東西不是人：記住這個位置，之後這裡看到倒地不 @、機器人也不停下來守",
+  "sentry.standing.doneDown": "已記住：之後這裡看到倒地不 @、不停下來守",
   "sentry.standing.marked": "已記成固定的東西",
   "sentry.standing.forget": "取消",
   "sentry.standing.failed": "沒有記住，請再按一次",

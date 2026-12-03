@@ -460,6 +460,29 @@ def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
     assert c2 == "" and "又看到煙或火光" in e2["title"] and "沒有停下來" in e2["description"]
 
 
+def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to_mark_a_thing(tmp_path):
+    """2026-12-03: a thing taken for somebody can be marked from the page the title opens; lying down
+    where it is marked, or that the agent cannot tell, is told without the mention."""
+    from amr_cockpit.protocol import SentryEvent, SentrySession
+    st = PatrolSettingsStore(tmp_path)
+    update(st, language="zh-TW", mention="<@42>")
+    d = FakeDiscord()
+    d.webhook = lambda: HOOK
+    al = Alerts(st, d, lambda run, name: None)
+    s = SentrySession(id="20261203-000000", trigger="schedule", started=1, until=2)
+    down = SentryEvent(id="e1", kind="person_down", at=1, x=4.6, y=2.0, from_x=4, from_y=5, heading=0)
+    for ev in (SentryEvent(id="e0", kind="person", at=1, x=1, y=1, from_x=0, from_y=0, heading=0), down,
+               down.model_copy(update={"id": "e2", "unsure": True}),
+               down.model_copy(update={"id": "e3", "unsure": True, "standing": True})):
+        assert al.sentry_event(s, ev, None)
+    (c0, e0, _), (c1, e1, _), (c2, e2, _), (c3, e3, _) = d.posts
+    assert c0 == "<@42>" and "之後就不會再報" in e0["description"]
+    assert c1 == "<@42>" and "有人倒地" in e1["title"] and "不 @" in e1["description"]
+    assert c2 == "" and "疑似有人倒地" in e2["title"] and "不確定" in e2["description"] and "不 @" in e2["description"]
+    assert c3 == "" and "疑似有人倒地" in e3["title"] and "標過是固定的東西" in e3["description"]
+    assert "按「這是固定的東西」" not in e3["description"]
+
+
 def test_a_stuck_sentry_is_told_with_the_mention_other_pauses_without(tmp_path):
     from amr_cockpit.protocol import SentrySession
     st = PatrolSettingsStore(tmp_path)

@@ -234,6 +234,12 @@ class SentryStore:
                 return it
         return None
 
+    def marked(self, map_id: str, xy, now: float) -> bool:
+        """Somebody marked a thing standing within STANDS_M of `xy` (mark_standing): somebody lying down seen there is
+        told without the mention and not guarded (2026-12-03)."""
+        return any(it["map"] == map_id and it.get("marked") and now - it["last"] <= STANDS_KEEP_S
+                   and math.hypot(it["x"] - xy[0], it["y"] - xy[1]) <= STANDS_M for it in self._standing())
+
     def seen_standing(self, map_id: str, xy, now: float, told: bool) -> None:
         """Somebody was seen at a place: told about (it counts toward a thing standing there), or not told because
         a thing is taken to stand there (which keeps it so). Places not seen for STANDS_KEEP_S are forgotten."""
@@ -1200,18 +1206,24 @@ class Sentry:
             _log(f"nobody down at ({xy[0]:.2f}, {xy[1]:.2f}) from nearer, says the agent")
             self._update(phase="walking", target=None)
             return "walk"
-        if said == "yes":
+        marked = said == "yes" and self.store.marked(self.map_id(), xy, time.time())
+        if said == "yes" and not marked:
             return self._guard("person_down", xy, note)
-        # The agent cannot tell from nearer, does not answer, or the picture is too dark: somebody lying down
-        # perhaps, told without the mention and not guarded (2026-12-03: on 2026-11-28 shoes and bags by a
-        # wall had them woken twice and the robot standing there); the place is left alone for KNOWN_S.
+        # The agent cannot tell from nearer, does not answer, or the picture is too dark; or it says yes where
+        # somebody marked a thing standing: somebody lying down perhaps, told without the mention and not guarded
+        # (2026-12-03: shoes and bags by a wall were somebody lying there on 2026-11-28 and -29, the agent
+        # saying yes from 3 m on the 29th; the mention woke them and the robot stood there); the place is left alone
+        # for KNOWN_S.
         if pose is None:
             _, pose = self.robot.get("pose")
         pose = tuple(pose) if pose is not None else (xy[0], xy[1], 0.0)
-        _log(f"somebody down perhaps at ({xy[0]:.2f}, {xy[1]:.2f}): the agent cannot tell from nearer")
+        _log(f"somebody down perhaps at ({xy[0]:.2f}, {xy[1]:.2f}): "
+             + ("a thing is marked to stand there" if marked else "the agent cannot tell from nearer"))
+        if marked:
+            self.store.seen_standing(self.map_id(), xy, time.time(), told=False)  # seen again, it stays marked
         with self.lock:
             self.known.append(("person_down", xy[0], xy[1], None, time.time()))
-        self._record("person_down", xy, jpg, pose, [], note, unsure=True)
+        self._record("person_down", xy, jpg, pose, [], note, unsure=True, standing=marked)
         self._update(phase="walking", target=None)
         return "walk"
 
@@ -1459,7 +1471,7 @@ class Sentry:
         return jpg, tuple(pose), self._people_in(jpg)
 
     def _record(self, kind: str, xy, jpg: bytes | None, pose, boxes: list, note: str,
-                camera: str = "front", again: bool = False, unsure: bool = False) -> P.SentryEvent:
+                camera: str = "front", again: bool = False, unsure: bool = False, standing: bool = False) -> P.SentryEvent:
         """Keeps what it saw, its photo (from `camera`) as it is sent (people masked unless the settings say not),
         and tells."""
         s, _ = self.settings()
@@ -1475,7 +1487,7 @@ class Sentry:
             self.store.save_photo(session.id, name, sent)
         ev = P.SentryEvent(id=f"e{n}", kind=kind, at=time.time(), x=xy[0] if xy else None, y=xy[1] if xy else None,
                            from_x=round(pose[0], 2), from_y=round(pose[1], 2), heading=round(pose[2], 3), photo=name,
-                           note=note[:200], again=again, unsure=unsure)
+                           note=note[:200], again=again, unsure=unsure, standing=standing)
         with self.lock:
             if self.session is not None:
                 self.session.events.append(ev)

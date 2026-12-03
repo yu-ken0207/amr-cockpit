@@ -444,6 +444,8 @@ export const ja: Messages = {
   "sentry.standing.mark": "置いてある物",
   "sentry.standing.hint": "人ではなく物です：この場所を覚えて、次からは知らせません",
   "sentry.standing.done": "覚えました：ここは置いてある物です。次からは知らせません",
+  "sentry.standing.hintDown": "人ではなく物です：この場所を覚えて、次からここで倒れている人を見てもメンションせず、ロボットもとどまりません",
+  "sentry.standing.doneDown": "覚えました：次からここではメンションせず、ロボットもとどまりません",
   "sentry.standing.marked": "置いてある物として覚えています",
   "sentry.standing.forget": "取り消す",
   "sentry.standing.failed": "覚えられませんでした。もう一度押してください",

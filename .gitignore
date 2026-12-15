@@ -12,3 +12,8 @@ cockpit.toml
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
+
+# secrets kept out of the repo
+.env
+.env.*
+!.env.example

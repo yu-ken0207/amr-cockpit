@@ -24,7 +24,6 @@ import time
 import urllib.request
 from typing import Callable
 
-import cv2
 import numpy as np
 
 from .adapters.base import MapData
@@ -164,10 +163,14 @@ class TwinSync:
         """The point nearest (x, y), in the twin's frame, at least `room` from the walls on the twin's map and at most
         `within` from (x, y); None if there is none. A point planned on this map can sit in a wall on the twin's
         older one: by the dock (each map placed it 0.24 m apart) the twin could not plan to a bend of the real
-        robot's way at all (2026-11-17)."""
+        robot's way at all (2026-11-17). Without OpenCV (the `people` extra) the point is taken as it is."""
         info = self._map_info()
         if info is None:
             return None
+        try:
+            import cv2
+        except ImportError:
+            return x, y
         if self._room_m is None:
             occ = np.frombuffer(base64.b64decode(info["occupancy"]), np.uint8).reshape(info["height"], info["width"])
             self._room_m = cv2.distanceTransform((occ == 0).astype(np.uint8), cv2.DIST_L2, 5) * info["resolution"]

@@ -196,6 +196,8 @@ Register it in `adapters/__init__.py`. The UI hides everything the robot does no
 (cd web && npm run dev)                 # http://localhost:5173, forwards to a server on 8960
 ```
 
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as [SECURITY.md](SECURITY.md) explains. Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 [Apache License 2.0](LICENSE). Kachaka is a trademark of Preferred Robotics, Inc. AMR Cockpit is an independent project.

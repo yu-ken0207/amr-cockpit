@@ -196,6 +196,8 @@ schema/                生成されたプロトコルの JSON スキーマ
 (cd web && npm run dev)                 # http://localhost:5173、8960 のサーバーへ転送
 ```
 
+開発に参加する方は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）をご覧ください。セキュリティの問題は [SECURITY.md](SECURITY.md) の手順で非公開で報告してください。バージョンごとの変更は [CHANGELOG.md](CHANGELOG.md) にあります。
+
 ## ライセンス
 
 [Apache License 2.0](LICENSE)。Kachaka は Preferred Robotics, Inc. の商標です。AMR Cockpit は独立したプロジェクトです。

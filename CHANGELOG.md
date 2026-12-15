@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may change the configuration file or the protocol; the notes will say how to update.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-15
+
+The first release: a browser console for driving and running mobile robots.
+
+### Robots
+
+- Kachaka, through its official API.
+- Any ROS 2 robot with Nav2 (tested on Isaac Sim's Nova Carter).
+- A built-in simulated robot, to try everything without hardware.
+- One adapter class to add your own robot; the UI shows only what the robot supports.
+
+### Driving
+
+- Windshield view: front camera with the predicted path drawn on the floor, distance marks, and people boxed.
+- Keyboard, on-screen keys and a touch stick, with collision checks that predict where the body will sweep in the next second.
+- Reversing with a rear camera view, capped in speed when the lidar cannot see behind.
+- Map like car navigation: heading-up mini map, routes with distance and arrival time, click a spot on the floor in the camera to drive there.
+- Keep-out zones drawn on the map, held by the cockpit's planner and drawn on the camera view; zones can hold after hours only.
+- Emergency stop that anyone watching can press, latched until released twice.
+- One driver at a time, with others watching.
+
+### Running the robot without anyone at the controls
+
+- Scheduled patrols: stops with what to check at each, a trial run, schedules, and records with photos, what was met on the way and a map replay.
+- Coverage, history and what changed since earlier runs at the same time of day.
+- Sentry after hours and guard at one place, with alerts to Discord for people, smoke and someone lying on the floor.
+- Capture runs and capture plans for 3D reconstruction.
+- Follow me, show someone the way, deliveries on a shelf, find a thing or a person.
+- Return to the dock by itself at low battery.
+- An agent API to review patrol runs.
+
+### Around it
+
+- Health history over a day, a week or a month.
+- People masked in stored photos.
+- Video over MJPEG, or WebRTC with the optional `webrtc` extra.
+- Phone and tablet layout.
+- English, Japanese and Traditional Chinese.
+- Sign-in with a token, with trusted networks that need none.
+
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/yu-ken0207/amr-cockpit/releases/tag/v0.1.0

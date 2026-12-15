@@ -196,6 +196,8 @@ schema/                自動產生的協定 JSON schema
 (cd web && npm run dev)                 # http://localhost:5173，資料轉給 8960 上的伺服器
 ```
 
+想參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。資安問題請照 [SECURITY.md](SECURITY.md) 私下回報。各版本的改動在 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 授權
 
 [Apache License 2.0](LICENSE)。Kachaka 是 Preferred Robotics, Inc. 的商標，AMR Cockpit 是獨立的專案。

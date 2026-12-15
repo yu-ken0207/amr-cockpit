@@ -17,13 +17,13 @@
 不需要機器人：模擬機器人會在一間小辦公室裡跑。
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-(cd web && npm ci && npm run build)        # 需要 Node.js 20 以上
-.venv/bin/python -m amr_cockpit --adapter mock
+pipx install amr-cockpit
+amr-cockpit
 ```
 
-打開 <http://localhost:8960>，按「離開充電座」，再用 W/A/S/D 開。
+也可以用 Docker：`docker run --rm -p 127.0.0.1:8960:8960 ghcr.io/yu-ken0207/amr-cockpit`
+
+打開 <http://localhost:8960>，按「離開充電座」，再用 W/A/S/D 開。要改程式的話，請從原始碼執行，見[開發](#開發)。
 
 ## 重點功能
 
@@ -55,19 +55,22 @@ python3 -m venv .venv
 ## 開 Kachaka
 
 1. 在 Kachaka App 的設定裡打開 API。
-2. 安裝 Kachaka 用的套件，寫好設定檔：
+2. 在和機器人同一個網路的電腦上，安裝 Kachaka 用的套件並啟動：
 
    ```bash
-   .venv/bin/pip install -e ".[kachaka]"
-   cp cockpit.example.toml cockpit.toml     # 把 adapter 改成 "kachaka"，填上機器人的位址
-   .venv/bin/python -m amr_cockpit --config cockpit.toml
+   pipx install "amr-cockpit[kachaka]"
+   amr-cockpit
    ```
+
+3. 打開 <http://localhost:8960>，按「連接你的機器人」（之後從「設定 › 機器人」進去）。按「搜尋網路」會列出找到的 Kachaka，選你的那台、看一下鏡頭畫面，再按「儲存並重新啟動」。
+
+選好的機器人存在 `~/.config/amr-cockpit/cockpit.toml`，駕駛台每次啟動都會讀它。其他設定也寫在這個檔案裡：可以從 [`cockpit.example.toml`](cockpit.example.toml) 複製，或用 `--config` 指定別的檔案。
 
 Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。不用的時候請在 App 把 API 關掉。
 
 駕駛台在讀光達時，光達會一直轉，停在充電座上也一樣。在 `[robot.kachaka]` 加上 `rest_on_dock = true`，機器人停在充電座上、沒事做、也沒人在看（沒開網頁、沒開影像串流、沒在巡檢）時，駕駛台就不讀光達、前鏡頭和物體辨識。打開網頁或開始巡檢，0.2 秒內就會恢復。預設關閉。
 
-路由器如果分給機器人新的位址（例如停電後），駕駛台會自己找回來：機器人沒回應超過 30 秒，就在同一個 /24 網段找開著 API 埠的機器，只接受序號跟記住的一樣的那台（記在 `data/kachaka.json`），不會誤連到網路上的其他 Kachaka。找到後會發 Discord 通知新位址。在路由器幫機器人保留固定位址，就不會發生這種情況。
+路由器如果分給機器人新的位址（例如停電後），駕駛台會自己找回來：機器人沒回應超過 30 秒，就在同一個 /24 網段找開著 API 埠的機器，只接受序號跟記住的一樣的那台（記在資料資料夾的 `kachaka.json`），不會誤連到網路上的其他 Kachaka。找到後會發 Discord 通知新位址。在路由器幫機器人保留固定位址，就不會發生這種情況。
 
 ### 開機自動啟動
 
@@ -78,12 +81,13 @@ Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。�
 ROS 2 adapter 就是一個普通的 ROS 2 節點：讀光達、里程計、tf、地圖和鏡頭，用 `cmd_vel` 和 Nav2 的 `navigate_to_pose` 開車。它用你電腦上 ROS 2 裡的 rclpy（在 Jazzy 上用 NVIDIA Isaac Sim 的 Nova Carter 測過）。
 
 ```bash
-.venv/bin/pip install -e ".[ros2]"            # 補上 rclpy 要用、虛擬環境裡沒有的套件
 source /opt/ros/jazzy/setup.bash              # ROS_DOMAIN_ID、RMW 也要跟機器人一樣
-.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2"，topic 設在 [robot.ros2]
+python3 -m venv ~/amr-cockpit                 # 用 ROS 2 用的那個 Python，rclpy 才載入得了
+~/amr-cockpit/bin/pip install "amr-cockpit[ros2]"
+~/amr-cockpit/bin/amr-cockpit
 ```
 
-在 `[robot.ros2]` 設定 topic、車身大小、光達看得到的角度和鏡頭（參考 [`cockpit.example.toml`](cockpit.example.toml)）。鏡頭裝在哪裡從 tf 讀，tf 沒有那個座標時用 `mount` 寫明。存好的地點也寫在設定檔，id 是 `home` 的那個就是「回家」和巡檢結束時的終點。模擬器的光達常常一次只送一圈的一部分，adapter 會把 0.4 秒內收到的拼起來。用模擬器時要設 `use_sim_time = true`。
+在「設定 › 機器人」選「ROS 2（Nav2）」，按「讀取 topic」：光達、里程計、地圖、Nav2 和鏡頭的 topic 會依機器人發布的內容自動填好，有 `/clock` 時也會打開「使用模擬器時間」。選好車身（Nova Carter、TurtleBot 4，或自己填尺寸），按「儲存並重新啟動」。同樣的設定也可以寫在設定檔的 `[robot.ros2]`（參考 [`cockpit.example.toml`](cockpit.example.toml)）。鏡頭裝在哪裡從 tf 讀，tf 沒有那個座標時用 `mount` 寫明。存好的地點也寫在設定檔，id 是 `home` 的那個就是「回家」和巡檢結束時的終點。模擬器的光達常常一次只送一圈的一部分，adapter 會把 0.4 秒內收到的拼起來。用模擬器時要設 `use_sim_time = true`。
 
 ## 按鍵
 
@@ -112,7 +116,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # 從這些網段連進來不用�
 token = ""                                     # 其他人用這個權杖登入；空白就是關掉登入
 ```
 
-權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區、照片和巡檢紀錄存在 `data_dir` 底下。
+權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區、照片和巡檢紀錄存在 `data_dir` 底下（沒設的話存在 `~/.local/share/amr-cockpit`，或環境變數 `AMR_COCKPIT_DATA` 指定的地方）。
 
 如果要讓 AI 看巡檢結果，還要多設一項：哪些電腦可以拿到打碼前的巡檢照片、寫入判斷結果。
 
@@ -191,6 +195,10 @@ schema/                自動產生的協定 JSON schema
 ## 開發
 
 ```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd web && npm ci && npm run build)        # 需要 Node.js 20 以上
+.venv/bin/python -m amr_cockpit --adapter mock
 .venv/bin/python -m pytest              # 伺服器測試（有幾個會讓模擬機器人實際開；有裝偵測器才會跑它的測試）
 (cd web && npm test && npm run typecheck)
 (cd web && npm run dev)                 # http://localhost:5173，資料轉給 8960 上的伺服器

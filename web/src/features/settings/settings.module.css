@@ -79,3 +79,5 @@
   .text { width: 100%; }
   .item:not(.stack):has(.text) { flex-direction: column; align-items: stretch; gap: 8px; }
 }
+.preview { width: 100%; max-width: 480px; border-radius: 8px; }
+.address { width: 170px; }

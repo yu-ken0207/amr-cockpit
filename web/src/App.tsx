@@ -166,6 +166,7 @@ function Cockpit() {
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
+        openConnect={() => setSettingsAt({ section: "robot" })}
         openPhotos={() => setPhotosAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />

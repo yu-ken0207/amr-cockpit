@@ -17,13 +17,13 @@
 ロボットは要りません。シミュレーション用ロボットが小さなオフィスを走ります。
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-(cd web && npm ci && npm run build)        # Node.js 20 以上
-.venv/bin/python -m amr_cockpit --adapter mock
+pipx install amr-cockpit
+amr-cockpit
 ```
 
-http://localhost:8960 を開き、「充電ドックから出る」を押して W/A/S/D で運転します。
+Docker でも動きます: `docker run --rm -p 127.0.0.1:8960:8960 ghcr.io/yu-ken0207/amr-cockpit`
+
+http://localhost:8960 を開き、「充電ドックから出る」を押して W/A/S/D で運転します。コードを変更する場合はソースから動かします([開発](#開発)を参照)。
 
 ## 主な機能
 
@@ -55,19 +55,22 @@ RViz や Foxglove のようなトピックの閲覧やパラメーター編集�
 ## Kachaka を運転する
 
 1. Kachaka アプリの設定で API をオンにします。
-2. Kachaka 用の追加パッケージを入れ、設定ファイルを書きます。
+2. ロボットと同じネットワークのマシンで、Kachaka 用の追加パッケージを入れて起動します。
 
    ```bash
-   .venv/bin/pip install -e ".[kachaka]"
-   cp cockpit.example.toml cockpit.toml     # adapter = "kachaka" とロボットのアドレスを設定
-   .venv/bin/python -m amr_cockpit --config cockpit.toml
+   pipx install "amr-cockpit[kachaka]"
+   amr-cockpit
    ```
+
+3. http://localhost:8960 を開き、「ロボットをつなぐ」を押します（あとからは「設定 › ロボット」）。「ネットワークを検索」で見つかった Kachaka が並ぶので、お使いのロボットを選び、カメラの映像を確かめて「保存して再起動」を押します。
+
+選んだロボットは `~/.config/amr-cockpit/cockpit.toml` に保存され、コックピットは起動のたびにこれを読みます。ほかの設定もこのファイルに書きます。[`cockpit.example.toml`](cockpit.example.toml) をもとにするか、`--config` で別のファイルを指定してください。
 
 Kachaka の API にはパスワードがなく、同じネットワーク上の誰でもロボットを動かせます。使わないときはアプリで API をオフにしてください。
 
 コックピットがライダーを読んでいる間は、充電ドックの上でもライダーが回り続けます。`[robot.kachaka]` に `rest_on_dock = true` と書くと、ロボットが充電ドックにいて、何もしておらず、誰も見ていない（ページも映像ストリームも開いておらず、巡回中でもない）あいだは、ライダー、前カメラ、物体認識を読みません。ページを開くか巡回を始めると、0.2 秒以内に読み始めます。初期設定ではオフです。
 
-ルーターがロボットに別のアドレスを割り当てた場合（停電のあとなど）、コックピットは自分で見つけ直します。ロボットが 30 秒応答しないと、同じ /24 ネットワークで API ポートが開いている機器を探し、覚えているシリアル番号（`data/kachaka.json`）と同じロボットだけにつなぎます。同じネットワークにある別の Kachaka を使うことはありません。見つけたら新しいアドレスを Discord に通知します。ルーターでロボットのアドレスを固定すれば、このようなことは起きません。
+ルーターがロボットに別のアドレスを割り当てた場合（停電のあとなど）、コックピットは自分で見つけ直します。ロボットが 30 秒応答しないと、同じ /24 ネットワークで API ポートが開いている機器を探し、覚えているシリアル番号（データフォルダーの `kachaka.json`）と同じロボットだけにつなぎます。同じネットワークにある別の Kachaka を使うことはありません。見つけたら新しいアドレスを Discord に通知します。ルーターでロボットのアドレスを固定すれば、このようなことは起きません。
 
 ### 起動時に自動で立ち上げる
 
@@ -78,12 +81,13 @@ Kachaka の API にはパスワードがなく、同じネットワーク上の�
 ROS 2 アダプターは普通の ROS 2 ノードです。LiDAR、オドメトリ、tf、地図、カメラを読み、`cmd_vel` と Nav2 の `navigate_to_pose` で走らせます。rclpy はお使いの ROS 2 のものを使います(Jazzy と NVIDIA Isaac Sim の Nova Carter で確認済み)。
 
 ```bash
-.venv/bin/pip install -e ".[ros2]"            # rclpy に必要で、仮想環境に入っていないもの
 source /opt/ros/jazzy/setup.bash              # ROS_DOMAIN_ID と RMW もロボットと同じにする
-.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2"、トピックは [robot.ros2] に
+python3 -m venv ~/amr-cockpit                 # ROS 2 と同じ Python で作ると rclpy が読み込める
+~/amr-cockpit/bin/pip install "amr-cockpit[ros2]"
+~/amr-cockpit/bin/amr-cockpit
 ```
 
-`[robot.ros2]` にトピック、車体の大きさ、LiDAR が見える角度、カメラを書きます([`cockpit.example.toml`](cockpit.example.toml) を参照)。カメラの取り付け位置は tf から読み、tf にそのフレームがなければ `mount` で指定します。登録地点も設定ファイルに書き、id が `home` の地点が「ホーム」と巡回の終わりの行き先です。シミュレーターの LiDAR は 1 回転を何回かに分けて送ることが多いので、0.4 秒分をつなぎ合わせます。シミュレーターでは `use_sim_time = true` にしてください。
+「設定 › ロボット」で「ROS 2（Nav2）」を選び、「トピックを読み込む」を押します。LiDAR、オドメトリ、地図、Nav2、カメラのトピックがロボットの出しているものから埋まり、`/clock` があれば「シミュレーター時刻」もオンになります。車体（Nova Carter、TurtleBot 4、または寸法）を選んで「保存して再起動」を押します。同じ設定は設定ファイルの `[robot.ros2]` にも書けます([`cockpit.example.toml`](cockpit.example.toml) を参照)。カメラの取り付け位置は tf から読み、tf にそのフレームがなければ `mount` で指定します。登録地点も設定ファイルに書き、id が `home` の地点が「ホーム」と巡回の終わりの行き先です。シミュレーターの LiDAR は 1 回転を何回かに分けて送ることが多いので、0.4 秒分をつなぎ合わせます。シミュレーターでは `use_sim_time = true` にしてください。
 
 ## キー操作
 
@@ -112,7 +116,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # ここからの接続はログ�
 token = ""                                     # それ以外はこのトークンでログイン。空ならログイン無効
 ```
 
-トークンは環境変数 `AMR_COCKPIT_TOKEN` でも設定できます。進入禁止エリア、写真、巡回の記録は `data_dir` の下に保存されます。
+トークンは環境変数 `AMR_COCKPIT_TOKEN` でも設定できます。進入禁止エリア、写真、巡回の記録は `data_dir` の下に保存されます(未設定なら `~/.local/share/amr-cockpit`、または環境変数 `AMR_COCKPIT_DATA` の場所)。
 
 巡回の結果を AI に確認させる場合は、設定がもう一つあります。モザイク前の巡回写真を取得し、判定結果を書き込めるマシンのアドレスです。
 
@@ -191,6 +195,10 @@ schema/                生成されたプロトコルの JSON スキーマ
 ## 開発
 
 ```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd web && npm ci && npm run build)        # Node.js 20 以上
+.venv/bin/python -m amr_cockpit --adapter mock
 .venv/bin/python -m pytest              # サーバーのテスト(いくつかはシミュレーション用ロボットを実際に走らせます。検出器のテストは検出器を入れたときだけ)
 (cd web && npm test && npm run typecheck)
 (cd web && npm run dev)                 # http://localhost:5173、8960 のサーバーへ転送

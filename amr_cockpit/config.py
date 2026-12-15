@@ -1,6 +1,7 @@
 """Settings from a TOML file (see cockpit.example.toml), overridable on the command line.
 
-The token can also come from the AMR_COCKPIT_TOKEN environment variable, which wins over the file.
+The token can also come from the AMR_COCKPIT_TOKEN environment variable, which wins over the file, and the data
+folder from AMR_COCKPIT_DATA when the file does not set one.
 """
 from __future__ import annotations
 
@@ -9,19 +10,35 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+PACKAGE = Path(__file__).resolve().parent
+
+
+def _web_dir() -> Path:
+    """The built page: inside the package when installed from a wheel, else web/dist of a source checkout."""
+    bundled = PACKAGE / "web"
+    return bundled if (bundled / "index.html").exists() else PACKAGE.parent / "web" / "dist"
+
+
+def _data_dir() -> Path:
+    """Where zones, photos and records go when the config file does not say: AMR_COCKPIT_DATA, else the user's
+    data folder (~/.local/share/amr-cockpit)."""
+    if os.environ.get("AMR_COCKPIT_DATA"):
+        return Path(os.environ["AMR_COCKPIT_DATA"]).expanduser()
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share").expanduser() / "amr-cockpit"
 
 
 @dataclass
 class Config:
     host: str = "0.0.0.0"
     port: int = 8960
-    data_dir: Path = REPO / "data"
-    web_dir: Path = REPO / "web" / "dist"
+    data_dir: Path = field(default_factory=_data_dir)
+    web_dir: Path = field(default_factory=_web_dir)
     token: str | None = None
     allow_networks: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
     # hosts that may fetch unmasked patrol frames and write verdicts (the agent API); they must also pass `auth`
     agent_networks: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
+    source: Path | None = None  # the config file read, if any
+    argv: list[str] = field(default_factory=list)  # the command line, to start again the same way (connect.py)
     adapter: str = "mock"
     robot_name: str | None = None
     adapter_options: dict = field(default_factory=dict)
@@ -42,6 +59,7 @@ class Config:
 def load(path: Path | None) -> Config:
     cfg = Config()
     if path is not None:
+        cfg.source = Path(path).resolve()
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
         sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture")
         server, auth, agent, robot, autohome, s2r, capture = (raw.get(k, {}) for k in sections)

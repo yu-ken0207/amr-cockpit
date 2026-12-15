@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import look, people, photos, safety
+from . import connect, look, people, photos, safety
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -1811,6 +1811,52 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def robot_info() -> P.RobotInfo:
         return ck.robot_info()
 
+    # ---------- connecting a robot (Settings > Robot; connect.py) ----------
+    @app.get("/api/setup")
+    async def setup_info() -> P.SetupInfo:
+        return P.SetupInfo(configured=ck.cfg.source is not None, config_path=str(connect.config_path(ck.cfg.source)),
+                           adapter=ck.cfg.adapter, kachaka_ready=connect.kachaka_ready(),
+                           ros2_ready=connect.ros2_ready(), networks=connect.local_addresses())
+
+    @app.post("/api/setup/kachaka/find")
+    async def setup_find_kachaka() -> list[P.KachakaFound]:
+        if not connect.kachaka_ready():
+            return JSONResponse({"detail": "kachaka_missing"}, status_code=409)
+        return [P.KachakaFound(**k) for k in await asyncio.to_thread(connect.find_kachakas)]
+
+    @app.post("/api/setup/kachaka/try")
+    async def setup_try_kachaka(body: P.KachakaTryRequest) -> P.KachakaTry:
+        if not connect.kachaka_ready():
+            return JSONResponse({"detail": "kachaka_missing"}, status_code=409)
+        return P.KachakaTry(**await asyncio.to_thread(connect.try_kachaka, body.host.strip()))
+
+    @app.get("/api/setup/ros2/topics")
+    async def setup_ros2_topics() -> list[P.Ros2Topic]:
+        if not connect.ros2_ready():
+            return JSONResponse({"detail": "ros2_missing"}, status_code=409)
+        return [P.Ros2Topic(**t) for t in await asyncio.to_thread(connect.ros2_topics)]
+
+    @app.post("/api/setup/save")
+    async def setup_save(body: P.RobotSetup) -> P.SetupSaved:
+        try:
+            options = connect.options_for(body)
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
+        path = connect.config_path(ck.cfg.source)
+        try:
+            await asyncio.to_thread(connect.save_robot, path, body.adapter, options, body.name)
+        except OSError as e:
+            return JSONResponse({"detail": f"cannot write {path}: {e.strerror}"}, status_code=500)
+        argv = connect.restart_argv(ck.cfg.argv, path)
+
+        def start_again() -> None:  # after the answer has gone: stop the robot, then become the new server
+            done = threading.Thread(target=ck.close, daemon=True)
+            done.start()
+            done.join(3.0)
+            connect.restart(argv)
+        asyncio.get_running_loop().call_later(0.5, lambda: threading.Thread(target=start_again, daemon=True).start())
+        return P.SetupSaved(path=str(path), restarting=True)
+
     @app.get("/api/map")
     async def get_map(request: Request):
         m = ck.map
@@ -2465,7 +2511,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if agent:
             ck.asks.agents(+1)  # it may answer questions (asks.py)
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info(),
-                                        webrtc=ck.webrtc is not None).model_dump_json())
+                                        webrtc=ck.webrtc is not None,
+                                        configured=ck.cfg.source is not None).model_dump_json())
 
         async def push():
             last_tof, last_event, failing = 0.0, ck.events.seq, False

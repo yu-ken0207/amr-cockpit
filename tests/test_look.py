@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from amr_cockpit import look
-from amr_cockpit.config import REPO
+from amr_cockpit.config import load
 
 
 def test_safetensors_are_read_without_a_framework(tmp_path):
@@ -31,7 +31,7 @@ def test_gelu_matches_the_exact_one():
 
 
 def test_a_frame_gives_one_unit_vector_per_patch():
-    weights = REPO / "data" / "models" / look.MODEL_FILE
+    weights = load(None).data_dir / "models" / look.MODEL_FILE  # where --get-look-model puts it
     if not weights.exists():
         pytest.skip("optional: amr-cockpit --get-look-model")
     pytest.importorskip("cv2")

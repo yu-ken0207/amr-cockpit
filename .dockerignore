@@ -1,0 +1,16 @@
+**/node_modules
+**/__pycache__
+web/dist
+amr_cockpit/web
+*.egg-info
+build
+dist
+data
+cockpit.toml
+.venv
+.git
+docs/images
+docs/demo
+tests
+.env
+.env.*

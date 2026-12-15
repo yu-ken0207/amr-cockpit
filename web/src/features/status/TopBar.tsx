@@ -20,6 +20,7 @@ interface Props {
   openPatrol: () => void;
   openHealth: () => void;
   openSettings: () => void;
+  openConnect: () => void; // Settings > Robot
   openPhotos: () => void;
   drive: DriveControls;
   compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
@@ -29,7 +30,7 @@ interface Props {
  *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
  *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth,
-  openSettings, openPhotos, drive, compact }: Props) {
+  openSettings, openConnect, openPhotos, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
   const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
@@ -170,6 +171,12 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         onClick={() => toggle("sentry")}>{t(state?.sentry ? "chip.sentry.live" : "chip.sentry")}</button>
     </>
   );
+  // started without a config file: the simulated robot, and a way to the real one
+  const connectButton = hello && !hello.configured && (
+    <button className={`chip glass ${styles.connect}`} title={t("connect.banner.hint")} onClick={() => { close(); openConnect(); }}>
+      {t("connect.banner")} ›
+    </button>
+  );
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
@@ -197,6 +204,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </>
   ) : (
     <>
+      {connectButton && <div className={styles.menuChips}>{connectButton}</div>}
       {ownerLine}
       {slow}
       <div className={styles.menuChips}>{tools}</div>
@@ -226,6 +234,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
           </button>
         )}
         {!compact && ownerButton}
+        {!compact && connectButton}
       </div>
       {compact ? (
         <div className={styles.group}>

@@ -4,7 +4,8 @@
 [server]
 host = "0.0.0.0"
 port = 8960
-data_dir = "data"          # keep-out zones and photos, relative to this file
+# data_dir = "data"        # keep-out zones and photos, relative to this file; without it they go to
+                           # ~/.local/share/amr-cockpit, or where AMR_COCKPIT_DATA says (/data in Docker)
 
 [auth]
 # Requests from these networks need no login. Add your VPN range if you use one,

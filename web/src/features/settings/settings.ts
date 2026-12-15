@@ -1,7 +1,7 @@
 import type { PatrolSettings, PatrolSettingsUpdate } from "../../api/protocol";
 import type { Lang } from "../../i18n";
 
-export const SECTIONS = ["notify", "hours", "sentry", "guard", "events", "compare", "display"] as const;
+export const SECTIONS = ["robot", "notify", "hours", "sentry", "guard", "events", "compare", "display"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** What the server is sent to store `doc`: the whole of it; `webhook` null keeps the stored one, "" removes it. */

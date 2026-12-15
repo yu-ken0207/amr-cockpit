@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Install with `pipx install amr-cockpit`: the page is built into the package, so no Node.js is needed.
+- A Docker image, `ghcr.io/yu-ken0207/amr-cockpit`, for amd64 and arm64.
+- `--allow NETWORK` on the command line, for the networks that need no sign-in.
+- Connect a robot from the page: Settings › Robot searches the network for a Kachaka, or reads a ROS 2 robot's topics, saves the choice to `~/.config/amr-cockpit/cockpit.toml` and starts again with it. Run without a config file, the cockpit drives the simulated robot and offers this at the top.
+
+### Changed
+
+- Without `data_dir` in the config file, data goes to `~/.local/share/amr-cockpit` (or `AMR_COCKPIT_DATA`) instead of the folder the code is in.
+
+### Fixed
+
+- The server starts without the optional `people` extra (OpenCV); before, a plain install stopped on start.
+
 ## [0.1.0] - 2026-12-15
 
 The first release: a browser console for driving and running mobile robots.

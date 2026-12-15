@@ -6,9 +6,19 @@ build-backend = "setuptools.build_meta"
 name = "amr-cockpit"
 version = "0.1.0"
 description = "Drive an autonomous mobile robot from the browser: cameras, keep-out zones, navigation, safety limits."
-readme = "README.md"
+readme = "docs/pypi.md"  # the PyPI page: README.md's pictures need links that work off GitHub
 license = "Apache-2.0"
 requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 keywords = ["amr", "robot", "teleoperation", "teleop", "kachaka", "ros2", "nav2", "web"]
 dependencies = [
     "fastapi>=0.115",
@@ -25,11 +35,20 @@ ros2 = ["pyyaml>=6"]  # rclpy itself comes from your ROS 2 install (see adapters
 webrtc = ["aiortc>=1.14"]  # cameras over WebRTC as well as MJPEG (see webrtc.py)
 dev = ["pytest>=8", "httpx2>=2.15"]
 
+[project.urls]
+Homepage = "https://github.com/yu-ken0207/amr-cockpit"
+Changelog = "https://github.com/yu-ken0207/amr-cockpit/blob/main/CHANGELOG.md"
+Issues = "https://github.com/yu-ken0207/amr-cockpit/issues"
+
 [project.scripts]
 amr-cockpit = "amr_cockpit.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["amr_cockpit*"]
+
+# The built page goes into the wheel (`cd web && npm run build:package` first), so installing needs no Node.js.
+[tool.setuptools.package-data]
+amr_cockpit = ["web/index.html", "web/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

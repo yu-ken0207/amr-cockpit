@@ -17,13 +17,13 @@ The front camera is the windshield, the rear camera is the mirror, and the way a
 No robot needed: the simulated one drives round a small office.
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-(cd web && npm ci && npm run build)        # Node.js 20 or newer
-.venv/bin/python -m amr_cockpit --adapter mock
+pipx install amr-cockpit
+amr-cockpit
 ```
 
-Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D.
+Or with Docker: `docker run --rm -p 127.0.0.1:8960:8960 ghcr.io/yu-ken0207/amr-cockpit`
+
+Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D. To work on the code, run it from a checkout instead: see [Development](#development).
 
 ## Highlights
 
@@ -55,19 +55,22 @@ The simulated robot drives around a small office with walls, desks, a dock, lida
 ## Drive a Kachaka
 
 1. Turn on the API in the Kachaka app's settings.
-2. Install with the Kachaka extra and write a config:
+2. Install with the Kachaka extra and start it on a machine on the robot's network:
 
    ```bash
-   .venv/bin/pip install -e ".[kachaka]"
-   cp cockpit.example.toml cockpit.toml     # set adapter = "kachaka" and the robot's address
-   .venv/bin/python -m amr_cockpit --config cockpit.toml
+   pipx install "amr-cockpit[kachaka]"
+   amr-cockpit
    ```
+
+3. Open http://localhost:8960 and press **Connect your robot** (later: Settings › Robot). **Search the network** lists the Kachakas it finds; pick yours, check its camera picture, and press **Save and restart**.
+
+The choice is saved in `~/.config/amr-cockpit/cockpit.toml`, which the cockpit reads each time it starts. Everything else is set in that file too: start from [`cockpit.example.toml`](cockpit.example.toml), or give another file with `--config`.
 
 The Kachaka API has no password. Anyone on the same network can drive the robot, so turn the API off in the app when you are not using it.
 
 While the cockpit reads the lidar, it keeps spinning, even on the charger. With `rest_on_dock = true` under `[robot.kachaka]`, the cockpit stops reading the lidar, the front camera and object detection while the robot sits on its charger with nothing to do and nothing open: no page, camera stream or patrol. Opening a page or starting a patrol wakes them within 0.2 s. It is off by default.
 
-If the router gives the robot another address (after a power cut, for example), the cockpit finds it again by itself: when the robot has been silent for 30 s it looks for it on the same /24 network, by the API port, and takes only the robot with the serial number it remembers (in `data/kachaka.json`), so another Kachaka on the network is never used instead. It then sends a Discord message with the new address. Reserving an address for the robot on the router keeps this from happening.
+If the router gives the robot another address (after a power cut, for example), the cockpit finds it again by itself: when the robot has been silent for 30 s it looks for it on the same /24 network, by the API port, and takes only the robot with the serial number it remembers (in `kachaka.json` in the data folder), so another Kachaka on the network is never used instead. It then sends a Discord message with the new address. Reserving an address for the robot on the router keeps this from happening.
 
 ### Start at boot
 
@@ -78,12 +81,13 @@ Scheduled patrols and the low-battery return home only work while the server run
 The ROS 2 adapter is an ordinary ROS 2 node: it reads a laser scan, odometry, tf, the map and cameras, and drives with `cmd_vel` and Nav2's `navigate_to_pose`. It uses rclpy from your ROS 2 install (tested with Jazzy, on NVIDIA Isaac Sim's Nova Carter).
 
 ```bash
-.venv/bin/pip install -e ".[ros2]"            # what rclpy needs that a virtualenv lacks
 source /opt/ros/jazzy/setup.bash              # and ROS_DOMAIN_ID and RMW as the robot uses them
-.venv/bin/python -m amr_cockpit --config cockpit.toml     # adapter = "ros2", topics under [robot.ros2]
+python3 -m venv ~/amr-cockpit                 # with the Python your ROS 2 uses, so rclpy loads
+~/amr-cockpit/bin/pip install "amr-cockpit[ros2]"
+~/amr-cockpit/bin/amr-cockpit
 ```
 
-Set the topics, the body's footprint, how far round the lidar sees and the cameras under `[robot.ros2]` (see [`cockpit.example.toml`](cockpit.example.toml)). A camera's mounting comes from tf, or from `mount` when tf has no frame for it. Saved places are in the config file too; the one with the id `home` is where Home and the end of a patrol go. A lidar that sends part of a turn at a time, as simulated ones often do, is pieced together over 0.4 s. With a simulator, set `use_sim_time = true`.
+In Settings › Robot, choose **ROS 2 with Nav2** and press **Read topics**: the lidar, odometry, map, Nav2 and camera topics are filled in from what the robot publishes, and `use_sim_time` is turned on when there is a `/clock`. Pick a body (Nova Carter, TurtleBot 4, or its measures) and press **Save and restart**. The same settings live under `[robot.ros2]` in the config file (see [`cockpit.example.toml`](cockpit.example.toml)). A camera's mounting comes from tf, or from `mount` when tf has no frame for it. Saved places are in the config file too; the one with the id `home` is where Home and the end of a patrol go. A lidar that sends part of a turn at a time, as simulated ones often do, is pieced together over 0.4 s. With a simulator, set `use_sim_time = true`.
 
 ## Keys
 
@@ -112,7 +116,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
 token = ""                                     # everyone else signs in with this; empty turns sign-in off
 ```
 
-The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir`.
+The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir` (without one, in `~/.local/share/amr-cockpit`, or where `AMR_COCKPIT_DATA` says).
 
 An agent that reviews patrols needs one more setting: the addresses that may fetch patrol photos before people are masked and write verdicts.
 
@@ -191,6 +195,10 @@ Register it in `adapters/__init__.py`. The UI hides everything the robot does no
 ## Development
 
 ```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd web && npm ci && npm run build)        # Node.js 20 or newer
+.venv/bin/python -m amr_cockpit --adapter mock
 .venv/bin/python -m pytest              # server tests (the mock robot drives in some; the detector's run when it is installed)
 (cd web && npm test && npm run typecheck)
 (cd web && npm run dev)                 # http://localhost:5173, forwards to a server on 8960

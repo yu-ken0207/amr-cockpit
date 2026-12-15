@@ -81,3 +81,4 @@
 .alertAction:hover { background: rgba(255, 255, 255, .22); }
 
 .alertDot { width: 7px; height: 7px; border-radius: 4px; background: var(--stop); box-shadow: 0 0 6px var(--stop); }
+.connect { flex: none; white-space: nowrap; color: var(--accent); font-weight: 600; } /* to Settings > Robot, while the simulated robot runs */

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from amr_cockpit import people
-from amr_cockpit.config import REPO
+from amr_cockpit.config import load
 
 DATA = Path(__file__).parent / "data"
 
@@ -13,7 +13,7 @@ DATA = Path(__file__).parent / "data"
 @pytest.fixture(scope="module")
 def detector():
     pytest.importorskip("cv2", reason="optional: pip install 'amr-cockpit[people]'")
-    path = people.model_path(REPO / "data")
+    path = people.model_path(load(None).data_dir)  # where --get-people-model puts it
     if not path.is_file():
         pytest.skip("optional: amr-cockpit --get-people-model")
     return people.PeopleDetector(path)

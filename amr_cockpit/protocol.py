@@ -229,6 +229,7 @@ class HelloMsg(Model):
     you: str
     robot: RobotInfo
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
+    configured: bool = True  # started from a config file; without one the page offers to connect a robot
 
 
 class PlaceLeftBehind(Model):
@@ -239,6 +240,70 @@ class PlaceLeftBehind(Model):
     at: Vec2  # where it stands now
     to: Vec2  # where it belongs on the moved map
     theta: float  # the heading it belongs with
+
+
+# ---------- connecting a robot from the page (connect.py) ----------
+
+class SetupInfo(Model):
+    configured: bool  # started from a config file
+    config_path: str  # where Save writes
+    adapter: str  # the robot it runs now
+    kachaka_ready: bool  # the kachaka extra is installed
+    ros2_ready: bool  # rclpy can be imported (the server runs in a sourced ROS 2 environment)
+    networks: list[str]  # this machine's addresses whose /24 a search covers
+
+
+class KachakaFound(Model):
+    host: str
+    serial: str
+
+
+class KachakaTryRequest(Model):
+    host: str = Field(min_length=1, max_length=253)
+
+
+class KachakaTry(Model):
+    ok: bool
+    detail: str | None = None  # bad_address | no_answer
+    serial: str | None = None
+    version: str | None = None
+    picture: str | None = None  # a front camera JPEG, base64
+
+
+class Ros2Topic(Model):
+    name: str
+    type: str
+
+
+class Ros2Camera(Model):
+    image: str = Field(min_length=1, max_length=256)
+    info: str | None = Field(default=None, max_length=256)  # CameraInfo, for where the floor is in the picture
+
+
+class Ros2Setup(Model):
+    scan: str = Field(min_length=1, max_length=256)
+    odom: str = Field(min_length=1, max_length=256)
+    cmd_vel: str = Field(default="/cmd_vel", min_length=1, max_length=256)
+    map: str = Field(default="/map", min_length=1, max_length=256)
+    navigate: str = Field(default="/navigate_to_pose", min_length=1, max_length=256)
+    use_sim_time: bool = False
+    body: tuple[float, float, float, float] = (-0.3, 0.3, -0.25, 0.25)  # x0, x1, y0, y1 in base_link (m)
+    lidar_fov: float = Field(default=360.0, ge=10, le=360)
+    front: Ros2Camera | None = None
+    back: Ros2Camera | None = None  # the rear camera
+
+
+class RobotSetup(Model):
+    """What Save writes to [robot] and the robot's own table; the server then starts again with it."""
+    adapter: Literal["mock", "kachaka", "ros2"]
+    name: str | None = Field(default=None, max_length=80)
+    kachaka_host: str | None = Field(default=None, max_length=253)
+    ros2: Ros2Setup | None = None
+
+
+class SetupSaved(Model):
+    path: str
+    restarting: bool
 
 
 DryRunKind = Literal["point", "place", "home", "patrol"]
@@ -1971,6 +2036,13 @@ class Protocol(Model):
     health: HealthDoc
     webrtc_offer: WebRTCOffer
     webrtc_answer: WebRTCAnswer
+    setup_info: SetupInfo
+    kachaka_found: KachakaFound
+    kachaka_try_request: KachakaTryRequest
+    kachaka_try: KachakaTry
+    ros2_topic: Ros2Topic
+    robot_setup: RobotSetup
+    setup_saved: SetupSaved
 
 
 def json_schema() -> dict:

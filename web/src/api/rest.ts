@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  CameraInfo, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -20,6 +20,20 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const api = {
   session: () => request<SessionInfo>("/api/session"),
+  setup: () => request<SetupInfo>("/api/setup"),
+  findKachakas: () => request<KachakaFound[]>("/api/setup/kachaka/find", { method: "POST" }),
+  tryKachaka: (host: string) => request<KachakaTry>("/api/setup/kachaka/try", json("POST", { host })),
+  ros2Topics: () => request<Ros2Topic[]>("/api/setup/ros2/topics"),
+  saveRobot: async (setup: RobotSetup): Promise<{ saved: SetupSaved | null; detail: string }> => {
+    try {
+      const r = await fetch("/api/setup/save", json("POST", setup));
+      if (r.ok) return { saved: (await r.json()) as SetupSaved, detail: "" };
+      const body = (await r.json().catch(() => ({}))) as { detail?: unknown };
+      return { saved: null, detail: typeof body.detail === "string" ? body.detail : `HTTP ${r.status}` };
+    } catch {
+      return { saved: null, detail: "offline" };
+    }
+  },
   login: (token: string) => request<SessionInfo>("/api/login", json("POST", { token })),
   logout: () => request<unknown>("/api/logout", { method: "POST" }),
   map: () => request<MapInfo>("/api/map"),

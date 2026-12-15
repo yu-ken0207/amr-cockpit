@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GuardSettings, PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
@@ -7,7 +7,9 @@ import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
 import { setTransport, useTransport, type Transport } from "../cameras/transport";
 import { newId } from "../patrol/patrolState";
-import { SECTIONS, toUpdate, within, type Section } from "./settings";
+import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
+import { RobotSetup } from "./RobotSetup";
+import { SECTIONS, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
 import s from "./settings.module.css";
 
@@ -84,7 +86,7 @@ export function SettingsModal({ onClose, start, signedIn }: { onClose: () => voi
   const page = section && (
     <div className={s.page}>
       <h3 className={s.pageTitle}>{t(`settings.${section}` as UiKey)}</h3>
-      {section === "display" ? <Display /> : !doc ? null
+      {section === "robot" ? <RobotSetup /> : section === "display" ? <Display /> : !doc ? null
         : section === "notify" ? <Notify doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />
             : section === "sentry" ? <Sentry doc={doc} save={save} />
@@ -112,68 +114,6 @@ export function SettingsModal({ onClose, start, signedIn }: { onClose: () => voi
 
 type Save = ReturnType<typeof useSettings>["save"];
 interface PageProps { doc: PatrolSettings; save: Save }
-
-function Card({ children }: { children: ReactNode }) {
-  return <div className={s.card}>{children}</div>;
-}
-
-/** One line of a card: what it is (and a word on it), then its control. */
-function Item({ label, hint, children, stack, onLabel }: { label: string; hint?: string; children?: ReactNode; stack?: boolean;
-  onLabel?: () => void }) {
-  return (
-    <div className={`${s.item} ${stack ? s.stack : ""}`}>
-      <div className={`${s.label} ${onLabel ? s.pressable : ""}`} onClick={onLabel}>
-        <div>{label}</div>{hint && <div className={s.hint}>{hint}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Switch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (on: boolean) => void; disabled?: boolean }) {
-  return <button className={`${p.switch} ${on ? p.on : ""}`} aria-pressed={on} aria-label={label} disabled={disabled}
-    onClick={() => onChange(!on)} />;
-}
-
-/** A line with a switch: the words switch it too, as on a phone. */
-function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <Item label={label} hint={hint} onLabel={() => onChange(!on)}>
-      <Switch on={on} label={label} onChange={onChange} />
-    </Item>
-  );
-}
-
-/** A text box saved when it is left (or on Enter), not on every key. */
-function TextField({ value, onSave, ...rest }: { value: string; onSave: (v: string) => void; placeholder?: string;
-  maxLength?: number; disabled?: boolean; label: string }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const done = () => { if (text !== value) onSave(text); };
-  return <input className={`field ${s.text}`} value={text} aria-label={rest.label} placeholder={rest.placeholder}
-    maxLength={rest.maxLength} disabled={rest.disabled} onChange={(e) => setText(e.target.value)} onBlur={done}
-    onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
-}
-
-/** A number saved when it is left, kept within lo..hi on that step; anything else puts the stored one back. */
-function NumberField({ value, onSave, lo, hi, step, unit, label }: { value: number; onSave: (v: number) => void; lo: number;
-  hi: number; step: number; unit?: string; label: string }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const done = () => {
-    const v = within(text, lo, hi, step);
-    if (v == null || v === value) { setText(String(value)); return; }
-    setText(String(v)); onSave(v);
-  };
-  return (
-    <span className={s.number}>
-      <input className="field" type="number" inputMode="decimal" min={lo} max={hi} step={step} value={text} aria-label={label}
-        onChange={(e) => setText(e.target.value)} onBlur={done}
-        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-      {unit && <span className={s.unit}>{unit}</span>}
-    </span>
-  );
-}
 
 function Notify({ doc, save }: PageProps) {
   const { t } = useI18n();

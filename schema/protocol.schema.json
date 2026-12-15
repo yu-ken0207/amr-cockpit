@@ -5626,6 +5626,11 @@
           "default": false,
           "title": "Webrtc",
           "type": "boolean"
+        },
+        "configured": {
+          "default": true,
+          "title": "Configured",
+          "type": "boolean"
         }
       },
       "required": [
@@ -5633,7 +5638,8 @@
         "protocol",
         "you",
         "robot",
-        "webrtc"
+        "webrtc",
+        "configured"
       ],
       "title": "HelloMsg",
       "type": "object"
@@ -5651,6 +5657,107 @@
         "t"
       ],
       "title": "HomeMsg",
+      "type": "object"
+    },
+    "KachakaFound": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "title": "Host",
+          "type": "string"
+        },
+        "serial": {
+          "title": "Serial",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "serial"
+      ],
+      "title": "KachakaFound",
+      "type": "object"
+    },
+    "KachakaTry": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "serial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serial"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        },
+        "picture": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Picture"
+        }
+      },
+      "required": [
+        "ok",
+        "detail",
+        "serial",
+        "version",
+        "picture"
+      ],
+      "title": "KachakaTry",
+      "type": "object"
+    },
+    "KachakaTryRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "title": "Host",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "KachakaTryRequest",
       "type": "object"
     },
     "KeepOut": {
@@ -8816,6 +8923,227 @@
       "title": "RobotInfo",
       "type": "object"
     },
+    "RobotSetup": {
+      "additionalProperties": false,
+      "description": "What Save writes to [robot] and the robot's own table; the server then starts again with it.",
+      "properties": {
+        "adapter": {
+          "enum": [
+            "mock",
+            "kachaka",
+            "ros2"
+          ],
+          "title": "Adapter",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "kachaka_host": {
+          "anyOf": [
+            {
+              "maxLength": 253,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kachaka Host"
+        },
+        "ros2": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ros2Setup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "adapter",
+        "name",
+        "kachaka_host",
+        "ros2"
+      ],
+      "title": "RobotSetup",
+      "type": "object"
+    },
+    "Ros2Camera": {
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Image",
+          "type": "string"
+        },
+        "info": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Info"
+        }
+      },
+      "required": [
+        "image",
+        "info"
+      ],
+      "title": "Ros2Camera",
+      "type": "object"
+    },
+    "Ros2Setup": {
+      "additionalProperties": false,
+      "properties": {
+        "scan": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Scan",
+          "type": "string"
+        },
+        "odom": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Odom",
+          "type": "string"
+        },
+        "cmd_vel": {
+          "default": "/cmd_vel",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Cmd Vel",
+          "type": "string"
+        },
+        "map": {
+          "default": "/map",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Map",
+          "type": "string"
+        },
+        "navigate": {
+          "default": "/navigate_to_pose",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Navigate",
+          "type": "string"
+        },
+        "use_sim_time": {
+          "default": false,
+          "title": "Use Sim Time",
+          "type": "boolean"
+        },
+        "body": {
+          "default": [
+            -0.3,
+            0.3,
+            -0.25,
+            0.25
+          ],
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Body",
+          "type": "array"
+        },
+        "lidar_fov": {
+          "default": 360.0,
+          "maximum": 360,
+          "minimum": 10,
+          "title": "Lidar Fov",
+          "type": "number"
+        },
+        "front": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ros2Camera"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "back": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ros2Camera"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "scan",
+        "odom",
+        "cmd_vel",
+        "map",
+        "navigate",
+        "use_sim_time",
+        "body",
+        "lidar_fov",
+        "front",
+        "back"
+      ],
+      "title": "Ros2Setup",
+      "type": "object"
+    },
+    "Ros2Topic": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "Ros2Topic",
+      "type": "object"
+    },
     "RoutePlan": {
       "additionalProperties": false,
       "properties": {
@@ -10004,6 +10332,67 @@
         "login_available"
       ],
       "title": "SessionInfo",
+      "type": "object"
+    },
+    "SetupInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "title": "Configured",
+          "type": "boolean"
+        },
+        "config_path": {
+          "title": "Config Path",
+          "type": "string"
+        },
+        "adapter": {
+          "title": "Adapter",
+          "type": "string"
+        },
+        "kachaka_ready": {
+          "title": "Kachaka Ready",
+          "type": "boolean"
+        },
+        "ros2_ready": {
+          "title": "Ros2 Ready",
+          "type": "boolean"
+        },
+        "networks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Networks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "configured",
+        "config_path",
+        "adapter",
+        "kachaka_ready",
+        "ros2_ready",
+        "networks"
+      ],
+      "title": "SetupInfo",
+      "type": "object"
+    },
+    "SetupSaved": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "restarting": {
+          "title": "Restarting",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "restarting"
+      ],
+      "title": "SetupSaved",
       "type": "object"
     },
     "Shelf": {
@@ -11844,6 +12233,27 @@
     },
     "webrtc_answer": {
       "$ref": "#/$defs/WebRTCAnswer"
+    },
+    "setup_info": {
+      "$ref": "#/$defs/SetupInfo"
+    },
+    "kachaka_found": {
+      "$ref": "#/$defs/KachakaFound"
+    },
+    "kachaka_try_request": {
+      "$ref": "#/$defs/KachakaTryRequest"
+    },
+    "kachaka_try": {
+      "$ref": "#/$defs/KachakaTry"
+    },
+    "ros2_topic": {
+      "$ref": "#/$defs/Ros2Topic"
+    },
+    "robot_setup": {
+      "$ref": "#/$defs/RobotSetup"
+    },
+    "setup_saved": {
+      "$ref": "#/$defs/SetupSaved"
     }
   },
   "required": [
@@ -11905,7 +12315,14 @@
     "cute_settings",
     "health",
     "webrtc_offer",
-    "webrtc_answer"
+    "webrtc_answer",
+    "setup_info",
+    "kachaka_found",
+    "kachaka_try_request",
+    "kachaka_try",
+    "ros2_topic",
+    "robot_setup",
+    "setup_saved"
   ],
   "title": "Protocol",
   "type": "object"

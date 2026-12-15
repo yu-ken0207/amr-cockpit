@@ -1,12 +1,14 @@
-"""Run the cockpit:  python -m amr_cockpit --config cockpit.toml   (or: --adapter mock)"""
+"""Run the cockpit:  amr-cockpit --config cockpit.toml   (without one: ~/.config/amr-cockpit/cockpit.toml if the page
+saved a robot there, else the simulated robot)"""
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters, look, people
+from . import __version__, adapters, connect, look, people
 from .config import load
 from .server import Cockpit, create_app
 
@@ -17,6 +19,9 @@ def main() -> None:
     ap.add_argument("--adapter", choices=adapters.ADAPTERS, help="robot type; overrides the config file")
     ap.add_argument("--host", help="robot address for the kachaka adapter")
     ap.add_argument("--port", type=int, help="web server port")
+    ap.add_argument("--allow", action="append", metavar="NETWORK",
+                    help="a network that needs no sign-in, such as 192.168.1.0/24 (repeat for more); replaces "
+                         "[auth] allow_networks")
     ap.add_argument("--get-people-model", action="store_true",
                     help="download the second person detector's model into the data folder, then exit")
     ap.add_argument("--get-look-model", action="store_true",
@@ -24,7 +29,9 @@ def main() -> None:
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
 
-    cfg = load(args.config)
+    saved = connect.config_path(None)  # where the page saves a robot (Settings > Robot)
+    cfg = load(args.config or (saved if saved.exists() else None))
+    cfg.argv = sys.argv[1:]
     if args.get_people_model:
         print(f"people detector model: {people.fetch_model(cfg.data_dir)}")
         return
@@ -37,6 +44,8 @@ def main() -> None:
         cfg.adapter_options["host"] = args.host
     if args.port:
         cfg.port = args.port
+    if args.allow:
+        cfg.allow_networks = args.allow
 
     if cfg.adapter == "kachaka":  # to find the robot again when its address changes (adapters/kachaka_find.py)
         cfg.adapter_options.setdefault("remember", str(cfg.data_dir / "kachaka.json"))

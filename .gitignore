@@ -11,6 +11,8 @@ cockpit.toml
 # web app
 web/node_modules/
 web/dist/
+amr_cockpit/web/
+dist/
 web/*.tsbuildinfo
 
 # secrets kept out of the repo

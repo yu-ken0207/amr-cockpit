@@ -104,6 +104,13 @@ export interface Protocol {
   health: HealthDoc;
   webrtc_offer: WebRTCOffer;
   webrtc_answer: WebRTCAnswer;
+  setup_info: SetupInfo;
+  kachaka_found: KachakaFound;
+  kachaka_try_request: KachakaTryRequest;
+  kachaka_try: KachakaTry;
+  ros2_topic: Ros2Topic;
+  robot_setup: RobotSetup;
+  setup_saved: SetupSaved;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -115,6 +122,7 @@ export interface HelloMsg {
   you: string;
   robot: RobotInfo;
   webrtc: boolean;
+  configured: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2967,6 +2975,100 @@ export interface WebRTCOffer {
 export interface WebRTCAnswer {
   sdp: string;
   type: "answer";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetupInfo".
+ */
+export interface SetupInfo {
+  configured: boolean;
+  config_path: string;
+  adapter: string;
+  kachaka_ready: boolean;
+  ros2_ready: boolean;
+  networks: string[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KachakaFound".
+ */
+export interface KachakaFound {
+  host: string;
+  serial: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KachakaTryRequest".
+ */
+export interface KachakaTryRequest {
+  host: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "KachakaTry".
+ */
+export interface KachakaTry {
+  ok: boolean;
+  detail: string | null;
+  serial: string | null;
+  version: string | null;
+  picture: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Ros2Topic".
+ */
+export interface Ros2Topic {
+  name: string;
+  type: string;
+}
+/**
+ * What Save writes to [robot] and the robot's own table; the server then starts again with it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RobotSetup".
+ */
+export interface RobotSetup {
+  adapter: "mock" | "kachaka" | "ros2";
+  name: string | null;
+  kachaka_host: string | null;
+  ros2: Ros2Setup | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Ros2Setup".
+ */
+export interface Ros2Setup {
+  scan: string;
+  odom: string;
+  cmd_vel: string;
+  map: string;
+  navigate: string;
+  use_sim_time: boolean;
+  /**
+   * @minItems 4
+   * @maxItems 4
+   */
+  body: [number, number, number, number];
+  lidar_fov: number;
+  front: Ros2Camera | null;
+  back: Ros2Camera | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Ros2Camera".
+ */
+export interface Ros2Camera {
+  image: string;
+  info: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetupSaved".
+ */
+export interface SetupSaved {
+  path: string;
+  restarting: boolean;
 }
 /**
  * When a plan starts by itself (server local time).

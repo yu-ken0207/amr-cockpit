@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:package": "tsc -b && vite build --outDir ../amr_cockpit/web --emptyOutDir",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "gen:protocol": "node scripts/gen-protocol.mjs"

@@ -20,8 +20,9 @@ VIEWER_WRITES = re.compile(r"/api/(account/password"  # their own
                            r"|patrol/runs/[^/]+/annotations|asks/[^/]+/answer)")  # agents': by network ([agent])
 OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|twin/sync/[^/]+"
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
-                             r"|sentry/.+|(follow|guide|cute)/settings)")
-ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move))")
+                             r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep)")
+ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)"
+                          r"|drives/[^/]+)")  # deleting a recorded drive
 
 VIEWER_MESSAGES = {"ping", "tof", "estop", "delivery_received"}  # over the WebSocket; the rest drives the robot
 

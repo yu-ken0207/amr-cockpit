@@ -3,6 +3,7 @@ import type { DriveKeys } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
+import { firstPad, moved, readPad } from "./pad";
 import { DEAD, pushed } from "./stick";
 
 const KEYMAP: Record<string, keyof DriveKeys> = {
@@ -14,6 +15,8 @@ const FULL = { v: 1, w: 1 }; // keys push all the way
 const SLOW_V = 0.07;
 const SLOW_W = 0.3;
 const PREFS_KEY = "amr_cockpit_drive";
+// a gamepad at rest; engaged: it took control and drives; refused: someone else drives, until LB is let go
+const IDLE_PAD = { held: false, slow: false, stop: false, stick: [0, 0] as [number, number], engaged: false, refused: false };
 
 export interface DriveControls {
   keys: DriveKeys;
@@ -35,6 +38,8 @@ export interface DriveControls {
   maxW: number;
   setMaxV: (v: number) => void;
   setMaxW: (w: number) => void;
+  /** A gamepad is connected (pad.ts): hold LB to drive. */
+  pad: boolean;
 }
 
 function loadPrefs(): { maxV: number; maxW: number } {
@@ -49,13 +54,15 @@ function loadPrefs(): { maxV: number; maxW: number } {
 /**
  * Keyboard driving. Keys are re-sent every 0.1 s; the server treats 0.3 s of silence as "released".
  * Disabled while the map or a text field has focus. Top speed and steering are remembered per browser.
+ * A gamepad drives too, while LB is held (pad.ts): it takes control once a stick is pushed, and letting go of LB,
+ * pulling the gamepad out or switching away stops it, like letting go of the keys.
  */
 export function useDriveKeys(enabled: boolean): DriveControls {
   const link = useLink();
   const toast = useToast();
   const { t } = useI18n();
   const caps = useCaps();
-  const { isOwner } = useRobot();
+  const { isOwner, mayRun } = useRobot();
   const [keys, setKeys] = useState<DriveKeys>(NONE);
   const amount = useRef(FULL);
   const [slow, setSlow] = useState(false);
@@ -63,6 +70,10 @@ export function useDriveKeys(enabled: boolean): DriveControls {
   const [prefs, setPrefs] = useState(loadPrefs);
   const keysRef = useRef(keys);
   keysRef.current = keys;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const [pad, setPad] = useState(() => !!firstPad());
+  const padWas = useRef(IDLE_PAD);
 
   const limits = useCallback((p: { maxV: number; maxW: number }, isSlow: boolean) => ({
     v: isSlow ? Math.min(SLOW_V, p.maxV) : Math.min(p.maxV, caps?.max_linear ?? p.maxV),
@@ -169,8 +180,51 @@ export function useDriveKeys(enabled: boolean): DriveControls {
     };
   }, [enabled, pushKeys, releaseAll, sendSpeed, prefs, startDriving, brake]);
 
+  // the gamepad: said when it comes and goes; what it holds read twenty times a second while this page may drive
+  useEffect(() => {
+    const on = () => { setPad(true); if (mayRun) toast(t("pad.on")); };
+    const off = () => {
+      setPad(!!firstPad());
+      if (padWas.current.engaged) { setStick(null); toast(t("pad.off"), true); }
+      padWas.current = IDLE_PAD;
+    };
+    addEventListener("gamepadconnected", on);
+    addEventListener("gamepaddisconnected", off);
+    return () => { removeEventListener("gamepadconnected", on); removeEventListener("gamepaddisconnected", off); };
+  }, [setStick, toast, t, mayRun]);
+
+  useEffect(() => {
+    if (!enabled || !pad) return;
+    const id = setInterval(() => {
+      const g = firstPad();
+      if (!g) return;
+      const was = padWas.current, now = readPad(g);
+      if (now.stop && !was.stop) { setBraking(true); brake(); }
+      if (!now.stop && was.stop) setBraking(false);
+      if (now.slow !== was.slow) { setSlow(now.slow); sendSpeed(prefsRef.current, now.slow); }
+      let { engaged, refused } = was;
+      if (!now.held) {
+        if (engaged) setStick(null);
+        engaged = refused = false;
+      } else if (!engaged && !refused && Math.hypot(...now.stick) > DEAD) {
+        engaged = startDriving();
+        refused = !engaged;
+        if (engaged) setStick(now.stick);
+      } else if (engaged && moved(now.stick, was.stick)) {
+        setStick(now.stick);
+      }
+      padWas.current = { ...now, engaged, refused };
+    }, 50);
+    return () => {
+      clearInterval(id);
+      if (padWas.current.engaged) setStick(null);
+      if (padWas.current.slow) { setSlow(false); sendSpeed(prefsRef.current, false); }
+      padWas.current = IDLE_PAD;
+    };
+  }, [enabled, pad, brake, sendSpeed, setStick, startDriving]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return {
-    keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW, startDriving, setStick, stop, press, brake,
+    pad, keys, slow, braking, maxV: prefs.maxV, maxW: prefs.maxW, startDriving, setStick, stop, press, brake,
     toggleSlow: () => setSlow((on) => { sendSpeed(prefs, !on); return !on; }),
     setMaxV: (v) => update({ ...prefs, maxV: v }),
     setMaxW: (w) => update({ ...prefs, maxW: w }),

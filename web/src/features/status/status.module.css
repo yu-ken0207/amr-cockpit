@@ -82,3 +82,10 @@
 
 .alertDot { width: 7px; height: 7px; border-radius: 4px; background: var(--stop); box-shadow: 0 0 6px var(--stop); }
 .connect { flex: none; white-space: nowrap; color: var(--accent); font-weight: 600; } /* to Settings > Robot, while the simulated robot runs */
+/* a manual drive is being recorded (drives.py) */
+.recDot {
+  width: 8px; height: 8px; border-radius: 4px; background: var(--stop); margin-right: 6px; display: inline-block;
+  animation: recBlink 1.6s ease-in-out infinite;
+}
+@keyframes recBlink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .recDot { animation: none; } }

@@ -22,6 +22,7 @@ interface Props {
   openSettings: () => void;
   openConnect: () => void; // Settings > Robot
   openPhotos: () => void;
+  openDrives: () => void;
   signIn: () => void;
   drive: DriveControls;
   compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
@@ -31,7 +32,7 @@ interface Props {
  *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
  *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth,
-  openSettings, openConnect, openPhotos, signIn, drive, compact }: Props) {
+  openSettings, openConnect, openPhotos, openDrives, signIn, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
   const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
@@ -159,6 +160,9 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         onClick={toggleTof}>{t("chip.tof")}</button>}
       {mayRun && <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>}
       <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
+      <button className="chip glass" title={t(state?.drive ? "chip.drives.rec" : "chip.drives.hint")} onClick={() => { close(); openDrives(); }}>
+        {state?.drive && <span className={styles.recDot} aria-label={t("chip.drives.rec")} />}{t("chip.drives")}
+      </button>
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} title={t("chip.talk.hint")}
         onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
     </>

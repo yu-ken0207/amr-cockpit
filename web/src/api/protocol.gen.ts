@@ -121,6 +121,9 @@ export interface Protocol {
   ros2_topic: Ros2Topic;
   robot_setup: RobotSetup;
   setup_saved: SetupSaved;
+  drive_list: DriveList;
+  drive_record: DriveRecord;
+  drive_keep: DriveKeep;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -261,6 +264,7 @@ export interface StateMsg {
   dry_run: DryRunLive | null;
   sentry: SentryLive | null;
   guard: GuardLive | null;
+  drive: DriveLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -863,6 +867,15 @@ export interface GuardMark {
   x: number;
   y: number;
   verdict: "person" | "unsure" | "not_person" | "unseen";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveLive".
+ */
+export interface DriveLive {
+  id: string;
+  started: number;
+  frames: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3184,6 +3197,116 @@ export interface Ros2Camera {
 export interface SetupSaved {
   path: string;
   restarting: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveList".
+ */
+export interface DriveList {
+  drives: DriveSummary[];
+  keep_days: number;
+  max_bytes: number;
+  used: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveSummary".
+ */
+export interface DriveSummary {
+  id: string;
+  started: number;
+  ended: number | null;
+  by: string;
+  map_id: string | null;
+  distance: number;
+  frames: number;
+  events: number;
+  estops: number;
+  held: number;
+  size: number;
+  keep: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveRecord".
+ */
+export interface DriveRecord {
+  id: string;
+  started: number;
+  ended: number | null;
+  by: string;
+  map_id: string | null;
+  distance: number;
+  frames: number;
+  events: number;
+  estops: number;
+  held: number;
+  size: number;
+  keep: boolean;
+  cameras: string[];
+  samples: DriveSample[];
+  event_list: DriveEvent[];
+  frame_list: DriveFrame[];
+}
+/**
+ * The drive five times a second: where the robot was, what the driver asked for, what the robot was sent.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveSample".
+ */
+export interface DriveSample {
+  t: number;
+  pose: [number, number, number] | null;
+  keys: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  push: [number, number];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  top: [number, number];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  sent: [number, number];
+  odom: [number, number] | null;
+  scale: number;
+  note: string | null;
+  estop: boolean;
+}
+/**
+ * Something someone did while the drive was recorded: a command, the emergency stop, taking control.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveEvent".
+ */
+export interface DriveEvent {
+  t: number;
+  kind: string;
+  by: string;
+  driver: boolean;
+  ok: boolean;
+  note: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveFrame".
+ */
+export interface DriveFrame {
+  t: number;
+  camera: string;
+  photo: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "DriveKeep".
+ */
+export interface DriveKeep {
+  keep: boolean;
 }
 /**
  * When a plan starts by itself (server local time).

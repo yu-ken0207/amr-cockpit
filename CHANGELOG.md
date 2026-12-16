@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Notifications on Slack, Telegram, LINE and any webhook of your own, beside Discord, as many at once as you like (Settings › Notifications, [docs/notifications.md](docs/notifications.md)). A Discord webhook already set up is carried over.
 - Accounts with roles (Settings › Accounts, [docs/accounts.md](docs/accounts.md)): viewers watch and can press the emergency stop, operators also drive and run patrols, admins also change the settings. Trusted networks can be set to watching only. Without accounts nothing changes.
 - While somebody signed in with an account drives, the others see their name.
+- Drive records ([docs/drive-records.md](docs/drive-records.md)): every drive by hand is recorded on its own, cameras twice a second with people masked, the path, the keys, what the robot was sent and why it was held back, and what anyone did, to replay on one timeline under **Drives**. Kept 30 days and at most 5 GB, unless marked to keep.
+- Gamepad driving: hold LB, left stick forward and back, right stick steers, RB slow, B stop.
 
 ### Changed
 

@@ -15,6 +15,8 @@ Without any account everything works as before: trusted networks and the token c
 | Watch the cameras, map, records and photos | ✓ | ✓ | ✓ |
 | Press the emergency stop, confirm a delivery | ✓ | ✓ | ✓ |
 | Drive, go somewhere, release the emergency stop | | ✓ | ✓ |
+| Keep a drive record past 30 days | | ✓ | ✓ |
+| Delete a drive record | | | ✓ |
 | Run and edit patrols, capture plans, the sentry, the guard and the other tasks | | ✓ | ✓ |
 | Keep-out zones, moving a map, notifications and patrol settings | | | ✓ |
 | Connect a robot, manage accounts | | | ✓ |

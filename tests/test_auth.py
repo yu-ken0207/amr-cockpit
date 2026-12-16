@@ -124,6 +124,9 @@ def test_each_role_does_what_is_its_own_and_no_more(tmp_path):
         (lambda c: c.put("/api/zones", json={"zones": []}), (admin,)),
         (lambda c: c.get("/api/channels"), (admin,)), (lambda c: c.get("/api/accounts"), (admin,)), (lambda c: c.get("/api/setup"), (admin,)),
         (lambda c: c.post("/api/accounts", json={"name": "x", "role": "admin", "password": PW}), (admin,)),
+        (lambda c: c.get("/api/drives"), (viewer, operator, admin)),
+        (lambda c: c.put("/api/drives/20261216-101010/keep", json={"keep": True}), (operator, admin)),
+        (lambda c: c.delete("/api/drives/20261216-101010"), (admin,)),
     ]:
         assert ask(out).status_code == 401
         for c in (viewer, operator, admin):

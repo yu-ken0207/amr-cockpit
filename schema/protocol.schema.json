@@ -3437,6 +3437,516 @@
       "title": "Detection",
       "type": "object"
     },
+    "DriveEvent": {
+      "additionalProperties": false,
+      "description": "Something someone did while the drive was recorded: a command, the emergency stop, taking control.",
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "driver": {
+          "default": true,
+          "title": "Driver",
+          "type": "boolean"
+        },
+        "ok": {
+          "default": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "t",
+        "kind",
+        "by",
+        "driver",
+        "ok",
+        "note"
+      ],
+      "title": "DriveEvent",
+      "type": "object"
+    },
+    "DriveFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "camera": {
+          "title": "Camera",
+          "type": "string"
+        },
+        "photo": {
+          "title": "Photo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "camera",
+        "photo"
+      ],
+      "title": "DriveFrame",
+      "type": "object"
+    },
+    "DriveKeep": {
+      "additionalProperties": false,
+      "properties": {
+        "keep": {
+          "title": "Keep",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "keep"
+      ],
+      "title": "DriveKeep",
+      "type": "object"
+    },
+    "DriveList": {
+      "additionalProperties": false,
+      "properties": {
+        "drives": {
+          "items": {
+            "$ref": "#/$defs/DriveSummary"
+          },
+          "title": "Drives",
+          "type": "array"
+        },
+        "keep_days": {
+          "title": "Keep Days",
+          "type": "integer"
+        },
+        "max_bytes": {
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "used": {
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "drives",
+        "keep_days",
+        "max_bytes",
+        "used"
+      ],
+      "title": "DriveList",
+      "type": "object"
+    },
+    "DriveLive": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "frames": {
+          "title": "Frames",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "started",
+        "frames"
+      ],
+      "title": "DriveLive",
+      "type": "object"
+    },
+    "DriveRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
+        "distance": {
+          "default": 0.0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "frames": {
+          "default": 0,
+          "title": "Frames",
+          "type": "integer"
+        },
+        "events": {
+          "default": 0,
+          "title": "Events",
+          "type": "integer"
+        },
+        "estops": {
+          "default": 0,
+          "title": "Estops",
+          "type": "integer"
+        },
+        "held": {
+          "default": 0,
+          "title": "Held",
+          "type": "integer"
+        },
+        "size": {
+          "default": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "keep": {
+          "default": false,
+          "title": "Keep",
+          "type": "boolean"
+        },
+        "cameras": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cameras",
+          "type": "array"
+        },
+        "samples": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DriveSample"
+          },
+          "title": "Samples",
+          "type": "array"
+        },
+        "event_list": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DriveEvent"
+          },
+          "title": "Event List",
+          "type": "array"
+        },
+        "frame_list": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DriveFrame"
+          },
+          "title": "Frame List",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "started",
+        "ended",
+        "by",
+        "map_id",
+        "distance",
+        "frames",
+        "events",
+        "estops",
+        "held",
+        "size",
+        "keep",
+        "cameras",
+        "samples",
+        "event_list",
+        "frame_list"
+      ],
+      "title": "DriveRecord",
+      "type": "object"
+    },
+    "DriveSample": {
+      "additionalProperties": false,
+      "description": "The drive five times a second: where the robot was, what the driver asked for, what the robot was sent.",
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "pose": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pose"
+        },
+        "keys": {
+          "default": "",
+          "title": "Keys",
+          "type": "string"
+        },
+        "push": {
+          "default": [
+            1.0,
+            1.0
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Push",
+          "type": "array"
+        },
+        "top": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Top",
+          "type": "array"
+        },
+        "sent": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Sent",
+          "type": "array"
+        },
+        "odom": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Odom"
+        },
+        "scale": {
+          "default": 1.0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "estop": {
+          "default": false,
+          "title": "Estop",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "pose",
+        "keys",
+        "push",
+        "top",
+        "sent",
+        "odom",
+        "scale",
+        "note",
+        "estop"
+      ],
+      "title": "DriveSample",
+      "type": "object"
+    },
+    "DriveSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "number"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Id"
+        },
+        "distance": {
+          "default": 0.0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "frames": {
+          "default": 0,
+          "title": "Frames",
+          "type": "integer"
+        },
+        "events": {
+          "default": 0,
+          "title": "Events",
+          "type": "integer"
+        },
+        "estops": {
+          "default": 0,
+          "title": "Estops",
+          "type": "integer"
+        },
+        "held": {
+          "default": 0,
+          "title": "Held",
+          "type": "integer"
+        },
+        "size": {
+          "default": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "keep": {
+          "default": false,
+          "title": "Keep",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "started",
+        "ended",
+        "by",
+        "map_id",
+        "distance",
+        "frames",
+        "events",
+        "estops",
+        "held",
+        "size",
+        "keep"
+      ],
+      "title": "DriveSummary",
+      "type": "object"
+    },
     "DropMsg": {
       "additionalProperties": false,
       "properties": {
@@ -11505,6 +12015,17 @@
             }
           ],
           "default": null
+        },
+        "drive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriveLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -11544,7 +12065,8 @@
         "guide_end",
         "dry_run",
         "sentry",
-        "guard"
+        "guard",
+        "drive"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -12600,6 +13122,15 @@
     },
     "setup_saved": {
       "$ref": "#/$defs/SetupSaved"
+    },
+    "drive_list": {
+      "$ref": "#/$defs/DriveList"
+    },
+    "drive_record": {
+      "$ref": "#/$defs/DriveRecord"
+    },
+    "drive_keep": {
+      "$ref": "#/$defs/DriveKeep"
     }
   },
   "required": [
@@ -12678,7 +13209,10 @@
     "kachaka_try",
     "ros2_topic",
     "robot_setup",
-    "setup_saved"
+    "setup_saved",
+    "drive_list",
+    "drive_record",
+    "drive_keep"
   ],
   "title": "Protocol",
   "type": "object"

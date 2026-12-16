@@ -366,6 +366,77 @@ class TwinFrame(Model):
     theta: float
 
 
+# ---------- drive records (drives.py) ----------
+
+class DriveSample(Model):
+    """The drive five times a second: where the robot was, what the driver asked for, what the robot was sent."""
+    t: float
+    pose: tuple[float, float, float] | None  # map frame
+    keys: str = ""  # the drive keys held: some of "udlr" (up, down, left, right)
+    push: Vec2 = (1.0, 1.0)  # how far a stick was pushed, as shares of top speed and steering (keys: 1)
+    top: Vec2  # top speed (m/s) and steering (rad/s) the driver had set
+    sent: Vec2  # what the robot was actually sent after the safety limits (m/s, rad/s)
+    odom: Vec2 | None = None  # what the robot said it did (m/s, rad/s)
+    scale: float = 1.0  # 1: not limited by safety, 0: stopped
+    note: str | None = None  # why it was held back, a NoteCode
+    estop: bool = False
+
+
+class DriveEvent(Model):
+    """Something someone did while the drive was recorded: a command, the emergency stop, taking control."""
+    t: float
+    kind: str  # the message's t: "estop", "goto", "photo", "home", ...
+    by: str = ""  # the account's name, if they signed in with one
+    driver: bool = True  # sent from the page that was driving
+    ok: bool = True
+    note: str | None = None  # why it failed, a NoteCode
+
+
+class DriveFrame(Model):
+    t: float
+    camera: str
+    photo: str  # <camera>-<n>.jpg in the drive's folder, people masked
+
+
+class DriveSummary(Model):
+    id: str  # YYYYMMDD-HHMMSS
+    started: float
+    ended: float | None = None  # None while it is recorded
+    by: str = ""  # who drove, if they signed in with an account
+    map_id: str | None = None
+    distance: float = 0.0  # m
+    frames: int = 0
+    events: int = 0
+    estops: int = 0
+    held: int = 0  # times the safety limits held the robot back
+    size: int = 0  # bytes on disk
+    keep: bool = False  # kept past the usual time
+
+
+class DriveRecord(DriveSummary):
+    cameras: list[str] = []
+    samples: list[DriveSample] = []
+    event_list: list[DriveEvent] = []
+    frame_list: list[DriveFrame] = []
+
+
+class DriveList(Model):
+    drives: list[DriveSummary]
+    keep_days: int
+    max_bytes: int
+    used: int  # bytes all of them take
+
+
+class DriveKeep(Model):
+    keep: bool
+
+
+class DriveLive(Model):
+    id: str
+    started: float
+    frames: int
+
+
 class StateMsg(Model):
     t: Literal["state"] = "state"
     at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
@@ -404,6 +475,7 @@ class StateMsg(Model):
     dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
     sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
     guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
+    drive: DriveLive | None = None  # a manual drive being recorded (drives.py)
 
 
 CommandKind = Literal[
@@ -2123,6 +2195,9 @@ class Protocol(Model):
     ros2_topic: Ros2Topic
     robot_setup: RobotSetup
     setup_saved: SetupSaved
+    drive_list: DriveList
+    drive_record: DriveRecord
+    drive_keep: DriveKeep
 
 
 def json_schema() -> dict:

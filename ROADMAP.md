@@ -6,8 +6,6 @@ What comes next, roughly in order. Each item is something people operating robot
 |---|---|---|
 | 1 | **Video across the internet without a VPN** (WebRTC through STUN and TURN). | Reaching a robot from anywhere without setting up a VPN. |
 | 2 | **Several robots on one map.** | One site often has more than one robot. |
-| 3 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
-| 4 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
 
 Also planned:
 
@@ -25,5 +23,7 @@ Done since the first version:
 - Inspection history: each stop over the runs, side by side, with skipped, abnormal and changed stops flagged.
 - Notifications on Discord, Slack, Telegram, LINE and webhooks of your own. See [docs/notifications.md](docs/notifications.md).
 - Accounts with roles: watch, drive, or administer. See [docs/accounts.md](docs/accounts.md).
+- Drive records: cameras, map position, keys and commands on one timeline, to replay. See [docs/drive-records.md](docs/drive-records.md).
+- Gamepad driving.
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

@@ -26,6 +26,7 @@ import { PatrolModal } from "./features/patrol/PatrolModal";
 import { PatrolProvider } from "./features/patrol/patrolState";
 import { outcomeChip } from "./features/patrol/RecordsPage";
 import { PhotosModal } from "./features/photos/PhotosModal";
+import { DrivesModal } from "./features/drives/DrivesModal";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import type { Section } from "./features/settings/settings";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
@@ -68,12 +69,13 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const [healthOpen, setHealthOpen] = useState(false);
   const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
   const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
+  const [drivesOpen, setDrivesOpen] = useState(false);
   const [panel, setPanel] = useState<PanelName>(null);
   const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
-  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt;
+  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen;
   const drive = useDriveKeys(!modal);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
@@ -162,7 +164,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
           : !connected ? { text: t("link.lost"), tone: "warn" }
             : state?.guard ? { text: t("keys.hint.guard"), tone: "warn" }
-            : { text: t(!mayRun ? (hello?.user.signed_in ? "keys.hint.viewer" : "keys.hint.signIn") : !canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
+            : { text: t(!mayRun ? (hello?.user.signed_in ? "keys.hint.viewer" : "keys.hint.signIn") : !canAct ? "keys.hint.notOwner" : drive.pad ? "pad.hint" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
   return (
     <>
@@ -172,7 +174,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
-        openPhotos={() => setPhotosAt({ focus: null })}
+        openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesOpen(true)}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
@@ -209,6 +211,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
       {settingsAt && <SettingsModal start={settingsAt.section} signIn={signIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
+      {drivesOpen && <DrivesModal onClose={() => setDrivesOpen(false)} />}
     </>
   );
 }

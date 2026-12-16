@@ -25,7 +25,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, people, photos, safety
+from . import access, connect, look, people, photos, privacy, safety
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -58,6 +58,8 @@ from .planner import Planner
 from .recording import Recorder
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
+from . import drives as drives_mod
+from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
 from .sentry import Sentry, SentryStore, in_hours
 from .shelf_mover import ShelfMover, standing_at
@@ -265,6 +267,9 @@ class Cockpit:
                            map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
                            light=self._light, lang=lambda: self.patrol_settings.get().messages.language,
                            estop=lambda: self.teleop.estop is not None)
+        self.drive_store = DriveStore(cfg.data_dir)
+        self.drives = DriveRecorder(robot, self.teleop, self.drive_store, names=lambda c: self.names.get(c, ""),
+                                    map_id=lambda: self.map_id, mask=self._mask_frame)
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -286,6 +291,7 @@ class Cockpit:
         self.autohome.start()
         self.cute.start()
         self.health.start()
+        self.drives.start()
         if "map" in self.robot.features:
             threading.Thread(target=self._watch_map, daemon=True, name="map").start()
         if {"map", "navigation"} <= set(self.robot.features):
@@ -299,9 +305,21 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.guard, self.health, self.cute, self.autohome, self.teleop,
-                     self.twin, self.robot):
+        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome,
+                     self.teleop, self.twin, self.robot):
             part.close()
+
+    def _mask_frame(self, cam: str, jpg: bytes) -> bytes:
+        """A recorded drive's frame as it is stored: people masked, by the robot's detector or else the cockpit's."""
+        t, seen = self.robot.get("detection")
+        boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in seen or []
+                 if d.get("label") == "person" and d.get("camera") == cam and time.time() - t <= 1.0]
+        if not boxes and self.people is not None:
+            try:
+                boxes = list(self.people(jpg))
+            except Exception:  # noqa: BLE001  without the detector, what the robot's own saw
+                boxes = []
+        return privacy.mask(jpg, boxes) if boxes else jpg
 
     def _pose(self) -> tuple[float, float, float] | None:
         _, pose = self.robot.get("pose")
@@ -500,6 +518,7 @@ class Cockpit:
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(), guard=self.guard.state(),
+            drive=self.drives.live(),
         )
 
     # ---------- routes ----------
@@ -2475,6 +2494,39 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "unknown photo"}, status_code=404)
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
+    # ---------- manual drives, recorded (drives.py) ----------
+    @app.get("/api/drives")
+    async def drives_list() -> P.DriveList:
+        found = await asyncio.to_thread(ck.drive_store.summaries)
+        return P.DriveList(drives=found, keep_days=drives_mod.KEEP_DAYS, max_bytes=drives_mod.MAX_BYTES,
+                           used=sum(d.size for d in found))
+
+    @app.get("/api/drives/{rid}")
+    async def drive_record(rid: str):
+        found = await asyncio.to_thread(ck.drive_store.record, rid)
+        return found if found is not None else JSONResponse({"detail": "unknown drive"}, status_code=404)
+
+    @app.get("/api/drives/{rid}/frames/{name}")
+    async def drive_frame(rid: str, name: str):
+        path = ck.drive_store.photo(rid, name)
+        if path is None:
+            return JSONResponse({"detail": "unknown frame"}, status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.put("/api/drives/{rid}/keep")
+    async def drive_keep(rid: str, body: P.DriveKeep):
+        found = await asyncio.to_thread(ck.drive_store.set_keep, rid, body.keep)
+        return found if found is not None else JSONResponse({"detail": "unknown drive"}, status_code=404)
+
+    @app.delete("/api/drives/{rid}")
+    async def drive_delete(rid: str):
+        live = ck.drives.live()
+        if live is not None and live.id == rid:
+            return JSONResponse({"detail": "still recording"}, status_code=409)
+        if not await asyncio.to_thread(ck.drive_store.delete, rid):
+            return JSONResponse({"detail": "unknown drive"}, status_code=404)
+        return {"ok": True}
+
     @app.get("/api/sentry/sessions")
     async def sentry_sessions() -> list[P.SentrySession]:
         return await asyncio.to_thread(ck.sentry_store.sessions)
@@ -2650,12 +2702,16 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                         tof["on"] = msg.on
                         robot.store.watch("tof", 1 if msg.on else -1)
                     continue
+                if msg.t == "drop":  # before: letting control go ends the drive being recorded
+                    ck.drives.event(me, msg.t)
                 try:
                     reply = await asyncio.to_thread(ck.handle, me, msg)
                 except Exception as e:  # noqa: BLE001  one failed command must not drop the connection
                     _log(f"{msg.t} failed: {type(e).__name__}: {e}")
                     reply = ck._fail(_what(msg.t), detail=f"{type(e).__name__}: {str(e)[:150]}") \
                         if _what(msg.t) in typing.get_args(P.CommandKind) else None
+                if msg.t != "drop":
+                    ck.drives.event(me, msg.t, reply)
                 if reply is not None:
                     await sock.send_text(reply.model_dump_json())
         except WebSocketDisconnect:

@@ -106,6 +106,10 @@ One person drives at a time. Opening the page only watches; when nobody has cont
 
 On a phone or tablet there is a stick instead of keys: push it the way to go, further for faster, and let go to stop. Pulling it back reverses and steers like the keys do. On a phone the other buttons, and the top speed and turning speed, are in the Menu.
 
+A gamepad (Xbox layout) drives too: hold LB, then the left stick goes forward and back and the right stick steers; RB drives slowly and B stops. Let go of LB and the robot stops.
+
+Every drive by hand is recorded, cameras included (people masked), to replay under **Drives**: see [Drive records](docs/drive-records.md).
+
 ## Configuration
 
 See [`cockpit.example.toml`](cockpit.example.toml). The important part is who may connect:

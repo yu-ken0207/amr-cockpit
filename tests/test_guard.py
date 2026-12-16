@@ -73,7 +73,7 @@ def test_records_keep_thirty_days(tmp_path):
 
 # ---------- standing guard in the simulated office ----------
 class Told:
-    """The Discord messages it would send."""
+    """The messages it would send."""
 
     def __init__(self):
         self.calls = []

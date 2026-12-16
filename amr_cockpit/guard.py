@@ -1,7 +1,7 @@
 """The guard (docs/guard.md): the robot stands at one place, on its dock or at a spot, and tells when somebody turns
 up. It learns how the room looks to the lidar, then watches for clumps where the room was clear that are the size of
 a person and keep moving. It looks at them with the lights off and asks whether a real person is there, tells on
-Discord, and only then turns its front light on.
+the channels set up (notify.py), and only then turns its front light on.
 
 While it stands guard nobody else has the robot (the server refuses their commands and drive keys, a scheduled
 patrol waits and is skipped, the sentry stands down); the emergency stop works as ever."""

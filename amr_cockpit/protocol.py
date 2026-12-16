@@ -967,9 +967,9 @@ class SentryEvent(Model):
     from_x: float  # where the robot looked from...
     from_y: float
     heading: float  # ...and which way (rad, map frame)
-    photo: str | None = None  # in the stretch's photos, as sent to Discord
+    photo: str | None = None  # in the stretch's photos, as sent
     note: str = ""  # the agent's answer, or the detector's
-    told: bool = False  # sent to Discord
+    told: bool = False  # sent
     guarded_until: float | None = None  # it stayed facing it until then (somebody lying down, smoke)
     again: bool = False  # smoke seen again after somebody saw to smoke (maybe the same): told briefly, not guarded
     # somebody lying down perhaps: the agent could not tell from nearer (or the picture was too dark): told without
@@ -1233,14 +1233,46 @@ class PatrolEventType(Model):
     live: bool = False  # looked for while the robot drives; otherwise reported when the run ends
     severity: Severity = "medium"
     reaction: Literal["notify", "look_closer"] = "notify"
-    discord: bool = False
+    tell: bool = False  # sent to the channels set up (notify.py)
     builtin: bool = False
 
 
-class DiscordSettings(Model):
-    webhook_set: bool = False  # the webhook URL itself never leaves the server
-    webhook_hint: str = ""  # its last few characters, to recognise it
-    mention: str = Field("", max_length=100)  # put in front of each message, e.g. @here or <@&role id>
+ChannelKind = Literal["discord", "slack", "telegram", "line", "webhook"]
+
+
+class ChannelInfo(Model):
+    """Somewhere messages can go (notify.py), as the page sees it: what it needs to post never leaves the server."""
+    kind: ChannelKind
+    ready: bool  # set up
+    on: bool = True
+    hint: str = ""  # the last few characters of its webhook URL or token, to recognise it
+    mention: str = ""  # Discord, Slack: put in front of messages somebody has to act on, e.g. @here, <!here>
+    target: str = ""  # Telegram: the chat; LINE: a user, group or room (empty: everyone who added the account)
+
+
+class ChannelUpdate(Model):
+    secret: str | None = Field(None, max_length=500)  # its webhook URL or token; None keeps the stored one
+    on: bool = True
+    mention: str = Field("", max_length=100)
+    target: str = Field("", max_length=100)
+
+
+class TelegramChatsRequest(Model):
+    secret: str | None = Field(None, max_length=500)  # the bot's token; None: the stored one
+
+
+class TelegramChat(Model):
+    id: str
+    name: str
+
+
+class ChannelTest(Model):
+    ok: bool
+    detail: str = ""  # why not
+
+
+class MessageSettings(Model):
+    """What messages say and which go out, whatever channel they go to."""
     link: str = Field("", max_length=200)  # this cockpit's address as people open it, for links in messages
     summary: bool = True  # a message at the end of every run, also when nothing was found
     foreign: bool = True  # a message when somebody else starts a command on the robot or takes manual control
@@ -1285,7 +1317,7 @@ class SentrySettings(Model):
     wall_m: float = Field(0.45, ge=0.2, le=1.0)
     speak: bool = True  # it speaks to somebody it meets (off: it says nothing, as when people work there)
     say: str = Field("", max_length=200)  # said to somebody it meets; empty: a greeting in the messages' language
-    mask_sent: bool = True  # people masked in the photos sent to Discord too (its records always mask the trail)
+    mask_sent: bool = True  # people masked in the photos sent too (its records always mask the trail)
 
 
 class GuardSettings(Model):
@@ -1310,7 +1342,7 @@ class GuardSettings(Model):
 
 class PatrolSettings(Model):
     events: list[PatrolEventType]
-    discord: DiscordSettings
+    messages: MessageSettings
     compare: CompareSettings = CompareSettings()
     hours: WorkHours = WorkHours()
     sentry: SentrySettings = SentrySettings()
@@ -1323,13 +1355,7 @@ class PatrolSettingsUpdate(Model):
     hours: WorkHours | None = None  # None keeps the stored ones
     sentry: SentrySettings | None = None  # None keeps the stored ones
     guard: GuardSettings | None = None  # None keeps the stored ones
-    mention: str = Field("", max_length=100)
-    link: str = Field("", max_length=200)
-    summary: bool = True
-    foreign: bool = True
-    offline: bool = True
-    language: Literal["en", "zh-TW", "ja"] = "en"
-    webhook: str | None = Field(None, max_length=300)  # None keeps the stored one, "" removes it
+    messages: MessageSettings | None = None  # None keeps the stored ones
 
 
 class AnnotationRequest(Model):
@@ -2036,6 +2062,11 @@ class Protocol(Model):
     health: HealthDoc
     webrtc_offer: WebRTCOffer
     webrtc_answer: WebRTCAnswer
+    channel_info: ChannelInfo
+    channel_update: ChannelUpdate
+    channel_test: ChannelTest
+    telegram_chats_request: TelegramChatsRequest
+    telegram_chat: TelegramChat
     setup_info: SetupInfo
     kachaka_found: KachakaFound
     kachaka_try_request: KachakaTryRequest

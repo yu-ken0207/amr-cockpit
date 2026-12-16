@@ -2421,6 +2421,120 @@
       "title": "CaptureZigzag",
       "type": "object"
     },
+    "ChannelInfo": {
+      "additionalProperties": false,
+      "description": "Somewhere messages can go (notify.py), as the page sees it: what it needs to post never leaves the server.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "discord",
+            "slack",
+            "telegram",
+            "line",
+            "webhook"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "on": {
+          "default": true,
+          "title": "On",
+          "type": "boolean"
+        },
+        "hint": {
+          "default": "",
+          "title": "Hint",
+          "type": "string"
+        },
+        "mention": {
+          "default": "",
+          "title": "Mention",
+          "type": "string"
+        },
+        "target": {
+          "default": "",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "ready",
+        "on",
+        "hint",
+        "mention",
+        "target"
+      ],
+      "title": "ChannelInfo",
+      "type": "object"
+    },
+    "ChannelTest": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "detail"
+      ],
+      "title": "ChannelTest",
+      "type": "object"
+    },
+    "ChannelUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret"
+        },
+        "on": {
+          "default": true,
+          "title": "On",
+          "type": "boolean"
+        },
+        "mention": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Mention",
+          "type": "string"
+        },
+        "target": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "secret",
+        "on",
+        "mention",
+        "target"
+      ],
+      "title": "ChannelUpdate",
+      "type": "object"
+    },
     "CommandError": {
       "additionalProperties": false,
       "properties": {
@@ -3198,70 +3312,6 @@
         "h"
       ],
       "title": "Detection",
-      "type": "object"
-    },
-    "DiscordSettings": {
-      "additionalProperties": false,
-      "properties": {
-        "webhook_set": {
-          "default": false,
-          "title": "Webhook Set",
-          "type": "boolean"
-        },
-        "webhook_hint": {
-          "default": "",
-          "title": "Webhook Hint",
-          "type": "string"
-        },
-        "mention": {
-          "default": "",
-          "maxLength": 100,
-          "title": "Mention",
-          "type": "string"
-        },
-        "link": {
-          "default": "",
-          "maxLength": 200,
-          "title": "Link",
-          "type": "string"
-        },
-        "summary": {
-          "default": true,
-          "title": "Summary",
-          "type": "boolean"
-        },
-        "foreign": {
-          "default": true,
-          "title": "Foreign",
-          "type": "boolean"
-        },
-        "offline": {
-          "default": true,
-          "title": "Offline",
-          "type": "boolean"
-        },
-        "language": {
-          "default": "en",
-          "enum": [
-            "en",
-            "zh-TW",
-            "ja"
-          ],
-          "title": "Language",
-          "type": "string"
-        }
-      },
-      "required": [
-        "webhook_set",
-        "webhook_hint",
-        "mention",
-        "link",
-        "summary",
-        "foreign",
-        "offline",
-        "language"
-      ],
-      "title": "DiscordSettings",
       "type": "object"
     },
     "DropMsg": {
@@ -6198,6 +6248,52 @@
       "title": "MapMoving",
       "type": "object"
     },
+    "MessageSettings": {
+      "additionalProperties": false,
+      "description": "What messages say and which go out, whatever channel they go to.",
+      "properties": {
+        "link": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Link",
+          "type": "string"
+        },
+        "summary": {
+          "default": true,
+          "title": "Summary",
+          "type": "boolean"
+        },
+        "foreign": {
+          "default": true,
+          "title": "Foreign",
+          "type": "boolean"
+        },
+        "offline": {
+          "default": true,
+          "title": "Offline",
+          "type": "boolean"
+        },
+        "language": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "required": [
+        "link",
+        "summary",
+        "foreign",
+        "offline",
+        "language"
+      ],
+      "title": "MessageSettings",
+      "type": "object"
+    },
     "MoveShelfMsg": {
       "additionalProperties": false,
       "properties": {
@@ -7289,9 +7385,9 @@
           "title": "Reaction",
           "type": "string"
         },
-        "discord": {
+        "tell": {
           "default": false,
-          "title": "Discord",
+          "title": "Tell",
           "type": "boolean"
         },
         "builtin": {
@@ -7307,7 +7403,7 @@
         "live",
         "severity",
         "reaction",
-        "discord",
+        "tell",
         "builtin"
       ],
       "title": "PatrolEventType",
@@ -8186,8 +8282,8 @@
           "title": "Events",
           "type": "array"
         },
-        "discord": {
-          "$ref": "#/$defs/DiscordSettings"
+        "messages": {
+          "$ref": "#/$defs/MessageSettings"
         },
         "compare": {
           "$ref": "#/$defs/CompareSettings",
@@ -8253,7 +8349,7 @@
       },
       "required": [
         "events",
-        "discord",
+        "messages",
         "compare",
         "hours",
         "sentry",
@@ -8316,55 +8412,16 @@
           ],
           "default": null
         },
-        "mention": {
-          "default": "",
-          "maxLength": 100,
-          "title": "Mention",
-          "type": "string"
-        },
-        "link": {
-          "default": "",
-          "maxLength": 200,
-          "title": "Link",
-          "type": "string"
-        },
-        "summary": {
-          "default": true,
-          "title": "Summary",
-          "type": "boolean"
-        },
-        "foreign": {
-          "default": true,
-          "title": "Foreign",
-          "type": "boolean"
-        },
-        "offline": {
-          "default": true,
-          "title": "Offline",
-          "type": "boolean"
-        },
-        "language": {
-          "default": "en",
-          "enum": [
-            "en",
-            "zh-TW",
-            "ja"
-          ],
-          "title": "Language",
-          "type": "string"
-        },
-        "webhook": {
+        "messages": {
           "anyOf": [
             {
-              "maxLength": 300,
-              "type": "string"
+              "$ref": "#/$defs/MessageSettings"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Webhook"
+          "default": null
         }
       },
       "required": [
@@ -8373,13 +8430,7 @@
         "hours",
         "sentry",
         "guard",
-        "mention",
-        "link",
-        "summary",
-        "foreign",
-        "offline",
-        "language",
-        "webhook"
+        "messages"
       ],
       "title": "PatrolSettingsUpdate",
       "type": "object"
@@ -11428,6 +11479,48 @@
       "title": "TakeMsg",
       "type": "object"
     },
+    "TelegramChat": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "TelegramChat",
+      "type": "object"
+    },
+    "TelegramChatsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret"
+        }
+      },
+      "required": [
+        "secret"
+      ],
+      "title": "TelegramChatsRequest",
+      "type": "object"
+    },
     "TeleopState": {
       "additionalProperties": false,
       "properties": {
@@ -12234,6 +12327,21 @@
     "webrtc_answer": {
       "$ref": "#/$defs/WebRTCAnswer"
     },
+    "channel_info": {
+      "$ref": "#/$defs/ChannelInfo"
+    },
+    "channel_update": {
+      "$ref": "#/$defs/ChannelUpdate"
+    },
+    "channel_test": {
+      "$ref": "#/$defs/ChannelTest"
+    },
+    "telegram_chats_request": {
+      "$ref": "#/$defs/TelegramChatsRequest"
+    },
+    "telegram_chat": {
+      "$ref": "#/$defs/TelegramChat"
+    },
     "setup_info": {
       "$ref": "#/$defs/SetupInfo"
     },
@@ -12316,6 +12424,11 @@
     "health",
     "webrtc_offer",
     "webrtc_answer",
+    "channel_info",
+    "channel_update",
+    "channel_test",
+    "telegram_chats_request",
+    "telegram_chat",
     "setup_info",
     "kachaka_found",
     "kachaka_try_request",

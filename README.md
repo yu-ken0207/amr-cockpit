@@ -42,7 +42,7 @@ Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D. To
 </tr>
 </table>
 
-And more: a **sentry** that walks the place after hours and tells Discord when it sees somebody, smoke, or somebody lying on the floor; a **guard** that stands at the door; **follow me** and **show someone the way**; deliveries on a shelf; capture runs for 3D reconstruction; what changed since earlier runs; health history; English, 日本語 and 繁體中文. **[All features](docs/features.md)**
+And more: a **sentry** that walks the place after hours and sends a message when it sees somebody, smoke, or somebody lying on the floor; a **guard** that stands at the door; **follow me** and **show someone the way**; deliveries on a shelf; **notifications** on Discord, Slack, Telegram, LINE or your own webhook; capture runs for 3D reconstruction; what changed since earlier runs; health history; English, 日本語 and 繁體中文. **[All features](docs/features.md)**
 
 ### What it is not
 
@@ -70,7 +70,7 @@ The Kachaka API has no password. Anyone on the same network can drive the robot,
 
 While the cockpit reads the lidar, it keeps spinning, even on the charger. With `rest_on_dock = true` under `[robot.kachaka]`, the cockpit stops reading the lidar, the front camera and object detection while the robot sits on its charger with nothing to do and nothing open: no page, camera stream or patrol. Opening a page or starting a patrol wakes them within 0.2 s. It is off by default.
 
-If the router gives the robot another address (after a power cut, for example), the cockpit finds it again by itself: when the robot has been silent for 30 s it looks for it on the same /24 network, by the API port, and takes only the robot with the serial number it remembers (in `kachaka.json` in the data folder), so another Kachaka on the network is never used instead. It then sends a Discord message with the new address. Reserving an address for the robot on the router keeps this from happening.
+If the router gives the robot another address (after a power cut, for example), the cockpit finds it again by itself: when the robot has been silent for 30 s it looks for it on the same /24 network, by the API port, and takes only the robot with the serial number it remembers (in `kachaka.json` in the data folder), so another Kachaka on the network is never used instead. It then sends a message with the new address. Reserving an address for the robot on the router keeps this from happening.
 
 ### Start at boot
 

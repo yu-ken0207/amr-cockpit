@@ -40,7 +40,7 @@ Photos, their size, the time, the turns and the metres driven, worked out again 
 
 - A plan can be set to start once (a date and a time) or regularly (weekdays and times, except dates it skips), for instance before anybody is in. The list shows when it starts next.
 - It shares the patrol scheduler. Setting a start time warns when the plan's estimated time would run into a scheduled patrol. When they overlap after all, the capture waits for the patrol to end.
-- Before setting off, the robot must be on the dock (charging or full), with battery for the estimated time and the way back: 30 % plus the estimated minutes times the battery used per minute while driving, measured from the health log (1 %/min until there is enough of it); nobody may have driven it in the last minute, and the plan's map must be the current one. While charging or while a patrol is still out it waits up to 30 minutes, otherwise 5; then the start is skipped. A start skipped, or missed while the server was down, leaves a capture record saying why, and Discord says so too.
+- Before setting off, the robot must be on the dock (charging or full), with battery for the estimated time and the way back: 30 % plus the estimated minutes times the battery used per minute while driving, measured from the health log (1 %/min until there is enough of it); nobody may have driven it in the last minute, and the plan's map must be the current one. While charging or while a patrol is still out it waits up to 30 minutes, otherwise 5; then the start is skipped. A start skipped, or missed while the server was down, leaves a capture record saying why, and a message says so too.
 
 ## People in tiles
 

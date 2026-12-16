@@ -104,6 +104,11 @@ export interface Protocol {
   health: HealthDoc;
   webrtc_offer: WebRTCOffer;
   webrtc_answer: WebRTCAnswer;
+  channel_info: ChannelInfo;
+  channel_update: ChannelUpdate;
+  channel_test: ChannelTest;
+  telegram_chats_request: TelegramChatsRequest;
+  telegram_chat: TelegramChat;
   setup_info: SetupInfo;
   kachaka_found: KachakaFound;
   kachaka_try_request: KachakaTryRequest;
@@ -962,7 +967,7 @@ export interface PatrolEventType {
   live: boolean;
   severity: "low" | "medium" | "high";
   reaction: "notify" | "look_closer";
-  discord: boolean;
+  tell: boolean;
   builtin: boolean;
 }
 /**
@@ -2690,20 +2695,19 @@ export interface AnnotationRequest {
  */
 export interface PatrolSettings {
   events: PatrolEventType[];
-  discord: DiscordSettings;
+  messages: MessageSettings;
   compare: CompareSettings;
   hours: WorkHours;
   sentry: SentrySettings;
   guard: GuardSettings;
 }
 /**
+ * What messages say and which go out, whatever channel they go to.
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "DiscordSettings".
+ * via the `definition` "MessageSettings".
  */
-export interface DiscordSettings {
-  webhook_set: boolean;
-  webhook_hint: string;
-  mention: string;
+export interface MessageSettings {
   link: string;
   summary: boolean;
   foreign: boolean;
@@ -2777,13 +2781,7 @@ export interface PatrolSettingsUpdate {
   hours: WorkHours1 | null;
   sentry: SentrySettings1 | null;
   guard: GuardSettings1 | null;
-  mention: string;
-  link: string;
-  summary: boolean;
-  foreign: boolean;
-  offline: boolean;
-  language: "en" | "zh-TW" | "ja";
-  webhook: string | null;
+  messages: MessageSettings | null;
 }
 /**
  * Comparing runs with earlier runs at the same time of day (patrol-v2.md).
@@ -2975,6 +2973,53 @@ export interface WebRTCOffer {
 export interface WebRTCAnswer {
   sdp: string;
   type: "answer";
+}
+/**
+ * Somewhere messages can go (notify.py), as the page sees it: what it needs to post never leaves the server.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChannelInfo".
+ */
+export interface ChannelInfo {
+  kind: "discord" | "slack" | "telegram" | "line" | "webhook";
+  ready: boolean;
+  on: boolean;
+  hint: string;
+  mention: string;
+  target: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChannelUpdate".
+ */
+export interface ChannelUpdate {
+  secret: string | null;
+  on: boolean;
+  mention: string;
+  target: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChannelTest".
+ */
+export interface ChannelTest {
+  ok: boolean;
+  detail: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TelegramChatsRequest".
+ */
+export interface TelegramChatsRequest {
+  secret: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TelegramChat".
+ */
+export interface TelegramChat {
+  id: string;
+  name: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

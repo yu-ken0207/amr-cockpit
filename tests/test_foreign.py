@@ -7,16 +7,16 @@ from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.foreign import ForeignWatch
 from amr_cockpit.patrol_settings import PatrolSettingsStore
-from amr_cockpit.protocol import PatrolSettingsUpdate
+from amr_cockpit.protocol import MessageSettings, PatrolSettingsUpdate
 from amr_cockpit.server import Cockpit
 
 
-class FakeDiscord:
+class FakeChannels:
     def __init__(self):
         self.posts = []
 
-    def post(self, content, embed=None, image=None):
-        self.posts.append((content, embed, image))
+    def post(self, mention, message, image=None):
+        self.posts.append((mention, message, image))
 
 
 class Clock:
@@ -109,11 +109,11 @@ def test_the_adapter_records_its_own_commands_and_driving():
 
 def test_the_message_says_what_ran_and_where(tmp_path):
     st = PatrolSettingsStore(tmp_path)
-    st.update(PatrolSettingsUpdate(events=st.events(), mention="@here", language="zh-TW"))
-    d = FakeDiscord()
+    st.update(PatrolSettingsUpdate(events=st.events(), messages=MessageSettings(language="zh-TW")))
+    d = FakeChannels()
     Alerts(st, d, lambda run, name: None).someone_else("command", "return_home_command", (1.25, -3.0, 0.0))
     mention, embed, _ = d.posts[0]
-    assert mention == "@here" and embed["title"] == "有人不是透過駕駛台在控制機器人"
+    assert mention and embed["title"] == "有人不是透過駕駛台在控制機器人"
     assert "「回充電座」" in embed["description"] and "地圖 (1.2, -3.0)" in embed["description"]
     assert "自己回充電座" in embed["description"]
     Alerts(st, d, lambda run, name: None).someone_else("manual", None, None)
@@ -124,14 +124,15 @@ def test_the_cockpit_tells_only_when_the_setting_is_on(tmp_path):
     robot = MockAdapter()
     robot.foreign = ForeignWatch()
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), robot)
-    d = FakeDiscord()
-    ck.alerts.discord = d
+    d = FakeChannels()
+    ck.alerts.channels = d
     assert robot.foreign.notify == ck._someone_else
-    assert ck.patrol_settings.get().discord.foreign  # on unless switched off
+    assert ck.patrol_settings.get().messages.foreign  # on unless switched off
     ck._someone_else("manual", None)
     assert len(d.posts) == 1
-    ck.patrol_settings.update(PatrolSettingsUpdate(events=ck.patrol_settings.events(), foreign=False))
-    assert not ck.patrol_settings.get().discord.foreign
+    ck.patrol_settings.update(PatrolSettingsUpdate(events=ck.patrol_settings.events(),
+                                                     messages=MessageSettings(foreign=False)))
+    assert not ck.patrol_settings.get().messages.foreign
     ck._someone_else("manual", None)
     assert len(d.posts) == 1
 

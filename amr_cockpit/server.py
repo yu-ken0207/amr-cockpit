@@ -39,7 +39,6 @@ from .config import Config
 from .corridor import BaselineStore
 from .health import HEALTH_DAYS, STALE_S, HealthLog
 from .lights import ReversingLight
-from .discord import Discord
 from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
 from .delivery import Delivery, DeliveryStore
@@ -49,6 +48,7 @@ from .forecast import forecast as capture_forecast
 from .guide import Guide, GuideSettingsStore
 from . import maps as map_ops
 from .maps import MapArchive, Move
+from .notify import Channels, ChannelError, ChannelStore, telegram_chats
 from .patrol import PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
 from .reshoot import AutoReshoot, SeriesStore
@@ -163,8 +163,9 @@ class Cockpit:
         self.records_rev = 0
         self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
         self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
+        self.channels = ChannelStore(cfg.data_dir)  # before the settings: it brings the old Discord ones over
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
-        self.alerts = Alerts(self.patrol_settings, Discord(self.patrol_settings.webhook), self._stored_photo,
+        self.alerts = Alerts(self.patrol_settings, Channels(self.channels), self._stored_photo,
                              settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held,
                              near=self._place_near, jumped=lambda: self.health.jumped)
         if robot.foreign is not None:
@@ -252,7 +253,7 @@ class Cockpit:
                              idle=self._left_alone, patrol_wanted=self._patrol_wanted, asks=self.asks,
                              map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
                              recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
-                             lang=lambda: self.patrol_settings.get().discord.language,
+                             lang=lambda: self.patrol_settings.get().messages.language,
                              restarts=cfg.robot_restarts, guard_on=lambda: self.guard.live is not None)
         self.guard = Guard(robot, self.teleop, self.guard_store,
                            settings=lambda: (self.patrol_settings.guard(), self.patrol_settings.sentry()),
@@ -260,7 +261,7 @@ class Cockpit:
                            wait=self._route_end, go_home=self.go_home, halt=self._halt, on_dock=self._on_dock,
                            reachable=lambda x, y: self.plan(x, y, True) is not None, asks=self.asks,
                            map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
-                           light=self._light, lang=lambda: self.patrol_settings.get().discord.language,
+                           light=self._light, lang=lambda: self.patrol_settings.get().messages.language,
                            estop=lambda: self.teleop.estop is not None)
         self.places_version: str | None = None
         self.places_rev = 0
@@ -1101,7 +1102,7 @@ class Cockpit:
         """Somebody other than this cockpit started a command on the robot or took manual control (foreign.py)."""
         print(f"{time.strftime('%H:%M:%S')} someone else at the controls: {kind} {command or ''}".rstrip(), flush=True)
         self.sentry.pause("someone_else", halt=False)  # their command runs: left to them
-        if self.patrol_settings.get().discord.foreign:
+        if self.patrol_settings.get().messages.foreign:
             _, pose = self.robot.get("pose")
             self.alerts.someone_else(kind, command, pose)
 
@@ -1351,7 +1352,7 @@ class Cockpit:
         return None
 
     def _capture_not_started(self, plan: P.CapturePlan, slot, outcome: str, code: str) -> None:
-        """A plan's start time missed or skipped: a record of it, and Discord says why."""
+        """A plan's start time missed or skipped: a record of it, and a message says why."""
         at = slot.timestamp()
         self.capture_store.save_run(P.CaptureRun(
             id=self.capture_store.new_id(), route="", name=plan.name, map_id=plan.map_id, plan=plan.id,
@@ -2227,10 +2228,36 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         ck.cute.settings_changed(saved)
         return saved
 
-    @app.post("/api/patrol/settings/discord/test")
-    async def test_discord():
-        ok, detail = await asyncio.to_thread(ck.alerts.test)
-        return {"ok": ok, "detail": detail}
+    # ---------- where messages go (Settings > Notifications; notify.py) ----------
+    @app.get("/api/channels")
+    async def channels() -> list[P.ChannelInfo]:
+        return await asyncio.to_thread(ck.channels.info)
+
+    @app.put("/api/channels/{kind}")
+    async def put_channel(kind: P.ChannelKind, body: P.ChannelUpdate) -> list[P.ChannelInfo]:
+        try:
+            await asyncio.to_thread(ck.channels.put, kind, body)
+        except ChannelError as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
+        return ck.channels.info()
+
+    @app.delete("/api/channels/{kind}")
+    async def remove_channel(kind: P.ChannelKind) -> list[P.ChannelInfo]:
+        await asyncio.to_thread(ck.channels.remove, kind)
+        return ck.channels.info()
+
+    @app.post("/api/channels/{kind}/test")
+    async def test_channel(kind: P.ChannelKind) -> P.ChannelTest:
+        ok, detail = await asyncio.to_thread(ck.alerts.test, kind)
+        return P.ChannelTest(ok=ok, detail=detail)
+
+    @app.post("/api/channels/telegram/chats")
+    async def find_telegram_chats(body: P.TelegramChatsRequest) -> list[P.TelegramChat]:
+        token = (body.secret or (ck.channels.get("telegram") or {}).get("secret") or "").strip()
+        try:
+            return await asyncio.to_thread(telegram_chats, token)
+        except ChannelError as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
 
     @app.post("/api/patrol/runs/{run_id}/annotations")
     async def annotate(run_id: str, body: P.AnnotationRequest, request: Request):

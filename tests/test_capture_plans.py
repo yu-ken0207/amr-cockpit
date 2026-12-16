@@ -167,7 +167,7 @@ def test_a_start_time_that_did_not_set_off_leaves_a_record_and_a_message(tmp_pat
     from datetime import datetime
     ck, saved = started_cockpit(tmp_path)
     posted = []
-    monkeypatch.setattr(ck.alerts.discord, "post", lambda content, embed=None, image=None: posted.append(embed))
+    monkeypatch.setattr(ck.alerts.channels, "post", lambda mention, message, image=None: posted.append(message))
     ck._capture_not_started(saved, datetime(2026, 11, 13, 7, 0), "skipped", "not_docked")
     run = ck.capture_store.runs()[0]
     assert (run.outcome, run.note.code, run.plan, run.trigger) == ("skipped", "not_docked", "office", "schedule")

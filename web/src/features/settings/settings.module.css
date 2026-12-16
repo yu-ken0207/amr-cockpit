@@ -79,5 +79,11 @@
   .text { width: 100%; }
   .item:not(.stack):has(.text) { flex-direction: column; align-items: stretch; gap: 8px; }
 }
+/* A channel: its line, and under it what it needs while it is open. */
+.channel + .channel { border-top: 1px solid rgba(255, 255, 255, .07); }
+.channelForm { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
+.channelForm .text { width: 100%; }
+.channelForm .hint { margin: 0; overflow-wrap: anywhere; }
+.grow { flex: 1; min-width: 160px; }
 .preview { width: 100%; max-width: 480px; border-radius: 8px; }
 .address { width: 170px; }

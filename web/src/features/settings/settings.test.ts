@@ -7,17 +7,13 @@ const doc = {
   hours: { days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00", holidays: [] },
   sentry: { scheduled: true } as unknown as PatrolSettings["sentry"],
   guard: { home_at: 30 } as unknown as PatrolSettings["guard"],
-  discord: { webhook_set: true, webhook_hint: "…abcd", mention: "@here", link: "", summary: true, foreign: false, offline: true, language: "en" },
+  messages: { link: "http://robot:8960", summary: true, foreign: false, offline: true, language: "en" },
 } as PatrolSettings;
 
 describe("saving the settings", () => {
-  it("sends all of them, in the page's language, keeping the stored webhook", () => {
+  it("sends all of them, messages in the page's language", () => {
     const u = toUpdate(doc, "zh-TW");
-    expect(u).toMatchObject({ mention: "@here", foreign: false, language: "zh-TW", webhook: null, compare: doc.compare });
-  });
-
-  it("sends a new webhook only when one is given", () => {
-    expect(toUpdate(doc, "en", "https://discord.com/api/webhooks/0/example-token").webhook).toBe("https://discord.com/api/webhooks/0/example-token");
+    expect(u).toMatchObject({ messages: { link: "http://robot:8960", foreign: false, language: "zh-TW" }, compare: doc.compare });
   });
 });
 

@@ -1,40 +1,36 @@
-"""What patrols watch for and how they react, and where alerts go (docs/patrol-v2.md).
+"""What patrols watch for and how they react, and what messages say (docs/patrol-v2.md).
 
-Stored on the server: data/patrol/settings.json for the events and the message options, and the Discord webhook
-URL in its own file, readable by this user only, since it lets anyone post to the channel. The page never gets
-the URL back, only its last characters.
+Stored on the server: data/patrol/settings.json. Where the messages go is kept apart (notify.py).
 """
 from __future__ import annotations
 
 import datetime
 import json
-import os
 import re
 import threading
 import time
 from pathlib import Path
 
-from .protocol import (CompareSettings, DiscordSettings, GuardSettings, PatrolEventType, PatrolSettings,
+from .protocol import (CompareSettings, GuardSettings, MessageSettings, PatrolEventType, PatrolSettings,
                        PatrolSettingsUpdate, SentrySettings, WorkHours)
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
-                    reaction="look_closer", discord=True, builtin=True),
+                    reaction="look_closer", tell=True, builtin=True),
     PatrolEventType(id="smoke_fire", look_for="smoke or flames", live=True, severity="high",
-                    reaction="look_closer", discord=True, builtin=True),
-    PatrolEventType(id="new_object", look_for="something new in the way", severity="medium", discord=True,
+                    reaction="look_closer", tell=True, builtin=True),
+    PatrolEventType(id="new_object", look_for="something new in the way", severity="medium", tell=True,
                     builtin=True),
     PatrolEventType(id="gone", look_for="something that was there is gone", severity="low", builtin=True),
     PatrolEventType(id="door_open", look_for="a door left open", severity="medium", builtin=True),
     PatrolEventType(id="after_hours", look_for="somebody there after hours", live=True, severity="medium",
-                    reaction="look_closer", discord=True, builtin=True),
+                    reaction="look_closer", tell=True, builtin=True),
     PatrolEventType(id="check_failed", look_for="a stop's check not as it should be (door, window, lights, nobody)",
-                    live=True, severity="medium", discord=True, builtin=True),
+                    live=True, severity="medium", tell=True, builtin=True),
 ]
 BUILTIN = {e.id: e for e in DEFAULT_EVENTS}
 END_ONLY = {"gone"}  # found from the whole run's lidar: reported when the run ends (compare.LiveShape says why)
 AFTER_HOURS = "after_hours"  # watched for only by runs that start outside the work hours
-WEBHOOK = re.compile(r"^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$")
 
 
 class SettingsError(ValueError):
@@ -45,14 +41,20 @@ class PatrolSettingsStore:
     def __init__(self, data_dir: Path):
         self.dir = data_dir / "patrol"
         self.path = self.dir / "settings.json"
-        self.secret = self.dir / "discord_webhook"
         self.lock = threading.Lock()
 
     def _load(self) -> dict:
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            doc = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
+        if "discord" in doc:  # saved up to 0.1, when there was Discord only: the same choices under its name
+            doc["messages"] = doc.pop("discord")
+            doc["messages"].pop("mention", None)  # a channel's own now (notify.py)
+            for e in doc.get("events", []):
+                if "discord" in e:
+                    e["tell"] = e.pop("discord")
+        return doc
 
     def events(self) -> list[PatrolEventType]:
         """Built-in events (with the user's choices) first, then the user's own, in the order they were added."""
@@ -60,7 +62,7 @@ class PatrolSettingsStore:
         out = []
         for d in DEFAULT_EVENTS:
             mine = saved.pop(d.id, {})
-            chosen = {k: mine[k] for k in ("live", "severity", "reaction", "discord") if k in mine
+            chosen = {k: mine[k] for k in ("live", "severity", "reaction", "tell") if k in mine
                       and not (k == "live" and d.id in END_ONLY)}
             out.append(d.model_copy(update=chosen))
         for e in saved.values():
@@ -75,19 +77,15 @@ class PatrolSettingsStore:
         events = self.events() if started is None else self.events_for(started)
         return next((e for e in events if e.id == event_id), None) if event_id else None
 
-    def webhook(self) -> str | None:
-        try:
-            return self.secret.read_text(encoding="utf-8").strip() or None
-        except OSError:
-            return None
-
     def get(self) -> PatrolSettings:
-        raw = self._load().get("discord", {})
-        hook = self.webhook()
-        discord = DiscordSettings(webhook_set=hook is not None, webhook_hint=hook[-4:] if hook else "",
-                                  **{k: raw[k] for k in ("mention", "link", "summary", "foreign", "offline", "language") if k in raw})
-        return PatrolSettings(events=self.events(), discord=discord, compare=self.compare(), hours=self.hours(),
+        return PatrolSettings(events=self.events(), messages=self.messages(), compare=self.compare(), hours=self.hours(),
                               sentry=self.sentry(), guard=self.guard())
+
+    def messages(self) -> MessageSettings:
+        try:
+            return MessageSettings.model_validate(self._load().get("messages", {}))
+        except ValueError:
+            return MessageSettings()
 
     def compare(self) -> CompareSettings:
         try:
@@ -130,14 +128,14 @@ class PatrolSettingsStore:
         for e in u.events:
             if e.id in BUILTIN:  # the user sets how it reacts, not what it is
                 events.append({"id": e.id, "live": e.live and e.id not in END_ONLY, "severity": e.severity,
-                               "reaction": e.reaction, "discord": e.discord})
+                               "reaction": e.reaction, "tell": e.tell})
             elif not e.name.strip() or not e.look_for.strip():
                 raise SettingsError("a new event needs a name and what to look for")
             else:
                 events.append(e.model_copy(update={"builtin": False}).model_dump())
-        if u.webhook and not WEBHOOK.match(u.webhook.strip()):
-            raise SettingsError("not a Discord webhook URL")
-        if u.link and not re.match(r"^https?://", u.link):
+        messages = (u.messages or self.messages()).model_dump()
+        messages["link"] = messages["link"].strip().rstrip("/")
+        if messages["link"] and not re.match(r"^https?://", messages["link"]):
             raise SettingsError("the link must start with http:// or https://")
         compare = (u.compare or self.compare()).model_dump()
         hours = (u.hours or self.hours()).model_dump()
@@ -145,8 +143,8 @@ class PatrolSettingsStore:
         guard = (u.guard or self.guard()).model_dump()
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
-            doc = {"events": events, "discord": {"mention": u.mention, "link": u.link.rstrip("/"), "summary": u.summary,
-                                                 "foreign": u.foreign, "offline": u.offline, "language": u.language},
+            doc = {"events": events,
+                   "messages": messages,
                    "compare": compare,
                    "hours": hours,
                    "sentry": sentry,
@@ -154,12 +152,6 @@ class PatrolSettingsStore:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)
-            if u.webhook == "":
-                self.secret.unlink(missing_ok=True)
-            elif u.webhook:
-                fd = os.open(self.secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(u.webhook.strip())
         return self.get()
 
 

@@ -7,6 +7,7 @@ import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
 import { setTransport, useTransport, type Transport } from "../cameras/transport";
 import { newId } from "../patrol/patrolState";
+import { ChannelList } from "./ChannelList";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
 import { RobotSetup } from "./RobotSetup";
 import { SECTIONS, toUpdate, type Section } from "./settings";
@@ -32,12 +33,12 @@ function useSettings() {
   useEffect(() => { void api.patrolSettings().then((d) => { if (d) { latest.current = d; setDoc(d); } }); }, []);
 
   // undo: puts back what this change took away, into the settings as they are by then
-  const save = useCallback((next: PatrolSettings, opts: { webhook?: string | null; said?: string;
+  const save = useCallback((next: PatrolSettings, opts: { said?: string;
     undo?: (now: PatrolSettings) => PatrolSettings } = {}) => {
     latest.current = next;
     setDoc(next);
     queue.current = queue.current.then(async () => {
-      const { saved, detail } = await api.savePatrolSettings(toUpdate(next, lang, opts.webhook ?? null));
+      const { saved, detail } = await api.savePatrolSettings(toUpdate(next, lang));
       if (!saved) {
         toast(t("patrol.set.saveFail", { detail }), true);
         const back = await api.patrolSettings();
@@ -117,60 +118,21 @@ interface PageProps { doc: PatrolSettings; save: Save }
 
 function Notify({ doc, save }: PageProps) {
   const { t } = useI18n();
-  const toast = useToast();
-  const d = doc.discord;
-  const [changing, setChanging] = useState(!d.webhook_set);
-  const [hook, setHook] = useState("");
-  const [removing, setRemoving] = useState(false);
-  useEffect(() => { setChanging(!d.webhook_set); setRemoving(false); }, [d.webhook_set, d.webhook_hint]);
-  const discord = (upd: Partial<PatrolSettings["discord"]>) => save({ ...doc, discord: { ...d, ...upd } });
-  const sendHook = () => {
-    if (!hook.trim()) { if (d.webhook_set) setChanging(false); return; }
-    save(doc, { webhook: hook.trim() });
-    setHook("");
-  };
-  const test = async () => {
-    const r = await api.testDiscord();
-    if (r?.ok) toast(t("patrol.set.testOk")); else toast(t("patrol.set.testFail", { detail: r?.detail ?? "offline" }), true);
-  };
+  const m = doc.messages;
+  const to = (upd: Partial<PatrolSettings["messages"]>) => save({ ...doc, messages: { ...m, ...upd } });
   return (
     <>
+      <ChannelList />
       <Card>
-        <Item label={t("patrol.set.webhook")} hint={t("patrol.set.webhookHint")} stack>
-          {changing ? (
-            <span className={s.inline}>
-              <input className={`field ${s.text}`} type="password" autoComplete="off" placeholder="https://discord.com/api/webhooks/…"
-                aria-label={t("patrol.set.webhook")} value={hook} onChange={(e) => setHook(e.target.value)} onBlur={sendHook}
-                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-            </span>
-          ) : (
-            <span className={s.inline}>
-              <span className={s.value}>{t("patrol.set.webhookSet", { hint: d.webhook_hint })}</span>
-              <button className="btn" onClick={() => setChanging(true)}>{t("patrol.set.change")}</button>
-              <button className={`btn ${removing ? "danger" : ""}`}
-                onClick={() => { if (removing) save(doc, { webhook: "", said: t("patrol.set.webhookRemoved") }); else setRemoving(true); }}
-                onBlur={() => setRemoving(false)}>
-                {t(removing ? "patrol.set.removeSure" : "patrol.set.removeHook")}
-              </button>
-            </span>
-          )}
-        </Item>
-        <Item label={t("patrol.set.mention")}>
-          <TextField label={t("patrol.set.mention")} placeholder={t("patrol.set.mentionHint")} value={d.mention} maxLength={100}
-            onSave={(v) => discord({ mention: v })} />
-        </Item>
         <Item label={t("patrol.set.link")}>
-          <TextField label={t("patrol.set.link")} placeholder="http://192.0.2.10:8960" value={d.link} maxLength={200}
-            onSave={(v) => discord({ link: v })} />
+          <TextField label={t("patrol.set.link")} placeholder="http://192.0.2.10:8960" value={m.link} maxLength={200}
+            onSave={(v) => to({ link: v })} />
         </Item>
+        <Toggle label={t("patrol.set.summary")} on={m.summary} onChange={(v) => to({ summary: v })} />
+        <Toggle label={t("patrol.set.foreign")} on={m.foreign} onChange={(v) => to({ foreign: v })} />
+        <Toggle label={t("patrol.set.offline")} on={m.offline} onChange={(v) => to({ offline: v })} />
       </Card>
-      <Card>
-        <Toggle label={t("patrol.set.summary")} on={d.summary} onChange={(v) => discord({ summary: v })} />
-        <Toggle label={t("patrol.set.foreign")} on={d.foreign} onChange={(v) => discord({ foreign: v })} />
-        <Toggle label={t("patrol.set.offline")} on={d.offline} onChange={(v) => discord({ offline: v })} />
-      </Card>
-      <p className={s.foot}>{t("patrol.set.discordHint")}</p>
-      <div><button className="btn" disabled={!d.webhook_set} onClick={() => void test()}>{t("patrol.set.test")}</button></div>
+      <p className={s.foot}>{t("patrol.set.messagesHint")}</p>
     </>
   );
 }
@@ -342,6 +304,8 @@ function Guard({ doc, save }: PageProps) {
 function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean; goNotify: () => void }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState({ name: "", look_for: "" });
+  const [noChannel, setNoChannel] = useState(false);
+  useEffect(() => { void api.channels().then((l) => setNoChannel(!!l && !l.some((c) => c.ready && c.on))); }, []);
   const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
   const change = (id: string, upd: Partial<PatrolEventType>) =>
     save({ ...doc, events: doc.events.map((e) => (e.id === id ? { ...e, ...upd } : e)) });
@@ -356,7 +320,7 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
   const add = () => {
     if (!draft.name.trim() || !draft.look_for.trim()) return;
     save({ ...doc, events: [...doc.events, { id: newId("e"), name: draft.name.trim(), look_for: draft.look_for.trim(), live: false,
-      severity: "medium", reaction: "notify", discord: true, builtin: false }] });
+      severity: "medium", reaction: "notify", tell: true, builtin: false }] });
     setDraft({ name: "", look_for: "" });
   };
   const live = (e: PatrolEventType) => e.id === "gone" ? <span className={s.hint}>{t("patrol.set.endOnly")}</span>
@@ -373,7 +337,7 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
       {REACTIONS.map((x) => <option key={x} value={x}>{t(`patrol.set.react.${x}`)}</option>)}
     </select>
   );
-  const discord = (e: PatrolEventType) => <Switch on={e.discord} label="Discord" onChange={(on) => change(e.id, { discord: on })} />;
+  const tell = (e: PatrolEventType) => <Switch on={e.tell} label={t("patrol.set.tell")} onChange={(on) => change(e.id, { tell: on })} />;
   const what = (e: PatrolEventType) => (
     <>
       <div>{name(e)}</div>
@@ -387,7 +351,7 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
 
   return (
     <>
-      {!doc.discord.webhook_set && (
+      {noChannel && (
         <div className={s.notice} role="note">
           <span>{t("patrol.set.noWebhook")}</span>
           <button className="btn" onClick={goNotify}>{t("patrol.set.toNotify")}</button>
@@ -399,17 +363,17 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
           <Item label={t("patrol.set.live")}>{live(e)}</Item>
           <Item label={t("patrol.set.severity")}>{severity(e)}</Item>
           <Item label={t("patrol.set.reaction")}>{reaction(e)}</Item>
-          <Item label="Discord">{discord(e)}</Item>
+          <Item label={t("patrol.set.tell")}>{tell(e)}</Item>
         </Card>
       )) : (
         <table className={s.events}>
           <thead>
             <tr><th>{t("patrol.set.event")}</th><th>{t("patrol.set.live")}</th><th>{t("patrol.set.severity")}</th>
-              <th>{t("patrol.set.reaction")}</th><th>Discord</th><th /></tr>
+              <th>{t("patrol.set.reaction")}</th><th>{t("patrol.set.tell")}</th><th /></tr>
           </thead>
           <tbody>
             {doc.events.map((e) => (
-              <tr key={e.id}><td>{what(e)}</td><td>{live(e)}</td><td>{severity(e)}</td><td>{reaction(e)}</td><td>{discord(e)}</td><td>{drop(e)}</td></tr>
+              <tr key={e.id}><td>{what(e)}</td><td>{live(e)}</td><td>{severity(e)}</td><td>{reaction(e)}</td><td>{tell(e)}</td><td>{drop(e)}</td></tr>
             ))}
           </tbody>
         </table>

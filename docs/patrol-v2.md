@@ -1,6 +1,6 @@
 # Patrols, second version: no blind spots, compared night to night
 
-Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with Discord; recording everything on the way, coverage and look points), and step 3: the shape comparison (3a), the look comparison (3b, on trial) and the fast layer (3c, off until tried). It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
+Design, agreed. Steps 1 and 2 of the build order are built (events and reactions with messages; recording everything on the way, coverage and look points), and step 3: the shape comparison (3a), the look comparison (3b, on trial) and the fast layer (3c, off until tried). It extends [patrol.md](patrol.md), which stays the spec for routes, schedules and records.
 
 The first version drives to stops and photographs them. The second one photographs everything the lidar sees near the route, so the record of a run is a complete picture of the place, and compares that picture with last night and the nights before to say what appeared, what is gone and what changed. Some events cannot wait for the end of the run (somebody lying on the floor, smoke), so the comparison runs in two layers: a fast one while the robot drives and a full one when the run ends. Alerts go to Discord.
 
@@ -11,7 +11,7 @@ A settings page lists the events the patrol watches for. Each event has:
 - **live**: checked, it is looked for while the robot drives (fast layer); unchecked, it is reported when the run ends (full layer)
 - **severity**: low, medium or high
 - **reaction**: *notify and drive on*, or *stop and take a closer look* (below)
-- **Discord**: whether it is posted
+- **Notify**: whether it is sent
 
 | Event | Live by default | Severity | Reaction |
 |---|---|---|---|
@@ -24,19 +24,19 @@ A settings page lists the events the patrol watches for. Each event has:
 
 **Work hours** (settings page; weekdays 07:00–20:00 by default, server's local time): people are expected then. A run that starts outside them watches for *somebody there after hours*, and anybody it meets, on the way or at a stop, counts as that event; a run that starts inside them does not watch for it at all (it is left out of the events the run hands to agents, and a person met on the way is not alerted).
 
-Any event but *something gone* can be switched to live or back (that one is found from the whole run's lidar, see the fast layer), and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; the Discord webhook URL in a file of its own that only the server's user can read).
+Any event but *something gone* can be switched to live or back (that one is found from the whole run's lidar, see the fast layer), and new events can be added: a name and a line saying what to look for ("water leak: is there water on the floor"), which is handed to the agent that judges the photos. Settings are stored on the server (`data/patrol/settings.json`; where messages go, in a file of its own that only the server's user can read).
 
 **Stop and take a closer look**: the patrol pauses, turns toward the spot when its position is known (from the lidar, or given by the agent with its verdict), drives up to about 1.5 m from it when a route there exists, takes three photos with each camera, then drives on. The pause is recorded in the run. Talking to people on site is not part of this: the robot's microphones are not open to the API.
 
-## Discord
+## Messages
 
-- A webhook URL entered on the settings page, stored on the server and never shown again in full; a button sends a test message.
+- Where they go is set up on the settings page: Discord, Slack, Telegram, LINE or a webhook of your own ([notifications.md](notifications.md)).
 - A message per event: what, severity, where (stop or map position), time, the masked photo, and a link to the run's record.
 - Live events are posted when they are confirmed; the others in one summary when the run ends, which lists the live ones too. One message per event per run, so a person standing in view for a minute is one message.
 - When an agent judges a run, the summary waits for its verdicts on the stops that took photos, up to a minute after the run ends; a verdict that comes in later still is posted on its own.
 - **Someone else at the controls** (on by default, a switch on the settings page): a Kachaka's API has no password, so anybody on its network can command it. The cockpit keeps the ids of the commands it starts and notes when it takes manual control; a running command with another id, or manual control switched on with nothing of ours behind it, is posted with what the robot runs, where it is and when, and that it may be the Kachaka app, the button on the robot or another program. Each such command is posted once, each kind at most once a minute (`foreign.py`). It cannot stop anyone: it only tells. Speaking is left out, and a return to the dock says it may be the robot's own.
 - **The robot offline** (on by default, a switch on the settings page): a message when it has not answered for 10 minutes (with the mention), and one when it answers again, saying for how long it was gone (`health.py`). A shorter drop, such as a reboot, is not posted.
-- **Waiting for the network**: messages that cannot go out because the network is down wait in order and are sent once it is back, for up to three days; each carries the time it was made, so a late one shows when it happened (`discord.py`). A message Discord turns down is not tried again.
+- **Waiting for the network**: messages that cannot go out because the network is down wait in order and are sent once it is back, for up to three days; each carries the time it was made, so a late one shows when it happened (`notify.py`). A message the channel turns down is not tried again.
 
 ## Recording everything on the way
 
@@ -50,7 +50,7 @@ Any event but *something gone* can be switched to live or back (that one is foun
 - **Target**: every solid lidar cell within 3 m of the path the run drove (`coverage.py`; the distance will become a route setting when it is widened).
 - **Covered**: a camera frame looks at the cell: along a ray from the camera, inside the field of view (from the camera's intrinsics) and within light range (3 m, the robot's own lights at night), it is the first solid cell or lies in the 20 cm behind it. The lidar spreads one surface over a band about that deep (localisation wobbles, the angle changes), and counting only the band's first cell made a third of a real office's surfaces unseeable from anywhere. Walls on the map and the run's solid cells block the view. A cell within 10 cm of a seen one counts as covered too. Coverage is geometry only: whether a photo is bright and sharp enough is not judged.
 - **Look points**: when a run completes and its route has none for the way it is now, the cockpit works them out from that run: candidate places every 0.5 m along the path driven, where the robot has 0.35 m of free room to turn and stands at least 0.5 m from keep-out zones; at each, a heading every 30°, with every camera at once. They are picked greedily by how many missed cells each sees, until none adds half a metre of surface, at most 6 places and 3 headings each. Each look point belongs to a leg (on the way to a stop, or home), and later runs drive to the look points of each leg before its stop: stop, turn, photograph, drive on, a few seconds a heading. Look points are tied to the route's fingerprint like the trial run: when stops, zones or saved places change they are dropped and worked out again after the next completed run, and the routes page can work them out again from the latest run. They lie on a path the robot drove, so they do not need a trial run of their own; one it cannot reach is counted and left out.
-- **Report**: every run records its coverage, its blind spots (missed cells grouped into places, largest first) and the look points it photographed. The records page draws covered cells green and missed ones red, live while the run drives; the run's Discord summary gives the percentage.
+- **Report**: every run records its coverage, its blind spots (missed cells grouped into places, largest first) and the look points it photographed. The records page draws covered cells green and missed ones red, live while the run drives; the run's summary gives the percentage.
 
 Estimated from the map for the first real route (37.7 m, an office), taking 3 m as the light range at night: photos every metre with the front camera cover 59% of what the lidar sees within 3 m; a front frame every second 77%; both cameras every second 86%. The look points are meant to close the rest. On the simulated office (two stops, 28.6 m), the way alone covered 79% with 224 frames; four look points brought it to 100% for 22 seconds more. On the real office (four stops, 37.7 m, daytime), the way alone covered 91% with 256 frames (37 MB). Three look points added 39 seconds and photographed 671 more cells, but the lidar saw more as well while the robot turned, so the share rose only to 92%. What is left is mostly beside the dock, where there is no room to turn, and between desks.
 
@@ -81,7 +81,7 @@ Two additions to what a run records:
 
 ### Full layer, when the run ends
 
-Changes are worked out against the reference, largest first. Each gets this run's best frame of it and the reference run's best frame from the closest pose, and goes to the agent as a `change` event, at most 10 a run (set on the settings page); the rest are listed in the report without a verdict. The agent sees the two frames side by side and says what appeared, what is gone, and whether it matters; a verdict that names an event brings that event's Discord setting. The report lists the changes since last night and since the last seven runs, each with a before and after view, the blind spots, and the live events that happened. The Discord summary counts the changes.
+Changes are worked out against the reference, largest first. Each gets this run's best frame of it and the reference run's best frame from the closest pose, and goes to the agent as a `change` event, at most 10 a run (set on the settings page); the rest are listed in the report without a verdict. The agent sees the two frames side by side and says what appeared, what is gone, and whether it matters; a verdict that names an event brings whether that event is told. The report lists the changes since last night and since the last seven runs, each with a before and after view, the blind spots, and the live events that happened. The Discord summary counts the changes.
 
 - **Where to look**: each change carries where it stands in both photos (`box`, `ref_box`: the change's map position and width, from the floor up to about its width, through the frame's camera pose, height, tilt and intrinsics with their distortion; `compare.box_in_photo`). The agent draws them as red boxes before comparing. On 2026-11-13 agents named the wrong thing in 2 of 10 changes (a chair for a bin) with nothing to say where to look; with the boxes all ten were named right.
 - **Seen twice before told** (`persist`, on by default, a switch on the settings page): a change is alerted only when the route's last compared run had one of its kind within 0.5 m (or half their widths); the first time it is only recorded, and the summary lists it. Someone lying on the floor, smoke and people after hours are told at once.
@@ -101,18 +101,18 @@ An agent takes about 6 seconds per photo, so only candidates go to it, at most a
 
 - `started` lists the events (id, name, what to look for, live, severity).
 - A new `change` event when the run ends: id, kind (new, gone, changed look), map position, size, this run's frame and the reference run's frame. This run's frame is fetchable unmasked from agent hosts for a while, like stop photos; the reference frame only masked, since unmasked frames are never stored. A verdict on a change targets its id.
-- A verdict may name the event it matched and a map position; the cockpit then applies that event's reaction and Discord setting.
+- A verdict may name the event it matched and a map position; the cockpit then applies that event's reaction and whether it is told.
 
 ## UI
 
-Three views in the patrol tab: **live** (the map filling in as it is covered, alerts with the reaction under way, the fast layer's log), **report** (changes against last night or the last seven, coverage and blind spots on the map, a before and after slider), and **events and reactions** (the table above, Discord, and the comparison settings: the minimum change size and how many changes the agent judges a run).
+Three views in the patrol tab: **live** (the map filling in as it is covered, alerts with the reaction under way, the fast layer's log), **report** (changes against last night or the last seven, coverage and blind spots on the map, a before and after slider), and **events and reactions** (the table above, and the comparison settings: the minimum change size and how many changes the agent judges a run).
 
 ## Build order
 
-1. Discord and the events and reactions settings, including *stop and take a closer look*. Useful with the current patrols, whose stop verdicts can already name an event. (Built.)
+1. Messages and the events and reactions settings, including *stop and take a closer look*. Useful with the current patrols, whose stop verdicts can already name an event. (Built.)
 2. Recording everything on the way, coverage and look points. (Built.)
 3. Comparing runs:
-   - 3a. Free cells, the shape comparison, the report, change events for the agent, Discord. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
+   - 3a. Free cells, the shape comparison, the report, change events for the agent, messages. (Built; `compare.py`. On the simulated office it found two boxes put down, one of them in the way, and a pillar taken away, with nothing else reported.) To test in daytime with someone there: two runs, with a box put down and something taken away in between.
    - 3b. The look descriptor (optional install) and *changed look*. (Built, on trial. Two simulated runs of the same scene: none. Two real runs seven minutes apart, before masked areas were recorded: six candidates, three of them people who sat down or left and three under the minimum size.) To test with someone there: open a cabinet door or put something on a desk between two runs.
    - 3c. The fast layer: changes noticed while driving, with live alerts. (Built for the lidar, off by default. First real run, 2026-11-09, with a shelf carried onto the first stop: the robot stopped three times to take a closer look, but at small changes, not the shelf. The first ten changes a minute had all been gone groups near the dock, which were wrong, and the shelf came into view while that minute was full and was never handed out. Since then only new groups go out while driving, and those the minute has no room for wait instead of being dropped. The end of that run found the shelf where it was put and where it had been, as its two largest changes.) To test with someone there: switch it on, put a box beside the way, and watch the robot stop for it.
 4. Later: a 3D reconstruction from the same frames (also wanted for a visual twin in simulation).

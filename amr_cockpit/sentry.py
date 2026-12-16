@@ -351,7 +351,7 @@ class Sentry:
     map, or a note code; `areas()`: the priority areas there; `go(x, y, yaw)` drives the cockpit's own route
     there and `wait(timeout)` waits for it: ("arrived" or how it failed, the note why); `idle()`: nobody else drives or commands
     the robot; `patrol_wanted()`: a patrol runs or waits to set off; `recorder(save_photo)`: a trail recorder (as a
-    patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the Discord messages;
+    patrol's); `light(which, intensity)` sets a lamp and says what it was; `alerts`: the messages sent out;
     `restarts`: when the robot restarts itself each day ("HH:MM", "HH:MM"), which it is on its dock for (on
     2026-12-02 a Kachaka restarted 11 m out on a walk, came back not knowing where it stood, and ran flat there)."""
 

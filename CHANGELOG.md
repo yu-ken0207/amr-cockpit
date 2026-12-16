@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A Docker image, `ghcr.io/yu-ken0207/amr-cockpit`, for amd64 and arm64.
 - `--allow NETWORK` on the command line, for the networks that need no sign-in.
 - Connect a robot from the page: Settings › Robot searches the network for a Kachaka, or reads a ROS 2 robot's topics, saves the choice to `~/.config/amr-cockpit/cockpit.toml` and starts again with it. Run without a config file, the cockpit drives the simulated robot and offers this at the top.
+- Notifications on Slack, Telegram, LINE and any webhook of your own, beside Discord, as many at once as you like (Settings › Notifications, [docs/notifications.md](docs/notifications.md)). A Discord webhook already set up is carried over.
 
 ### Changed
 

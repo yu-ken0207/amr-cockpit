@@ -1,4 +1,4 @@
-"""Patrol events: which finding or verdict is which event, what it triggers, and the Discord messages.
+"""Patrol events: which finding or verdict is which event, what it triggers, and the messages.
 
 A verdict from an agent names the event it matched; the cockpit's own findings map to events here (a person met
 on the way: somebody there after hours; a confirmed new obstacle in the corridor: something new in the way).
@@ -16,7 +16,7 @@ import threading
 import time
 from typing import Callable
 
-from .discord import Discord
+from .notify import Channels
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
 from .sentry import GUARD_S
@@ -382,7 +382,7 @@ class Alerts(PatrolHooks):
     """`photo(run_id, name)` reads a stored (masked) photo of a run, or None. `settled(run_id)` says whether the
     verdicts still expected for an ended run are in; without it the summary goes out as soon as the run ends."""
 
-    def __init__(self, settings: PatrolSettingsStore, discord: Discord, photo,
+    def __init__(self, settings: PatrolSettingsStore, channels: Channels, photo,
                  settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
                  verdicts: Callable[[str], dict[str, str]] | None = None,
                  held: Callable[[PatrolRun, PatrolChange], str | None] | None = None,
@@ -392,7 +392,7 @@ class Alerts(PatrolHooks):
         `held(run, change)`: why a change is only recorded, not told: "quiet" (in a record-only area), "first" (the
         route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any.
         `jumped()`: the robot came back from being out of reach somewhere else than it stood (health.py), or None."""
-        self.settings, self.discord, self.photo, self.near = settings, discord, photo, near
+        self.settings, self.channels, self.photo, self.near = settings, channels, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
         self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
@@ -400,11 +400,11 @@ class Alerts(PatrolHooks):
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
         self.later: dict[str, list] = {}  # run id -> items for the summary: event, where, note, photo, posted live
         self.summed: collections.OrderedDict[str, None] = collections.OrderedDict()  # runs whose summary went out
-        # run id -> target -> (event, where) for what Discord was told is a finding: live, late or in the summary
+        # run id -> target -> (event, where) for what was told as a finding: live, late or in the summary
         self.told: collections.OrderedDict[str, dict] = collections.OrderedDict()
 
     def _t(self) -> dict:
-        return TEXT.get(self.settings.get().discord.language, TEXT["en"])
+        return TEXT.get(self.settings.get().messages.language, TEXT["en"])
 
     def name(self, ev: PatrolEventType) -> str:
         return ev.name if not ev.builtin else self._t()["event"].get(ev.id, ev.id)
@@ -467,11 +467,11 @@ class Alerts(PatrolHooks):
 
     def look_done(self, run: PatrolRun, look: PatrolLook) -> None:
         ev = self.settings.event(look.event)
-        if ev is None or not ev.discord:
+        if ev is None or not ev.tell:
             return
         t = self._t()
         image = self.photo(run.id, look.photos[0]) if look.photos else None
-        self.discord.post("", {"title": t["looked"].format(event=self.name(ev), where=self._where(run, look.target)),
+        self.channels.post(False, {"title": t["looked"].format(event=self.name(ev), where=self._where(run, look.target)),
                                "color": COLOR[ev.severity], **self._link()}, image)
 
     def ended(self, run: PatrolRun) -> None:
@@ -501,7 +501,7 @@ class Alerts(PatrolHooks):
         said = self.verdicts(run.id) if self.verdicts is not None else {}
         cleared = [i for i in items if said.get(i[5]) == "normal"]
         items = [i for i in items if said.get(i[5]) != "normal"]
-        s = self.settings.get().discord
+        s = self.settings.get().messages
         if not items and not s.summary:
             return
         t = self._t()
@@ -535,7 +535,7 @@ class Alerts(PatrolHooks):
         image = next((self.photo(run.id, p) for _, _, _, p, live, _ in items if p and not live), None)
         title = t["summary"].format(name=run.name, outcome=t["outcome"].get(run.outcome, run.outcome))
         color = COLOR[worst.severity] if worst else COLOR["ok"]
-        self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
+        self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
                           image)
         with self.lock:
             told = self._told(run.id)
@@ -543,21 +543,21 @@ class Alerts(PatrolHooks):
                 told[target] = (ev, where)
 
     def cleared(self, run: PatrolRun, target: str, note: str) -> None:
-        """An agent judged a target normal: if Discord was already told it is a finding, say it was not."""
+        """An agent judged a target normal: if it was already told as a finding, say it was not."""
         with self.lock:
             was = self.told.get(run.id, {}).pop(target, None)
         if was is None:
             return
         ev, where = was
         t = self._t()
-        fields = [{"name": t["route"], "value": run.name, "inline": True},
-                  {"name": t["where"], "value": where or "-", "inline": True},
-                  {"name": t["time"], "value": _hhmm(time.time()), "inline": True}]
-        self.discord.post("", {"title": t["cleared_title"].format(event=self.name(ev)), "description": note,
+        fields = [{"name": t["route"], "value": run.name},
+                  {"name": t["where"], "value": where or "-"},
+                  {"name": t["time"], "value": _hhmm(time.time())}]
+        self.channels.post(False, {"title": t["cleared_title"].format(event=self.name(ev)), "description": note,
                                "color": COLOR["ok"], "fields": fields, **self._link()})
 
     def _told(self, run_id: str) -> dict:
-        """What Discord was told about a run (call with the lock held)."""
+        """What was told about a run (call with the lock held)."""
         told = self.told.setdefault(run_id, {})
         while len(self.told) > KEEP_RUNS:
             self.told.popitem(last=False)
@@ -566,7 +566,7 @@ class Alerts(PatrolHooks):
     def patrol_skipped(self, name: str, at: float, code: str) -> None:
         """A scheduled patrol's time that came and went without it (scheduler.patrol_jobs)."""
         t = self._t()
-        self.discord.post("", {"title": t["patrol_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
+        self.channels.post(False, {"title": t["patrol_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
                                                                                               time.localtime(at))),
                                "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
 
@@ -574,12 +574,12 @@ class Alerts(PatrolHooks):
         """The map was drawn again in a frame of its own; what stood on it waits to be brought over (server)."""
         t = self._t()
         r = t["redrawn"]
-        self.discord.post(self.settings.get().discord.mention, {"title": r["title"], "description": r["body"].format(
+        self.channels.post(True, {"title": r["title"], "description": r["body"].format(
             names=t["sep"].join(routes) or "-"), "color": COLOR["medium"], **self._link()})
 
     def offline(self, back: bool, since: float) -> None:
         """The robot has not answered for a while (health.py), or answers again after that."""
-        if not self.settings.get().discord.offline:
+        if not self.settings.get().messages.offline:
             return
         t = self._t()["offline"]
         when = time.strftime("%m-%d %H:%M", time.localtime(since))
@@ -588,7 +588,7 @@ class Alerts(PatrolHooks):
                 since=when, minutes=round((time.time() - since) / 60)), "color": COLOR["ok"]}
         else:
             embed = {"title": t["down"].format(since=when), "description": t["down_body"], "color": COLOR["medium"]}
-        self.discord.post(self.settings.get().discord.mention if not back else "", {**embed, **self._link()})
+        self.channels.post(not back, {**embed, **self._link()})
 
     def _lost(self, link: dict) -> bool:
         """The robot cannot get home, and came back from being out of reach somewhere else than it stood: it most
@@ -600,7 +600,7 @@ class Alerts(PatrolHooks):
         if self.lost_told != jump["at"]:
             self.lost_told = jump["at"]
             t = self._t()["lost"]
-            self.discord.post(self.settings.get().discord.mention, {
+            self.channels.post(True, {
                 "title": t["title"], "description": t["body"].format(minutes=jump["minutes"], m=jump["m"]),
                 "color": COLOR["high"], **link})
         return True
@@ -611,33 +611,32 @@ class Alerts(PatrolHooks):
         battery: told without the mention, it is seeing to itself. It did not get there, or is nearly flat out
         there: with the mention, somebody has to go."""
         t = self._t()["autohome"]
-        cfg = self.settings.get().discord
         if kind == "going_home":
             body = t[f"{why}_body"].format(minutes=away_min, b=battery, floor=floor)
             if not sent:
                 body += "\n" + t["not_sent"].format(minutes=retry_min)
-            self.discord.post("", {"title": t[why].format(b=battery), "description": body, "color": COLOR["low"], **self._link()})
+            self.channels.post(False, {"title": t[why].format(b=battery), "description": body, "color": COLOR["low"], **self._link()})
         elif kind == "home_failed":
             if self._lost(self._link()):
                 return
-            self.discord.post(cfg.mention, {"title": t["failed"].format(n=tries), "description": t["failed_body"].format(b=battery),
+            self.channels.post(True, {"title": t["failed"].format(n=tries), "description": t["failed_body"].format(b=battery),
                                             "color": COLOR["medium"], **self._link()})
         elif kind == "flat":
-            self.discord.post(cfg.mention, {"title": t["flat"].format(b=battery),
+            self.channels.post(True, {"title": t["flat"].format(b=battery),
                                             "description": t["flat_stopped" if stopped else "flat_body"],
                                             "color": COLOR["high"], **self._link()})
 
     def capture_skipped(self, name: str, at: float, code: str) -> None:
         """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""
         t = self._t()
-        self.discord.post("", {"title": t["capture_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
+        self.channels.post(False, {"title": t["capture_skipped"].format(name=name, at=time.strftime("%m-%d %H:%M",
                                                                                                 time.localtime(at))),
                                "description": t["why"].get(code, code), "color": COLOR["medium"], **self._link()})
 
     def robot_moved(self, old: str, new: str) -> None:
         """The robot answers at another address now (adapters/kachaka_find.py)."""
         m = self._t()["moved"]
-        self.discord.post("", {"title": m["title"], "description": m["body"].format(old=old, new=new),
+        self.channels.post(False, {"title": m["title"], "description": m["body"].format(old=old, new=new),
                                "color": COLOR["medium"], **self._link()})
 
     def someone_else(self, kind: str, command: str | None, pose) -> None:
@@ -651,13 +650,13 @@ class Alerts(PatrolHooks):
         if pose is not None:
             lines.append(f"{t['where']}: " + t["map"].format(x=pose[0], y=pose[1]))
         lines.append(f"{t['time']}: " + time.strftime("%m-%d %H:%M:%S"))
-        self.discord.post(self.settings.get().discord.mention, {"title": f["title"], "description": "\n".join(lines),
+        self.channels.post(True, {"title": f["title"], "description": "\n".join(lines),
                                                                  "color": COLOR["medium"], **self._link()})
 
     # ---------- the sentry (sentry.py) ----------
     def _sentry_link(self, session: str, event: str | None = None) -> dict:
         """The cockpit opened on this stretch (and what it saw): its live camera, the photo, where on the map."""
-        link = self.settings.get().discord.link
+        link = self.settings.get().messages.link
         if not link:
             return {}
         return {"url": f"{link}/?sentry={session}" + (f"&event={event}" if event else "")}
@@ -669,12 +668,12 @@ class Alerts(PatrolHooks):
 
     def sentry_started(self, s: SentrySession) -> None:
         st = self._t()["sentry"]
-        self.discord.post("", {"title": st["started"], "description": st["until"].format(at=_when(s.until)),
+        self.channels.post(False, {"title": st["started"], "description": st["until"].format(at=_when(s.until)),
                                "color": COLOR["ok"], **self._sentry_link(s.id)})
 
     def sentry_event(self, s: SentrySession, ev: SentryEvent, photo: bytes | None) -> bool:
         """Somebody there, somebody lying down, smoke: at once, with its photo and the link. Whether it went out."""
-        if self.discord.webhook() is None:
+        if not self.channels.ready():
             return False
         t = self._t()
         st = t["sentry"]
@@ -683,21 +682,21 @@ class Alerts(PatrolHooks):
         guard = (st["again"] if ev.again else
                  st["guarding"].format(minutes=round(GUARD_S / 60)) if ev.kind != "person" else "")
         desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
-        fields = [{"name": t["where"], "value": self._spot(x, y), "inline": True},
-                  {"name": t["time"], "value": _hhmm(ev.at), "inline": True}]
+        fields = [{"name": t["where"], "value": self._spot(x, y)},
+                  {"name": t["time"], "value": _hhmm(ev.at)}]
         # a thing taken for somebody: one press on the page the link opens, and it is not told again (somebody there)
         # or told without the mention and not guarded (lying down)
         hint = {"person": st["standing_hint"], "person_down": st["standing_hint_down"]}.get(ev.kind, "")
         if ev.unsure:  # somebody lying down perhaps: without the mention, and it walked on
             body = (st["marked_body"], "") if ev.standing else (st["unsure_body"], hint)
-            self.discord.post("", {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, *body) if l),
+            self.channels.post(False, {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, *body) if l),
                                    "color": COLOR["medium"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
             return True
         if not ev.again:
             desc = "\n".join(line for line in (desc, hint) if line)
         title = st["again_title"] if ev.again else st["kind"][ev.kind]
         # seen again: briefly, without the mention (somebody already saw to it)
-        self.discord.post("" if ev.again else self.settings.get().discord.mention,
+        self.channels.post(not ev.again,
                           {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
                            "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
         return True
@@ -706,33 +705,33 @@ class Alerts(PatrolHooks):
     def guard_event(self, s: GuardSession, g: GuardSighting, photo: bytes | None, mention: bool) -> bool:
         """Somebody there (the agent or a detector saw them), or perhaps (too dark): with the picture taken with the
         lights off and the link to the live camera. Whether it went out."""
-        if self.discord.webhook() is None:
+        if not self.channels.ready():
             return False
         t = self._t()
         gt = t["guard"]
         sure = g.verdict == "person"
         where = gt["dock"] if s.where == "dock" or s.spot is None else self._spot(s.spot[0], s.spot[1])
         desc = "\n".join((gt["by"][g.by], gt["at"].format(where=where), gt["open"]))
-        fields = [{"name": t["where"], "value": self._spot(g.x, g.y), "inline": True},
-                  {"name": t["time"], "value": _hhmm(g.at), "inline": True}]
-        self.discord.post(self.settings.get().discord.mention if mention else "",
+        fields = [{"name": t["where"], "value": self._spot(g.x, g.y)},
+                  {"name": t["time"], "value": _hhmm(g.at)}]
+        self.channels.post(mention,
                           {"title": gt["sure" if sure else "unsure"], "description": desc,
                            "color": COLOR["high" if sure else "medium"], "fields": fields, **self._link()}, photo)
         return True
 
     def guard_lit(self, s: GuardSession, g: GuardSighting, photo: bytes) -> None:
         """The second picture, the light on, after the message it follows (no mention)."""
-        if self.discord.webhook() is None:
+        if not self.channels.ready():
             return
         gt = self._t()["guard"]
-        self.discord.post("", {"title": gt["lit"], "description": gt["lit_body"], "color": COLOR["low"], **self._link()},
+        self.channels.post(False, {"title": gt["lit"], "description": gt["lit_body"], "color": COLOR["low"], **self._link()},
                           photo)
 
     def guard_failed(self, s: GuardSession) -> None:
         """It stopped guarding on its own: with the mention, nobody guards now."""
         gt = self._t()["guard"]
         why = gt["failed_body"].get(s.note.code if s.note else "", gt["failed_body"][""])
-        self.discord.post(self.settings.get().discord.mention,
+        self.channels.post(True,
                           {"title": gt["failed"], "description": why, "color": COLOR["medium"], **self._link()})
 
     def sentry_paused(self, s: SentrySession, why: str) -> None:
@@ -743,7 +742,7 @@ class Alerts(PatrolHooks):
         if stuck and self._lost(self._sentry_link(s.id)):
             return
         desc = st["why"][why] if stuck else f"{st['why'][why]}\n{st['back']}"
-        self.discord.post(self.settings.get().discord.mention if stuck else "",
+        self.channels.post(stuck,
                           {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
                            **self._sentry_link(s.id)})
 
@@ -752,24 +751,24 @@ class Alerts(PatrolHooks):
         if somebody does lie there, nobody has come."""
         st = self._t()["sentry"]
         what = st["kind"][ev.kind].split(":")[-1].split("：")[-1].strip()
-        self.discord.post(self.settings.get().discord.mention,
+        self.channels.post(True,
                           {"title": st["unanswered"], "description": st["unanswered_body"].format(what=what, minutes=minutes),
                            "color": COLOR["medium"], **self._sentry_link(s.id, ev.id)})
 
     def sentry_low(self, s: SentrySession, battery: float) -> None:
         """Off its dock, which it could not get back onto, and the battery nearly flat: with the mention."""
         st = self._t()["sentry"]
-        self.discord.post(self.settings.get().discord.mention,
+        self.channels.post(True,
                           {"title": st["low"].format(b=round(battery)), "description": st["low_body"],
                            "color": COLOR["medium"], **self._sentry_link(s.id)})
 
     def sentry_resumed(self, s: SentrySession) -> None:
         st = self._t()["sentry"]
-        self.discord.post("", {"title": st["resumed"], "color": COLOR["ok"], **self._sentry_link(s.id)})
+        self.channels.post(False, {"title": st["resumed"], "color": COLOR["ok"], **self._sentry_link(s.id)})
 
     def sentry_no_agent(self, s: SentrySession) -> None:
         st = self._t()["sentry"]
-        self.discord.post("", {"title": st["no_agent"], "description": st["no_agent_body"], "color": COLOR["medium"],
+        self.channels.post(False, {"title": st["no_agent"], "description": st["no_agent_body"], "color": COLOR["medium"],
                                **self._sentry_link(s.id)})
 
     def sentry_summary(self, s: SentrySession, since: float, final: bool) -> None:
@@ -803,11 +802,11 @@ class Alerts(PatrolHooks):
             lines.append(st["outcome"][s.outcome])
         title = (st["summary"].format(start=_when(s.started), end=_hhmm(end)) if final
                  else st["daily"].format(start=_when(since)))
-        self.discord.post("", {"title": title, "description": "\n".join(lines)[:4000],
+        self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000],
                                "color": COLOR["medium"] if events else COLOR["ok"], **self._sentry_link(s.id)})
 
-    def test(self) -> tuple[bool, str]:
-        return self.discord.send_now(self._t()["test"])
+    def test(self, kind: str) -> tuple[bool, str]:
+        return self.channels.test(kind, self._t()["test"])
 
     # ---------- inside ----------
     def _raise(self, run: PatrolRun, ev: PatrolEventType, target: str, note: str, where: str, photo: str | None,
@@ -819,27 +818,26 @@ class Alerts(PatrolHooks):
             if (ev.id, target) in done:
                 return False
             done.add((ev.id, target))
-            now = ev.discord and ev.live and live_run
-            late = ev.discord and run.id in self.summed  # the summary has gone out: this one goes on its own
-            if ev.discord and not late:
+            now = ev.tell and ev.live and live_run
+            late = ev.tell and run.id in self.summed  # the summary has gone out: this one goes on its own
+            if ev.tell and not late:
                 self.later.setdefault(run.id, []).append((ev, where, note, photo, now, target))
             if now or late:
                 self._told(run.id)[target] = (ev, where)
         if now or late:
             t = self._t()
-            fields = [{"name": t["route"], "value": run.name, "inline": True},
-                      {"name": t["where"], "value": where or "-", "inline": True},
-                      {"name": t["time"], "value": _hhmm(time.time()), "inline": True}]
+            fields = [{"name": t["route"], "value": run.name},
+                      {"name": t["where"], "value": where or "-"},
+                      {"name": t["time"], "value": _hhmm(time.time())}]
             extra = t["late"] if late else t["looking"] if ev.reaction == "look_closer" and live_run else ""
             desc = "\n".join(x for x in (note, extra) if x)
-            mention = self.settings.get().discord.mention
-            self.discord.post(mention, {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
+            self.channels.post(True, {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
                                         "color": COLOR[ev.severity], "fields": fields, **self._link()},
                               self.photo(run.id, photo) if photo else None)
         return True
 
     def _link(self) -> dict:
-        link = self.settings.get().discord.link
+        link = self.settings.get().messages.link
         return {"url": link} if link else {}
 
     def _where(self, run: PatrolRun, target: str) -> str:

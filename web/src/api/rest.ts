@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  CameraInfo, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -14,6 +14,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
   }
 }
 
+/** What the server stored, or why it refused. */
+async function saved<T>(url: string, init: RequestInit): Promise<{ saved: T | null; detail: string }> {
+  try {
+    const r = await fetch(url, init);
+    if (r.ok) return { saved: (await r.json()) as T, detail: "" };
+    const body = (await r.json().catch(() => ({}))) as { detail?: unknown };
+    return { saved: null, detail: typeof body.detail === "string" ? body.detail : `HTTP ${r.status}` };
+  } catch {
+    return { saved: null, detail: "offline" };
+  }
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
@@ -24,16 +36,7 @@ export const api = {
   findKachakas: () => request<KachakaFound[]>("/api/setup/kachaka/find", { method: "POST" }),
   tryKachaka: (host: string) => request<KachakaTry>("/api/setup/kachaka/try", json("POST", { host })),
   ros2Topics: () => request<Ros2Topic[]>("/api/setup/ros2/topics"),
-  saveRobot: async (setup: RobotSetup): Promise<{ saved: SetupSaved | null; detail: string }> => {
-    try {
-      const r = await fetch("/api/setup/save", json("POST", setup));
-      if (r.ok) return { saved: (await r.json()) as SetupSaved, detail: "" };
-      const body = (await r.json().catch(() => ({}))) as { detail?: unknown };
-      return { saved: null, detail: typeof body.detail === "string" ? body.detail : `HTTP ${r.status}` };
-    } catch {
-      return { saved: null, detail: "offline" };
-    }
-  },
+  saveRobot: (setup: RobotSetup) => saved<SetupSaved>("/api/setup/save", json("POST", setup)),
   login: (token: string) => request<SessionInfo>("/api/login", json("POST", { token })),
   logout: () => request<unknown>("/api/logout", { method: "POST" }),
   map: () => request<MapInfo>("/api/map"),
@@ -94,16 +97,12 @@ export const api = {
   photos: () => request<EvidencePhotos>("/api/photos"),
   photo: (id: string, camera: string) => `/api/photos/${encodeURIComponent(id)}/${encodeURIComponent(camera)}.jpg`,
   /** The saved settings, or why they were refused. */
-  savePatrolSettings: async (u: PatrolSettingsUpdate): Promise<{ saved: PatrolSettings | null; detail: string }> => {
-    try {
-      const r = await fetch("/api/patrol/settings", json("PUT", u));
-      const body = await r.json().catch(() => ({}));
-      return r.ok ? { saved: body as PatrolSettings, detail: "" } : { saved: null, detail: String(body.detail ?? r.status) };
-    } catch {
-      return { saved: null, detail: "offline" };
-    }
-  },
-  testDiscord: () => request<{ ok: boolean; detail: string }>("/api/patrol/settings/discord/test", { method: "POST" }),
+  savePatrolSettings: (u: PatrolSettingsUpdate) => saved<PatrolSettings>("/api/patrol/settings", json("PUT", u)),
+  channels: () => request<ChannelInfo[]>("/api/channels"),
+  saveChannel: (kind: ChannelKind, u: ChannelUpdate) => saved<ChannelInfo[]>(`/api/channels/${kind}`, json("PUT", u)),
+  removeChannel: (kind: ChannelKind) => request<ChannelInfo[]>(`/api/channels/${kind}`, { method: "DELETE" }),
+  testChannel: (kind: ChannelKind) => request<ChannelTest>(`/api/channels/${kind}/test`, { method: "POST" }),
+  telegramChats: (secret: string | null) => request<TelegramChat[]>("/api/channels/telegram/chats", json("POST", { secret })),
   patrolTrack: (run: string) => request<PatrolTrack>(`/api/patrol/runs/${encodeURIComponent(run)}/track`),
   mapsMoving: () => request<MapMoving>("/api/maps/moving"),
   alignMaps: (from: string) => request<MapAlignment>("/api/maps/align", json("POST", { from_map: from })),

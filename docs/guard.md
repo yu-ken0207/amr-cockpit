@@ -1,6 +1,6 @@
 # Guard
 
-The robot stands at one place and watches: on its dock, or at a spot chosen on the map, such as beside the door. When somebody turns up it says so on Discord, and only then turns its lights on. The sentry (`docs/sentry.md`) walks the place; the guard stands still. The idea is a car's sentry mode: watch while parked, wake for what moves. Code: `amr_cockpit/guard.py`.
+The robot stands at one place and watches: on its dock, or at a spot chosen on the map, such as beside the door. When somebody turns up it says so in a message, and only then turns its lights on. The sentry (`docs/sentry.md`) walks the place; the guard stands still. The idea is a car's sentry mode: watch while parked, wake for what moves. Code: `amr_cockpit/guard.py`.
 
 ## Starting and stopping
 
@@ -18,7 +18,7 @@ While it guards, the guard has the robot: a scheduled patrol does not set off (i
 2. **Something moving**: lidar points where the room was clear are gathered into clumps. A clump the size of a person (0.2 to 0.8 m across) that keeps moving (1 s, by 0.15 m at least) is somebody perhaps. Smaller clumps, and clumps that stand still (something put down), are not.
 3. **Looking**: on a spot, when it is out of the front camera's view, the robot turns to it on the spot. On the dock it does not turn (turning would take it off the dock): what the front camera cannot see is recorded from the lidar only.
 4. **Lights off, a picture**: the agent is asked whether a real person is in it (the sentry's question). Without an agent, the robot's own person detector says. A picture too dark to tell (mean grey below 20) is not lit up to make sure: it counts as **somebody perhaps**.
-5. **Telling**: Discord, with the picture, a map of where the lidar saw them, and a link to the live camera. Somebody the agent saw: 🚨, with the mention. Somebody perhaps: ⚠️, without it. Not a person: recorded only.
+5. **Telling**: a message, with the picture, a map of where the lidar saw them, and a link to the live camera. Somebody the agent saw: 🚨, with the mention. Somebody perhaps: ⚠️, without it. Not a person: recorded only.
 6. **Lights last**: then the front light goes on, and a second picture is taken and sent after the first. It says nothing by default and follows nobody: on a spot it turns to keep them in view; on the dock it stays as it is.
 7. **Gone**: once the lidar has not seen them for a while (30 s), the lights go off and it faces the way it was set again. The same place (within 1.5 m) is not told again for 10 minutes.
 

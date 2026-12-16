@@ -1,4 +1,4 @@
-"""Noticing someone other than this cockpit at the robot's controls (docs/patrol-v2.md, Discord).
+"""Noticing someone other than this cockpit at the robot's controls (docs/patrol-v2.md, Messages).
 
 A Kachaka's API has no password: anybody on its network can start commands on it or drive it. The cockpit keeps
 the ids of the commands it starts and notes when it takes manual control. A running command with an id of none of

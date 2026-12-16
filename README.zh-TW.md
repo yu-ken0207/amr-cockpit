@@ -74,7 +74,13 @@ Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。�
 
 ### 開機自動啟動
 
-排程巡檢和低電量自動回家，都只在伺服器開著時才有效。要讓它跟著電腦開機啟動，請裝成 systemd 使用者服務：[deploy/amr-cockpit.service](deploy/amr-cockpit.service) 裡有設定檔和四個步驟。
+排程巡檢和低電量自動回家，都只在伺服器開著時才有效。要讓它跟著電腦開機啟動（Linux 和 systemd），在平常啟動的指令後面加上 `--install-service`：
+
+```bash
+amr-cockpit --config cockpit.toml --install-service
+```
+
+它會裝好一個用同樣選項執行的 systemd 使用者服務、馬上啟動，並設定成沒人登入也會跑；最後這步如果要管理員權限，會印出要執行的那一行。`--remove-service` 會移除，「設定 › 機器人」可以看到有沒有開。看輸出：`journalctl --user -u amr-cockpit -f`。用 Docker 的話，執行容器時改加 `--restart unless-stopped`。
 
 ## 開 ROS 2 機器人（Nav2）
 

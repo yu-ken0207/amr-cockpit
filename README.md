@@ -74,7 +74,13 @@ If the router gives the robot another address (after a power cut, for example), 
 
 ### Start at boot
 
-Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does, install it as a systemd user service: [deploy/amr-cockpit.service](deploy/amr-cockpit.service) has the unit and the four steps.
+Scheduled patrols and the low-battery return home only work while the server runs. To have it start when the machine does (Linux with systemd), add `--install-service` to the command you start it with:
+
+```bash
+amr-cockpit --config cockpit.toml --install-service
+```
+
+That installs a systemd user service running it with the same options, starts it, and lets it start before anyone logs in. If that last step needs root, it prints the one command to run. `--remove-service` takes it away, and Settings › Robot shows whether it is on. Its output: `journalctl --user -u amr-cockpit -f`. In Docker, run the container with `--restart unless-stopped` instead.
 
 ## Drive a ROS 2 robot with Nav2
 

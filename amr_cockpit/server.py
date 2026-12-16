@@ -26,7 +26,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, people, photos, privacy, safety
+from . import access, connect, look, people, photos, privacy, safety, service
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -1929,7 +1929,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def setup_info() -> P.SetupInfo:
         return P.SetupInfo(configured=ck.cfg.source is not None, config_path=str(connect.config_path(ck.cfg.source)),
                            adapter=ck.cfg.adapter, kachaka_ready=connect.kachaka_ready(),
-                           ros2_ready=connect.ros2_ready(), networks=connect.local_addresses())
+                           ros2_ready=connect.ros2_ready(), networks=connect.local_addresses(),
+                           autostart=service.info())
 
     @app.post("/api/setup/kachaka/find")
     async def setup_find_kachaka() -> list[P.KachakaFound]:

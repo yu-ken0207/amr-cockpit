@@ -74,7 +74,13 @@ Kachaka の API にはパスワードがなく、同じネットワーク上の�
 
 ### 起動時に自動で立ち上げる
 
-定期巡回と低バッテリー時の自動帰還は、サーバーが動いている間しか働きません。マシンの起動と一緒に立ち上げるには systemd のユーザーサービスとして登録してください。[deploy/amr-cockpit.service](deploy/amr-cockpit.service) に設定ファイルと 4 つの手順があります。
+定期巡回と低バッテリー時の自動帰還は、サーバーが動いている間しか働きません。マシンの起動と一緒に立ち上げるには(Linux と systemd)、いつもの起動コマンドに `--install-service` を付けます:
+
+```bash
+amr-cockpit --config cockpit.toml --install-service
+```
+
+同じオプションで動く systemd のユーザーサービスを入れてすぐ起動し、誰もログインしていなくても動くようにします。最後の手順に管理者権限が要るときは、実行するコマンドを表示します。`--remove-service` で外し、「設定 › ロボット」で状態を確認できます。出力は `journalctl --user -u amr-cockpit -f`。Docker ならコンテナを `--restart unless-stopped` で動かします。
 
 ## ROS 2 ロボット(Nav2)を運転する
 

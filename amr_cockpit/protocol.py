@@ -255,6 +255,12 @@ class PlaceLeftBehind(Model):
 
 # ---------- connecting a robot from the page (connect.py) ----------
 
+class AutostartInfo(Model):
+    state: Literal["on", "off", "no_linger", "unsupported"]  # no_linger: only once this user logs in
+    by_hand: bool  # a service file not written by --install-service is there: the command leaves it alone
+    command: str  # run on the server to install it, with the options this cockpit runs with
+
+
 class SetupInfo(Model):
     configured: bool  # started from a config file
     config_path: str  # where Save writes
@@ -262,6 +268,7 @@ class SetupInfo(Model):
     kachaka_ready: bool  # the kachaka extra is installed
     ros2_ready: bool  # rclpy can be imported (the server runs in a sourced ROS 2 environment)
     networks: list[str]  # this machine's addresses whose /24 a search covers
+    autostart: AutostartInfo
 
 
 class KachakaFound(Model):

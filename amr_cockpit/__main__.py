@@ -8,7 +8,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters, connect, look, people
+from . import __version__, adapters, connect, look, people, service
 from .config import load
 from .server import Cockpit, create_app
 
@@ -26,8 +26,15 @@ def main() -> None:
                     help="download the second person detector's model into the data folder, then exit")
     ap.add_argument("--get-look-model", action="store_true",
                     help="download DINOv2 small's weights (for comparing patrol photos' looks) into the data folder, then exit")
+    ap.add_argument("--install-service", action="store_true",
+                    help="start the cockpit at boot with these same options (a systemd user service), then exit")
+    ap.add_argument("--remove-service", action="store_true", help="stop starting it at boot, then exit")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
+    if args.install_service:
+        sys.exit(service.install(sys.argv[1:]))
+    if args.remove_service:
+        sys.exit(service.remove())
 
     saved = connect.config_path(None)  # where the page saves a robot (Settings > Robot)
     cfg = load(args.config or (saved if saved.exists() else None))

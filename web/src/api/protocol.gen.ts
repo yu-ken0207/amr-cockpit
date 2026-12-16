@@ -3141,6 +3141,16 @@ export interface SetupInfo {
   kachaka_ready: boolean;
   ros2_ready: boolean;
   networks: string[];
+  autostart: AutostartInfo;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AutostartInfo".
+ */
+export interface AutostartInfo {
+  state: "on" | "off" | "no_linger" | "unsupported";
+  by_hand: boolean;
+  command: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

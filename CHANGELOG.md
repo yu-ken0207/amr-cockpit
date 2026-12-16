@@ -18,9 +18,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The simulated robot can be another cockpit's twin (`follow_udp` under `[robot.mock]`), and `examples/mock_twin/` sets one up, to try twin sync and dry runs without a simulator.
 - First-drive tips: a three-step tour the first time a browser opens the cockpit, then one tip at a time beside the control until it has been done. Settings › Video and language shows them again.
 - Open on a phone: Settings › Open on a phone shows a QR code that opens the cockpit on a phone signed in as you, once, within ten minutes ([docs/accounts.md](docs/accounts.md#open-on-a-phone)). The new dependency `segno` draws it.
+- `amr-cockpit --install-service` starts the cockpit at boot with the same options (a systemd user service), and `--remove-service` stops that. Settings › Robot shows whether it is on.
 
 ### Changed
 
+- `deploy/amr-cockpit.service` is gone: `--install-service` writes the unit. A service installed from it keeps working, and the command leaves it alone.
 - The twin features are described for any simulator a cockpit can drive, with what a twin must do ([docs/sim2real.md](docs/sim2real.md)), and marked experimental.
 - `POST /api/login` takes `password` (the access token, or with `name` an account's password) instead of `token`.
 - Ten wrong passwords from one address in ten minutes make it wait.

@@ -29,7 +29,7 @@ Changing cameras, dwell times, on-the-way options or schedule times does not req
 - One or more times of day, weekdays, and dates to skip.
 - **Conflicts**: if another patrol is running, two routes share a time, or the previous run of the same route has not finished, the new run waits up to 5 minutes and is then recorded as skipped. No queue, no priorities.
 - **Missed runs** (server was down at the time) are recorded as missed and never run late.
-- Schedules only work while the server runs, so the server is meant to be installed as a system service that starts at boot ([deploy/amr-cockpit.service](../deploy/amr-cockpit.service)). A run missed while the machine was off is still recorded as missed at the next start.
+- Schedules only work while the server runs, so the server is meant to be installed as a service that starts at boot (`amr-cockpit --install-service`, see [Start at boot](../README.md#start-at-boot)). A run missed while the machine was off is still recorded as missed at the next start.
 
 ## Leaving the dock
 

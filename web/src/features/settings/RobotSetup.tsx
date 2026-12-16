@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { KachakaFound, KachakaTry, RobotSetup as Setup, Ros2Setup, Ros2Topic, SetupInfo } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
+import { useToast } from "../../ui/Toast";
 import { Card, Item, NumberField, Toggle } from "./parts";
 import { actions, bodyOf, cameraInfoFor, ofType, PRESETS, type Preset } from "./ros2Setup";
 import s from "./settings.module.css";
@@ -70,6 +71,28 @@ export function RobotSetup() {
       </Card>
       {error && <div className={s.notice}><span>{error}</span></div>}
       <p className={s.foot}>{t("connect.file", { path: info.config_path })}</p>
+      <Autostart info={info.autostart} />
+    </>
+  );
+}
+
+/** Whether the cockpit starts at boot, and the command that makes it (run on the server: the page does not change it). */
+function Autostart({ info }: { info: SetupInfo["autostart"] }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const copy = () => void navigator.clipboard?.writeText(info.command).then(() => toast(t("autostart.copied")));
+  return (
+    <>
+      <h4 className={s.group}>{t("autostart.title")}</h4>
+      <Card>
+        <Item label={t(`autostart.${info.state}`)} hint={info.by_hand ? t("autostart.byHand") : t(`autostart.${info.state}.hint`)} />
+        {info.state !== "unsupported" && info.state !== "on" && !info.by_hand && (
+          <Item label={t("autostart.run")} stack>
+            <code className={s.cmd}>{info.command}</code>
+            <button className="btn" onClick={copy}>{t("autostart.copy")}</button>
+          </Item>
+        )}
+      </Card>
     </>
   );
 }

@@ -488,6 +488,36 @@
       "title": "AutoHome",
       "type": "object"
     },
+    "AutostartInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "on",
+            "off",
+            "no_linger",
+            "unsupported"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "by_hand": {
+          "title": "By Hand",
+          "type": "boolean"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "by_hand",
+        "command"
+      ],
+      "title": "AutostartInfo",
+      "type": "object"
+    },
     "CameraInfo": {
       "additionalProperties": false,
       "properties": {
@@ -11173,6 +11203,9 @@
           },
           "title": "Networks",
           "type": "array"
+        },
+        "autostart": {
+          "$ref": "#/$defs/AutostartInfo"
         }
       },
       "required": [
@@ -11181,7 +11214,8 @@
         "adapter",
         "kachaka_ready",
         "ros2_ready",
-        "networks"
+        "networks",
+        "autostart"
       ],
       "title": "SetupInfo",
       "type": "object"

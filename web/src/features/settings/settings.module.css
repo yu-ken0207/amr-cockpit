@@ -95,3 +95,5 @@
 .grow { flex: 1; min-width: 160px; }
 .preview { width: 100%; max-width: 480px; border-radius: 8px; }
 .address { width: 170px; }
+.group { margin: 18px 4px 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.cmd { display: block; width: 100%; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .3); font-size: 12px; word-break: break-all; user-select: all; }

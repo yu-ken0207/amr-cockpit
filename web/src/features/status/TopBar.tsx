@@ -238,7 +238,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       <div className={styles.group}>
         {status}
         {connected && !state?.estop && (
-          <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")}
+          <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"
             onClick={() => link.send({ t: "estop" })}>
             {t("estop.button")}
           </button>

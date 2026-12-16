@@ -27,6 +27,7 @@ import { PatrolProvider } from "./features/patrol/patrolState";
 import { outcomeChip } from "./features/patrol/RecordsPage";
 import { PhotosModal } from "./features/photos/PhotosModal";
 import { DrivesModal } from "./features/drives/DrivesModal";
+import { Tips } from "./features/tips/Tips";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import type { Section } from "./features/settings/settings";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
@@ -70,13 +71,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
   const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
   const [drivesOpen, setDrivesOpen] = useState(false);
+  const [touring, setTouring] = useState(false); // the first-drive tour is open (tips/Tips.tsx)
   const [panel, setPanel] = useState<PanelName>(null);
   const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen;
-  const drive = useDriveKeys(!modal);
+  const drive = useDriveKeys(!modal && !touring);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
   const features = caps?.features ?? [];
@@ -212,6 +214,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       {settingsAt && <SettingsModal start={settingsAt.section} signIn={signIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
       {drivesOpen && <DrivesModal onClose={() => setDrivesOpen(false)} />}
+      <Tips drive={drive} modal={modal} onTour={setTouring} />
     </>
   );
 }

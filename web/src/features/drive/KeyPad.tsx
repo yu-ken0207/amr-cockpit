@@ -29,7 +29,7 @@ export function KeyPad({ drive, note, locked }: Props) {
     <button tabIndex={-1} className={[styles.key, keys[k] && styles.on].filter(Boolean).join(" ")} {...hold(k)}>{label}</button>
   );
   return (
-    <div className={`glass ${styles.pad}`} aria-disabled={locked}>
+    <div className={`glass ${styles.pad}`} aria-disabled={locked} data-tip="drive">
       <div className={styles.row}>{key("W", "up")}</div>
       <div className={styles.row}>{key("A", "left")}{key("S", "down")}{key("D", "right")}</div>
       <div className={styles.row}>

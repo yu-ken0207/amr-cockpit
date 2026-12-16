@@ -10,6 +10,7 @@ import { newId } from "../patrol/patrolState";
 import { AccountsPage } from "./AccountsPage";
 import { ChannelList } from "./ChannelList";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
+import { NONE_SAVED, saveTips } from "../tips/tips";
 import { RobotSetup } from "./RobotSetup";
 import { sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
@@ -422,6 +423,7 @@ function Compare({ doc, save }: PageProps) {
 /** What this browser shows: how the video comes and the language. Kept in this browser only. */
 function Display() {
   const { t, lang, setLang } = useI18n();
+  const toast = useToast();
   const { hello } = useRobot();
   const transport = useTransport();
   return (
@@ -439,6 +441,9 @@ function Display() {
         <select className="field" value={lang} aria-label={t("lang.label")} onChange={(e) => setLang(e.target.value as Lang)}>
           {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
+      </Item>
+      <Item label={t("tips.label")} hint={t("tips.hint")}>
+        <button className="btn" onClick={() => { saveTips(NONE_SAVED); toast(t("tips.again")); }}>{t("tips.reset")}</button>
       </Item>
     </Card>
   );

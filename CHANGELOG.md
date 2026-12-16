@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Drive records ([docs/drive-records.md](docs/drive-records.md)): every drive by hand is recorded on its own, cameras twice a second with people masked, the path, the keys, what the robot was sent and why it was held back, and what anyone did, to replay on one timeline under **Drives**. Kept 30 days and at most 5 GB, unless marked to keep.
 - Gamepad driving: hold LB, left stick forward and back, right stick steers, RB slow, B stop.
 - The simulated robot can be another cockpit's twin (`follow_udp` under `[robot.mock]`), and `examples/mock_twin/` sets one up, to try twin sync and dry runs without a simulator.
+- First-drive tips: a three-step tour the first time a browser opens the cockpit, then one tip at a time beside the control until it has been done. Settings › Video and language shows them again.
 
 ### Changed
 

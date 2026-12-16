@@ -129,7 +129,7 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
         </>
       )}
       {canDock && charging && !tp?.retrace.active && (
-        <button className="btn go" disabled={!canAct}
+        <button className="btn go" disabled={!canAct} data-tip="depart"
           onClick={() => { if (link.act({ t: "depart" })) toast(t("toast.depart")); }}>{t("map.depart")}</button>
       )}
       {canRetrace && tp && (tp.retrace.ready || tp.retrace.active) && (

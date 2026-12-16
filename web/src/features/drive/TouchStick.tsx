@@ -42,7 +42,7 @@ export function TouchStick({ drive, note, locked }: { drive: DriveControls; note
 
   return (
     <div className={styles.wrap} aria-disabled={locked}>
-      <div ref={base} className={`glass ${styles.base} ${at ? styles.held : ""}`} role="application"
+      <div ref={base} className={`glass ${styles.base} ${at ? styles.held : ""}`} role="application" data-tip="drive"
         aria-label={t("stick.label")} onPointerDown={grab} onPointerMove={move} onPointerUp={letGo}
         onPointerCancel={letGo} onLostPointerCapture={letGo}>
         <span className={`${styles.tick} ${styles.n}`} />

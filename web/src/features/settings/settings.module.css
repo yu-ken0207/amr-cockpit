@@ -84,6 +84,14 @@
 .channelForm { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
 .channelForm .text { width: 100%; }
 .channelForm .hint { margin: 0; overflow-wrap: anywhere; }
+.accountForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 14px; }
+.accountForm .field, .accountAdd input { flex: 1; min-width: 140px; }
+.accountForm select, .accountAdd select { flex: none; min-width: 110px; color: var(--ink); }
+.accountForm select option, .accountAdd select option { color: #000; }
+.accountAdd { display: flex; flex-wrap: wrap; gap: 8px; }
+.roles { display: grid; gap: 4px; padding: 0 4px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+.roles div { display: flex; gap: 10px; }
+.roles dt { flex: none; width: 64px; color: var(--ink); }
 .grow { flex: 1; min-width: 160px; }
 .preview { width: 100%; max-width: 480px; border-radius: 8px; }
 .address { width: 170px; }

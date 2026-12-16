@@ -68,7 +68,7 @@ def test_a_bad_offer_lets_go_of_the_camera(tmp_path):
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
     ck = Cockpit(cfg, MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     r = c.post("/api/webrtc/back", json={"sdp": "not an offer", "type": "offer"})
     assert r.status_code == 400
     assert ck.robot.store.viewers["back"] == 0 and not ck.webrtc.peers  # nobody keeps the camera on

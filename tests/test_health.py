@@ -72,7 +72,7 @@ def test_the_page_gets_a_window(tmp_path):
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
     ck = Cockpit(cfg, MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     ck.health._write({"t": time.time() - 60, "up": True, "battery": 55, "power": "discharging", "errors": [],
                       "patrol": False, "command": False})
     doc = c.get("/api/health?hours=2").json()

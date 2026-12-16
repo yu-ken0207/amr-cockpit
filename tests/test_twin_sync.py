@@ -40,7 +40,7 @@ def test_without_commands_the_page_is_told_how_to_set_them(tmp_path):
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok", twin_url="http://127.0.0.1:9")
     ck = Cockpit(cfg, MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     s = c.get("/api/twin/sync").json()
     assert s == {"configured": False, "state": "off", "failed": None}
     r = c.post("/api/twin/sync/up")
@@ -60,7 +60,7 @@ def test_a_capture_run_is_sent_off_to_be_made_into_a_scene_and_shows_how_far_it_
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok", scene_build=[str(script)])
     ck = Cockpit(cfg, MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     assert c.get("/api/capture").json()["can_build"]
     ck.capture_store.save_run(P.CaptureRun(id="20261116-100000", route="", name="Day", settings=P.CaptureSettings(),
                                            started=0.0, ended=60.0, outcome="completed"))
@@ -79,6 +79,6 @@ def test_a_capture_run_is_sent_off_to_be_made_into_a_scene_and_shows_how_far_it_
 def test_without_a_build_command_nothing_is_sent(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     assert not c.get("/api/capture").json()["can_build"]
     assert c.post("/api/capture/runs/x/build").status_code == 409

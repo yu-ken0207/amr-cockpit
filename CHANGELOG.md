@@ -11,9 +11,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `--allow NETWORK` on the command line, for the networks that need no sign-in.
 - Connect a robot from the page: Settings › Robot searches the network for a Kachaka, or reads a ROS 2 robot's topics, saves the choice to `~/.config/amr-cockpit/cockpit.toml` and starts again with it. Run without a config file, the cockpit drives the simulated robot and offers this at the top.
 - Notifications on Slack, Telegram, LINE and any webhook of your own, beside Discord, as many at once as you like (Settings › Notifications, [docs/notifications.md](docs/notifications.md)). A Discord webhook already set up is carried over.
+- Accounts with roles (Settings › Accounts, [docs/accounts.md](docs/accounts.md)): viewers watch and can press the emergency stop, operators also drive and run patrols, admins also change the settings. Trusted networks can be set to watching only. Without accounts nothing changes.
+- While somebody signed in with an account drives, the others see their name.
 
 ### Changed
 
+- `POST /api/login` takes `password` (the access token, or with `name` an account's password) instead of `token`.
+- Ten wrong passwords from one address in ten minutes make it wait.
 - Without `data_dir` in the config file, data goes to `~/.local/share/amr-cockpit` (or `AMR_COCKPIT_DATA`) instead of the folder the code is in.
 
 ### Fixed

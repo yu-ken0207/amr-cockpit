@@ -28,4 +28,4 @@
 - **Health.** The cockpit writes down once a minute how the robot is: battery, whether it can be reached, errors, charging and patrols. The Health page (the status at the top left) shows the last day, week or month: how much of the time the robot could be reached, the battery over time, and the errors that keep coming back, in the robot's own words.
 - **Phones and tablets.** A layout for small screens, and a touch stick to drive with: the further you push, the faster.
 - **Three languages.** English, 日本語, 繁體中文.
-- **Sign-in.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an access token.
+- **Sign-in and accounts.** Trusted networks (for example a VPN) need no sign-in; everyone else signs in with an account or the access token. Viewers watch and can press the emergency stop, operators also drive and run patrols, admins also change the settings. Trusted networks can be set to watching only, so people sign in before they drive. Details in [docs/accounts.md](accounts.md).

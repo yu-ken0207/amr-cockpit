@@ -788,7 +788,7 @@ def test_the_page_marks_what_it_told_about_as_a_thing_standing_there(tmp_path):
     from fastapi.testclient import TestClient
     from amr_cockpit.server import create_app
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     s = P.SentrySession(id="20261202-220001", trigger="schedule", started=time.time() - 3600, until=time.time() + 3600,
                         map_id="mock-office", events=[
                             P.SentryEvent(id="e1", kind="person", at=time.time(), x=5.9, y=12.4, from_x=4.0, from_y=11.0, heading=0.0),

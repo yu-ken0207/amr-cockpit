@@ -14,7 +14,7 @@ const AWAY_SAID_S = 540; // of the ten minutes it may stand off its dock, said o
 /** Robot errors, connection problems, battery and keep-out stops. New ones also raise a browser notification. */
 export function Alerts() {
   const { t, note, pick } = useI18n();
-  const { state } = useRobot();
+  const { state, mayRun } = useRobot();
   const seen = useRef({ errors: "", autohome: "", zone: false, route: false, estop: false });
   const s = state?.status;
   const errors = s?.errors ?? [];
@@ -72,7 +72,7 @@ export function Alerts() {
       {items.map((a, i) => (
         <div key={i} className={`glass ${styles.alert} ${styles[a.tone]}`}>
           <b>{a.title}</b><span>{a.text}</span>
-          {a.action && <button className={styles.alertAction} onClick={a.action.run}>{a.action.label}</button>}
+          {a.action && mayRun && <button className={styles.alertAction} onClick={a.action.run}>{a.action.label}</button>}
         </div>
       ))}
     </div>

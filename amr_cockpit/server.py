@@ -21,17 +21,18 @@ import numpy as np
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
+from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import connect, look, people, photos, safety
+from . import access, connect, look, people, photos, safety
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import Alerts
 from .asks import Asks
-from .auth import COOKIE, COOKIE_MAX_AGE, Auth
+from .auth import COOKIE, COOKIE_MAX_AGE, AccountError, Accounts, Auth, Networks, Who
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
 from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
@@ -66,7 +67,6 @@ from .twin_sync import TwinSync
 from .teleop import Teleop
 from .zones import ZoneStore
 
-PUBLIC_API = {"/api/session", "/api/login", "/api/logout"}
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # what else waits while the guard stands (docs/guard.md): it has the robot and its light
@@ -133,8 +133,10 @@ class Cockpit:
     def __init__(self, cfg: Config, robot: RobotAdapter):
         self.cfg, self.robot = cfg, robot
         self.closed = threading.Event()  # set by close(): the loops start() began end
-        self.auth = Auth(cfg.token, cfg.allow_networks)
-        self.agents = Auth(None, cfg.agent_networks)  # network only: no token opens the agent calls
+        self.accounts = Accounts(cfg.data_dir, token=bool(cfg.token))
+        self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts)
+        self.agents = Networks(cfg.agent_networks)  # network only: no token or account opens the agent calls
+        self.names: dict[str, str] = {}  # open pages -> the account each is signed in with
         self.zone_store = ZoneStore(cfg.data_dir, model=P.KeepOut)
         # record-only areas: what patrols find changed in them is written down, never alerted (desks, a meeting room)
         self.record_only = ZoneStore(cfg.data_dir / "patrol", folder="record_only")
@@ -469,10 +471,11 @@ class Cockpit:
         streams = [c.id for c in r.cameras] + ["scan", "odom", "tof"]
         follow, follow_end = self.follow.state()
         guide, guide_end = self.guide.state()
+        teleop = self.teleop.state()
         return P.StateMsg(
             at=round(now, 3),
             status=P.Status(**status) if status else None,
-            teleop=self.teleop.state(),
+            teleop=teleop.model_copy(update={"owner_name": self.names.get(teleop.owner or "", "")}),
             scan=np.round(near, 3).tolist(),
             blind=np.round(blind, 3).tolist(),
             clearance=safety.clearance(np.vstack([near, blind]), r.body),
@@ -1759,15 +1762,21 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
     web: Path = ck.cfg.web_dir
 
-    def client_ok(host: str | None, cookies) -> bool:
-        return auth.authorized(host, cookies.get(COOKIE))
+    def who(conn: HTTPConnection) -> Who | None:
+        return auth.who(conn.client.host if conn.client else None, conn.cookies.get(COOKIE))
+
+    def user(w: Who) -> P.User:
+        return P.User(name=w.name, role=w.role, signed_in=w.signed_in)
 
     @app.middleware("http")
-    async def require_login(request: Request, call_next):
-        path = request.url.path
-        protected = (path.startswith("/api/") and path not in PUBLIC_API) or path.startswith("/stream/")
-        if protected and not client_ok(request.client.host if request.client else None, request.cookies):
-            return JSONResponse({"detail": "login required"}, status_code=401)
+    async def check_access(request: Request, call_next):
+        role = access.needed(request.method, request.url.path)
+        if role is not None:
+            asks = who(request)
+            if asks is None:
+                return JSONResponse({"detail": "login required"}, status_code=401)
+            if not asks.may(role):
+                return JSONResponse({"detail": "not_allowed"}, status_code=403)
         return await call_next(request)
 
     # ---------- page ----------
@@ -1788,16 +1797,21 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     # ---------- session ----------
     @app.get("/api/session")
     async def session(request: Request) -> P.SessionInfo:
-        host = request.client.host if request.client else None
-        return P.SessionInfo(authorized=client_ok(host, request.cookies), login_available=auth.login_available)
+        w = who(request)
+        return P.SessionInfo(user=user(w) if w else None, accounts=bool(ck.accounts.all), token=auth.token is not None)
 
     @app.post("/api/login")
     async def login(body: P.LoginRequest, request: Request):
-        if not auth.token_ok(body.token):
+        host = request.client.host if request.client else None
+        if auth.must_wait(host):
+            return JSONResponse({"detail": "too_many"}, status_code=429)
+        cookie = await asyncio.to_thread(auth.login, body.name.strip(), body.password)
+        if cookie is None:
+            auth.got_wrong(host)
             await asyncio.sleep(1.0)  # slow down guessing
-            return JSONResponse({"detail": "wrong token"}, status_code=401)
-        resp = JSONResponse(P.SessionInfo(authorized=True, login_available=True).model_dump())
-        resp.set_cookie(COOKIE, auth.session_value(), max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+            return JSONResponse({"detail": "wrong"}, status_code=401)
+        resp = JSONResponse({"ok": True})
+        resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https")
         return resp
 
@@ -1805,6 +1819,50 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def logout():
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(COOKIE)
+        return resp
+
+    # ---------- accounts (Settings > Accounts; auth.py) ----------
+    async def change_accounts(f, *args):
+        try:
+            await asyncio.to_thread(f, *args)
+        except AccountError as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
+        return ck.accounts.doc()
+
+    @app.get("/api/accounts")
+    async def accounts() -> P.AccountsDoc:
+        return ck.accounts.doc()
+
+    @app.post("/api/accounts")
+    async def add_account(body: P.AccountNew):
+        return await change_accounts(ck.accounts.add, body.name, body.role, body.password)
+
+    @app.put("/api/accounts")
+    async def put_network_role(body: P.NetworkRole):
+        return await change_accounts(ck.accounts.set_network_role, body.role)
+
+    @app.put("/api/accounts/{name}")
+    async def change_account(name: str, body: P.AccountChange):
+        return await change_accounts(ck.accounts.change, name, body.role, body.password)
+
+    @app.delete("/api/accounts/{name}")
+    async def remove_account(name: str):
+        return await change_accounts(ck.accounts.remove, name)
+
+    @app.post("/api/account/password")
+    async def change_password(body: P.PasswordChange, request: Request):
+        w = who(request)
+        if w is None or not w.name:
+            return JSONResponse({"detail": "no_account"}, status_code=422)
+        if not await asyncio.to_thread(ck.accounts.check, w.name, body.old):
+            await asyncio.sleep(1.0)
+            return JSONResponse({"detail": "wrong"}, status_code=422)
+        changed = await change_accounts(ck.accounts.change, w.name, None, body.new)
+        if isinstance(changed, JSONResponse):
+            return changed
+        resp = JSONResponse({"ok": True})  # the old cookie ended with the old password: stay signed in here
+        resp.set_cookie(COOKIE, auth.login(w.name, body.new), max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
         return resp
 
     # ---------- robot data ----------
@@ -2183,7 +2241,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return {"ok": True}
 
     def not_an_agent(request: Request) -> JSONResponse | None:
-        if ck.agents.authorized(request.client.host if request.client else None, None):
+        if request.client and request.client.host in ck.agents:
             return None
         return JSONResponse({"detail": "only agent hosts ([agent] allow_networks in the config)"}, status_code=403)
 
@@ -2467,7 +2525,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": str(e)}, status_code=400)  # the page falls back to MJPEG
         return P.WebRTCAnswer(sdp=sdp, type=kind)
 
-    def camera_frames(cam):
+    def camera_frames(cam, request: Request):
         """Each new JPEG of a camera the moment it arrives, as a multipart part. The length lets a page read frame
         by frame; X-Taken (when the camera took it, on the clock of the state messages' `at`) lets it make up for
         the robot turning since."""
@@ -2477,7 +2535,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             robot.store.waiter(cam.id, asyncio.get_running_loop(), fresh)
             last = 0.0
             try:
-                while True:
+                while who(request) is not None:  # a page signed out stops getting pictures too
                     fresh.clear()  # before reading: a frame that arrives meanwhile sets it again
                     t, jpg = robot.get(cam.id)
                     if jpg is not None and t != last:
@@ -2495,22 +2553,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return frames()
 
     @app.get("/stream/{camera_id}")
-    async def stream(camera_id: str):
+    async def stream(camera_id: str, request: Request):
         """MJPEG, for an <img> or a video player."""
         cam = next((c for c in robot.cameras if c.id == camera_id), None)
         if cam is None:
             return PlainTextResponse("unknown camera", status_code=404)
-        return StreamingResponse(camera_frames(cam), media_type="multipart/x-mixed-replace; boundary=frame",
+        return StreamingResponse(camera_frames(cam, request), media_type="multipart/x-mixed-replace; boundary=frame",
                                  headers={"Cache-Control": "no-store"})
 
     @app.get("/stream/{camera_id}/frames")
-    async def stream_frames(camera_id: str):
+    async def stream_frames(camera_id: str, request: Request):
         """The same parts as plain bytes, for the page to read with fetch: WebKit (every browser on an iPhone)
         cancels a multipart/x-mixed-replace response that is not loaded as an image."""
         cam = next((c for c in robot.cameras if c.id == camera_id), None)
         if cam is None:
             return PlainTextResponse("unknown camera", status_code=404)
-        return StreamingResponse(camera_frames(cam), media_type="application/octet-stream",
+        return StreamingResponse(camera_frames(cam, request), media_type="application/octet-stream",
                                  headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     # ---------- live connection ----------
@@ -2525,7 +2583,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if origin and urlparse(origin).netloc not in {sock.headers.get("host"), sock.headers.get("x-forwarded-host")}:
             await sock.close(code=4403)
             return
-        if not client_ok(sock.client.host if sock.client else None, sock.cookies):
+        asks = who(sock)
+        if asks is None:
             await sock.close(code=4401)
             return
         me = uuid.uuid4().hex[:8]
@@ -2534,16 +2593,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         page = sock.query_params.get("listen") != "events"
         if page:
             robot.store.watch("page", +1)
-        agent = not page and ck.agents.authorized(sock.client.host if sock.client else None, None)
+        if asks.name:
+            ck.names[me] = asks.name
+            _log(f"{me} is {asks.name} ({asks.role})")  # what they do is logged under the first
+        agent = not page and sock.client is not None and sock.client.host in ck.agents
         if agent:
             ck.asks.agents(+1)  # it may answer questions (asks.py)
-        await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, robot=ck.robot_info(),
+        await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, user=user(asks), robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None,
                                         configured=ck.cfg.source is not None).model_dump_json())
 
         async def push():
             last_tof, last_event, failing = 0.0, ck.events.seq, False
             while True:
+                if who(sock) != asks:  # signed out, removed, or another role: the page connects again as what it is now
+                    await sock.close(code=4408)
+                    return
                 try:
                     state = ck.state() if page else None
                 except Exception:  # noqa: BLE001  a reading that does not fit must not stop the page's feed for good
@@ -2575,6 +2640,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                 if msg.t == "ping":
                     await sock.send_text(P.PongMsg(ts=msg.ts).model_dump_json())
                     continue
+                now = who(sock)
+                if now is None or not now.may(access.message_needs(msg.t)):
+                    if _what(msg.t) in typing.get_args(P.CommandKind):  # not for keys, sent many times a second
+                        await sock.send_text(ck._fail(_what(msg.t), note="not_allowed").model_dump_json())
+                    continue
                 if msg.t == "tof":
                     if msg.on != tof["on"]:
                         tof["on"] = msg.on
@@ -2592,6 +2662,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             pass
         finally:
             pusher.cancel()
+            ck.names.pop(me, None)
             if page:
                 robot.store.watch("page", -1)
             if agent:

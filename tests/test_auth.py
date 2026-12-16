@@ -1,27 +1,192 @@
+"""Signing in and what each role may do (auth.py, access.py)."""
+import json
+import re
 from pathlib import Path
 
-from amr_cockpit.auth import Auth
-from amr_cockpit.config import load
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from amr_cockpit import access, auth as auth_mod
+from amr_cockpit.adapters.mock import MockAdapter
+from amr_cockpit.auth import COOKIE, AccountError, Accounts, Auth, Who
+from amr_cockpit.config import Config, load
+from amr_cockpit.server import Cockpit, create_app
+
+FAR = "203.0.113.5"  # a documentation address (RFC 5737), in no allowed network
+PW = "correct horse"
 
 
-def test_allowed_network_needs_no_login():
-    a = Auth(None, ["127.0.0.0/8", "198.51.100.0/24"])  # documentation addresses (RFC 5737)
-    assert a.authorized("127.0.0.1", None)
-    assert a.authorized("198.51.100.7", None)
-    assert not a.authorized("203.0.113.5", None)
-    assert not a.login_available
+def make(tmp_path, token=None, networks=()):
+    return Auth(token, list(networks), Accounts(tmp_path, token=bool(token)))
 
 
-def test_token_login_cookie():
-    a = Auth("s3cret", [])
-    assert a.login_available and a.token_ok("s3cret") and not a.token_ok("wrong")
-    assert a.authorized("203.0.113.5", a.session_value())
-    assert not a.authorized("203.0.113.5", "forged")
-    assert Auth("other", []).session_value() != a.session_value()
+def test_allowed_network_needs_no_login(tmp_path):
+    a = make(tmp_path, networks=["127.0.0.0/8", "198.51.100.0/24"])
+    assert a.who("127.0.0.1", None) == a.who("198.51.100.7", None) == Who("", "admin", False)
+    assert a.who(FAR, None) is None
+    assert make(tmp_path, networks=["0.0.0.0/0"]).who("testclient", None) is None  # not an address
 
 
-def test_bad_host_is_not_allowed():
-    assert not Auth(None, ["0.0.0.0/0"]).authorized("testclient", None)
+def test_the_token_signs_in_as_admin_until_it_changes(tmp_path):
+    a = make(tmp_path, "s3cret")
+    cookie = a.login("", "s3cret")
+    assert a.login("", "wrong") is None and a.who(FAR, cookie) == Who("", "admin", True)
+    assert a.who(FAR, "forged") is None and make(tmp_path, "other").who(FAR, cookie) is None
+    assert make(tmp_path).login("", "") is None  # no token set: an empty one is not it
+
+
+def test_an_account_signs_in_with_its_role_until_the_password_changes_or_it_is_removed(tmp_path):
+    a = make(tmp_path)
+    a.accounts.add("王小明", "operator", PW)
+    assert a.login("王小明", "wrong") is None and a.login("nobody", PW) is None
+    cookie = a.login("王小明", PW)
+    assert a.who(FAR, cookie) == Who("王小明", "operator", True)
+    assert make(tmp_path).who(FAR, cookie)  # kept over a restart
+    a.accounts.change("王小明", role="viewer")
+    assert a.who(FAR, cookie).role == "viewer"  # at once
+    name, until, sig = cookie.split(".")
+    assert a.who(FAR, f"{name}.{int(until) + 9999}.{sig}") is None  # its end is signed too
+    a.accounts.change("王小明", password="another one")
+    assert a.who(FAR, cookie) is None
+    cookie = a.login("王小明", "another one")
+    a.accounts.remove("王小明")
+    assert a.who(FAR, cookie) is None
+    a.accounts.add("王小明", "admin", PW)  # somebody else later under the same name: the old cookie stays out
+    assert a.who(FAR, cookie) is None
+
+
+def test_passwords_are_kept_as_hashes_in_a_file_of_the_users_own(tmp_path):
+    ac = Accounts(tmp_path)
+    ac.add("ann", "admin", PW)
+    assert PW not in ac.path.read_text() and ac.path.stat().st_mode & 0o777 == 0o600
+    for name, pw, why in [("ann", PW, "name_taken"), ("ANN", PW, "name_taken"), ("a/b", PW, "bad_name"), ("", PW, "bad_name"),
+                          ("bob", "short", "short_password")]:
+        with pytest.raises(AccountError, match=why):
+            ac.add(name, "viewer", pw)
+    ac.path.write_text("{")
+    with pytest.raises(ValueError):  # going on without it would let every trusted network in as admin
+        Accounts(tmp_path)
+
+
+def test_there_is_always_a_way_in_as_admin(tmp_path):
+    ac = Accounts(tmp_path)
+    with pytest.raises(AccountError, match="no_admin_left"):
+        ac.set_network_role("viewer")
+    ac.add("ann", "admin", PW)
+    ac.set_network_role("viewer")
+    for change in (lambda: ac.remove("ann"), lambda: ac.change("ann", role="operator")):
+        with pytest.raises(AccountError, match="no_admin_left"):
+            change()
+    assert Accounts(tmp_path).network_role == "viewer"
+    with_token = Accounts(tmp_path / "other", token=True)
+    with_token.set_network_role("viewer")
+
+
+def test_signing_in_on_a_trusted_network_goes_by_the_account(tmp_path):
+    a = make(tmp_path, networks=["127.0.0.0/8"])
+    a.accounts.add("ann", "viewer", PW)
+    assert a.who("127.0.0.1", a.login("ann", PW)) == Who("ann", "viewer", True)
+
+
+def app_of(tmp_path, networks=()):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", allow_networks=list(networks)), MockAdapter())
+    for role in ("viewer", "operator", "admin"):
+        ck.accounts.add(role, role, PW)
+    return ck, create_app(ck)
+
+
+def signed_in(app, name):
+    c = TestClient(app)
+    assert c.post("/api/login", json={"name": name, "password": PW}).status_code == 200
+    return c
+
+
+def test_every_request_that_changes_something_has_been_given_a_role(tmp_path):
+    """A new endpoint is for admins until it is listed; this fails so that somebody decides."""
+    _, app = app_of(tmp_path)
+    for route in app.routes:
+        path = re.sub(r"\{[^}]+\}", "x", route.path)
+        for method in (getattr(route, "methods", None) or set()) - {"GET", "HEAD", "OPTIONS"}:
+            if path not in access.PUBLIC:
+                named = [r for r in (access.VIEWER_WRITES, access.OPERATOR_WRITES, access.ADMIN_WRITES) if r.fullmatch(path)]
+                assert len(named) == 1, f"{method} {route.path}: add it to access.py"
+
+
+def test_each_role_does_what_is_its_own_and_no_more(tmp_path):
+    _, app = app_of(tmp_path)
+    out = TestClient(app)
+    viewer, operator, admin = (signed_in(app, r) for r in ("viewer", "operator", "admin"))
+    for ask, allowed in [
+        (lambda c: c.get("/api/robot"), (viewer, operator, admin)),
+        (lambda c: c.put("/api/guide/settings", json={}), (operator, admin)),
+        (lambda c: c.delete("/api/patrol/routes/none"), (operator, admin)),
+        (lambda c: c.put("/api/zones", json={"zones": []}), (admin,)),
+        (lambda c: c.get("/api/channels"), (admin,)), (lambda c: c.get("/api/accounts"), (admin,)), (lambda c: c.get("/api/setup"), (admin,)),
+        (lambda c: c.post("/api/accounts", json={"name": "x", "role": "admin", "password": PW}), (admin,)),
+    ]:
+        assert ask(out).status_code == 401
+        for c in (viewer, operator, admin):
+            assert (ask(c).status_code == 403) == (c not in allowed)
+    assert viewer.get("/api/session").json() == {"user": {"name": "viewer", "role": "viewer", "signed_in": True},
+                                                 "accounts": True, "token": False}
+
+
+def receive(ws, kind):
+    while True:
+        m = json.loads(ws.receive_text())
+        if m["t"] == kind:
+            return m
+
+
+def test_a_viewer_can_stop_the_robot_but_not_drive_it(tmp_path):
+    ck, app = app_of(tmp_path)
+    ck.start()
+    with signed_in(app, "viewer").websocket_connect("/ws") as ws:
+        assert receive(ws, "hello")["user"]["role"] == "viewer"
+        for m in ({"t": "take"}, {"t": "estop_release"}, {"t": "home"}):
+            ws.send_text(json.dumps(m))
+        assert receive(ws, "result")["error"]["note"]["code"] == "not_allowed" and ck.teleop.owner is None  # the last one's
+        ws.send_text(json.dumps({"t": "estop"}))
+        ws.send_text(json.dumps({"t": "estop_release"}))
+        ws.send_text(json.dumps({"t": "ping", "ts": 1}))
+        receive(ws, "pong")
+        assert ck.teleop.estop is not None
+
+
+def test_who_drives_is_shown_by_name_and_a_changed_role_takes_hold_on_an_open_page(tmp_path):
+    ck, app = app_of(tmp_path)
+    with signed_in(app, "operator").websocket_connect("/ws") as ws:
+        receive(ws, "hello")
+        ws.send_text(json.dumps({"t": "take"}))
+        while receive(ws, "state")["teleop"]["owner_name"] != "operator":
+            pass
+        ck.accounts.change("operator", role="viewer")
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while True:
+                ws.receive_text()
+        assert closed.value.code == 4408  # it connects again and is told its new role
+    assert not ck.names
+
+
+def test_changing_ones_own_password_keeps_this_page_signed_in(tmp_path):
+    _, app = app_of(tmp_path)
+    here, elsewhere = signed_in(app, "viewer"), signed_in(app, "viewer")
+    assert here.post("/api/account/password", json={"old": PW, "new": "short"}).json() == {"detail": "short_password"}
+    assert here.post("/api/account/password", json={"old": PW, "new": "a longer one"}).status_code == 200
+    assert here.get("/api/robot").status_code == 200 and elsewhere.get("/api/robot").status_code == 401
+
+
+def test_guessing_passwords_has_to_wait(tmp_path, monkeypatch):
+    _, app = app_of(tmp_path)
+
+    async def at_once(_):
+        pass
+    monkeypatch.setattr("amr_cockpit.server.asyncio.sleep", at_once)
+    c = TestClient(app)
+    for _ in range(auth_mod.TRIES):
+        assert c.post("/api/login", json={"name": "admin", "password": "guess"}).status_code == 401
+    assert c.post("/api/login", json={"name": "admin", "password": PW}).status_code == 429
 
 
 def test_agent_hosts_come_from_their_own_section(tmp_path):

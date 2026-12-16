@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { canAct, RobotLink, type LinkSnapshot } from "./link";
-import type { HelloMsg, StateMsg } from "./protocol";
+import type { HelloMsg, Role, StateMsg } from "./protocol";
 
-const snap = (owner: string | null, connected = true): LinkSnapshot => ({
+const snap = (owner: string | null, connected = true, role: Role = "admin"): LinkSnapshot => ({
   connected, auth: "ok", rtt: null, versionMismatch: false,
-  hello: { you: "me" } as HelloMsg,
+  hello: { you: "me", user: { name: "", role, signed_in: false } } as HelloMsg,
   state: { teleop: { owner } } as StateMsg,
 });
 
@@ -14,6 +14,8 @@ describe("control", () => {
     expect(canAct(snap("me"))).toBe(true);
     expect(canAct(snap("someone"))).toBe(false);
     expect(canAct(snap(null, false))).toBe(false);
+    expect(canAct(snap(null, true, "operator"))).toBe(true);
+    expect(canAct(snap(null, true, "viewer"))).toBe(false);
   });
 
   it("only watches until the first command, which takes control", () => {

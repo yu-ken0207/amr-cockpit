@@ -9,7 +9,7 @@ const CONFIRM_MS = 4000;
 export function EStopBanner() {
   const { t } = useI18n();
   const link = useLink();
-  const { state, hello } = useRobot();
+  const { state, hello, mayRun } = useRobot();
   const [confirming, setConfirming] = useState(false);
   const estop = state?.estop ?? null;
 
@@ -28,10 +28,10 @@ export function EStopBanner() {
         <b>{t("estop.active")}</b>
         <span>{t(mine ? "estop.byYou" : "estop.byOther")} · {t("estop.hint")}</span>
       </div>
-      <button className={`btn ${confirming ? "primary" : ""}`}
+      {mayRun && <button className={`btn ${confirming ? "primary" : ""}`}
         onClick={() => { if (confirming) link.send({ t: "estop_release" }); else setConfirming(true); }}>
         {t(confirming ? "estop.confirm" : "estop.release")}
-      </button>
+      </button>}
     </div>
   );
 }

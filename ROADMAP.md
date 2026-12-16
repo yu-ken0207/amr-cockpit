@@ -8,7 +8,6 @@ What comes next, roughly in order. Each item is something people operating robot
 | 2 | **Several robots on one map.** | One site often has more than one robot. |
 | 3 | **Record and replay a drive.** Cameras, map position and commands on one timeline. | Reviewing incidents afterwards. |
 | 4 | **Gamepad driving.** | Finer speed and steering than keys (the protocol already takes how far a stick is pushed). |
-| 5 | **Accounts, roles and notifications** (for example webhooks to chat tools). | Needed once teams and companies use it. |
 
 Also planned:
 
@@ -24,5 +23,7 @@ Done since the first version:
 - Health history: availability, battery, errors that come back, charging and patrols, over a day, a week or a month.
 - WebRTC video (optional, `amr-cockpit[webrtc]`): far less bandwidth than MJPEG, on the same network or through a VPN.
 - Inspection history: each stop over the runs, side by side, with skipped, abnormal and changed stops flagged.
+- Notifications on Discord, Slack, Telegram, LINE and webhooks of your own. See [docs/notifications.md](docs/notifications.md).
+- Accounts with roles: watch, drive, or administer. See [docs/accounts.md](docs/accounts.md).
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

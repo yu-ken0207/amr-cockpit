@@ -35,7 +35,7 @@ NoteCode = Literal[
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
-    "retrace_at_dock", "goal_in_zone", "goal_after_hours", "not_supported", "not_owner", "route_failed", "route_blocked", "route_stuck",
+    "retrace_at_dock", "goal_in_zone", "goal_after_hours", "not_supported", "not_owner", "not_allowed", "route_failed", "route_blocked", "route_stuck",
     "dock_failed",
     "no_route", "estop_active", "shelf_other", "shelf_not_docked", "shelf_not_set_down",
     # patrols
@@ -142,6 +142,7 @@ class Retrace(Model):
 
 class TeleopState(Model):
     owner: str | None
+    owner_name: str = ""  # their account's name, if they signed in with one
     max_v: float
     max_w: float
     sent: Vec2  # velocity actually sent after safety limits (m/s, rad/s)
@@ -223,10 +224,20 @@ class EStop(Model):
     since: float  # unix time
 
 
+Role = Literal["viewer", "operator", "admin"]  # watches; runs the robot too; sets it up too (access.py)
+
+
+class User(Model):
+    name: str  # of the account; empty: signed in with the token, or on a network that needs no login
+    role: Role
+    signed_in: bool  # so they can sign out
+
+
 class HelloMsg(Model):
     t: Literal["hello"] = "hello"
     protocol: int
     you: str
+    user: User
     robot: RobotInfo
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
     configured: bool = True  # started from a config file; without one the page offers to connect a robot
@@ -790,12 +801,45 @@ client_msg = TypeAdapter(ClientMsg)
 # ---------- REST ----------
 
 class SessionInfo(Model):
-    authorized: bool
-    login_available: bool
+    user: User | None  # None: sign in first
+    accounts: bool  # there are accounts to sign in with
+    token: bool  # the access token of the config file works too
 
 
 class LoginRequest(Model):
-    token: str = Field(max_length=500)
+    name: str = Field("", max_length=40)  # an account's; empty: the password is the access token
+    password: str = Field(max_length=500)
+
+
+class Account(Model):
+    name: str
+    role: Role
+
+
+class AccountsDoc(Model):
+    accounts: list[Account]
+    network_role: Role  # of whoever comes from a network that needs no login and has not signed in
+
+
+class AccountNew(Model):
+    name: str = Field(max_length=40)
+    role: Role
+    password: str = Field(max_length=200)
+
+
+class AccountChange(Model):
+    role: Role | None = None  # None keeps it
+    password: str | None = Field(None, max_length=200)  # None keeps it; a new one signs the account out everywhere
+
+
+class NetworkRole(Model):
+    role: Role
+
+
+class PasswordChange(Model):
+    """One's own."""
+    old: str = Field(max_length=200)
+    new: str = Field(max_length=200)
 
 
 class WebRTCOffer(Model):
@@ -2062,6 +2106,11 @@ class Protocol(Model):
     health: HealthDoc
     webrtc_offer: WebRTCOffer
     webrtc_answer: WebRTCAnswer
+    accounts_doc: AccountsDoc
+    account_new: AccountNew
+    account_change: AccountChange
+    network_role: NetworkRole
+    password_change: PasswordChange
     channel_info: ChannelInfo
     channel_update: ChannelUpdate
     channel_test: ChannelTest

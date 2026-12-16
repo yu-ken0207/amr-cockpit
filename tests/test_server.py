@@ -26,12 +26,12 @@ def make(tmp_path, token="tok", networks=()):
 
 def test_login_required_and_works(tmp_path):
     _, c = make(tmp_path)
-    assert c.get("/api/session").json() == {"authorized": False, "login_available": True}
+    assert c.get("/api/session").json() == {"user": None, "accounts": False, "token": True}
     assert c.get("/api/robot").status_code == 401
     assert c.get("/stream/front").status_code == 401
-    assert c.post("/api/login", json={"token": "nope"}).status_code == 401
-    assert c.post("/api/login", json={"token": "tok"}).status_code == 200
-    assert c.get("/api/session").json()["authorized"]
+    assert c.post("/api/login", json={"password": "nope"}).status_code == 401
+    assert c.post("/api/login", json={"password": "tok"}).status_code == 200
+    assert c.get("/api/session").json()["user"]["role"] == "admin"
     info = P.RobotInfo.model_validate(c.get("/api/robot").json())
     assert info.adapter == "mock" and "navigation" in info.capabilities.features
 
@@ -44,7 +44,7 @@ def test_allowed_network_skips_login(tmp_path):
 
 def test_a_page_counts_as_watching_the_robot_and_an_events_listener_does_not(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
 
     def pages_after_a_moment():
         deadline = time.time() + 2
@@ -66,7 +66,7 @@ def test_a_page_counts_as_watching_the_robot_and_an_events_listener_does_not(tmp
 
 def test_map_and_zones(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     m = P.MapInfo.model_validate(c.get("/api/map").json())
     assert m.map_id == "mock-office" and m.width * m.height > 0
     doc = c.put("/api/zones", json={"zones": [{"id": "z", "x1": 3, "y1": 3, "x2": 2, "y2": 2}]}).json()
@@ -80,7 +80,7 @@ def test_websocket_hello_state_and_goal_in_zone(tmp_path):
     with pytest.raises(WebSocketDisconnect):
         with c.websocket_connect("/ws") as ws:
             ws.receive_text()
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     ck.zone_store.save("mock-office", [P.Zone(id="z", x1=11, y1=1, x2=14, y2=3)])
     with c.websocket_connect("/ws") as ws:
         hello = P.HelloMsg.model_validate_json(ws.receive_text())
@@ -97,7 +97,7 @@ def test_websocket_hello_state_and_goal_in_zone(tmp_path):
 
 def test_the_page_gets_the_robots_remaining_way_and_its_states_go_on_after_one_does_not_fit(tmp_path, capsys):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     status = {"battery": 80, "power": "discharging", "command": "navigate", "manual": False, "shelf": None,
               "errors": [], "remaining": 2.5}  # a ROS 2 robot while Nav2 drives (it sent the page nothing at all)
     ck.robot.store.put("status", status)
@@ -118,7 +118,7 @@ def test_the_page_gets_the_robots_remaining_way_and_its_states_go_on_after_one_d
 
 def test_route_preview_goes_around_a_zone(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     ck.robot.store.put("pose", (1.0, 1.2, 0.0))
     straight = P.RoutePlan.model_validate(c.post("/api/route", json={"x": 3.3, "y": 5.6, "reach": True}).json())
     assert len(straight.points) == 2
@@ -145,7 +145,7 @@ def test_going_home_follows_a_route_around_zones(tmp_path):
 
 def test_a_point_the_robot_cannot_reach_is_explained(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     ck.robot.store.put("pose", (1.0, 1.2, 0.0))
     with c.websocket_connect("/ws") as ws:
         ws.receive_text()
@@ -161,7 +161,7 @@ def test_a_point_the_robot_cannot_reach_is_explained(tmp_path):
 
 def test_cross_site_websocket_is_refused(tmp_path):
     _, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     with pytest.raises(WebSocketDisconnect):
         with c.websocket_connect("/ws", headers={"origin": "http://evil.example"}) as ws:
             ws.receive_text()
@@ -169,7 +169,7 @@ def test_cross_site_websocket_is_refused(tmp_path):
 
 def test_anyone_can_stop_and_motion_waits_for_release(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     with c.websocket_connect("/ws") as owner, c.websocket_connect("/ws") as viewer:
         owner.receive_text()
         viewer.receive_text()
@@ -193,7 +193,7 @@ def test_anyone_can_stop_and_motion_waits_for_release(tmp_path):
 
 def test_patrol_routes_are_stored_and_a_run_needs_control(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     route = {"id": "night", "name": "Night round", "map_id": "mock-office",
              "stops": [{"id": "a", "name": "Desk", "place": "desk", "x": 3.3, "y": 5.6, "yaw": None,
                         "cameras": ["front"], "dwell": 2, "note": "Is the window shut?"}],
@@ -232,7 +232,7 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=stops))
         app = create_app(ck)
         c = TestClient(app)  # a page, signed in from elsewhere
-        c.post("/api/login", json={"token": "tok"})
+        c.post("/api/login", json={"password": "tok"})
         agent = TestClient(app, client=("127.0.0.1", 50000))  # on an agent host
         with agent.websocket_connect("/ws?listen=events") as ws:  # events only: not a page watching the robot
             assert json.loads(ws.receive_text())["t"] == "hello"
@@ -295,7 +295,7 @@ def test_what_keeps_a_scheduled_patrol_waiting(tmp_path):
 
 def test_look_points_show_while_they_fit_the_route_and_the_page_cannot_overwrite_them(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     stop = P.PatrolStop(id="s1", name="Desk", x=3.3, y=5.6)
     route = P.PatrolRoute(id="r1", name="R", map_id=ck.map_id, stops=[stop])
     plan = P.PatrolLookPlan(points=[P.PatrolLookPoint(x=2, y=3, yaws=[0.0], leg=0, gain=12)], run="x",
@@ -337,7 +337,7 @@ def test_a_change_in_the_way_that_alerted_at_once_still_gets_its_closer_look(tmp
 
 def test_a_change_can_be_judged_by_an_agent_and_marked_normal(tmp_path):
     ck, c = make(tmp_path, networks=["127.0.0.0/8"])  # like a real setup: the agent runs on this machine
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     change = P.PatrolChange(id="c1", kind="new", x=1.0, y=2.0, size=0.3, in_way=True, judged=True)
     run = P.PatrolRun(id="20261109-220000", route="r1", name="R", trial=False, trigger="schedule", started=1,
                       ended=2, outcome="completed", compared=2, changes=[change])
@@ -356,7 +356,7 @@ def test_a_change_can_be_judged_by_an_agent_and_marked_normal(tmp_path):
 
 def test_comparison_settings_are_kept_when_a_page_sends_none(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     s = c.get("/api/patrol/settings").json()
     # comparing looks starts on trial, comparing while driving off, and a change is told when seen twice
     assert s["compare"] == {"min_size": 0.15, "judged": 10, "looks": False, "live": False, "persist": True}
@@ -368,7 +368,7 @@ def test_comparison_settings_are_kept_when_a_page_sends_none(tmp_path):
 
 def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_and_when_it_was_taken(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     first = b"\xff\xd8one\r\n\r\nstill the same image\xff\xd9"
     put_at = time.time()
     ck.robot.store.put("front", first, taken=put_at - 0.2)
@@ -393,7 +393,7 @@ def test_a_camera_stream_sends_each_frame_the_moment_it_arrives_with_its_length_
 def test_the_page_reads_frames_as_plain_bytes_which_every_browser_streams(tmp_path):
     # WebKit (every browser on an iPhone) cancels a multipart/x-mixed-replace fetch: the page gets the same parts
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     jpg = b"\xff\xd8frame\xff\xd9"
     ck.robot.store.put("front", jpg, taken=time.time())
     with c.stream("GET", "/stream/front/frames") as r:
@@ -416,7 +416,7 @@ def test_a_patrol_that_finds_the_back_light_on_for_reversing_puts_it_back_off_at
     assert ck._light("back", 200) == 0  # what the patrol goes back to
     ck.reversing_light.tick(False, 200.0)
     assert ck.lights.back == 200  # the patrol's light now: not turned off under it
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     with c.websocket_connect("/ws") as ws:
         ws.receive_text()
         ws.send_text(json.dumps({"t": "take"}))
@@ -436,7 +436,7 @@ def test_behind_a_proxy_on_this_machine_the_address_it_forwards_for_counts(tmp_p
     assert local.get("/api/robot", headers=tailnet).status_code == 401  # judged as that address: not trusted here
     far = TestClient(app, client=("203.0.113.7", 50000))
     assert far.get("/api/robot", headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 401  # nobody else can
-    login = local.post("/api/login", json={"token": "tok"}, headers=tailnet)
+    login = local.post("/api/login", json={"password": "tok"}, headers=tailnet)
     assert login.status_code == 200 and "secure" in login.headers["set-cookie"].lower()  # the page was on https
     signed_in = {**tailnet, "Cookie": login.headers["set-cookie"].split(";")[0]}  # as the browser sends it on https
     assert local.get("/api/patrol/settings", headers=signed_in).status_code == 200
@@ -537,7 +537,7 @@ def test_a_zone_kept_out_of_after_hours_holds_only_then_and_leaves_the_trial_alo
     night[0] = True
     assert [z.id for z in ck.current_zones()] == ["room"]
     assert ck.go(3.3, 5.6, route_runner.Finish(kind="point"), "").detail == "goal_after_hours"
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     night[0] = False
     assert [z["id"] for z in c.get("/api/zones").json()["zones"]] == ["room"]  # the page edits it in the day too
 
@@ -554,7 +554,7 @@ def test_sentry_points_keep_from_the_walls_as_far_as_its_settings_say(tmp_path):
 
 def test_evidence_photos_are_listed_newest_first_and_only_their_pictures_are_served(tmp_path):
     ck, c = make(tmp_path)
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     old, new = tmp_path / "photos" / "20261110-163859", tmp_path / "photos" / "20261202-160358"
     for folder in (old, new):
         folder.mkdir(parents=True)

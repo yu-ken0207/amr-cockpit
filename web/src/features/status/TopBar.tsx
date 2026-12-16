@@ -22,6 +22,7 @@ interface Props {
   openSettings: () => void;
   openConnect: () => void; // Settings > Robot
   openPhotos: () => void;
+  signIn: () => void;
   drive: DriveControls;
   compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
 }
@@ -30,7 +31,7 @@ interface Props {
  *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
  *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
 export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth,
-  openSettings, openConnect, openPhotos, drive, compact }: Props) {
+  openSettings, openConnect, openPhotos, signIn, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
   const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
@@ -42,7 +43,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   }, [open]);
   useEffect(() => { if (open !== "menu") setMenuPage("main"); }, [open]);
   const link = useLink();
-  const { state, hello, connected, rtt, isOwner, canAct } = useRobot();
+  const { state, hello, connected, rtt, isOwner, canAct, mayRun } = useRobot();
   const hasTof = useFeature("depth_camera");
   const hasShelves = useFeature("shelves");
   const hasSpeech = useFeature("speech");
@@ -135,15 +136,16 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     <div className={`chip glass ${styles.bad}`} title={net.detail}>{net.text}</div>
   );
   // who drives: on a computer a button by the stop button, on a phone the first line of the menu
+  const other = state?.teleop.owner_name ? t("owner.named", { name: state.teleop.owner_name }) : t("owner.other");
   const ownerButton = owner && (
     <button className={`chip glass ${isOwner ? "on" : ""} ${styles.keep}`} disabled={!isOwner} title={t("owner.hint")}
       onClick={() => link.send({ t: "drop" })}>
-      {t(isOwner ? "owner.you" : "owner.other")}
+      {isOwner ? t("owner.you") : other}
     </button>
   );
   const ownerLine = owner && (
     <div className={styles.menuOwner}>
-      <span>{t(isOwner ? "owner.youNow" : "owner.other")}</span>
+      <span>{isOwner ? t("owner.youNow") : other}</span>
       {isOwner && <button className="btn" onClick={() => { link.send({ t: "drop" }); close(); }}>{t("owner.letGo")}</button>}
     </div>
   );
@@ -155,7 +157,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       )}
       {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} aria-pressed={tofOn}
         onClick={toggleTof}>{t("chip.tof")}</button>}
-      <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>
+      {mayRun && <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>}
       <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} title={t("chip.talk.hint")}
         onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
@@ -172,10 +174,14 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </>
   );
   // started without a config file: the simulated robot, and a way to the real one
-  const connectButton = hello && !hello.configured && (
+  const connectButton = hello && !hello.configured && hello.user.role === "admin" && (
     <button className={`chip glass ${styles.connect}`} title={t("connect.banner.hint")} onClick={() => { close(); openConnect(); }}>
       {t("connect.banner")} ›
     </button>
+  );
+  // on a network that may only watch without signing in: the way to do more
+  const signInButton = hello && !mayRun && !hello.user.signed_in && (
+    <button className={`chip glass ${styles.keep} ${styles.connect}`} onClick={() => { close(); signIn(); }}>{t("login.submit")}</button>
   );
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
@@ -204,7 +210,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </>
   ) : (
     <>
-      {connectButton && <div className={styles.menuChips}>{connectButton}</div>}
+      {(connectButton || signInButton) && <div className={styles.menuChips}>{connectButton}{signInButton}</div>}
       {ownerLine}
       {slow}
       <div className={styles.menuChips}>{tools}</div>
@@ -235,6 +241,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         )}
         {!compact && ownerButton}
         {!compact && connectButton}
+        {!compact && signInButton}
       </div>
       {compact ? (
         <div className={styles.group}>

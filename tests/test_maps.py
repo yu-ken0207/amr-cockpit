@@ -56,7 +56,7 @@ def test_routes_zones_and_accepted_changes_come_over_after_someone_checked_the_a
     ck = Cockpit(cfg, MockAdapter())
     ck.refresh_map()
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     assert c.get("/api/maps/moving").json()["from_map"] is None  # nothing on other maps
     old = ck.map.__class__(**{**ck.map.__dict__, "map_id": "old-office"})  # the same office, kept as an old map
     ck.map_archive.keep(old)

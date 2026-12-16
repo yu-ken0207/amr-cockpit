@@ -200,7 +200,7 @@ def test_who_wrote_to_the_bot_can_be_picked(net):
 def test_the_page_sets_channels_up_and_never_gets_a_secret_back(tmp_path, net):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())
     c = TestClient(create_app(ck))
-    c.post("/api/login", json={"token": "tok"})
+    c.post("/api/login", json={"password": "tok"})
     got = c.put("/api/channels/slack", json={"secret": SLACK, "mention": "<!here>"})
     assert got.status_code == 200 and SLACK not in got.text and [x["kind"] for x in got.json() if x["ready"]] == ["slack"]
     assert c.put("/api/channels/slack", json={"secret": "http://example.com"}).json() == {"detail": "bad_secret"}

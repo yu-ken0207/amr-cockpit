@@ -104,6 +104,11 @@ export interface Protocol {
   health: HealthDoc;
   webrtc_offer: WebRTCOffer;
   webrtc_answer: WebRTCAnswer;
+  accounts_doc: AccountsDoc;
+  account_new: AccountNew;
+  account_change: AccountChange;
+  network_role: NetworkRole;
+  password_change: PasswordChange;
   channel_info: ChannelInfo;
   channel_update: ChannelUpdate;
   channel_test: ChannelTest;
@@ -125,9 +130,19 @@ export interface HelloMsg {
   t: "hello";
   protocol: number;
   you: string;
+  user: User;
   robot: RobotInfo;
   webrtc: boolean;
   configured: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "User".
+ */
+export interface User {
+  name: string;
+  role: "viewer" | "operator" | "admin";
+  signed_in: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -276,6 +291,7 @@ export interface RobotError {
  */
 export interface TeleopState {
   owner: string | null;
+  owner_name: string;
   max_v: number;
   max_w: number;
   /**
@@ -325,6 +341,7 @@ export interface Note {
     | "goal_after_hours"
     | "not_supported"
     | "not_owner"
+    | "not_allowed"
     | "route_failed"
     | "route_blocked"
     | "route_stuck"
@@ -1500,15 +1517,17 @@ export interface GuardStopMsg {
  * via the `definition` "SessionInfo".
  */
 export interface SessionInfo {
-  authorized: boolean;
-  login_available: boolean;
+  user: User | null;
+  accounts: boolean;
+  token: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "LoginRequest".
  */
 export interface LoginRequest {
-  token: string;
+  name: string;
+  password: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2343,6 +2362,7 @@ export interface SentryPoints {
         | "goal_after_hours"
         | "not_supported"
         | "not_owner"
+        | "not_allowed"
         | "route_failed"
         | "route_blocked"
         | "route_stuck"
@@ -2973,6 +2993,56 @@ export interface WebRTCOffer {
 export interface WebRTCAnswer {
   sdp: string;
   type: "answer";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AccountsDoc".
+ */
+export interface AccountsDoc {
+  accounts: Account[];
+  network_role: "viewer" | "operator" | "admin";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Account".
+ */
+export interface Account {
+  name: string;
+  role: "viewer" | "operator" | "admin";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AccountNew".
+ */
+export interface AccountNew {
+  name: string;
+  role: "viewer" | "operator" | "admin";
+  password: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AccountChange".
+ */
+export interface AccountChange {
+  role: ("viewer" | "operator" | "admin") | null;
+  password: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "NetworkRole".
+ */
+export interface NetworkRole {
+  role: "viewer" | "operator" | "admin";
+}
+/**
+ * One's own.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PasswordChange".
+ */
+export interface PasswordChange {
+  old: string;
+  new: string;
 }
 /**
  * Somewhere messages can go (notify.py), as the page sees it: what it needs to post never leaves the server.

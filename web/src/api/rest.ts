@@ -1,13 +1,17 @@
 import type {
   KeepOut, KeepOutDoc,
-  CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
+/** Says "denied" when the server refuses something to this page's role, wherever it was asked from. */
+export const denied = new EventTarget();
+
 async function request<T>(url: string, init?: RequestInit): Promise<T | null> {
   try {
     const r = await fetch(url, init);
+    if (r.status === 403) denied.dispatchEvent(new Event("denied"));
     return r.ok ? ((await r.json()) as T) : null;
   } catch {
     return null;
@@ -19,6 +23,7 @@ async function saved<T>(url: string, init: RequestInit): Promise<{ saved: T | nu
   try {
     const r = await fetch(url, init);
     if (r.ok) return { saved: (await r.json()) as T, detail: "" };
+    if (r.status === 403) denied.dispatchEvent(new Event("denied"));
     const body = (await r.json().catch(() => ({}))) as { detail?: unknown };
     return { saved: null, detail: typeof body.detail === "string" ? body.detail : `HTTP ${r.status}` };
   } catch {
@@ -37,7 +42,13 @@ export const api = {
   tryKachaka: (host: string) => request<KachakaTry>("/api/setup/kachaka/try", json("POST", { host })),
   ros2Topics: () => request<Ros2Topic[]>("/api/setup/ros2/topics"),
   saveRobot: (setup: RobotSetup) => saved<SetupSaved>("/api/setup/save", json("POST", setup)),
-  login: (token: string) => request<SessionInfo>("/api/login", json("POST", { token })),
+  login: (name: string, password: string) => saved<{ ok: boolean }>("/api/login", json("POST", { name, password })),
+  accounts: () => request<AccountsDoc>("/api/accounts"),
+  addAccount: (a: AccountNew) => saved<AccountsDoc>("/api/accounts", json("POST", a)),
+  changeAccount: (name: string, c: AccountChange) => saved<AccountsDoc>(`/api/accounts/${encodeURIComponent(name)}`, json("PUT", c)),
+  removeAccount: (name: string) => saved<AccountsDoc>(`/api/accounts/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  setNetworkRole: (role: Role) => saved<AccountsDoc>("/api/accounts", json("PUT", { role })),
+  changePassword: (old: string, next: string) => saved<{ ok: boolean }>("/api/account/password", json("POST", { old, new: next })),
   logout: () => request<unknown>("/api/logout", { method: "POST" }),
   map: () => request<MapInfo>("/api/map"),
   locations: () => request<Location[]>("/api/locations"),

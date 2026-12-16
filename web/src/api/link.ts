@@ -21,8 +21,13 @@ export function isOwner(s: LinkSnapshot): boolean {
   return !!s.state && !!s.hello && s.state.teleop.owner === s.hello.you;
 }
 
+/** Whether this page's role lets it run the robot (a viewer only watches, and may press the emergency stop). */
+export function mayRun(s: LinkSnapshot): boolean {
+  return !!s.hello && s.hello.user.role !== "viewer";
+}
+
 export function canAct(s: LinkSnapshot): boolean {
-  return s.connected && !!s.state && (!s.state.teleop.owner || isOwner(s));
+  return s.connected && mayRun(s) && !!s.state && (!s.state.teleop.owner || isOwner(s));
 }
 
 /** The WebSocket to the server: reconnects on its own, measures round-trip time once a second. */
@@ -55,7 +60,7 @@ export class RobotLink {
     return isOwner(this.snap);
   }
 
-  /** This page may send commands that need control: it has control, or nobody does. */
+  /** This page may send commands that need control: its role may, and it has control, or nobody does. */
   get canAct(): boolean {
     return canAct(this.snap);
   }

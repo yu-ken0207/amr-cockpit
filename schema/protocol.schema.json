@@ -1,5 +1,128 @@
 {
   "$defs": {
+    "Account": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "operator",
+            "admin"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role"
+      ],
+      "title": "Account",
+      "type": "object"
+    },
+    "AccountChange": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "viewer",
+                "operator",
+                "admin"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password"
+        }
+      },
+      "required": [
+        "role",
+        "password"
+      ],
+      "title": "AccountChange",
+      "type": "object"
+    },
+    "AccountNew": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "title": "Name",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "operator",
+            "admin"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "password": {
+          "maxLength": 200,
+          "title": "Password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "password"
+      ],
+      "title": "AccountNew",
+      "type": "object"
+    },
+    "AccountsDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/Account"
+          },
+          "title": "Accounts",
+          "type": "array"
+        },
+        "network_role": {
+          "enum": [
+            "viewer",
+            "operator",
+            "admin"
+          ],
+          "title": "Network Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accounts",
+        "network_role"
+      ],
+      "title": "AccountsDoc",
+      "type": "object"
+    },
     "AnnotationRequest": {
       "additionalProperties": false,
       "description": "An agent's verdict on one stop, finding or change of a run (experimental).",
@@ -5669,6 +5792,9 @@
           "title": "You",
           "type": "string"
         },
+        "user": {
+          "$ref": "#/$defs/User"
+        },
         "robot": {
           "$ref": "#/$defs/RobotInfo"
         },
@@ -5687,6 +5813,7 @@
         "t",
         "protocol",
         "you",
+        "user",
         "robot",
         "webrtc",
         "configured"
@@ -6064,14 +6191,21 @@
     "LoginRequest": {
       "additionalProperties": false,
       "properties": {
-        "token": {
+        "name": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Name",
+          "type": "string"
+        },
+        "password": {
           "maxLength": 500,
-          "title": "Token",
+          "title": "Password",
           "type": "string"
         }
       },
       "required": [
-        "token"
+        "name",
+        "password"
       ],
       "title": "LoginRequest",
       "type": "object"
@@ -6323,6 +6457,25 @@
       "title": "MoveShelfMsg",
       "type": "object"
     },
+    "NetworkRole": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": [
+            "viewer",
+            "operator",
+            "admin"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "NetworkRole",
+      "type": "object"
+    },
     "Note": {
       "additionalProperties": false,
       "properties": {
@@ -6358,6 +6511,7 @@
             "goal_after_hours",
             "not_supported",
             "not_owner",
+            "not_allowed",
             "route_failed",
             "route_blocked",
             "route_stuck",
@@ -6497,6 +6651,28 @@
         "w"
       ],
       "title": "Odom",
+      "type": "object"
+    },
+    "PasswordChange": {
+      "additionalProperties": false,
+      "description": "One's own.",
+      "properties": {
+        "old": {
+          "maxLength": 200,
+          "title": "Old",
+          "type": "string"
+        },
+        "new": {
+          "maxLength": 200,
+          "title": "New",
+          "type": "string"
+        }
+      },
+      "required": [
+        "old",
+        "new"
+      ],
+      "title": "PasswordChange",
       "type": "object"
     },
     "PatrolAnnotation": {
@@ -9939,6 +10115,7 @@
                 "goal_after_hours",
                 "not_supported",
                 "not_owner",
+                "not_allowed",
                 "route_failed",
                 "route_blocked",
                 "route_stuck",
@@ -10369,18 +10546,29 @@
     "SessionInfo": {
       "additionalProperties": false,
       "properties": {
-        "authorized": {
-          "title": "Authorized",
+        "user": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accounts": {
+          "title": "Accounts",
           "type": "boolean"
         },
-        "login_available": {
-          "title": "Login Available",
+        "token": {
+          "title": "Token",
           "type": "boolean"
         }
       },
       "required": [
-        "authorized",
-        "login_available"
+        "user",
+        "accounts",
+        "token"
       ],
       "title": "SessionInfo",
       "type": "object"
@@ -11535,6 +11723,11 @@
           ],
           "title": "Owner"
         },
+        "owner_name": {
+          "default": "",
+          "title": "Owner Name",
+          "type": "string"
+        },
         "max_v": {
           "title": "Max V",
           "type": "number"
@@ -11604,6 +11797,7 @@
       },
       "required": [
         "owner",
+        "owner_name",
         "max_v",
         "max_w",
         "sent",
@@ -11715,6 +11909,35 @@
         "failed"
       ],
       "title": "TwinSyncState",
+      "type": "object"
+    },
+    "User": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "operator",
+            "admin"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "signed_in": {
+          "title": "Signed In",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "signed_in"
+      ],
+      "title": "User",
       "type": "object"
     },
     "VolumeInfo": {
@@ -12327,6 +12550,21 @@
     "webrtc_answer": {
       "$ref": "#/$defs/WebRTCAnswer"
     },
+    "accounts_doc": {
+      "$ref": "#/$defs/AccountsDoc"
+    },
+    "account_new": {
+      "$ref": "#/$defs/AccountNew"
+    },
+    "account_change": {
+      "$ref": "#/$defs/AccountChange"
+    },
+    "network_role": {
+      "$ref": "#/$defs/NetworkRole"
+    },
+    "password_change": {
+      "$ref": "#/$defs/PasswordChange"
+    },
     "channel_info": {
       "$ref": "#/$defs/ChannelInfo"
     },
@@ -12424,6 +12662,11 @@
     "health",
     "webrtc_offer",
     "webrtc_answer",
+    "accounts_doc",
+    "account_new",
+    "account_change",
+    "network_role",
+    "password_change",
     "channel_info",
     "channel_update",
     "channel_test",

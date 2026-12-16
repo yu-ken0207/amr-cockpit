@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api/rest";
+import { api, denied } from "./api/rest";
 import { Login } from "./features/auth/Login";
 import { Windshield } from "./features/cameras/Windshield";
 import { KeyPad } from "./features/drive/KeyPad";
@@ -44,22 +44,24 @@ const OUT = ["walking", "looking", "returning", "guarding"]; // the sentry has t
 export function App() {
   const { auth, versionMismatch } = useRobot();
   const { t } = useI18n();
+  const [signIn, setSignIn] = useState(false);
   if (auth === "required" || auth === "forbidden") return <Login />;
+  if (signIn) return <Login onCancel={() => setSignIn(false)} />;
   return (
     <MapStateProvider>
       <PatrolProvider>
         {versionMismatch && <div className={styles.version}>{t("link.version")}</div>}
-        <Cockpit />
+        <Cockpit signIn={() => setSignIn(true)} />
       </PatrolProvider>
     </MapStateProvider>
   );
 }
 
-function Cockpit() {
+function Cockpit({ signIn }: { signIn: () => void }) {
   const link = useLink();
   const toast = useToast();
   const { t, note, pick } = useI18n();
-  const { state, canAct, connected } = useRobot();
+  const { state, hello, canAct, connected, mayRun } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
   const [patrolOpen, setPatrolOpen] = useState<"routes" | "records" | null>(null);
@@ -71,14 +73,17 @@ function Cockpit() {
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
   const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt;
   const drive = useDriveKeys(!modal);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
   const features = caps?.features ?? [];
 
-  useEffect(() => { void api.session().then((s) => setSignedIn(!!s?.login_available)); }, []);
+  useEffect(() => {
+    const say = () => toast(t("toast.denied"), true);
+    denied.addEventListener("denied", say);
+    return () => denied.removeEventListener("denied", say);
+  }, [toast, t]);
   useEffect(() => { // a sentry message's link: ?sentry=<stretch>&event=<id> opens what it saw, over the live camera
     const q = new URLSearchParams(location.search);
     const session = q.get("sentry");
@@ -128,7 +133,7 @@ function Cockpit() {
 
   const takePhoto = () => link.send({ t: "photo" });
   const toggleLights = () => {
-    if (!link.canAct) { toast(t("toast.someoneElse"), true); return; }
+    if (!link.canAct) { toast(t(mayRun ? "toast.someoneElse" : "toast.denied"), true); return; }
     const on = !(state?.lights.front || state?.lights.back);
     if (features.includes("lights_front")) link.act({ t: "lights", which: "front", intensity: on ? 255 : 0 });
     if (features.includes("lights_back")) link.act({ t: "lights", which: "back", intensity: on ? 255 : 0 });
@@ -141,7 +146,7 @@ function Cockpit() {
       if (modal) return;
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
-      if (k === "p") takePhoto();
+      if (k === "p" && mayRun) takePhoto();
       else if (k === "t" && features.includes("depth_camera")) setTofOn((v) => !v);
       else if (k === "m" && features.includes("map")) setMapOpen(true);
       else if (k === "l" && (features.includes("lights_front") || features.includes("lights_back"))) toggleLights();
@@ -157,7 +162,7 @@ function Cockpit() {
         : state?.patrol && state.patrol.phase !== "paused" ? { text: t("keys.hint.patrol"), tone: "" }
           : !connected ? { text: t("link.lost"), tone: "warn" }
             : state?.guard ? { text: t("keys.hint.guard"), tone: "warn" }
-            : { text: t(!canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
+            : { text: t(!mayRun ? (hello?.user.signed_in ? "keys.hint.viewer" : "keys.hint.signIn") : !canAct ? "keys.hint.notOwner" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
   return (
     <>
@@ -166,7 +171,7 @@ function Cockpit() {
       <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
-        openConnect={() => setSettingsAt({ section: "robot" })}
+        signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
         openPhotos={() => setPhotosAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
@@ -182,7 +187,7 @@ function Cockpit() {
       {panel === "cute" && <CutePanel />}
       {panel === "find" && <FindPanel />}
       {panel === "guard" && <GuardPanel />}
-      {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={() => setSettingsAt({ section: "sentry" })} />}
+      {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
       <FollowEndToast />
       <GuideEndToast />
       {tofOn && <TofCard />}
@@ -202,7 +207,7 @@ function Cockpit() {
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
       {patrolOpen && <PatrolModal start={patrolOpen} onClose={() => setPatrolOpen(null)} />}
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
-      {settingsAt && <SettingsModal start={settingsAt.section} signedIn={signedIn} onClose={() => setSettingsAt(null)} />}
+      {settingsAt && <SettingsModal start={settingsAt.section} signIn={signIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
     </>
   );

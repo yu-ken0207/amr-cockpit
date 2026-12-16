@@ -1,46 +1,182 @@
-"""Who may use the cockpit.
+"""Who may use the cockpit, and what they may do (docs/accounts.md).
 
-Two ways in, configurable together:
-- allow_networks: requests from these networks need no login (for example localhost or a VPN);
-- token: anyone else signs in once with the token and gets a session cookie.
-The cookie is an HMAC of the token, so changing the token signs everybody out.
+Three ways in, configurable together:
+- an account: a name and a password, made on the settings page, with a role;
+- the token of the config file: whoever has it is an admin;
+- allow_networks: requests from these networks need no login (for example localhost or a VPN). They get the role the
+  settings page gives those networks, admin unless it was changed. Signing in from there goes by the account instead.
+
+Accounts are in accounts.json in the data folder, readable by this user only, passwords as scrypt hashes. A session
+cookie is signed with a key of its account's own, renewed with the password, so a new password, or removing the
+account, signs it out everywhere. The token's cookie is an HMAC of the token: changing the token does the same.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import ipaddress
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .protocol import Account, AccountsDoc, Role
 
 COOKIE = "amr_cockpit_session"
 COOKIE_MAX_AGE = 30 * 24 * 3600
+RANK: dict[Role, int] = {"viewer": 0, "operator": 1, "admin": 2}
+NAME = re.compile(r"[\w][\w .\-]{0,39}")
+MIN_PASSWORD = 8
+TRIES, TRIES_S = 10, 600.0  # this many wrong passwords from one address in this long, and it has to wait
 
 
-class Auth:
-    def __init__(self, token: str | None, allow_networks: list[str]):
-        self.token = token or None
-        self.networks = [ipaddress.ip_network(n, strict=False) for n in allow_networks]
+@dataclass(frozen=True)
+class Who:
+    """Whoever sent a request."""
+    name: str  # of the account; "" for the token and for a network that needs no login
+    role: Role
+    signed_in: bool  # with a cookie, so they can sign out
 
-    @property
-    def login_available(self) -> bool:
-        return self.token is not None
+    def may(self, role: Role) -> bool:
+        return RANK[self.role] >= RANK[role]
 
-    def network_allowed(self, host: str | None) -> bool:
+
+class AccountError(ValueError):
+    """What was asked cannot be done; the text is a code the page has words for."""
+
+
+class Networks:
+    def __init__(self, networks: list[str]):
+        self.networks = [ipaddress.ip_network(n, strict=False) for n in networks]
+
+    def __contains__(self, host: str | None) -> bool:
         try:
             ip = ipaddress.ip_address(host or "")
         except ValueError:
             return False
         return any(ip in n for n in self.networks)
 
-    def session_value(self) -> str | None:
-        if not self.token:
+
+def _hash(password: str, salt: str) -> str:
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
+
+
+class Accounts:
+    def __init__(self, data_dir: Path, token: bool = False):
+        """`token`: the config file has a token, so there is a way in as an admin whatever happens here."""
+        self.path, self.token = data_dir / "accounts.json", token
+        self.lock = threading.Lock()
+        # A file that cannot be read stops the server: going on without it would let the networks in as admins.
+        doc = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        self.network_role: Role = doc.get("network_role", "admin")
+        self.all: dict[str, dict] = doc.get("accounts", {})  # name -> role, salt, hash, key
+
+    def doc(self) -> AccountsDoc:
+        with self.lock:
+            return AccountsDoc(accounts=[Account(name=n, role=a["role"]) for n, a in sorted(self.all.items())],
+                               network_role=self.network_role)
+
+    def check(self, name: str, password: str) -> bool:
+        a = self.all.get(name)
+        # a name nobody has takes as long as a wrong password: the time does not tell which names there are
+        right = _hash(password, a["salt"] if a else "00" * 16)
+        return a is not None and hmac.compare_digest(right, a["hash"])
+
+    def add(self, name: str, role: Role, password: str) -> None:
+        name = name.strip()
+        if not NAME.fullmatch(name):
+            raise AccountError("bad_name")
+        made = self._with_password({"role": role}, password)
+        with self.lock:
+            if name.casefold() in {n.casefold() for n in self.all}:
+                raise AccountError("name_taken")
+            self._store({**self.all, name: made}, self.network_role)
+
+    def change(self, name: str, role: Role | None = None, password: str | None = None) -> None:
+        made = self._with_password({}, password) if password is not None else {}
+        with self.lock:
+            if name not in self.all:
+                raise AccountError("no_account")
+            self._store({**self.all, name: {**self.all[name], **({"role": role} if role else {}), **made}}, self.network_role)
+
+    def remove(self, name: str) -> None:
+        with self.lock:
+            if name not in self.all:
+                raise AccountError("no_account")
+            self._store({n: a for n, a in self.all.items() if n != name}, self.network_role)
+
+    def set_network_role(self, role: Role) -> None:
+        with self.lock:
+            self._store(self.all, role)
+
+    @staticmethod
+    def _with_password(account: dict, password: str) -> dict:
+        if len(password) < MIN_PASSWORD:
+            raise AccountError("short_password")
+        salt = secrets.token_hex(16)
+        return {**account, "salt": salt, "hash": _hash(password, salt), "key": secrets.token_hex(32)}
+
+    def _store(self, accounts: dict, network_role: Role) -> None:
+        """Write, then use (call with the lock held)."""
+        if network_role != "admin" and not self.token and all(a["role"] != "admin" for a in accounts.values()):
+            raise AccountError("no_admin_left")  # nobody could change anything here again
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.unlink(missing_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"network_role": network_role, "accounts": accounts}, f, ensure_ascii=False, indent=1)
+        tmp.replace(self.path)
+        self.all, self.network_role = accounts, network_role
+
+
+class Auth:
+    def __init__(self, token: str | None, allow_networks: list[str], accounts: Accounts):
+        self.token, self.networks, self.accounts = token or None, Networks(allow_networks), accounts
+        self.wrong: dict[str, list[float]] = {}  # address -> when it got a password wrong
+
+    def who(self, host: str | None, cookie: str | None) -> Who | None:
+        """Whoever asks, or None when they have to sign in first."""
+        if cookie and (signed := self._signed_in(cookie)) is not None:
+            return signed
+        return Who("", self.accounts.network_role, False) if host in self.networks else None
+
+    def login(self, name: str, password: str) -> str | None:
+        """The session cookie for a name and its password, or for no name and the token; None when wrong."""
+        if name:
+            return self._cookie(name, int(time.time()) + COOKIE_MAX_AGE) if self.accounts.check(name, password) else None
+        right = self.token is not None and hmac.compare_digest(password.encode(), self.token.encode())
+        return self._token_cookie() if right else None
+
+    def must_wait(self, host: str | None) -> bool:
+        since = time.monotonic() - TRIES_S
+        self.wrong = {h: recent for h, at in self.wrong.items() if (recent := [t for t in at if t > since])}
+        return len(self.wrong.get(host or "", [])) >= TRIES
+
+    def got_wrong(self, host: str | None) -> None:
+        self.wrong.setdefault(host or "", []).append(time.monotonic())
+
+    def _signed_in(self, cookie: str) -> Who | None:
+        if self.token is not None and hmac.compare_digest(cookie.encode(), self._token_cookie().encode()):
+            return Who("", "admin", True)
+        try:
+            who, until, _ = cookie.split(".")
+            name = base64.urlsafe_b64decode(who).decode()
+            expires = int(until)
+        except ValueError:
             return None
+        a = self.accounts.all.get(name)
+        if a is None or expires < time.time() or not hmac.compare_digest(cookie.encode(), self._cookie(name, expires).encode()):
+            return None
+        return Who(name, a["role"], True)
+
+    def _cookie(self, name: str, until: int) -> str:
+        said = f"{base64.urlsafe_b64encode(name.encode()).decode()}.{until}"
+        return f"{said}.{hmac.new(bytes.fromhex(self.accounts.all[name]['key']), said.encode(), hashlib.sha256).hexdigest()}"
+
+    def _token_cookie(self) -> str:
         return hmac.new(self.token.encode(), b"amr-cockpit-session-v1", hashlib.sha256).hexdigest()
-
-    def token_ok(self, token: str) -> bool:
-        return bool(self.token) and hmac.compare_digest(token.encode(), self.token.encode())
-
-    def authorized(self, host: str | None, cookie: str | None) -> bool:
-        if self.network_allowed(host):
-            return True
-        expected = self.session_value()
-        return expected is not None and cookie is not None and hmac.compare_digest(cookie, expected)

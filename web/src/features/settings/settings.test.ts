@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolSettings } from "../../api/protocol";
-import { toUpdate, within } from "./settings";
+import { sectionsFor, toUpdate, within } from "./settings";
 
 const doc = {
   events: [], compare: { min_size: 0.15, judged: 10, looks: false, live: false, persist: true },
@@ -14,6 +14,13 @@ describe("saving the settings", () => {
   it("sends all of them, messages in the page's language", () => {
     const u = toUpdate(doc, "zh-TW");
     expect(u).toMatchObject({ messages: { link: "http://robot:8960", foreign: false, language: "zh-TW" }, compare: doc.compare });
+  });
+});
+
+describe("the sections", () => {
+  it("are all for an admin, their own account and screen for the others", () => {
+    expect(sectionsFor("admin")).toContain("notify");
+    expect(sectionsFor("operator")).toEqual(["accounts", "display"]);
   });
 });
 

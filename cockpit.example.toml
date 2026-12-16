@@ -11,7 +11,8 @@ port = 8960
 # Requests from these networks need no login. Add your VPN range if you use one,
 # for example "100.64.0.0/10" for Tailscale.
 allow_networks = ["127.0.0.0/8", "::1/128"]
-# Everyone else signs in with this token. Leave empty to turn login off.
+# Everyone else signs in with an account (Settings > Accounts, docs/accounts.md) or with this token, which makes
+# them an admin. Empty: accounts only.
 # The AMR_COCKPIT_TOKEN environment variable overrides it.
 token = ""
 

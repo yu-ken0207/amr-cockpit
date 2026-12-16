@@ -91,7 +91,7 @@ def test_saving_writes_the_file_and_starts_again(monkeypatch, tmp_path):
     monkeypatch.setenv("AMR_COCKPIT_CONFIG", str(tmp_path / "cockpit.toml"))
     ck = Cockpit(cfg, adapters.create("mock", {}))
     with TestClient(create_app(ck)) as client:
-        client.post("/api/login", json={"token": "tok"})
+        client.post("/api/login", json={"password": "tok"})
         info = client.get("/api/setup").json()
         assert info["configured"] is False and info["config_path"] == str(tmp_path / "cockpit.toml")
         assert client.post("/api/setup/save", json={"adapter": "kachaka"}).status_code == 422  # no address

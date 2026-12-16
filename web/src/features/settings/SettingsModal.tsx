@@ -7,10 +7,11 @@ import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
 import { setTransport, useTransport, type Transport } from "../cameras/transport";
 import { newId } from "../patrol/patrolState";
+import { AccountsPage } from "./AccountsPage";
 import { ChannelList } from "./ChannelList";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
 import { RobotSetup } from "./RobotSetup";
-import { SECTIONS, toUpdate, type Section } from "./settings";
+import { sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
 import s from "./settings.module.css";
 
@@ -56,10 +57,13 @@ function useSettings() {
 }
 
 /** Settings, the way iOS has them: a list of sections, each its own page; changes are saved as they are made. */
-export function SettingsModal({ onClose, start, signedIn }: { onClose: () => void; start?: Section; signedIn: boolean }) {
+export function SettingsModal({ onClose, start, signIn }: { onClose: () => void; start?: Section; signIn: () => void }) {
   const { t } = useI18n();
   const { compact } = useLayout();
-  const [section, setSection] = useState<Section | null>(start ?? (compact ? null : "notify"));
+  const user = useRobot().hello?.user;
+  const sections = sectionsFor(user?.role ?? "viewer");
+  const [section, setSection] = useState<Section | null>(() => start && sections.includes(start) ? start
+    : compact ? null : sections.includes("notify") ? "notify" : sections[0]!);
   const { doc, save } = useSettings();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,13 +75,13 @@ export function SettingsModal({ onClose, start, signedIn }: { onClose: () => voi
 
   const nav = (
     <nav className={s.nav} aria-label={t("settings.title")}>
-      {SECTIONS.map((k) => (
+      {sections.map((k) => (
         <button key={k} className={`${s.navRow} ${section === k && !compact ? s.on : ""}`} aria-current={section === k}
           onClick={() => setSection(k)}>
           <span>{t(`settings.${k}` as UiKey)}</span>{compact && <span className={s.chevron}>›</span>}
         </button>
       ))}
-      {signedIn && (
+      {user?.signed_in && (
         <button className={`${s.navRow} ${s.signOut}`} onClick={() => { void api.logout().then(() => location.reload()); }}>
           {t("logout")}
         </button>
@@ -87,7 +91,7 @@ export function SettingsModal({ onClose, start, signedIn }: { onClose: () => voi
   const page = section && (
     <div className={s.page}>
       <h3 className={s.pageTitle}>{t(`settings.${section}` as UiKey)}</h3>
-      {section === "robot" ? <RobotSetup /> : section === "display" ? <Display /> : !doc ? null
+      {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "display" ? <Display /> : !doc ? null
         : section === "notify" ? <Notify doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />
             : section === "sentry" ? <Sentry doc={doc} save={save} />

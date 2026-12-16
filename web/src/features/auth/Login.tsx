@@ -1,44 +1,66 @@
 import { useEffect, useState, type FormEvent } from "react";
+import type { SessionInfo } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { useLink } from "../../state/robot";
 import styles from "./login.module.css";
 
-/** Shown when the server refuses the connection: sign in with the access token, or explain why not. */
-export function Login() {
+/** Sign in with an account, or with the access token; or why neither is possible. Shown when the server asks for it,
+ *  and from the settings (`onCancel`) on a network that may look without signing in. */
+export function Login({ onCancel }: { onCancel?: () => void }) {
   const { t, lang, setLang } = useI18n();
   const link = useLink();
-  const [token, setToken] = useState("");
-  const [wrong, setWrong] = useState(false);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [withToken, setWithToken] = useState(false);
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<"login.wrong" | "login.wrongAccount" | "login.wait" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [available, setAvailable] = useState<boolean | null>(null);
 
-  useEffect(() => { void api.session().then((s) => setAvailable(s?.login_available ?? false)); }, []);
+  useEffect(() => {
+    void api.session().then((s) => {
+      setSession(s ?? { user: null, accounts: false, token: false });
+      setWithToken(!!s && !s.accounts);
+    });
+  }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const ok = await api.login(token);
+    const { saved, detail } = await api.login(withToken ? "" : name.trim(), password);
     setBusy(false);
-    if (ok) link.reconnect();
-    else setWrong(true);
+    if (saved) { link.reconnect(); onCancel?.(); return; }
+    setError(detail === "too_many" ? "login.wait" : withToken ? "login.wrong" : "login.wrongAccount");
   };
 
   return (
     <main className={styles.page}>
       <form className={`glass ${styles.card}`} onSubmit={(e) => void submit(e)}>
         <h1>{t("app.title")}</h1>
-        {available === false ? (
+        {session && !session.accounts && !session.token ? (
           <p className={styles.note}>{t("login.forbidden")}</p>
-        ) : (
+        ) : session && (
           <>
-            <label className={styles.label} htmlFor="token">{t("login.token")}</label>
-            <input id="token" className="field" type="password" autoComplete="current-password" autoFocus
-              value={token} onChange={(e) => { setToken(e.target.value); setWrong(false); }} />
-            {wrong && <p className={styles.error} role="alert">{t("login.wrong")}</p>}
-            <button className="btn primary" type="submit" disabled={!token || busy}>{t("login.submit")}</button>
+            {!withToken && (
+              <>
+                <label className={styles.label} htmlFor="name">{t("account.name")}</label>
+                <input id="name" className="field" autoComplete="username" autoCapitalize="none" autoFocus maxLength={40}
+                  value={name} onChange={(e) => { setName(e.target.value); setError(null); }} />
+              </>
+            )}
+            <label className={styles.label} htmlFor="password">{t(withToken ? "login.token" : "account.password")}</label>
+            <input id="password" className="field" type="password" autoComplete="current-password" autoFocus={withToken}
+              value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }} />
+            {error && <p className={styles.error} role="alert">{t(error)}</p>}
+            <button className="btn primary" type="submit" disabled={!password || (!withToken && !name.trim()) || busy}>{t("login.submit")}</button>
+            {session.accounts && session.token && (
+              <button className="btn" type="button" onClick={() => { setWithToken(!withToken); setPassword(""); setError(null); }}>
+                {t(withToken ? "login.useAccount" : "login.useToken")}
+              </button>
+            )}
           </>
         )}
+        {onCancel && <button className="btn" type="button" onClick={onCancel}>{t("login.cancel")}</button>}
         <select className="field" value={lang} aria-label={t("lang.label")} onChange={(e) => setLang(e.target.value as Lang)}>
           {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>

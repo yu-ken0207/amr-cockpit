@@ -36,7 +36,7 @@ function phaseLine(t: (k: UiKey, p?: Record<string, string | number>) => string,
 
 /** The sentry (sentry.py): how it is doing, what it saw (the photo, when and where) and what to do about it. The
  *  robot's live camera is the page behind it and the small map shows where the robot is. */
-export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null; openSettings: () => void }) {
+export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null; openSettings?: () => void }) {
   const { t } = useI18n();
   const link = useLink();
   const toast = useToast();
@@ -67,7 +67,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
             <span className={`${styles.dot ?? ""} ${s ? (s.phase === "paused" ? styles.warn ?? "" : styles.go ?? "") : ""}`} />
             {s ? phaseLine(t, s) : t("sentry.off")}
           </div>
-          {!s && <div><button className="btn" onClick={openSettings}>{t("sentry.openSettings")}</button></div>}
+          {!s && openSettings && <div><button className="btn" onClick={openSettings}>{t("sentry.openSettings")}</button></div>}
           {s && (
             <div className={styles.line}>
               {[t("sentry.until", { at: hhmm(s.until) }),

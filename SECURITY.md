@@ -16,10 +16,10 @@ Only the latest release and the `main` branch get security fixes.
 
 Examples of what we want to hear about:
 
-- Driving the robot, stopping a patrol, or releasing the emergency stop without being allowed to (bypassing `[auth]`, the token, or `allow_networks`).
+- Driving the robot, stopping a patrol, or releasing the emergency stop without being allowed to (bypassing `[auth]`, the token, or `allow_networks`), or doing more than an account's role allows (see [docs/accounts.md](docs/accounts.md)). The emergency stop is open to every role on purpose.
 - Reaching patrol photos before people are masked, or calling the agent API, from an address outside `[agent] allow_networks`.
 - Reading files or running commands on the server through the web page, the WebSocket or the REST endpoints.
-- Leaking the sign-in token, webhook addresses or other secrets from the configuration.
+- Leaking passwords, the sign-in token, webhook addresses or other secrets from the configuration.
 
 Not a vulnerability in AMR Cockpit itself:
 
@@ -29,6 +29,6 @@ Not a vulnerability in AMR Cockpit itself:
 
 ## Running it safely
 
-- Keep `allow_networks` to this machine, and set a long random `token` (or `AMR_COCKPIT_TOKEN`) for everyone else.
+- Keep `allow_networks` to this machine, and give everyone else an account with the role they need. A `token` (or `AMR_COCKPIT_TOKEN`) is an admin's key: make it long and random, and do not hand it round.
 - For HTTPS, put a proxy on the same machine in front of the cockpit (for example `tailscale serve`). Do not put the cockpit on the public internet.
 - Keep someone responsible for the robot's surroundings whenever it can move.

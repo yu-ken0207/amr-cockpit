@@ -883,6 +883,21 @@ class LoginRequest(Model):
     password: str = Field(max_length=500)
 
 
+class PhoneLink(Model):
+    url: str  # opens the cockpit on a phone, signed in as whoever asked: once, for a while
+    qr: str  # the same as a QR code, a data: URL of an SVG image
+
+
+class PhoneLinks(Model):
+    links: list[PhoneLink]  # one for each address of this machine a phone may reach; the first is likeliest
+    valid_s: int  # how long the code works
+    local_only: bool  # the server listens on this machine only: a phone cannot reach it
+
+
+class PhoneScan(Model):
+    code: str = Field(max_length=64)
+
+
 class Account(Model):
     name: str
     role: Role
@@ -2179,6 +2194,8 @@ class Protocol(Model):
     webrtc_offer: WebRTCOffer
     webrtc_answer: WebRTCAnswer
     accounts_doc: AccountsDoc
+    phone_links: PhoneLinks
+    phone_scan: PhoneScan
     account_new: AccountNew
     account_change: AccountChange
     network_role: NetworkRole

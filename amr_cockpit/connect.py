@@ -59,14 +59,20 @@ def local_addresses() -> list[str]:
         addr = _interface_address(name)
         if addr and ipaddress.ip_address(addr).is_private:
             found.append(addr)
-    if not found:  # no interface list: the address this machine would reach the outside from
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            try:
-                s.connect(("192.0.2.1", 9))  # nothing is sent
-                found.append(s.getsockname()[0])
-            except OSError:
-                pass
+    out = outward_address()
+    if out and (out in found or not found):  # the one this machine reaches the outside from first: likeliest
+        found = [out, *found]
     return list(dict.fromkeys(found))
+
+
+def outward_address() -> str | None:
+    """The address this machine would reach the outside from (a direct link between two machines is not it)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # nothing is sent
+            return s.getsockname()[0]
+        except OSError:
+            return None
 
 
 def _kachaka_stub(host: str):

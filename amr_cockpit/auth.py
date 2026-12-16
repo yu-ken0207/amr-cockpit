@@ -5,6 +5,9 @@ Three ways in, configurable together:
 - the token of the config file: whoever has it is an admin;
 - allow_networks: requests from these networks need no login (for example localhost or a VPN). They get the role the
   settings page gives those networks, admin unless it was changed. Signing in from there goes by the account instead.
+And a phone signs in by scanning a code someone already in shows (Settings › Open on a phone): it gets their account's
+session, or without an account a phone session of their role, signed with a key of all phones' own, which a new key
+signs out at once.
 
 Accounts are in accounts.json in the data folder, readable by this user only, passwords as scrypt hashes. A session
 cookie is signed with a key of its account's own, renewed with the password, so a new password, or removing the
@@ -33,6 +36,8 @@ RANK: dict[Role, int] = {"viewer": 0, "operator": 1, "admin": 2}
 NAME = re.compile(r"[\w][\w .\-]{0,39}")
 MIN_PASSWORD = 8
 TRIES, TRIES_S = 10, 600.0  # this many wrong passwords from one address in this long, and it has to wait
+QR_S = 600.0  # a sign-in code for a phone works this long, once
+PHONE = "phone"  # a phone session's cookie starts with this
 
 
 @dataclass(frozen=True)
@@ -75,6 +80,8 @@ class Accounts:
         doc = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
         self.network_role: Role = doc.get("network_role", "admin")
         self.all: dict[str, dict] = doc.get("accounts", {})  # name -> role, salt, hash, key
+        self.phone_key: str = doc.get("phone_key") or secrets.token_hex(32)  # signs the sessions of phones without an account
+        self.phone_key_kept = "phone_key" in doc
 
     def doc(self) -> AccountsDoc:
         with self.lock:
@@ -114,6 +121,18 @@ class Accounts:
         with self.lock:
             self._store(self.all, role)
 
+    def keep_phone_key(self) -> None:
+        """Store the phones' key before the first phone signs in with it, so it outlasts a restart."""
+        with self.lock:
+            if not self.phone_key_kept:
+                self._store(self.all, self.network_role)
+
+    def sign_out_phones(self) -> None:
+        """A new key for phone sessions: every phone signed in without an account has to scan again."""
+        with self.lock:
+            self.phone_key = secrets.token_hex(32)
+            self._store(self.all, self.network_role)
+
     @staticmethod
     def _with_password(account: dict, password: str) -> dict:
         if len(password) < MIN_PASSWORD:
@@ -129,15 +148,17 @@ class Accounts:
         tmp = self.path.with_suffix(".tmp")
         tmp.unlink(missing_ok=True)
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"network_role": network_role, "accounts": accounts}, f, ensure_ascii=False, indent=1)
+            json.dump({"network_role": network_role, "accounts": accounts, "phone_key": self.phone_key}, f,
+                      ensure_ascii=False, indent=1)
         tmp.replace(self.path)
-        self.all, self.network_role = accounts, network_role
+        self.all, self.network_role, self.phone_key_kept = accounts, network_role, True
 
 
 class Auth:
     def __init__(self, token: str | None, allow_networks: list[str], accounts: Accounts):
         self.token, self.networks, self.accounts = token or None, Networks(allow_networks), accounts
         self.wrong: dict[str, list[float]] = {}  # address -> when it got a password wrong
+        self.codes: dict[str, tuple[Who, float]] = {}  # a phone's sign-in code -> whose, until when (monotonic)
 
     def who(self, host: str | None, cookie: str | None) -> Who | None:
         """Whoever asks, or None when they have to sign in first."""
@@ -152,6 +173,27 @@ class Auth:
         right = self.token is not None and hmac.compare_digest(password.encode(), self.token.encode())
         return self._token_cookie() if right else None
 
+    def phone_code(self, w: Who) -> str:
+        """A code a phone signs in with as `w`: once, within QR_S."""
+        now = time.monotonic()
+        self.codes = {c: v for c, v in self.codes.items() if v[1] > now}
+        code = secrets.token_urlsafe(18)
+        self.codes[code] = (w, now + QR_S)
+        return code
+
+    def scan(self, code: str) -> str | None:
+        """The session cookie a phone gets for a code, or None when it is wrong, used or too old."""
+        w, until = self.codes.pop(code, (None, 0.0))
+        if w is None or until < time.monotonic():
+            return None
+        if w.name and w.name in self.accounts.all:
+            return self._cookie(w.name, int(time.time()) + COOKIE_MAX_AGE)
+        if w.name:  # the account is gone
+            return None
+        self.accounts.keep_phone_key()
+        said = f"{PHONE}.{w.role}.{int(time.time()) + COOKIE_MAX_AGE}"
+        return f"{said}.{self._phone_mac(said)}"
+
     def must_wait(self, host: str | None) -> bool:
         since = time.monotonic() - TRIES_S
         self.wrong = {h: recent for h, at in self.wrong.items() if (recent := [t for t in at if t > since])}
@@ -163,6 +205,8 @@ class Auth:
     def _signed_in(self, cookie: str) -> Who | None:
         if self.token is not None and hmac.compare_digest(cookie.encode(), self._token_cookie().encode()):
             return Who("", "admin", True)
+        if cookie.startswith(PHONE + "."):
+            return self._phone(cookie)
         try:
             who, until, _ = cookie.split(".")
             name = base64.urlsafe_b64decode(who).decode()
@@ -177,6 +221,20 @@ class Auth:
     def _cookie(self, name: str, until: int) -> str:
         said = f"{base64.urlsafe_b64encode(name.encode()).decode()}.{until}"
         return f"{said}.{hmac.new(bytes.fromhex(self.accounts.all[name]['key']), said.encode(), hashlib.sha256).hexdigest()}"
+
+    def _phone(self, cookie: str) -> Who | None:
+        try:
+            _, role, until, mac = cookie.split(".")
+            expires = int(until)
+        except ValueError:
+            return None
+        said = f"{PHONE}.{role}.{until}"
+        if role not in RANK or expires < time.time() or not hmac.compare_digest(mac.encode(), self._phone_mac(said).encode()):
+            return None
+        return Who("", role, True)  # type: ignore[arg-type]  # one of RANK's
+
+    def _phone_mac(self, said: str) -> str:
+        return hmac.new(bytes.fromhex(self.accounts.phone_key), said.encode(), hashlib.sha256).hexdigest()
 
     def _token_cookie(self) -> str:
         return hmac.new(self.token.encode(), b"amr-cockpit-session-v1", hashlib.sha256).hexdigest()

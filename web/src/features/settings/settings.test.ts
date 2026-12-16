@@ -20,7 +20,7 @@ describe("saving the settings", () => {
 describe("the sections", () => {
   it("are all for an admin, their own account and screen for the others", () => {
     expect(sectionsFor("admin")).toContain("notify");
-    expect(sectionsFor("operator")).toEqual(["accounts", "display"]);
+    expect(sectionsFor("operator")).toEqual(["phone", "accounts", "display"]);
   });
 });
 

@@ -105,6 +105,8 @@ export interface Protocol {
   webrtc_offer: WebRTCOffer;
   webrtc_answer: WebRTCAnswer;
   accounts_doc: AccountsDoc;
+  phone_links: PhoneLinks;
+  phone_scan: PhoneScan;
   account_new: AccountNew;
   account_change: AccountChange;
   network_role: NetworkRole;
@@ -3022,6 +3024,30 @@ export interface AccountsDoc {
 export interface Account {
   name: string;
   role: "viewer" | "operator" | "admin";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PhoneLinks".
+ */
+export interface PhoneLinks {
+  links: PhoneLink[];
+  valid_s: number;
+  local_only: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PhoneLink".
+ */
+export interface PhoneLink {
+  url: string;
+  qr: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PhoneScan".
+ */
+export interface PhoneScan {
+  code: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

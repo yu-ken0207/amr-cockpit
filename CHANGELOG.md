@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Gamepad driving: hold LB, left stick forward and back, right stick steers, RB slow, B stop.
 - The simulated robot can be another cockpit's twin (`follow_udp` under `[robot.mock]`), and `examples/mock_twin/` sets one up, to try twin sync and dry runs without a simulator.
 - First-drive tips: a three-step tour the first time a browser opens the cockpit, then one tip at a time beside the control until it has been done. Settings › Video and language shows them again.
+- Open on a phone: Settings › Open on a phone shows a QR code that opens the cockpit on a phone signed in as you, once, within ten minutes ([docs/accounts.md](docs/accounts.md#open-on-a-phone)). The new dependency `segno` draws it.
 
 ### Changed
 

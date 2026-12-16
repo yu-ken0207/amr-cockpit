@@ -9346,6 +9346,67 @@
       "title": "PatrolTrial",
       "type": "object"
     },
+    "PhoneLink": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "qr": {
+          "title": "Qr",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "qr"
+      ],
+      "title": "PhoneLink",
+      "type": "object"
+    },
+    "PhoneLinks": {
+      "additionalProperties": false,
+      "properties": {
+        "links": {
+          "items": {
+            "$ref": "#/$defs/PhoneLink"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "valid_s": {
+          "title": "Valid S",
+          "type": "integer"
+        },
+        "local_only": {
+          "title": "Local Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "links",
+        "valid_s",
+        "local_only"
+      ],
+      "title": "PhoneLinks",
+      "type": "object"
+    },
+    "PhoneScan": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "title": "Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "PhoneScan",
+      "type": "object"
+    },
     "PhotoMsg": {
       "additionalProperties": false,
       "properties": {
@@ -13075,6 +13136,12 @@
     "accounts_doc": {
       "$ref": "#/$defs/AccountsDoc"
     },
+    "phone_links": {
+      "$ref": "#/$defs/PhoneLinks"
+    },
+    "phone_scan": {
+      "$ref": "#/$defs/PhoneScan"
+    },
     "account_new": {
       "$ref": "#/$defs/AccountNew"
     },
@@ -13194,6 +13261,8 @@
     "webrtc_offer",
     "webrtc_answer",
     "accounts_doc",
+    "phone_links",
+    "phone_scan",
     "account_new",
     "account_change",
     "network_role",

@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, PhoneLinks, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -50,6 +50,9 @@ export const api = {
   setNetworkRole: (role: Role) => saved<AccountsDoc>("/api/accounts", json("PUT", { role })),
   changePassword: (old: string, next: string) => saved<{ ok: boolean }>("/api/account/password", json("POST", { old, new: next })),
   logout: () => request<unknown>("/api/logout", { method: "POST" }),
+  phoneLinks: () => request<PhoneLinks>("/api/phone", { method: "POST" }),
+  loginPhone: (code: string) => saved<{ ok: boolean }>("/api/login/phone", json("POST", { code })),
+  signOutPhones: () => saved<AccountsDoc>("/api/accounts/phones/sign-out", { method: "POST" }),
   map: () => request<MapInfo>("/api/map"),
   locations: () => request<Location[]>("/api/locations"),
   shelves: () => request<Shelf[]>("/api/shelves"),

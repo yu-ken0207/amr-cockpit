@@ -12,6 +12,7 @@ import { ChannelList } from "./ChannelList";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
 import { NONE_SAVED, saveTips } from "../tips/tips";
 import { RobotSetup } from "./RobotSetup";
+import { PhonePage } from "../phone/PhonePage";
 import { sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
 import s from "./settings.module.css";
@@ -92,7 +93,7 @@ export function SettingsModal({ onClose, start, signIn }: { onClose: () => void;
   const page = section && (
     <div className={s.page}>
       <h3 className={s.pageTitle}>{t(`settings.${section}` as UiKey)}</h3>
-      {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "display" ? <Display /> : !doc ? null
+      {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "display" ? <Display /> : section === "phone" ? <PhonePage /> : !doc ? null
         : section === "notify" ? <Notify doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />
             : section === "sentry" ? <Sentry doc={doc} save={save} />

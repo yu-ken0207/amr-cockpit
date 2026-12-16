@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
+import segno
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
@@ -32,7 +33,7 @@ from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import Alerts
 from .asks import Asks
-from .auth import COOKIE, COOKIE_MAX_AGE, AccountError, Accounts, Auth, Networks, Who
+from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
 from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
@@ -1834,6 +1835,36 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                         secure=request.url.scheme == "https")
         return resp
 
+    @app.post("/api/phone")
+    async def phone_links(request: Request) -> P.PhoneLinks:
+        """A link and its QR code that sign a phone in as whoever asks (Settings › Open on a phone)."""
+        w = who(request)
+        assert w is not None  # the middleware let them in
+        code = auth.phone_code(w)
+        local_only = ck.cfg.host in ("127.0.0.1", "localhost", "::1")
+        bases = [] if local_only else [f"http://{h}:{ck.cfg.port}" for h in await asyncio.to_thread(connect.local_addresses)]
+        if (request.url.hostname or "") not in ("127.0.0.1", "localhost", "::1", ""):
+            bases.insert(0, f"{request.url.scheme}://{request.url.netloc}")  # how this page came works from elsewhere too
+        links = []
+        for base in dict.fromkeys(bases):
+            url = f"{base}/?phone={code}"
+            links.append(P.PhoneLink(url=url, qr=segno.make(url, error="m").svg_data_uri(scale=6, border=2)))
+        return P.PhoneLinks(links=links, valid_s=int(QR_S), local_only=local_only)
+
+    @app.post("/api/login/phone")
+    async def login_phone(body: P.PhoneScan, request: Request):
+        host = request.client.host if request.client else None
+        if auth.must_wait(host):
+            return JSONResponse({"detail": "too_many"}, status_code=429)
+        cookie = await asyncio.to_thread(auth.scan, body.code)
+        if cookie is None:
+            auth.got_wrong(host)
+            return JSONResponse({"detail": "wrong"}, status_code=401)
+        resp = JSONResponse({"ok": True})
+        resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+        return resp
+
     @app.post("/api/logout")
     async def logout():
         resp = JSONResponse({"ok": True})
@@ -1863,6 +1894,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.put("/api/accounts/{name}")
     async def change_account(name: str, body: P.AccountChange):
         return await change_accounts(ck.accounts.change, name, body.role, body.password)
+
+    @app.post("/api/accounts/phones/sign-out")
+    async def sign_out_phones():
+        return await change_accounts(ck.accounts.sign_out_phones)
 
     @app.delete("/api/accounts/{name}")
     async def remove_account(name: str):

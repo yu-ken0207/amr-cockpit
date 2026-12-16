@@ -3,6 +3,7 @@ import type { SessionInfo } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang } from "../../i18n";
 import { useLink } from "../../state/robot";
+import { PHONE_FAILED } from "../phone/signIn";
 import styles from "./login.module.css";
 
 /** Sign in with an account, or with the access token; or why neither is possible. Shown when the server asks for it,
@@ -16,7 +17,9 @@ export function Login({ onCancel }: { onCancel?: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<"login.wrong" | "login.wrongAccount" | "login.wait" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phoneFailed] = useState(() => sessionStorage.getItem(PHONE_FAILED) === "1");
 
+  useEffect(() => sessionStorage.removeItem(PHONE_FAILED), []);
   useEffect(() => {
     void api.session().then((s) => {
       setSession(s ?? { user: null, accounts: false, token: false });
@@ -37,6 +40,7 @@ export function Login({ onCancel }: { onCancel?: () => void }) {
     <main className={styles.page}>
       <form className={`glass ${styles.card}`} onSubmit={(e) => void submit(e)}>
         <h1>{t("app.title")}</h1>
+        {phoneFailed && <p className={styles.error} role="alert">{t("phone.linkFailed")}</p>}
         {session && !session.accounts && !session.token ? (
           <p className={styles.note}>{t("login.forbidden")}</p>
         ) : session && (

@@ -8,13 +8,13 @@ import re
 
 from .protocol import Role
 
-PUBLIC = {"/api/session", "/api/login", "/api/logout"}
+PUBLIC = {"/api/session", "/api/login", "/api/login/phone", "/api/logout"}
 
 # What is read with GET is for everyone, but for these.
 ADMIN_READS = re.compile(r"/api/(setup|channels|accounts)(/.*)?")
 
 # Everything else changes something, and is for admins unless it is listed here: a new one is closed until it is.
-VIEWER_WRITES = re.compile(r"/api/(account/password"  # their own
+VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone signed in as them
                            r"|route"  # only works one out, to show it
                            r"|webrtc/[^/]+"  # the cameras, another way
                            r"|patrol/runs/[^/]+/annotations|asks/[^/]+/answer)")  # agents': by network ([agent])

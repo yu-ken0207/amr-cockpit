@@ -32,6 +32,14 @@ People on the trusted networks now see the robot at once, and a **Sign in** butt
 
 The same goes for programs on those networks: one that drives the robot or changes settings through the API needs an admin or operator session once the networks are set to *Viewer*. Agents that only review patrols ([agent API](patrol.md#agent-api)) are not affected; they go by `[agent] allow_networks`.
 
+## Open on a phone
+
+**Settings › Open on a phone** shows a QR code. Scan it with the phone's camera: the cockpit opens there signed in as whoever showed the code, with no password to type, and stays signed in for 30 days. Anyone already in can show one, a viewer too; the phone gets the same role.
+
+- The code works once, for ten minutes; **New code** makes another. A photo of a used code is no use.
+- The phone has to reach this machine: on the same network, with the cockpit listening on more than this machine (`host = "0.0.0.0"` under `[server]`, the default). The page lists the addresses it found, the one this machine reaches the outside from first.
+- Signed in with an account, the phone gets that account's session: a new password or removing the account signs it out. Without one (on a trusted network, or with the token), the phone gets a session of its own; an admin signs all those out at once with **Sign them out** on the same page.
+
 ## Good to know
 
 - A new role takes hold at once, also on pages that are open. Removing an account or giving it a new password signs it out everywhere. A camera already coming over WebRTC plays until that page is closed.

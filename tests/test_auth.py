@@ -198,3 +198,37 @@ def test_agent_hosts_come_from_their_own_section(tmp_path):
     f.write_text('[auth]\nallow_networks = ["198.51.100.0/24"]\n[agent]\nallow_networks = ["198.51.100.7/32"]\n')
     cfg = load(f)
     assert cfg.allow_networks == ["198.51.100.0/24"] and cfg.agent_networks == ["198.51.100.7/32"]
+
+
+def test_a_phone_signs_in_once_with_a_code_as_whoever_made_it(tmp_path, monkeypatch):
+    a = make(tmp_path, networks=["127.0.0.0/8"])
+    a.accounts.add("ann", "operator", PW)
+    here = a.who("127.0.0.1", None)  # on this machine, no account
+    phone = a.scan(a.phone_code(here))
+    assert a.who(FAR, phone) == Who("", "admin", True)
+    assert make(tmp_path).who(FAR, phone) == Who("", "admin", True)  # kept over a restart
+    code = a.phone_code(a.who(FAR, a.login("ann", PW)))
+    assert a.who(FAR, a.scan(code)) == Who("ann", "operator", True)  # an account's: goes by the account
+    assert a.scan(code) is None and a.scan("made up") is None  # once
+    late = a.phone_code(here)
+    now = auth_mod.time.monotonic()
+    monkeypatch.setattr(auth_mod.time, "monotonic", lambda: now + auth_mod.QR_S + 1)
+    assert a.scan(late) is None  # too old
+    _, role, until, mac = phone.split(".")
+    assert a.who(FAR, f"phone.admin.{int(until) + 9999}.{mac}") is None and a.who(FAR, f"phone.viewer.{until}.{mac}") is None
+    a.accounts.sign_out_phones()
+    assert a.who(FAR, phone) is None
+
+
+def test_a_phone_link_signs_in_from_elsewhere(tmp_path):
+    ck, app = app_of(tmp_path)
+    links = signed_in(app, "viewer").post("/api/phone").json()
+    assert links["valid_s"] == 600 and not links["local_only"]
+    code = links["links"][0]["url"].rpartition("?phone=")[2] if links["links"] else ck.auth.phone_code(Who("viewer", "viewer", True))
+    assert all(link["qr"].startswith("data:image/svg+xml") for link in links["links"])
+    phone = TestClient(app)
+    assert phone.get("/api/robot").status_code == 401
+    assert phone.post("/api/login/phone", json={"code": code}).status_code == 200
+    assert phone.get("/api/session").json()["user"] == {"name": "viewer", "role": "viewer", "signed_in": True}
+    assert TestClient(app).post("/api/login/phone", json={"code": code}).status_code == 401  # used
+    assert TestClient(app).post("/api/phone").status_code == 401  # only whoever is in makes one

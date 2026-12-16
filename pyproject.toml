@@ -26,6 +26,7 @@ dependencies = [
     "websockets>=13",
     "numpy>=1.26",
     "pillow>=10",
+    "segno>=1.6",  # QR codes for signing a phone in
 ]
 
 [project.optional-dependencies]

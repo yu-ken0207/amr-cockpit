@@ -1,0 +1,20 @@
+# A second cockpit driving a second simulated robot: a twin to try Patrol > Twin sync and dry runs with, without a
+# simulator. up.sh starts it with this file; docs/sim2real.md says what a twin is and how to make one of your own.
+
+[server]
+host = "127.0.0.1"
+port = 8974
+data_dir = "twin-data"       # the twin's own records, beside this file
+
+[auth]
+allow_networks = ["127.0.0.0/8", "::1/128"]
+
+[robot]
+adapter = "mock"
+name = "Twin"
+
+[robot.mock]
+follow_udp = "127.0.0.1:8975"  # where it takes poses: the main cockpit's [sim2real] twin_follow
+
+[autohome]
+battery = 0                  # nobody drives the twin by hand: it does not go home by itself

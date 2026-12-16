@@ -1177,8 +1177,8 @@ class Sentry:
 
     def _down_still(self, s: Sighting) -> str:
         """Somebody down, the agent said of a part of the floor band seen on the move: stopped, the same part of a
-        still picture asked about again (pictures on the move are blurred: in the office twin on 2026-11-19 the next
-        one moving was too blurred to tell, twice). Yes: somebody lying there, unless seen to."""
+        still picture asked about again (pictures on the move are blurred: in a simulated office the next one moving
+        was too blurred to tell, twice). Yes: somebody lying there, unless seen to."""
         jpg, pose, _ = self._picture()
         yes, note, xy = False, "", None
         if jpg is not None:

@@ -328,7 +328,7 @@ def far_brightness(jpg: bytes) -> float | None:
 FAR_DARK = 60.0  # upper half darker than this: night, or the lights off
 
 
-# A reconstruction's photos (as office-twin's prep.py takes them): at least half their camera's median sharpness, at
+# A reconstruction's photos (as a typical preparation step takes them): at least half their camera's median sharpness, at
 # most a tenth masked, bright enough to show something, and a step apart (moved or turned) from the last one kept.
 BLUR_SHARE, MASKED_MAX, DARK_MAX, STEP_M, STEP_DEG = 0.5, 0.10, 20.0, 0.05, 5.0
 # Depth (ToF) frames: about this many bytes each as 16-bit PNG (160 x 120 on a Kachaka); taken this long before

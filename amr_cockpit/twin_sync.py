@@ -1,16 +1,16 @@
-"""The office twin in Isaac, run from this cockpit (docs/sim2real.md): Patrol > Twin sync shows it following this
-robot, its camera next to the real one, and dry runs (dry_run.py) put it where the robot stands and let it drive.
+"""A twin of the robot, run from this cockpit (docs/sim2real.md): a simulated copy driven by a second cockpit.
+Patrol > Twin sync shows it following this robot, its camera next to the real one, and dry runs (dry_run.py) put it
+where the robot stands and let it drive.
 
-The cockpit starts and stops the twin with the commands set under [sim2real] (twin_up, twin_down: novacarter-agent-
-sim's twin.sh up and down), and passes the twin cockpit's camera stream through, so the page needs nothing but this
-server. Isaac starts in 2 to 3 minutes; it runs only while someone wants it: one a dry run started goes down when no
-dry run has used it and no page has looked at it for LINGER_S.
+The cockpit starts and stops the twin with the commands set under [sim2real] (twin_up, twin_down), and passes the twin
+cockpit's camera stream through, so the page needs nothing but this server. A simulator can take minutes to start;
+it runs only while someone wants it: one a dry run started goes down when no dry run has used it and no page has
+looked at it for LINGER_S.
 
-While Patrol > Twin sync is open and no dry run has the twin, the real robot's pose goes to the twin's scene 15
-times a second (UDP to twin_follow, office_twin.py FOLLOW_UDP): it stands where the robot stands. Only then: with
-the poses coming all the time, the twin could not drive a patrol run of its own (novacarter-agent-sim's
-twin_patrol.py for Patrol > Twin) while it was up (2026-11-17). The twin is built from an older drawing of
-the map (on 2026-11-16 the map was drawn again 1.4 m over): poses go through `frame`, from this map to the twin's.
+While Patrol > Twin sync is open and no dry run has the twin, the real robot's pose goes to the twin 15 times a
+second (UDP to twin_follow, {"x", "y", "yaw"}): it stands where the robot stands. Only then: with the poses coming
+all the time, the twin could not drive a patrol run of its own. A twin is often built from an older drawing of the
+map: poses go through `frame`, from this map to the twin's.
 """
 from __future__ import annotations
 

@@ -6,7 +6,7 @@ Open it with the **Find** chip in the top bar (shown when the robot has a map an
 
 ## What it needs
 
-- **A thing**: an agent must be listening to judge the pictures ([asks.md](asks.md)), such as NovaCarterAgent's cockpit bridge. With none, it does not start (`no_agent`).
+- **A thing**: an agent must be listening to judge the pictures ([asks.md](asks.md)), such as `examples/vlm_agent.py`. With none, it does not start (`no_agent`).
 - **A person**: a picture with nobody in it, by the robot's own person detector or the cockpit's, is not asked about. With no agent listening, the detector alone decides, so any person counts.
 
 ## Where it looks

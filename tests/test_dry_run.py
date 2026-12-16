@@ -103,7 +103,7 @@ def serve(ck):
 
 
 def take_poses(robot):
-    """What office_twin.py does with FOLLOW_UDP, for a simulated robot: a pose sent puts it there."""
+    """What a twin does with poses sent over UDP, for a simulated robot: a pose sent puts it there."""
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rx.bind(("127.0.0.1", 0))
 

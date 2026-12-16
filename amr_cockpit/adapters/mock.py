@@ -8,7 +8,9 @@ as a guest it shows the way does (guide.py), while `trailing` is on.
 """
 from __future__ import annotations
 
+import json
 import math
+import socket
 import threading
 import time
 from collections import deque
@@ -23,6 +25,7 @@ from .mock_world import ORIGIN, PERSON_R, RES, WALL_H, Person, World, map_png
 HZ = 50
 CAM_W, CAM_H, CAM_FOV = 480, 270, 100.0
 DOCK_POSE = (1.0, 1.2, 0.0)
+PUT_QUIET_S = 1.0  # put somewhere over UDP (follow_udp): it stands there, and drives again once poses stop this long
 PLACES = [("desk", "Desk area", 3.3, 5.6, math.pi / 2), ("meeting", "Meeting room", 12.0, 9.4, 0.0),
           ("printer", "Printer", 13.5, 2.0, 0.0), ("cart_home", "Cart's home", 6.5, 0.9, math.pi / 2)]
 # A shelf against the bottom wall, picked up from above; its home place stands 0.4 m out from it, as on a Kachaka.
@@ -56,14 +59,16 @@ class MockAdapter(RobotAdapter):
                           "lights_front", "lights_back", "battery", "depth_camera"})
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
-                 caller: list | None = None, trailer: list | None = None, back_detection: bool = False):
+                 caller: list | None = None, trailer: list | None = None, back_detection: bool = False,
+                 follow_udp: str | None = None):
         """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
         its frames are encoded and sent; the page makes up for it while turning. `walker`: someone walks round
         the office (True: along WALK; or a list of (x, y, seconds to stand there)); `caller`: (x, y) where someone
         crouches and claps, calling the robot as one calls a dog (cute.py); `trailer`: (x, y) where someone stands
         who follows the robot about while `trailing` (guide.py); `people` are who is there. `back_detection`: the
         robot's own person detector looks at the back camera too, standing in for the cockpit's (people.py), which
-        looks at any camera but has no model in the tests."""
+        looks at any camera but has no model in the tests. `follow_udp` ("host:port"): it takes poses there, as
+        a twin does (docs/sim2real.md, The twin's side): each {"x", "y", "yaw"} puts it there, in its map's frame."""
         super().__init__()
         self.camera_delay = max(0.0, float(camera_delay))
         self.walk = [tuple(map(float, (list(w) + [0])[:3])) for w in (WALK if walker is True else walker or [])]
@@ -92,6 +97,8 @@ class MockAdapter(RobotAdapter):
         self._volume = 3
         self.lock = threading.Lock()
         self.png = map_png(self.world.grid)
+        self.follow_udp = _address(follow_udp) if follow_udp else None
+        self.put_at = 0.0
 
     # ---------- simulation ----------
     def start(self) -> None:
@@ -102,6 +109,30 @@ class MockAdapter(RobotAdapter):
             threading.Thread(target=self._walker, daemon=True, name="mock-walker").start()
         if self.trailer is not None:
             threading.Thread(target=self._trail, daemon=True, name="mock-trailer").start()
+        if self.follow_udp is not None:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(self.follow_udp)
+            threading.Thread(target=self._follow, args=(sock,), daemon=True, name="mock-follow").start()
+
+    def _follow(self, sock: socket.socket) -> None:
+        """Poses over UDP: each puts the robot there, standing still and with whatever it was doing dropped."""
+        sock.settimeout(0.5)
+        with sock:
+            while not self.closed.is_set():
+                try:
+                    data = sock.recv(1024)
+                    p = json.loads(data)
+                    x, y, yaw = float(p["x"]), float(p["y"]), float(p["yaw"])
+                except (TimeoutError, socket.timeout):
+                    continue
+                except (ValueError, KeyError, TypeError, OSError):
+                    continue  # not a pose: left alone
+                if not all(map(math.isfinite, (x, y, yaw))):
+                    continue
+                with self.lock:
+                    self.pose, self.v, self.w, self.goal = [x, y, wrap(yaw)], 0.0, 0.0, None
+                    self.put_at = time.time()
+                    self.poses.append((self.put_at, *self.pose))
 
     def _docked(self) -> bool:
         x, y, yaw = self.pose
@@ -129,6 +160,8 @@ class MockAdapter(RobotAdapter):
             self.closed.wait(max(0.0, dt - (time.time() - t0)))
 
     def _target(self, now: float) -> tuple[float, float]:
+        if now - self.put_at < PUT_QUIET_S:
+            return 0.0, 0.0  # being put somewhere: it stands where it is put
         if self.goal is None:
             v, w, t = self.cmd
             return (v, w) if now - t < 0.5 else (0.0, 0.0)  # the robot's own watchdog
@@ -447,3 +480,8 @@ class MockAdapter(RobotAdapter):
             return None
         f, cx, cy = World.intrinsics(CAM_W, CAM_H, CAM_FOV)
         return Intrinsics(width=CAM_W, height=CAM_H, K=[f, 0, cx, 0, f, cy, 0, 0, 1], D=[0, 0, 0, 0, 0])
+
+
+def _address(text: str) -> tuple[str, int]:
+    host, _, port = str(text).rpartition(":")
+    return host or "127.0.0.1", int(port)

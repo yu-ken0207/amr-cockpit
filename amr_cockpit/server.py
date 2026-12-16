@@ -2087,7 +2087,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.get("/api/twin/frame")
     async def twin_frame():
-        """From this map to the twin's, for what sends this robot's routes to the twin (twin_patrol.py)."""
+        """From this map to the twin's, for whatever sends this robot's routes to the twin to drive."""
         f = await asyncio.to_thread(ck.twin.frame)
         if f is None:
             return JSONResponse({"detail": "the twin is not up, or built from a map this cockpit never had"},

@@ -1,6 +1,6 @@
-"""Dry runs: a movement tried on the office twin first, from where the real robot stands (docs/sim2real.md).
+"""Dry runs: a movement tried on the robot's twin first, from where the real robot stands (docs/sim2real.md).
 
-The twin (Isaac, started on demand: twin_sync.py) is put where the real robot stands, and its own cockpit drives it
+The twin (started on demand: twin_sync.py) is put where the real robot stands, and its own cockpit drives it
 (Nav2) the way this cockpit plans for the real robot, on this map with its keep-out zones: to a point, a saved
 place, home, or a patrol route's stops one after another and then home. Each leg goes to the twin with the planned
 way as points to pass (GotoPoseMsg.via): the twin's map is an older drawing, and planning on it by itself the twin
@@ -228,7 +228,7 @@ class DryRun:
                 pose = _state_pose(ws)
                 if pose is not None and math.hypot(pose[0] - put[0], pose[1] - put[1]) <= PLACED_M:
                     break
-            time.sleep(1.0)  # it drives once the last pose has let go of it (office_twin.py FOLLOW_HOLD_S)
+            time.sleep(1.0)  # it drives once the last pose has let go of it (about a second)
             live.phase = "driving"
             drive0 = time.time()
             start, missed = (real[0], real[1]), []

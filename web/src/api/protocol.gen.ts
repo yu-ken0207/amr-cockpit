@@ -771,7 +771,7 @@ export interface DryRunLive {
   stops: DryRunStop[];
 }
 /**
- * Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot
+ * Try a movement on the robot's twin first (dry_run.py), from where the real robot stands, the way the real robot
  * would be sent. It only tells: nothing is started on the real robot afterwards.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2021,7 +2021,7 @@ export interface CaptureQuality {
   respins: [number, number][];
 }
 /**
- * A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh).
+ * A capture run sent off to be made into a scene ([capture] build: a command of your own writes this, docs/capture.md).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "SceneBuild".

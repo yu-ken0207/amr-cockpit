@@ -4,7 +4,7 @@ import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import styles from "./patrol.module.css";
 
-/** The office twin in Isaac following the real robot: both front cameras side by side (docs/sim2real.md). */
+/** The robot's twin (a simulated copy) following the real robot: both front cameras side by side (docs/sim2real.md). */
 export function TwinSyncPage() {
   const { t } = useI18n();
   const [s, setS] = useState<TwinSyncState | null>(null);

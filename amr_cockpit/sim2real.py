@@ -1,5 +1,4 @@
-"""Comparing the office twin's run of a patrol route with the real robot's (docs/sim2real.md; NovaCarterAgent
-docs/SIM2REAL_PLAN.md 4.2). Both drive the same route, each on its own; what they saw is measured the way the
+"""Comparing a twin's run of a patrol route with the real robot's (docs/sim2real.md). Both drive the same route, each on its own; what they saw is measured the way the
 patrol measures change, and set against a ruler: how far another real run of the route is from the same real run.
 A ratio near 1: the twin is as close to the real run as another real run is.
 
@@ -137,7 +136,7 @@ def lidar(real: Run, twin: Run, ruler: Run, leave_out: list[tuple[float, float]]
         for x, y in leave_out:
             out |= (cx - x) ** 2 + (cy - y) ** 2 <= SHELF_M ** 2
         near = {k: v & ~out for k, v in near.items()}
-    # both against the real run, within reach of the real run's way (as lidar_gap.py report does)
+    # both against the real run, within reach of the real run's way
     twin_share, twin_only, real_only = _apart(snaps["twin"], snaps["real"], near["real"], near["real"])
     ruler_share, _, _ = _apart(snaps["ruler"], snaps["real"], near["real"], near["real"])
     places = []

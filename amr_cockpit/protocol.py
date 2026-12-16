@@ -321,7 +321,7 @@ DryRunKind = Literal["point", "place", "home", "patrol"]
 
 
 class DryRunRequest(Model):
-    """Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot
+    """Try a movement on the robot's twin first (dry_run.py), from where the real robot stands, the way the real robot
     would be sent. It only tells: nothing is started on the real robot afterwards."""
     kind: DryRunKind
     x: float | None = None  # point: on this map
@@ -1836,7 +1836,7 @@ class CaptureChecks(Model):
 
 
 class SceneBuild(Model):
-    """A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh)."""
+    """A capture run sent off to be made into a scene ([capture] build: a command of your own writes this, docs/capture.md)."""
     state: Literal["running", "done", "failed"]
     stage: str = ""  # the step it is on, as "4 refine-first"
     detail: str = ""  # why it failed, or the result's numbers

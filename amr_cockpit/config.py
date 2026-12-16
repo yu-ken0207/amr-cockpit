@@ -48,11 +48,11 @@ class Config:
     autohome_away_sec: float = 600  # off the dock with nothing driving it this long, it goes home
     autohome_retry_sec: float = 300  # not home this long after it was sent, it is sent again
     autohome_flat: int = 10  # off the dock at this or lower is told
-    twin_data: Path | None = None  # the office twin's cockpit's data folder, for comparing its runs (sim2real.py)
+    twin_data: Path | None = None  # the twin's cockpit's data folder, for comparing its runs (sim2real.py)
     twin_url: str = "http://127.0.0.1:8974"  # the twin's cockpit, for Patrol > Twin sync (twin_sync.py)
     twin_up: list[str] = field(default_factory=list)  # the command that starts the twin following this robot
     twin_down: list[str] = field(default_factory=list)  # and the one that stops it
-    twin_follow: tuple[str, int] | None = ("127.0.0.1", 8975)  # where the twin's scene takes poses (FOLLOW_UDP)
+    twin_follow: tuple[str, int] | None = ("127.0.0.1", 8975)  # where the twin takes poses over UDP (docs/sim2real.md)
     scene_build: list[str] = field(default_factory=list)  # [capture] build: makes a capture run into a scene
 
 

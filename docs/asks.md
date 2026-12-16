@@ -1,6 +1,6 @@
 # Questions for an agent
 
-The cockpit does not judge pictures itself. A mode that needs to know whether a door is shut, a window open, the lights off or a cardboard box in view asks an agent, which answers from the photo. This keeps the cockpit the robot's body and its safety layer, and the judging with whatever brain is plugged in (NovaCarterAgent, or the small example here).
+The cockpit does not judge pictures itself. A mode that needs to know whether a door is shut, a window open, the lights off or a cardboard box in view asks an agent, which answers from the photo. This keeps the cockpit the robot's body and its safety layer, and the judging with whatever brain is plugged in (the small example here, or an agent of your own).
 
 ## How it goes
 

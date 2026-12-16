@@ -19,3 +19,8 @@ web/*.tsbuildinfo
 .env
 .env.*
 !.env.example
+
+# the simulated twin example, when run
+examples/mock_twin/twin-data/
+examples/mock_twin/twin.pid
+examples/mock_twin/twin.log

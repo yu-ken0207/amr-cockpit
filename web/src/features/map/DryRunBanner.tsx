@@ -20,7 +20,7 @@ function clock(s: number): string {
   return m ? `${m}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${Math.round(s)} s`;
 }
 
-/** A movement tried on the office twin first: how it goes, how it went, the twin's camera while it drives. */
+/** A movement tried on the robot's twin first: how it goes, how it went, the twin's camera while it drives. */
 export function DryRunBanner() {
   const { t, note } = useI18n();
   const { state, canAct } = useRobot();

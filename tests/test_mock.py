@@ -2,6 +2,8 @@
 import math
 import time
 
+import pytest
+
 from amr_cockpit.adapters.mock import DOCK_POSE, MockAdapter
 from amr_cockpit.adapters.mock_world import World
 
@@ -62,3 +64,36 @@ def test_the_simulated_cameras_can_show_the_office_late_as_real_ones_do():
     robot.poses.extend([(now - 0.5, 1.0, 1.0, 0.0), (now - 0.3, 1.0, 1.0, 0.2), (now - 0.1, 1.0, 1.0, 0.4)])
     assert robot._pose_at(now - 0.25) == (1.0, 1.0, 0.2)  # the latest pose by then
     assert robot._pose_at(now - 9) == tuple(robot.pose)  # nothing that old: where it is
+
+
+def test_a_simulated_robot_can_be_a_twin_put_where_poses_say(monkeypatch):
+    """follow_udp: each pose puts it there and it stands still; once they stop, it drives again."""
+    import json
+    import socket
+
+    from amr_cockpit.adapters import mock as mock_mod
+
+    monkeypatch.setattr(mock_mod, "PUT_QUIET_S", 0.3)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    robot = MockAdapter(follow_udp=f"127.0.0.1:{port}")
+    robot.start()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(b"not a pose", ("127.0.0.1", port))
+            s.sendto(json.dumps({"x": 3.0, "y": 2.0, "yaw": 1.0}).encode(), ("127.0.0.1", port))
+            time.sleep(0.3)
+            robot.set_velocity(0.2, 0.0)
+            s.sendto(json.dumps({"x": 3.0, "y": 2.0, "yaw": 1.0}).encode(), ("127.0.0.1", port))
+            time.sleep(0.15)
+        _, pose = robot.get("pose")
+        assert pose == pytest.approx((3.0, 2.0, 1.0), abs=1e-3)  # put there, not driven while being put
+        time.sleep(0.4)
+        for _ in range(20):
+            robot.set_velocity(0.2, 0.0)
+            time.sleep(0.05)
+        _, pose = robot.get("pose")
+        assert math.hypot(pose[0] - 3.0, pose[1] - 2.0) > 0.05  # left alone, it drives
+    finally:
+        robot.close()

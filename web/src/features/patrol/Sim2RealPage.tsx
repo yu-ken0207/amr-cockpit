@@ -10,7 +10,7 @@ const POLL_MS = 1500;
 const BRIGHT_APART = 0.3; // the photos' brightness this far apart (as a share): the looks are not comparable
 
 /**
- * The office twin's run of a route set against the real robot's (docs/sim2real.md): the lidar, the looks along the
+ * A twin's run of a route set against the real robot's (docs/sim2real.md): the lidar, the looks along the
  * way and at the stops, and how each stop was reached, each against a ruler (another real run of the route).
  */
 export function Sim2RealPage() {

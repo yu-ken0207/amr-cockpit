@@ -4132,7 +4132,7 @@
     },
     "DryRunRequest": {
       "additionalProperties": false,
-      "description": "Try a movement on the office twin first (dry_run.py), from where the real robot stands, the way the real robot\nwould be sent. It only tells: nothing is started on the real robot afterwards.",
+      "description": "Try a movement on the robot's twin first (dry_run.py), from where the real robot stands, the way the real robot\nwould be sent. It only tells: nothing is started on the real robot afterwards.",
       "properties": {
         "kind": {
           "enum": [
@@ -10033,7 +10033,7 @@
     },
     "SceneBuild": {
       "additionalProperties": false,
-      "description": "A capture run sent off to be made into a scene ([capture] build: lingbot-map's remote_build.sh).",
+      "description": "A capture run sent off to be made into a scene ([capture] build: a command of your own writes this, docs/capture.md).",
       "properties": {
         "state": {
           "enum": [

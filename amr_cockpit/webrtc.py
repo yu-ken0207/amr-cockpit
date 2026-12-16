@@ -3,8 +3,10 @@
 Optional: `pip install 'amr-cockpit[webrtc]'` brings aiortc. The page sends an SDP offer for a camera
 (POST /api/webrtc/{camera}) and gets the answer back; the video then goes straight to the browser, encoded here
 (VP8 or H.264, as the browser prefers) from the same frames the MJPEG stream sends, the moment each arrives.
-No STUN or TURN server is used: it works where the browser can reach this machine directly, on the same
-network or through a VPN such as Tailscale. Where it cannot, the page falls back to MJPEG.
+Without STUN or TURN servers ([webrtc] ice_servers) it works where the browser can reach this machine directly, on
+the same network or through a VPN such as Tailscale. A STUN server lets the two ends find their way through most
+home and office routers, a TURN server relays where even that fails (docs/remote.md). Where it cannot connect, the
+page falls back to MJPEG.
 """
 from __future__ import annotations
 
@@ -28,10 +30,11 @@ def available() -> bool:
 class WebRTC:
     """The peer connections to pages, one a camera each."""
 
-    def __init__(self, robot):
-        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    def __init__(self, robot, ice_servers: list[dict] = ()):
+        from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 
-        self._pc_class, self._config, self._sdp = RTCPeerConnection, RTCConfiguration(iceServers=[]), RTCSessionDescription
+        servers = [RTCIceServer(**s) for s in ice_servers]
+        self._pc_class, self._config, self._sdp = RTCPeerConnection, RTCConfiguration(iceServers=servers), RTCSessionDescription
         self.robot = robot
         self.peers: set = set()
 

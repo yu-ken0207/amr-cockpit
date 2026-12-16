@@ -138,6 +138,7 @@ export interface HelloMsg {
   user: User;
   robot: RobotInfo;
   webrtc: boolean;
+  ice_servers: IceServer[];
   configured: boolean;
 }
 /**
@@ -217,6 +218,17 @@ export interface CameraSpec {
   yaw: number;
   pitch: number;
   roll: number;
+}
+/**
+ * A STUN or TURN server, for WebRTC video across routers ([webrtc] ice_servers).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "IceServer".
+ */
+export interface IceServer {
+  urls: string[];
+  username: string | null;
+  credential: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3033,6 +3045,7 @@ export interface PhoneLinks {
   links: PhoneLink[];
   valid_s: number;
   local_only: boolean;
+  tunnel: "off" | "up" | "starting" | "no_cloudflared" | "start_failed" | "stopped";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3041,6 +3054,7 @@ export interface PhoneLinks {
 export interface PhoneLink {
   url: string;
   qr: string;
+  outside: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

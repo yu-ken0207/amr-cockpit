@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - First-drive tips: a three-step tour the first time a browser opens the cockpit, then one tip at a time beside the control until it has been done. Settings › Video and language shows them again.
 - Open on a phone: Settings › Open on a phone shows a QR code that opens the cockpit on a phone signed in as you, once, within ten minutes ([docs/accounts.md](docs/accounts.md#open-on-a-phone)). The new dependency `segno` draws it.
 - `amr-cockpit --install-service` starts the cockpit at boot with the same options (a systemd user service), and `--remove-service` stops that. Settings › Robot shows whether it is on.
+- From outside without a VPN ([docs/remote.md](docs/remote.md)): `--tunnel` (or `[tunnel]`) runs a Cloudflare Tunnel, quick or with a fixed address, and Settings › Open on a phone offers its address. Requests carrying Cloudflare's headers always have to sign in. `[webrtc] ice_servers` gives WebRTC video STUN and TURN servers.
 
 ### Changed
 

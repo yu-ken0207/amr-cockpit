@@ -43,11 +43,12 @@ export function PhonePage() {
                 <img className={`${styles.qr} ${expired ? styles.old : ""}`} src={link.qr} alt={t("phone.qr")} />
                 <p className={styles.how}>{t(expired ? "phone.expired" : "phone.how", { min: Math.ceil(left / 60) })}</p>
                 <code className={styles.url}>{link.url.replace(/\?phone=.*/, "")}</code>
+                <p className={styles.where}>{t(link.outside ? "phone.outside" : "phone.inside")}</p>
                 {links!.links.length > 1 && (
                   <div className={styles.picks} role="group" aria-label={t("phone.address")}>
                     {links!.links.map((l, i) => (
                       <button key={l.url} className={`btn ${i === pick ? "primary" : ""}`} aria-pressed={i === pick}
-                        onClick={() => setPick(i)}>{new URL(l.url).host}</button>
+                        onClick={() => setPick(i)}>{l.outside ? t("phone.outsideLabel") : new URL(l.url).host}</button>
                     ))}
                   </div>
                 )}
@@ -56,6 +57,9 @@ export function PhonePage() {
           <button className="btn" onClick={() => void make()}>{t("phone.again")}</button>
         </div>
       </Card>
+      {links && links.tunnel !== "off" && links.tunnel !== "up" && (
+        <div className={styles.tunnel} role="status">{t(`phone.tunnel.${links.tunnel}`)}</div>
+      )}
       <Card>
         <Item label={t("phone.once")} hint={t("phone.onceHint")} />
         {admin && (

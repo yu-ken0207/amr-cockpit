@@ -26,7 +26,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, people, photos, privacy, safety, service
+from . import access, connect, look, people, photos, privacy, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -235,7 +235,8 @@ class Cockpit:
                            battery_floor=cfg.autohome_battery)
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None,
                                 offline=lambda back, since: self.alerts.offline(back, since))
-        self.webrtc = rtc.WebRTC(robot) if rtc.available() else None  # optional: aiortc
+        self.webrtc = rtc.WebRTC(robot, cfg.ice_servers) if rtc.available() else None  # optional: aiortc
+        self.tunnel = tunnel.Tunnel(cfg.port, cfg.tunnel_token, cfg.tunnel_url) if cfg.tunnel else None
         self.guard_store = GuardStore(cfg.data_dir)  # before the scheduler, which prunes it
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
             patrol_jobs(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
@@ -301,13 +302,15 @@ class Cockpit:
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
+        if self.tunnel is not None:
+            self.tunnel.start()
 
     def close(self) -> None:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
         for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome,
-                     self.teleop, self.twin, self.robot):
+                     self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel else [])):
             part.close()
 
     def _mask_frame(self, cam: str, jpg: bytes) -> bytes:
@@ -1782,8 +1785,12 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
     web: Path = ck.cfg.web_dir
 
+    def address(conn: HTTPConnection) -> str | None:
+        """Where a request came from; by a Cloudflare tunnel, from outside, even though cloudflared asks from here."""
+        return tunnel.through_tunnel(conn.headers) or (conn.client.host if conn.client else None)
+
     def who(conn: HTTPConnection) -> Who | None:
-        return auth.who(conn.client.host if conn.client else None, conn.cookies.get(COOKIE))
+        return auth.who(address(conn), conn.cookies.get(COOKIE))
 
     def user(w: Who) -> P.User:
         return P.User(name=w.name, role=w.role, signed_in=w.signed_in)
@@ -1822,7 +1829,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.post("/api/login")
     async def login(body: P.LoginRequest, request: Request):
-        host = request.client.host if request.client else None
+        host = address(request)
         if auth.must_wait(host):
             return JSONResponse({"detail": "too_many"}, status_code=429)
         cookie = await asyncio.to_thread(auth.login, body.name.strip(), body.password)
@@ -1843,17 +1850,20 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         code = auth.phone_code(w)
         local_only = ck.cfg.host in ("127.0.0.1", "localhost", "::1")
         bases = [] if local_only else [f"http://{h}:{ck.cfg.port}" for h in await asyncio.to_thread(connect.local_addresses)]
-        if (request.url.hostname or "") not in ("127.0.0.1", "localhost", "::1", ""):
+        if (request.url.hostname or "") not in ("127.0.0.1", "localhost", "::1", "") and not tunnel.through_tunnel(request.headers):
             bases.insert(0, f"{request.url.scheme}://{request.url.netloc}")  # how this page came works from elsewhere too
+        t = ck.tunnel
+        outside = t.url if t is not None else None
         links = []
-        for base in dict.fromkeys(bases):
+        for base, far in [*((b, False) for b in dict.fromkeys(bases)), *([(outside, True)] if outside else [])]:
             url = f"{base}/?phone={code}"
-            links.append(P.PhoneLink(url=url, qr=segno.make(url, error="m").svg_data_uri(scale=6, border=2)))
-        return P.PhoneLinks(links=links, valid_s=int(QR_S), local_only=local_only)
+            links.append(P.PhoneLink(url=url, qr=segno.make(url, error="m").svg_data_uri(scale=6, border=2), outside=far))
+        state = "off" if t is None else "up" if t.url else (t.problem or "starting")
+        return P.PhoneLinks(links=links, valid_s=int(QR_S), local_only=local_only and not outside, tunnel=state)
 
     @app.post("/api/login/phone")
     async def login_phone(body: P.PhoneScan, request: Request):
-        host = request.client.host if request.client else None
+        host = address(request)
         if auth.must_wait(host):
             return JSONResponse({"detail": "too_many"}, status_code=429)
         cookie = await asyncio.to_thread(auth.scan, body.code)
@@ -2296,7 +2306,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return {"ok": True}
 
     def not_an_agent(request: Request) -> JSONResponse | None:
-        if request.client and request.client.host in ck.agents:
+        if address(request) in ck.agents:
             return None
         return JSONResponse({"detail": "only agent hosts ([agent] allow_networks in the config)"}, status_code=403)
 
@@ -2684,11 +2694,12 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if asks.name:
             ck.names[me] = asks.name
             _log(f"{me} is {asks.name} ({asks.role})")  # what they do is logged under the first
-        agent = not page and sock.client is not None and sock.client.host in ck.agents
+        agent = not page and address(sock) in ck.agents
         if agent:
             ck.asks.agents(+1)  # it may answer questions (asks.py)
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, user=user(asks), robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None,
+                                        ice_servers=[P.IceServer(**i) for i in ck.cfg.ice_servers],
                                         configured=ck.cfg.source is not None).model_dump_json())
 
         async def push():

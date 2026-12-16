@@ -126,7 +126,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
 token = ""                                     # everyone else signs in with this; empty: no token
 ```
 
-To give each person an account and choose who can only watch, who can drive and who can change settings, see [Accounts and roles](docs/accounts.md).
+To give each person an account and choose who can only watch, who can drive and who can change settings, see [Accounts and roles](docs/accounts.md). To reach the cockpit from outside without a VPN (a Cloudflare Tunnel, and STUN/TURN for the video), see [From outside](docs/remote.md).
 
 The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir` (without one, in `~/.local/share/amr-cockpit`, or where `AMR_COCKPIT_DATA` says).
 

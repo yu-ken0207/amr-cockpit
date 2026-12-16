@@ -143,12 +143,13 @@ export const robotTurns = new Turns();
 /**
  * Read a camera over WebRTC until the returned function is called; `onFail` when it cannot (no answer, the
  * connection fails, or no frame within 8 s), so the caller can use the MJPEG stream instead. A video frame does
- * not say when it was taken: `takenOf` works it out from when it arrived (page time, ms).
+ * not say when it was taken: `takenOf` works it out from when it arrived (page time, ms). `iceServers`: the
+ * server's STUN and TURN servers, to get across routers.
  */
 export function openWebRTC(url: string, onFrame: (f: Frame) => void, takenOf: (arrived: number) => number,
-                           onFail: () => void): () => void {
+                           onFail: () => void, iceServers: RTCIceServer[] = []): () => void {
   let stopped = false, got = false;
-  const pc = new RTCPeerConnection({ iceServers: [] });
+  const pc = new RTCPeerConnection({ iceServers });
   pc.addTransceiver("video", { direction: "recvonly" });
   const video = document.createElement("video");
   video.muted = true;
@@ -177,7 +178,7 @@ export function openWebRTC(url: string, onFrame: (f: Frame) => void, takenOf: (a
     await new Promise<void>((done) => { // the whole offer at once: the server takes no trickled candidates
       if (pc.iceGatheringState === "complete") { done(); return; }
       pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done(); };
-      setTimeout(done, 2000);
+      setTimeout(done, iceServers.length ? 3000 : 2000); // asking a STUN or TURN server takes a moment
     });
     const res = await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" },

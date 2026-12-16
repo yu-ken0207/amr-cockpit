@@ -233,6 +233,13 @@ class User(Model):
     signed_in: bool  # so they can sign out
 
 
+class IceServer(Model):
+    """A STUN or TURN server, for WebRTC video across routers ([webrtc] ice_servers)."""
+    urls: list[str]
+    username: str | None = None
+    credential: str | None = None
+
+
 class HelloMsg(Model):
     t: Literal["hello"] = "hello"
     protocol: int
@@ -240,6 +247,7 @@ class HelloMsg(Model):
     user: User
     robot: RobotInfo
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
+    ice_servers: list[IceServer] = []  # for the page's side of WebRTC, the same as the server's
     configured: bool = True  # started from a config file; without one the page offers to connect a robot
 
 
@@ -893,12 +901,14 @@ class LoginRequest(Model):
 class PhoneLink(Model):
     url: str  # opens the cockpit on a phone, signed in as whoever asked: once, for a while
     qr: str  # the same as a QR code, a data: URL of an SVG image
+    outside: bool = False  # through the tunnel: works away from this network too
 
 
 class PhoneLinks(Model):
     links: list[PhoneLink]  # one for each address of this machine a phone may reach; the first is likeliest
     valid_s: int  # how long the code works
     local_only: bool  # the server listens on this machine only: a phone cannot reach it
+    tunnel: Literal["off", "up", "starting", "no_cloudflared", "start_failed", "stopped"] = "off"  # tunnel.py
 
 
 class PhoneScan(Model):

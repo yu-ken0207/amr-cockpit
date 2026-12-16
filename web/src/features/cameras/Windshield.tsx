@@ -61,6 +61,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const [streamKey, setStreamKey] = useState(Date.now());
   const transport = useTransport();
   const webrtc = transport === "webrtc" && !!hello?.webrtc;
+  const iceKey = JSON.stringify(hello?.ice_servers ?? []);
   const latest = useRef({ state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid });
   latest.current = { state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid };
 
@@ -82,6 +83,8 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     if (!ids) return;
     const got = frames.current;
     const stops: (() => void)[] = [];
+    const ice = (JSON.parse(iceKey) as { urls: string[]; username?: string | null; credential?: string | null }[])
+      .map(({ urls, username, credential }) => ({ urls, ...(username ? { username } : {}), ...(credential ? { credential } : {}) }));
     for (const id of ids.split(" ")) {
       const keep = (f: Frame) => { got[id]?.bitmap.close(); got[id] = f; };
       const mjpeg = () => stops.push(openFrames(`/stream/${id}/frames?${streamKey}`, keep));
@@ -91,13 +94,13 @@ export function Windshield({ reversing }: { reversing: boolean }) {
       stops.push(openWebRTC(`/api/webrtc/${id}`, keep, takenOf, () => {
         toast(t("video.webrtcFailed"));
         mjpeg();
-      }));
+      }, ice));
     }
     return () => {
       stops.forEach((stop) => stop());
       for (const id of Object.keys(got)) { got[id]!.bitmap.close(); delete got[id]; }
     };
-  }, [ids, streamKey, webrtc, link, toast, t]);
+  }, [ids, streamKey, webrtc, link, toast, t, iceKey]);
 
   // The robot's turn, from every state message (renders can skip one).
   useEffect(() => {

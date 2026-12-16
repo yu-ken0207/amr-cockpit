@@ -6343,6 +6343,14 @@
           "title": "Webrtc",
           "type": "boolean"
         },
+        "ice_servers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/IceServer"
+          },
+          "title": "Ice Servers",
+          "type": "array"
+        },
         "configured": {
           "default": true,
           "title": "Configured",
@@ -6356,6 +6364,7 @@
         "user",
         "robot",
         "webrtc",
+        "ice_servers",
         "configured"
       ],
       "title": "HelloMsg",
@@ -6374,6 +6383,50 @@
         "t"
       ],
       "title": "HomeMsg",
+      "type": "object"
+    },
+    "IceServer": {
+      "additionalProperties": false,
+      "description": "A STUN or TURN server, for WebRTC video across routers ([webrtc] ice_servers).",
+      "properties": {
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Urls",
+          "type": "array"
+        },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
+        },
+        "credential": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Credential"
+        }
+      },
+      "required": [
+        "urls",
+        "username",
+        "credential"
+      ],
+      "title": "IceServer",
       "type": "object"
     },
     "KachakaFound": {
@@ -9386,11 +9439,17 @@
         "qr": {
           "title": "Qr",
           "type": "string"
+        },
+        "outside": {
+          "default": false,
+          "title": "Outside",
+          "type": "boolean"
         }
       },
       "required": [
         "url",
-        "qr"
+        "qr",
+        "outside"
       ],
       "title": "PhoneLink",
       "type": "object"
@@ -9412,12 +9471,26 @@
         "local_only": {
           "title": "Local Only",
           "type": "boolean"
+        },
+        "tunnel": {
+          "default": "off",
+          "enum": [
+            "off",
+            "up",
+            "starting",
+            "no_cloudflared",
+            "start_failed",
+            "stopped"
+          ],
+          "title": "Tunnel",
+          "type": "string"
         }
       },
       "required": [
         "links",
         "valid_s",
-        "local_only"
+        "local_only",
+        "tunnel"
       ],
       "title": "PhoneLinks",
       "type": "object"

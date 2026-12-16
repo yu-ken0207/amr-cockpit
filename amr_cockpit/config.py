@@ -54,6 +54,18 @@ class Config:
     twin_down: list[str] = field(default_factory=list)  # and the one that stops it
     twin_follow: tuple[str, int] | None = ("127.0.0.1", 8975)  # where the twin takes poses over UDP (docs/sim2real.md)
     scene_build: list[str] = field(default_factory=list)  # [capture] build: makes a capture run into a scene
+    tunnel: bool = False  # [tunnel] enabled, or --tunnel: reachable from outside through Cloudflare (tunnel.py)
+    tunnel_token: str | None = None  # a tunnel made in the Cloudflare dashboard; without it, a quick one
+    tunnel_url: str | None = None  # that tunnel's address
+    ice_servers: list[dict] = field(default_factory=list)  # [webrtc] ice_servers: STUN/TURN, for video across routers
+
+
+def _ice_server(s: dict) -> dict:
+    """One STUN or TURN server: urls (a string or a list), and for TURN username and credential."""
+    urls = [s["urls"]] if isinstance(s.get("urls"), str) else list(s.get("urls") or [])
+    if not urls or not all(isinstance(u, str) and u.startswith(("stun:", "turn:", "turns:")) for u in urls):
+        raise ValueError(f"[webrtc] ice_servers: urls must start with stun:, turn: or turns: ({s!r})")
+    return {"urls": urls, **{k: str(s[k]) for k in ("username", "credential") if s.get(k)}}
 
 
 def load(path: Path | None) -> Config:
@@ -61,8 +73,8 @@ def load(path: Path | None) -> Config:
     if path is not None:
         cfg.source = Path(path).resolve()
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture")
-        server, auth, agent, robot, autohome, s2r, capture = (raw.get(k, {}) for k in sections)
+        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture", "tunnel", "webrtc")
+        server, auth, agent, robot, autohome, s2r, capture, tun, webrtc = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
@@ -93,5 +105,11 @@ def load(path: Path | None) -> Config:
             if cmd and "/" in cmd[0]:
                 cmd[0] = str((Path(path).parent / Path(cmd[0]).expanduser()).resolve())
             setattr(cfg, key, cmd)
+        cfg.tunnel = bool(tun.get("enabled", False))
+        cfg.tunnel_token = tun.get("token") or None
+        cfg.tunnel_url = str(tun["url"]).rstrip("/") if tun.get("url") else None
+        if cfg.tunnel_token and not cfg.tunnel_url:
+            raise ValueError("[tunnel] token needs url: the address the tunnel was given in the Cloudflare dashboard")
+        cfg.ice_servers = [_ice_server(s) for s in webrtc.get("ice_servers", [])]
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
     return cfg

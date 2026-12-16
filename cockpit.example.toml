@@ -57,6 +57,14 @@ host = "192.0.2.10"      # the robot's IP address
 #                          # mount = x, y, z, yaw, pitch, roll in base_link; leave it out to read it from tf
 # places = [{ id = "home", name = "Start", x = 0.0, y = 0.0, theta = 0.0 }]
 
+# [tunnel]                 # reachable from outside through Cloudflare, sign-in always needed (docs/remote.md)
+# enabled = true           # or start with --tunnel; needs cloudflared
+# token = ""               # a tunnel made in the Cloudflare dashboard, for a fixed address...
+# url = ""                 # ...and that address
+
+# [webrtc]                 # STUN/TURN servers, for camera video over WebRTC across routers (docs/remote.md)
+# ice_servers = [{ urls = "stun:stun.cloudflare.com:3478" }]
+
 [autohome]
 battery = 20               # at this battery percentage or lower it goes home whatever runs; 0 turns the watch off
 idle_sec = 60              # ...once nobody has driven it by hand for this long

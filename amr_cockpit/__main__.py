@@ -26,6 +26,8 @@ def main() -> None:
                     help="download the second person detector's model into the data folder, then exit")
     ap.add_argument("--get-look-model", action="store_true",
                     help="download DINOv2 small's weights (for comparing patrol photos' looks) into the data folder, then exit")
+    ap.add_argument("--tunnel", action="store_true",
+                    help="reachable from outside through a Cloudflare quick tunnel (needs cloudflared; sign-in needed)")
     ap.add_argument("--install-service", action="store_true",
                     help="start the cockpit at boot with these same options (a systemd user service), then exit")
     ap.add_argument("--remove-service", action="store_true", help="stop starting it at boot, then exit")
@@ -53,6 +55,8 @@ def main() -> None:
         cfg.port = args.port
     if args.allow:
         cfg.allow_networks = args.allow
+    if args.tunnel:
+        cfg.tunnel = True
 
     if cfg.adapter == "kachaka":  # to find the robot again when its address changes (adapters/kachaka_find.py)
         cfg.adapter_options.setdefault("remember", str(cfg.data_dir / "kachaka.json"))

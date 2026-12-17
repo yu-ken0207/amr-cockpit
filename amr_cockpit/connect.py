@@ -21,6 +21,7 @@ from .adapters import kachaka_find
 
 KACHAKA_PORT = 26400
 SKIP_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "tailscale", "zt", "wg", "tun")  # not where robots are
+TAILNET = ipaddress.ip_network("100.64.0.0/10")  # Tailscale's addresses
 ROS2_DISCOVERY_S = 2.5  # topics of other machines take a moment to be heard of
 
 
@@ -63,6 +64,16 @@ def local_addresses() -> list[str]:
     if out and (out in found or not found):  # the one this machine reaches the outside from first: likeliest
         found = [out, *found]
     return list(dict.fromkeys(found))
+
+
+def phone_addresses() -> list[str]:
+    """Where a phone can open this machine: the address it reaches the outside from (the office network), then its
+    Tailscale address (a phone on the tailnet). Not a direct link to another machine, nor containers."""
+    out = outward_address()
+    tailnet = [a for _, name in socket.if_nameindex()
+               if (a := _interface_address(name)) and ipaddress.ip_address(a) in TAILNET]
+    found = [*([out] if out and not ipaddress.ip_address(out).is_loopback else []), *tailnet]
+    return list(dict.fromkeys(found)) or local_addresses()
 
 
 def outward_address() -> str | None:

@@ -104,3 +104,15 @@ def test_saving_writes_the_file_and_starts_again(monkeypatch, tmp_path):
     assert started == [["--port", "9000", "--config", str(tmp_path / "cockpit.toml")]]
     saved = tomllib.loads((tmp_path / "cockpit.toml").read_text(encoding="utf-8"))
     assert saved["robot"] == {"adapter": "kachaka", "name": "Lab", "kachaka": {"host": "192.0.2.5"}}
+
+
+def test_a_phone_gets_the_outward_address_and_tailscale_not_a_direct_link(monkeypatch):
+    nics = {"lo": "127.0.0.1", "enp1": "198.51.100.1", "wlan0": "192.0.2.44", "tailscale0": "100.100.1.2",
+            "docker0": "172.17.0.1"}
+    monkeypatch.setattr(connect.socket, "if_nameindex", lambda: list(enumerate(nics, 1)))
+    monkeypatch.setattr(connect, "_interface_address", nics.get)
+    monkeypatch.setattr(connect, "outward_address", lambda: "192.0.2.44")
+    assert connect.phone_addresses() == ["192.0.2.44", "100.100.1.2"]
+    monkeypatch.setattr(connect, "outward_address", lambda: None)  # no way out: the private ones it has
+    monkeypatch.setitem(nics, "tailscale0", None)
+    assert connect.phone_addresses() == ["198.51.100.1", "192.0.2.44"]

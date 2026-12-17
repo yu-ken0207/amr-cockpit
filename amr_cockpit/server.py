@@ -1998,7 +1998,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         assert w is not None  # the middleware let them in
         code = auth.phone_code(w)
         local_only = ck.cfg.host in ("127.0.0.1", "localhost", "::1")
-        bases = [] if local_only else [f"http://{h}:{ck.cfg.port}" for h in await asyncio.to_thread(connect.local_addresses)]
+        bases = [] if local_only else [f"http://{h}:{ck.cfg.port}" for h in await asyncio.to_thread(connect.phone_addresses)]
         if (request.url.hostname or "") not in ("127.0.0.1", "localhost", "::1", "") and not tunnel.through_tunnel(request.headers):
             bases.insert(0, f"{request.url.scheme}://{request.url.netloc}")  # how this page came works from elsewhere too
         t = ck.tunnel

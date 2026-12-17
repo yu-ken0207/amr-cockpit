@@ -37,7 +37,7 @@ The same goes for programs on those networks: one that drives the robot or chang
 **Settings › Open on a phone** shows a QR code. Scan it with the phone's camera: the cockpit opens there signed in as whoever showed the code, with no password to type, and stays signed in for 30 days. Anyone already in can show one, a viewer too; the phone gets the same role.
 
 - The code works once, for ten minutes; **New code** makes another. A photo of a used code is no use.
-- The phone has to reach this machine: on the same network, with the cockpit listening on more than this machine (`host = "0.0.0.0"` under `[server]`, the default). The page lists the addresses it found, the one this machine reaches the outside from first.
+- The phone has to reach this machine: on the same network, with the cockpit listening on more than this machine (`host = "0.0.0.0"` under `[server]`, the default). The page lists the address this machine reaches the outside from, then its Tailscale address if it has one (for a phone on the same tailnet); a direct cable to another machine is left out.
 - Signed in with an account, the phone gets that account's session: a new password or removing the account signs it out. Without one (on a trusted network, or with the token), the phone gets a session of its own; an admin signs all those out at once with **Sign them out** on the same page.
 
 ## Good to know

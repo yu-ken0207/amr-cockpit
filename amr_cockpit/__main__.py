@@ -3,6 +3,7 @@ saved a robot there, else the simulated robot)"""
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 from pathlib import Path
 
@@ -75,8 +76,25 @@ def main() -> None:
           f"people in patrol photos masked from {masking}; {looks}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
     # proxy_headers off: the app reads forwarded addresses itself (server.TRUSTED_PROXIES).
-    uvicorn.run(app, host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2, proxy_headers=False)
-    part.close()  # background loops end before the interpreter does, not while it tears down
+    uvicorn.run(_closing(app, part.close), host=cfg.host, port=cfg.port, log_level="warning",
+                timeout_graceful_shutdown=2, proxy_headers=False)
+
+
+def _closing(app, close):
+    """The app, ending the background loops (cloudflared with them) when the server shuts down. Not after
+    uvicorn.run returns: on SIGTERM uvicorn shuts down, then sends itself the signal again, which ends the process
+    there."""
+    async def wrapped(scope, receive, send):
+        if scope["type"] != "lifespan":
+            return await app(scope, receive, send)
+
+        async def receiving():
+            message = await receive()
+            if message["type"] == "lifespan.shutdown":
+                await asyncio.to_thread(close)
+            return message
+        return await app(scope, receiving, send)
+    return wrapped
 
 
 def _robot(cfg):

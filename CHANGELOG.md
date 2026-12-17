@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Stopped with SIGTERM or Ctrl+C, the cockpit now ends its background loops and the cloudflared it started; before, uvicorn ended the process first and cloudflared kept running.
 - The server starts without the optional `people` extra (OpenCV); before, a plain install stopped on start.
 
 ## [0.1.0] - 2026-12-15

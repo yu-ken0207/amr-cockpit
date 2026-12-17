@@ -1248,6 +1248,7 @@ export const ja: Messages = {
   "assistant.problem.no_model": "指示用のモデルが設定されていません",
   "assistant.problem.model_failed": "モデルが応答しません。動いているか確認してください",
   "assistant.problem.bad_answer": "モデルの答えを理解できません。言い方を変えてみてください",
+  "assistant.problem.unknown_place": "その名前の場所や巡回ルートは保存されていません。保存済みのものを指定してください",
   "assistant.live.running": "実行中",
   "assistant.live.done": "完了",
   "assistant.live.stopped": "停止しました",

@@ -3136,7 +3136,7 @@ export interface AssistantAsk {
 export interface AssistantPlan {
   reply: string;
   steps: AssistantStep[];
-  problem: ("no_model" | "model_failed" | "bad_answer") | null;
+  problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place") | null;
   detail: string;
 }
 /**

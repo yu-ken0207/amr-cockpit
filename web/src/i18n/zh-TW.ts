@@ -1248,6 +1248,7 @@ export const zhTW: Messages = {
   "assistant.problem.no_model": "還沒設定指令用的模型",
   "assistant.problem.model_failed": "模型沒有回應，請確認它有在執行",
   "assistant.problem.bad_answer": "模型的回答看不懂，換個說法試試",
+  "assistant.problem.unknown_place": "機器人沒有存這個地點或巡檢路線，換一個有存的試試",
   "assistant.live.running": "執行中",
   "assistant.live.done": "完成",
   "assistant.live.stopped": "已停止",

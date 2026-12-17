@@ -905,7 +905,7 @@ class AssistantAsk(Model):
 class AssistantPlan(Model):
     reply: str  # the model's answer to a question, or a line on what it will do
     steps: list[AssistantStep]  # nothing runs until someone presses Start
-    problem: Literal["no_model", "model_failed", "bad_answer"] | None = None
+    problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place"] | None = None  # unknown_place: one the robot has not saved
     detail: str = ""  # for the log
 
 

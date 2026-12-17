@@ -26,10 +26,13 @@ def test_only_steps_the_cockpit_can_do_with_places_it_has():
     assert plan.steps[2].seconds == 5.0
     assert A.checked('{"reply": "Battery is 80%.", "steps": []}', PLACES, ROUTES) == P.AssistantPlan(
         reply="Battery is 80%.", steps=[])  # a question: an answer and nothing to run
-    for wrong in ('{"reply": "x", "steps": [{"do": "goto", "place": "kitchen"}]}',  # a place it does not have
-                  '{"reply": "x", "steps": [{"do": "fly"}]}', '{"reply": "x", "steps": [{"do": "speak"}]}',
+    for unknown in ('{"reply": "Going to the kitchen.", "steps": [{"do": "goto", "place": "kitchen"}]}',
+                    '{"reply": "x", "steps": [{"do": "patrol", "route": "meeting"}]}'):  # a place given as a route
+        assert A.checked(unknown, PLACES, ROUTES) == P.AssistantPlan(
+            reply="", steps=[], problem="unknown_place", detail=A.checked(unknown, PLACES, ROUTES).detail), unknown
+    for wrong in ('{"reply": "x", "steps": [{"do": "fly"}]}', '{"reply": "x", "steps": [{"do": "speak"}]}',
                   '{"reply": "x", "steps": [{"do": "wait", "seconds": 9999}]}', "not json", '{"steps": 3}'):
-        assert A.checked(wrong, PLACES, ROUTES).problem == "bad_answer", wrong
+        assert A.checked(wrong, PLACES, ROUTES).problem == "bad_answer" and not A.checked(wrong, PLACES, ROUTES).reply, wrong
 
 
 class FakeModel(BaseHTTPRequestHandler):

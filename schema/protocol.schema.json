@@ -511,7 +511,8 @@
               "enum": [
                 "no_model",
                 "model_failed",
-                "bad_answer"
+                "bad_answer",
+                "unknown_place"
               ],
               "type": "string"
             },

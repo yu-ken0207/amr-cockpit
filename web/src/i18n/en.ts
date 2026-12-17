@@ -1248,6 +1248,7 @@ export const en = {
   "assistant.problem.no_model": "No model is set up for commands",
   "assistant.problem.model_failed": "The model did not answer; check that it is running",
   "assistant.problem.bad_answer": "The model's answer made no sense; try saying it another way",
+  "assistant.problem.unknown_place": "The robot has no saved place or patrol route by that name; say one it has",
   "assistant.live.running": "Running",
   "assistant.live.done": "Done",
   "assistant.live.stopped": "Stopped",

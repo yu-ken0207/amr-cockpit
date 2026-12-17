@@ -56,6 +56,10 @@ TEXT = {
         "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
         "redrawn": {"title": "The robot's map was drawn again in a new frame",
                     "body": "Its routes ({names}), keep-out zones and plans are set aside: scheduled patrols wait until they are brought over (Patrol > Routes) and each route has had a trial run again."},
+        "stuck_together": {"title": "{a} and {b} are stuck next to each other",
+                           "body": "They stand {m} m apart and neither has moved for {s} seconds, though both have "
+                                   "somewhere to go. Each avoids obstacles on its own and may be waiting for the other: "
+                                   "drive one out of the way, or cancel a task."},
         "offline": {"down": "The robot has not answered since {since}",
                     "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
                     "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
@@ -174,6 +178,9 @@ TEXT = {
         "patrol_skipped": "排程巡檢「{name}」{at} 沒有出發",
         "redrawn": {"title": "機器人的地圖重畫了，座標跟著換了",
                     "body": "巡檢路線（{names}）、禁行區和拍攝計畫先放在舊地圖上；搬過來（巡檢 › 路線）並重新試跑之前，排程巡檢都不會出發。"},
+        "stuck_together": {"title": "{a} 和 {b} 卡在一起",
+                           "body": "兩台相距 {m} 公尺，都有要去的地方，卻都 {s} 秒沒動。它們各自避障，可能在互相等對方："
+                                   "請開走其中一台，或取消一個任務。"},
         "offline": {"down": "機器人從 {since} 起連不上",
                     "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
                     "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
@@ -282,6 +289,9 @@ TEXT = {
         "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
         "redrawn": {"title": "ロボットの地図が描き直され、座標が変わりました",
                     "body": "巡回ルート（{names}）、立入禁止エリア、撮影計画は古い地図に置いてあります。移して（巡回 › ルート）試走し直すまで、予定の巡回は出発しません。"},
+        "stuck_together": {"title": "{a} と {b} が並んで動けなくなっています",
+                           "body": "{m} m の距離で、どちらも行き先があるのに {s} 秒動いていません。それぞれ自分で障害物を避けるので、"
+                                   "互いに待っている可能性があります。どちらかを手動で動かすか、タスクを一つキャンセルしてください。"},
         "offline": {"down": "ロボットが {since} から応答しません",
                     "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
                     "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
@@ -625,6 +635,12 @@ class Alerts(PatrolHooks):
             self.channels.post(True, {"title": t["flat"].format(b=battery),
                                             "description": t["flat_stopped" if stopped else "flat_body"],
                                             "color": COLOR["high"], **self._link()})
+
+    def stuck_together(self, a: str, b: str, m: float, seconds: int) -> None:
+        """Two robots of several stand close together and neither moves, though both have somewhere to go (fleet.py)."""
+        t = self._t()["stuck_together"]
+        self.channels.post(True, {"title": t["title"].format(a=a, b=b), "description": t["body"].format(m=m, s=seconds),
+                                  "color": COLOR["medium"], **self._link()})
 
     def capture_skipped(self, name: str, at: float, code: str) -> None:
         """A capture plan's start time that came and went without the run (docs/capture-plans.md, Start times)."""

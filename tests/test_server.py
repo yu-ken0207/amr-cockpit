@@ -26,7 +26,7 @@ def make(tmp_path, token="tok", networks=()):
 
 def test_login_required_and_works(tmp_path):
     _, c = make(tmp_path)
-    assert c.get("/api/session").json() == {"user": None, "accounts": False, "token": True}
+    assert c.get("/api/session").json() == {"user": None, "accounts": False, "token": True, "fleet_page": False}
     assert c.get("/api/robot").status_code == 401
     assert c.get("/stream/front").status_code == 401
     assert c.post("/api/login", json={"password": "nope"}).status_code == 401

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import type { AssistantLive, AssistantPlan, AssistantStep, Note } from "../../api/protocol";
+import type { AssistantLive, AssistantPlan, AssistantStep } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useLink, useRobot } from "../../state/robot";
 import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import styles from "./command.module.css";
+import { whyText } from "./why";
 
-const OWN_WHY = ["taken_over", "estop", "cancelled", "dock_failed", "route_failed", "route_stuck", "no_camera", "command_failed", "low_battery"];
 const LISTEN_S = 15; // a spoken command longer than this is cut
 
 /** One step, in words. */
 export function stepText(s: AssistantStep, t: (k: UiKey, p?: Record<string, string | number>) => string): string {
-  return t(`assistant.step.${s.do}` as UiKey, { name: s.name || s.place || s.route || "", text: s.text ?? "", seconds: s.seconds ?? 0 });
+  if (s.do === "point" && !s.name) return t("assistant.step.pointBare");
+  return t(`assistant.step.${s.do === "point" ? "goto" : s.do}` as UiKey, { name: s.name || s.place || s.route || "", text: s.text ?? "", seconds: s.seconds ?? 0 });
 }
 
 /** Say a sentence (typed or spoken), see the plan a local model made of it, and start it with one press. */
@@ -81,10 +82,7 @@ export function CommandPanel() {
     setText("");
   };
 
-  const why = (l: AssistantLive) => {
-    if (OWN_WHY.includes(l.why)) return t(`assistant.why.${l.why}` as UiKey);
-    return note({ code: l.why } as Note) || l.why;
-  };
+  const why = (l: AssistantLive) => whyText(l.why, t, note);
 
   const problem = plan?.problem && t(`assistant.problem.${plan.problem}` as UiKey);
 

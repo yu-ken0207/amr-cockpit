@@ -112,6 +112,9 @@ export interface Protocol {
   assistant_ask: AssistantAsk;
   assistant_plan: AssistantPlan;
   assistant_heard: AssistantHeard;
+  fleet_state: FleetState;
+  fleet_task_new: FleetTaskNew;
+  fleet_align: FleetAlign;
   account_new: AccountNew;
   account_change: AccountChange;
   network_role: NetworkRole;
@@ -146,6 +149,7 @@ export interface HelloMsg {
   ice_servers: IceServer[];
   assistant: boolean;
   voice: boolean;
+  fleet: boolean;
   configured: boolean;
 }
 /**
@@ -917,12 +921,15 @@ export interface AssistantLive {
  * via the `definition` "AssistantStep".
  */
 export interface AssistantStep {
-  do: "goto" | "home" | "photo" | "speak" | "wait" | "patrol";
+  do: "goto" | "home" | "photo" | "speak" | "wait" | "patrol" | "point";
   place: string | null;
   route: string | null;
   text: string | null;
   seconds: number | null;
   name: string;
+  x: number | null;
+  y: number | null;
+  yaw: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1597,6 +1604,7 @@ export interface SessionInfo {
   user: User | null;
   accounts: boolean;
   token: boolean;
+  fleet_page: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3140,6 +3148,105 @@ export interface AssistantHeard {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetState".
+ */
+export interface FleetState {
+  reference: string;
+  robots: FleetRobot[];
+  tasks: FleetTask[];
+  warnings: FleetWarning[];
+  align: {
+    [k: string]: FleetAlign;
+  };
+  places: FleetPlace[];
+}
+/**
+ * One robot of several, as the fleet page shows it (fleet.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetRobot".
+ */
+export interface FleetRobot {
+  id: string;
+  name: string;
+  online: boolean;
+  pose: [number, number, number] | null;
+  battery: number | null;
+  state: "idle" | "task" | "busy" | "driven" | "low_battery" | "estop" | "offline";
+  busy: string;
+  task: string;
+  reference: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetTask".
+ */
+export interface FleetTask {
+  id: string;
+  goal: FleetGoal;
+  asked: string | null;
+  robot: string | null;
+  then: "stay" | "photo" | "home";
+  state: "queued" | "running" | "done" | "failed" | "cancelled";
+  why: string;
+  by: string;
+  at: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetGoal".
+ */
+export interface FleetGoal {
+  x: number;
+  y: number;
+  yaw: number | null;
+  name: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetWarning".
+ */
+export interface FleetWarning {
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  robots: [string, string];
+  distance: number;
+  since: number;
+}
+/**
+ * Where a robot's map sits on the reference map: turned by theta (rad) about its origin, then moved by x, y (m).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetAlign".
+ */
+export interface FleetAlign {
+  x: number;
+  y: number;
+  theta: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetPlace".
+ */
+export interface FleetPlace {
+  name: string;
+  x: number;
+  y: number;
+  theta: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FleetTaskNew".
+ */
+export interface FleetTaskNew {
+  goal: FleetGoal;
+  robot: string | null;
+  then: "stay" | "photo" | "home";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AccountNew".
  */
 export interface AccountNew {
@@ -3231,6 +3338,7 @@ export interface SetupInfo {
   ros2_ready: boolean;
   networks: string[];
   autostart: AutostartInfo;
+  fleet: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

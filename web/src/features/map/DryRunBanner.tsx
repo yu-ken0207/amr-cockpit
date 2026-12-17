@@ -70,7 +70,7 @@ export function DryRunBanner() {
           ))}
         </ol>
       )}
-      {d.phase === "driving" && <img className={styles.dryCam} src="/api/twin/stream/front" alt={t("twin.twin")} />}
+      {d.phase === "driving" && <img className={styles.dryCam} src="api/twin/stream/front" alt={t("twin.twin")} />}
       <div className={styles.dryButtons}>
         {running ? (
           <button className="btn" onClick={() => void api.endDryRun()}>{t("dry.stop")}</button>

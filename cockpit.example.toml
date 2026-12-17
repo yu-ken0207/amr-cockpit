@@ -21,6 +21,13 @@ token = ""
 # writing verdicts. They must also pass [auth]. Add the address of the machine that runs your agent.
 allow_networks = ["127.0.0.0/8", "::1/128"]
 
+# Several robots in one cockpit (docs/fleet.md): list them as [[robots]] in place of [robot] and [robot.<adapter>]:
+# [[robots]]
+# id = "lobby"             # in its address: /r/lobby/
+# name = "Lobby"
+# adapter = "kachaka"
+# kachaka = { host = "192.168.1.31" }
+
 [robot]
 adapter = "mock"           # mock | kachaka | ros2
 # name = "Kachaka in the lab"

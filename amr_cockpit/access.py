@@ -18,10 +18,10 @@ VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone
                            r"|route"  # only works one out, to show it
                            r"|webrtc/[^/]+"  # the cameras, another way
                            r"|patrol/runs/[^/]+/annotations|asks/[^/]+/answer)")  # agents': by network ([agent])
-OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|twin/sync/[^/]+"
+OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
                              r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep)")
-ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)"
+ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"
                           r"|drives/[^/]+)")  # deleting a recorded drive
 
 VIEWER_MESSAGES = {"ping", "tof", "estop", "delivery_received", "assistant_stop"}  # over the WebSocket; the rest drives the robot

@@ -83,8 +83,8 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
         {shown && (
           <div className={styles.card}>
             {shown.ev.photo && (
-              <a href={`/api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} target="_blank" rel="noreferrer">
-                <img src={`/api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} alt={eventName(shown.ev)}
+              <a href={`api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} target="_blank" rel="noreferrer">
+                <img src={`api/sentry/sessions/${shown.session}/photos/${shown.ev.photo}`} alt={eventName(shown.ev)}
                   style={{ width: "100%", display: "block" }} />
               </a>
             )}

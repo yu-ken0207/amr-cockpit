@@ -106,8 +106,9 @@ export class RobotLink {
   }
 
   private connect(): void {
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    const url = new URL("ws", location.href); // beside the page: /ws, or /r/<id>/ws among several robots
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onclose = (ev) => {

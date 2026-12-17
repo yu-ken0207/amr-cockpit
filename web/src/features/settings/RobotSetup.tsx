@@ -43,6 +43,13 @@ export function RobotSetup() {
 
   if (!info) return null;
   if (phase === "restarting") return <p className={s.lead}>{t("connect.restarting")}</p>;
+  if (info.fleet) return (
+    <>
+      <p className={s.lead}>{t("connect.fleet")}</p>
+      <p className={s.foot}>{t("connect.file", { path: info.config_path })}</p>
+      <Autostart info={info.autostart} />
+    </>
+  );
   return (
     <>
       <p className={s.lead}>{t(info.configured ? "connect.lead" : "connect.leadDemo")}</p>

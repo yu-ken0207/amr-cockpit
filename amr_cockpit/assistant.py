@@ -152,6 +152,8 @@ def checked(answer: str, places: list, routes: list) -> P.AssistantPlan:
             step = P.AssistantStep.model_validate({k: v for k, v in item.items() if k in P.AssistantStep.model_fields})
         except (ValidationError, AttributeError) as e:
             return P.AssistantPlan(reply=reply, steps=[], problem="bad_answer", detail=f"{e}: {item!r}"[:300])
+        if step.do == "point":  # only the fleet sends the robot to a point
+            return P.AssistantPlan(reply=reply, steps=[], problem="bad_answer", detail="point")
         key = "place" if step.do == "goto" else "route" if step.do == "patrol" else None
         if key is not None:
             given = getattr(step, key) or ""

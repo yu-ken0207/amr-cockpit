@@ -6,6 +6,7 @@ folder from AMR_COCKPIT_DATA when the file does not set one.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +26,19 @@ def _data_dir() -> Path:
     if os.environ.get("AMR_COCKPIT_DATA"):
         return Path(os.environ["AMR_COCKPIT_DATA"]).expanduser()
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share").expanduser() / "amr-cockpit"
+
+
+@dataclass
+class RobotEntry:
+    """One robot of several ([[robots]]; fleet.py)."""
+    id: str
+    name: str
+    adapter: str = "mock"
+    options: dict = field(default_factory=dict)
+    restarts: tuple[str, str] | None = None
+
+
+ROBOT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 
 @dataclass
@@ -64,6 +78,7 @@ class Config:
     assistant_extra: dict = field(default_factory=dict)  # added to each request, e.g. {reasoning_effort = "none"}
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
     whisper_model: str = "medium"
+    robots: list[RobotEntry] = field(default_factory=list)  # [[robots]]: several robots in one cockpit (fleet.py)
 
 
 def _ice_server(s: dict) -> dict:
@@ -72,6 +87,32 @@ def _ice_server(s: dict) -> dict:
     if not urls or not all(isinstance(u, str) and u.startswith(("stun:", "turn:", "turns:")) for u in urls):
         raise ValueError(f"[webrtc] ice_servers: urls must start with stun:, turn: or turns: ({s!r})")
     return {"urls": urls, **{k: str(s[k]) for k in ("username", "credential") if s.get(k)}}
+
+
+def _restarts(section: dict) -> tuple[str, str] | None:
+    if "restarts" not in section:
+        return None
+    first, last = section["restarts"]
+    return str(first), str(last)
+
+
+def _robots(raw: list, has_robot: bool) -> list[RobotEntry]:
+    """[[robots]]: each with an id (used in its address, /r/<id>/), a name, and its adapter as under [robot]."""
+    if not raw:
+        return []
+    if has_robot:
+        raise ValueError("use either [robot] (one robot) or [[robots]] (several), not both")
+    robots = []
+    for r in raw:
+        rid = str(r.get("id", ""))
+        if not ROBOT_ID.fullmatch(rid):
+            raise ValueError(f"[[robots]] id {rid!r}: lowercase letters, digits, - and _, at most 32")
+        if any(x.id == rid for x in robots):
+            raise ValueError(f"[[robots]] id {rid!r} is there twice")
+        adapter = str(r.get("adapter", "mock"))
+        robots.append(RobotEntry(id=rid, name=str(r.get("name") or rid), adapter=adapter,
+                                 options=dict(r.get(adapter, {})), restarts=_restarts(r)))
+    return robots
 
 
 def load(path: Path | None) -> Config:
@@ -91,9 +132,7 @@ def load(path: Path | None) -> Config:
         cfg.adapter = robot.get("adapter", cfg.adapter)
         cfg.robot_name = robot.get("name")
         cfg.adapter_options = dict(robot.get(cfg.adapter, {}))
-        if "restarts" in robot:
-            first, last = robot["restarts"]
-            cfg.robot_restarts = (str(first), str(last))
+        cfg.robot_restarts = _restarts(robot)
         cfg.autohome_battery = int(autohome.get("battery", cfg.autohome_battery))
         cfg.autohome_idle_sec = float(autohome.get("idle_sec", cfg.autohome_idle_sec))
         cfg.autohome_away_sec = float(autohome.get("away_sec", cfg.autohome_away_sec))
@@ -125,5 +164,6 @@ def load(path: Path | None) -> Config:
         cfg.whisper_model = str(helper.get("whisper_model", cfg.whisper_model))
         if bool(cfg.assistant_url) != bool(cfg.assistant_model):
             raise ValueError("[assistant] needs both url and model")
+        cfg.robots = _robots(raw.get("robots", []), has_robot="robot" in raw)
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
     return cfg

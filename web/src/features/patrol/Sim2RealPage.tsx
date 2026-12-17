@@ -46,7 +46,7 @@ export function Sim2RealPage() {
   const fmt = (s: number) => new Date(s * 1000).toLocaleString(lang, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const start = async () => {
     try {
-      const r = await fetch("/api/sim2real", { method: "POST", headers: { "Content-Type": "application/json" },
+      const r = await fetch("api/sim2real", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ real, twin, ruler }) });
       const body = await r.json();
       if (!r.ok) { toast(note({ code: body.detail as NoteCode, params: {} }), true); return; }

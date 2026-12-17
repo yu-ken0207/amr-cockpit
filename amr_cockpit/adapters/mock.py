@@ -60,7 +60,7 @@ class MockAdapter(RobotAdapter):
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
                  caller: list | None = None, trailer: list | None = None, back_detection: bool = False,
-                 follow_udp: str | None = None):
+                 follow_udp: str | None = None, dock: list | None = None):
         """`camera_delay` (s): frames show the office as it was this long ago, as a real robot's camera does once
         its frames are encoded and sent; the page makes up for it while turning. `walker`: someone walks round
         the office (True: along WALK; or a list of (x, y, seconds to stand there)); `caller`: (x, y) where someone
@@ -68,7 +68,8 @@ class MockAdapter(RobotAdapter):
         who follows the robot about while `trailing` (guide.py); `people` are who is there. `back_detection`: the
         robot's own person detector looks at the back camera too, standing in for the cockpit's (people.py), which
         looks at any camera but has no model in the tests. `follow_udp` ("host:port"): it takes poses there, as
-        a twin does (docs/sim2real.md, The twin's side): each {"x", "y", "yaw"} puts it there, in its map's frame."""
+        a twin does (docs/sim2real.md, The twin's side): each {"x", "y", "yaw"} puts it there, in its map's frame.
+        `dock` (x, y, yaw): where its dock is and it starts, to run several in one office (fleet.py)."""
         super().__init__()
         self.camera_delay = max(0.0, float(camera_delay))
         self.walk = [tuple(map(float, (list(w) + [0])[:3])) for w in (WALK if walker is True else walker or [])]
@@ -85,7 +86,8 @@ class MockAdapter(RobotAdapter):
             self.features = MockAdapter.features | {"object_detection"}
         self.poses: deque = deque(maxlen=HZ * 3)  # (time, x, y, yaw)
         self.world = World()
-        self.pose = list(DOCK_POSE)
+        self.dock_pose = tuple(float(v) for v in dock) if dock else DOCK_POSE
+        self.pose = list(self.dock_pose)
         self.v = self.w = 0.0
         self.cmd = (0.0, 0.0, 0.0)  # v, w, time
         self.manual = False
@@ -136,7 +138,7 @@ class MockAdapter(RobotAdapter):
 
     def _docked(self) -> bool:
         x, y, yaw = self.pose
-        return math.hypot(x - DOCK_POSE[0], y - DOCK_POSE[1]) < 0.05 and abs(wrap(yaw - DOCK_POSE[2])) < 0.1
+        return math.hypot(x - self.dock_pose[0], y - self.dock_pose[1]) < 0.05 and abs(wrap(yaw - self.dock_pose[2])) < 0.1
 
     def _physics(self) -> None:
         dt = 1 / HZ
@@ -168,7 +170,7 @@ class MockAdapter(RobotAdapter):
         x, y, yaw = self.pose
         goal = self.goal
         if goal.get("phase") == "back":  # straight back onto the dock
-            dx, dy, dyaw = DOCK_POSE[0] - x, DOCK_POSE[1] - y, DOCK_POSE[2]
+            dx, dy, dyaw = self.dock_pose[0] - x, self.dock_pose[1] - y, self.dock_pose[2]
             behind = dx * math.cos(dyaw) + dy * math.sin(dyaw)  # negative while still in front of the dock
             if behind > -0.005:
                 self.goal = None
@@ -378,7 +380,7 @@ class MockAdapter(RobotAdapter):
         with self.lock:
             if self._docked():
                 return CommandResult(ok=True)
-        x, y, yaw = DOCK_POSE
+        x, y, yaw = self.dock_pose
         return self._navigate(x + 0.45 * math.cos(yaw), y + 0.45 * math.sin(yaw), yaw, "dock")
 
     def cancel(self) -> CommandResult:
@@ -473,7 +475,7 @@ class MockAdapter(RobotAdapter):
                        origin_x=ORIGIN[0], origin_y=ORIGIN[1])
 
     def locations(self) -> list[Place]:
-        return [Place("home", "Dock", *DOCK_POSE)] + [Place(*p) for p in PLACES]
+        return [Place("home", "Dock", *self.dock_pose)] + [Place(*p) for p in PLACES]
 
     def camera_info(self, camera_id: str) -> Intrinsics | None:
         if camera_id not in {c.id for c in self.cameras}:

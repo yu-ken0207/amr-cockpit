@@ -1,0 +1,35 @@
+.page {
+  height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px;
+  background: radial-gradient(1200px 600px at 50% 0%, #1b2433 0%, #0b0d12 70%);
+}
+.head { display: flex; align-items: center; gap: 12px; }
+.head h1 { font-size: 20px; font-weight: 700; letter-spacing: -.02em; margin-right: auto; }
+.head select { width: auto; }
+.body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; gap: 12px; }
+.map { position: relative; min-height: 0; border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, .03);
+  border: 1px solid var(--edge); }
+.map canvas { display: block; }
+.side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.card { padding: 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 16px; }
+.card h2 { font-size: 15px; font-weight: 700; }
+.label { font-size: 12px; color: var(--ink-2); }
+.robot { display: grid; grid-template-columns: 10px auto 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+.robot :global(.dim) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.thens { display: flex; flex-wrap: wrap; gap: 6px; }
+.task { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.task > div { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.over { opacity: .6; }
+.why { color: var(--warn); font-size: 12px; }
+.warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 69, 58, .18);
+  border: 1px solid rgba(255, 69, 58, .5); font-size: 13px; }
+.nudge { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.nudge span { width: 40px; flex-shrink: 0; white-space: nowrap; color: var(--ink-2); }
+.nudge b { min-width: 64px; text-align: center; }
+.nudge .btn { padding: 4px 6px; font-size: 12px; }
+
+@media (max-width: 800px) {
+  .body { grid-template-columns: 1fr; grid-template-rows: 45vh auto; }
+  .side { overflow: visible; }
+  .page { height: auto; min-height: 100%; }
+}

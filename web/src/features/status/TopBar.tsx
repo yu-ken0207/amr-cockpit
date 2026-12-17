@@ -192,6 +192,11 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const signInButton = hello && !mayRun && !hello.user.signed_in && (
     <button className={`chip glass ${styles.keep} ${styles.connect}`} onClick={() => { close(); signIn(); }}>{t("login.submit")}</button>
   );
+  // one of several robots: back to the page of all of them (fleet.py), at the cockpit's own address
+  const fleetLink = hello?.fleet && (
+    <a className={`chip glass ${styles.keep}`} href="../../" title={t("fleet.back.hint")}>{t(compact ? "fleet.title" : "fleet.back")}</a>
+  );
+
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
@@ -219,7 +224,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </>
   ) : (
     <>
-      {(connectButton || signInButton) && <div className={styles.menuChips}>{connectButton}{signInButton}</div>}
+      {(connectButton || signInButton || fleetLink) && <div className={styles.menuChips}>{fleetLink}{connectButton}{signInButton}</div>}
       {ownerLine}
       {slow}
       <div className={styles.menuChips}>{tools}</div>
@@ -241,6 +246,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   return (
     <div className={[styles.topbar, compact && styles.compact, open && styles.raised].filter(Boolean).join(" ")}>
       <div className={styles.group}>
+        {!compact && fleetLink}
         {status}
         {connected && !state?.estop && (
           <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"

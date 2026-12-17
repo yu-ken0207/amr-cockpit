@@ -133,14 +133,32 @@ class Events:
             return [e for e in self.items if e.seq > seq]
 
 
+class Shared:
+    """What the robots of one cockpit share when it runs several (fleet.py): who may sign in, the models that mask
+    people and compare looks, where notifications go, the tunnel and the ears. One robot makes its own."""
+
+    def __init__(self, cfg: Config):
+        self.accounts = Accounts(cfg.data_dir, token=bool(cfg.token))
+        self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts)
+        self.people, self.masking = people.load(cfg.data_dir)
+        self.look_model, self.looks_line = look.load(cfg.data_dir)
+        self.channels = ChannelStore(cfg.data_dir)
+        self.tunnel = tunnel.Tunnel(cfg.port, cfg.tunnel_token, cfg.tunnel_url) if cfg.tunnel else None
+        self.ears = (hearing.Ears(cfg.data_dir, cfg.whisper_model)
+                     if cfg.assistant_url and cfg.assistant_model and cfg.voice and hearing.available() else None)
+
+
 class Cockpit:
     """Everything the server needs at runtime, kept apart from the HTTP layer."""
 
-    def __init__(self, cfg: Config, robot: RobotAdapter):
+    def __init__(self, cfg: Config, robot: RobotAdapter, shared: Shared | None = None):
+        """`shared`: one of several robots (fleet.py), with what they share; None: the only one."""
         self.cfg, self.robot = cfg, robot
+        self.in_fleet = shared is not None
+        shared = shared or Shared(cfg)
         self.closed = threading.Event()  # set by close(): the loops start() began end
-        self.accounts = Accounts(cfg.data_dir, token=bool(cfg.token))
-        self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts)
+        self.accounts = shared.accounts
+        self.auth = shared.auth
         self.agents = Networks(cfg.agent_networks)  # network only: no token or account opens the agent calls
         self.names: dict[str, str] = {}  # open pages -> the account each is signed in with
         self.open_pages: set[str] = set()
@@ -170,9 +188,9 @@ class Cockpit:
         self.events = Events()
         self.asks = Asks(self.events.add_ask)
         self.records_rev = 0
-        self.people, self.masking = people.load(cfg.data_dir)  # how patrol photos are masked, said at start
-        self.look_model, self.looks_line = look.load(cfg.data_dir)  # comparing patrol photos' looks, if installed
-        self.channels = ChannelStore(cfg.data_dir)  # before the settings: it brings the old Discord ones over
+        self.people, self.masking = shared.people, shared.masking  # how patrol photos are masked, said at start
+        self.look_model, self.looks_line = shared.look_model, shared.looks_line  # comparing looks, if installed
+        self.channels = shared.channels  # before the settings: it brings the old Discord ones over
         self.patrol_settings = PatrolSettingsStore(cfg.data_dir)
         self.alerts = Alerts(self.patrol_settings, Channels(self.channels), self._stored_photo,
                              settled=self._verdicts_in, verdicts=self._latest_verdicts, held=self._held,
@@ -240,7 +258,7 @@ class Cockpit:
         self.health = HealthLog(cfg.data_dir, robot, lambda: self.patrol.live is not None,
                                 offline=lambda back, since: self.alerts.offline(back, since))
         self.webrtc = rtc.WebRTC(robot, cfg.ice_servers) if rtc.available() else None  # optional: aiortc
-        self.tunnel = tunnel.Tunnel(cfg.port, cfg.tunnel_token, cfg.tunnel_url) if cfg.tunnel else None
+        self.tunnel = shared.tunnel
         self.guard_store = GuardStore(cfg.data_dir)  # before the scheduler, which prunes it
         self.scheduler = Scheduler(cfg.data_dir / "patrol" / "schedule.json", [
             patrol_jobs(self.patrol_store, self._schedulable, lambda rid: self.start_patrol(rid, "schedule"),
@@ -280,7 +298,7 @@ class Cockpit:
                                    if cfg.assistant_url and cfg.assistant_model else None,
                                    self._assistant_step, self._assistant_context,
                                    ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
-        self.ears = hearing.Ears(cfg.data_dir, cfg.whisper_model) if self.assistant.setup and cfg.voice and hearing.available() else None
+        self.ears = shared.ears if self.assistant.setup else None
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -312,7 +330,7 @@ class Cockpit:
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
-        if self.tunnel is not None:
+        if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
 
     def close(self) -> None:
@@ -320,7 +338,7 @@ class Cockpit:
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
         for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome,
-                     self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel else [])):
+                     self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
     def _mask_frame(self, cam: str, jpg: bytes) -> bytes:
@@ -789,13 +807,14 @@ class Cockpit:
             e = res.error
             return (e.note.code if e and e.note else "") or (e.detail if e else "") or "command_failed"
 
-        if step.do in ("goto", "home"):
-            if step.do == "goto" and self._on_dock():
+        if step.do in ("goto", "point", "home"):
+            if step.do != "home" and self._on_dock():
                 self.teleop.depart(None)
                 if not assistant_mod.wait_while(self._on_dock, stopped, 30.0):
                     return "" if stopped() else "dock_failed"
                 time.sleep(2.0)  # it has left the dock: let it settle before it is sent on
-            msg = P.GotoMsg(t="goto", id=step.place or "") if step.do == "goto" else P.HomeMsg(t="home")
+            msg = (P.GotoMsg(t="goto", id=step.place or "") if step.do == "goto" else P.HomeMsg(t="home") if step.do == "home"
+                   else P.GotoPoseMsg(t="goto_pose", x=step.x or 0.0, y=step.y or 0.0, yaw=step.yaw, name=step.name))
             if why := failed(self.handle(page, msg)):
                 return why
             if self.own_home == self.route.run_id:  # the robot's own way home: no route to watch
@@ -1879,24 +1898,31 @@ def _what(kind: str) -> str:
     return "retrace" if kind == "cancel_retrace" else kind
 
 
-def create_app(cockpit: Cockpit) -> FastAPI:
-    app = FastAPI(title="AMR Cockpit")
-    ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
-    web: Path = ck.cfg.web_dir
+def address(conn: HTTPConnection) -> str | None:
+    """Where a request came from; by a Cloudflare tunnel, from outside, even though cloudflared asks from here."""
+    return tunnel.through_tunnel(conn.headers) or (conn.client.host if conn.client else None)
 
-    def address(conn: HTTPConnection) -> str | None:
-        """Where a request came from; by a Cloudflare tunnel, from outside, even though cloudflared asks from here."""
-        return tunnel.through_tunnel(conn.headers) or (conn.client.host if conn.client else None)
+
+def user(w: Who) -> P.User:
+    return P.User(name=w.name, role=w.role, signed_in=w.signed_in)
+
+
+def route_path(conn: HTTPConnection) -> str:
+    """The path inside this app: under several robots (fleet.py) each one's app is mounted at /r/<id>."""
+    path, root = conn.scope["path"], conn.scope.get("root_path", "")
+    return path[len(root):] or "/" if root and path.startswith(root) else path
+
+
+def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = False) -> None:
+    """What every app of the cockpit has: the page, the role each request needs, and signing in (one robot's app,
+    and with several the fleet's, which share one sign-in)."""
 
     def who(conn: HTTPConnection) -> Who | None:
         return auth.who(address(conn), conn.cookies.get(COOKIE))
 
-    def user(w: Who) -> P.User:
-        return P.User(name=w.name, role=w.role, signed_in=w.signed_in)
-
     @app.middleware("http")
     async def check_access(request: Request, call_next):
-        role = access.needed(request.method, request.url.path)
+        role = access.needed(request.method, route_path(request))
         if role is not None:
             asks = who(request)
             if asks is None:
@@ -1905,7 +1931,6 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                 return JSONResponse({"detail": "not_allowed"}, status_code=403)
         return await call_next(request)
 
-    # ---------- page ----------
     @app.get("/")
     async def index():
         if not (web / "index.html").exists():
@@ -1920,11 +1945,17 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return PlainTextResponse("not found", status_code=404)
         return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
-    # ---------- session ----------
     @app.get("/api/session")
     async def session(request: Request) -> P.SessionInfo:
         w = who(request)
-        return P.SessionInfo(user=user(w) if w else None, accounts=bool(ck.accounts.all), token=auth.token is not None)
+        return P.SessionInfo(user=user(w) if w else None, accounts=bool(auth.accounts.all), token=auth.token is not None,
+                             fleet_page=fleet_page)
+
+    def signed_in(cookie: str, request: Request) -> JSONResponse:
+        resp = JSONResponse({"ok": True})
+        resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")  # path /: every robot's page shares it
+        return resp
 
     @app.post("/api/login")
     async def login(body: P.LoginRequest, request: Request):
@@ -1936,10 +1967,29 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             auth.got_wrong(host)
             await asyncio.sleep(1.0)  # slow down guessing
             return JSONResponse({"detail": "wrong"}, status_code=401)
-        resp = JSONResponse({"ok": True})
-        resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https")
-        return resp
+        return signed_in(cookie, request)
+
+    @app.post("/api/login/phone")
+    async def login_phone(body: P.PhoneScan, request: Request):
+        host = address(request)
+        if auth.must_wait(host):
+            return JSONResponse({"detail": "too_many"}, status_code=429)
+        cookie = await asyncio.to_thread(auth.scan, body.code)
+        if cookie is None:
+            auth.got_wrong(host)
+            return JSONResponse({"detail": "wrong"}, status_code=401)
+        return signed_in(cookie, request)
+
+
+def create_app(cockpit: Cockpit) -> FastAPI:
+    app = FastAPI(title="AMR Cockpit")
+    ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
+    web: Path = ck.cfg.web_dir
+
+    def who(conn: HTTPConnection) -> Who | None:
+        return auth.who(address(conn), conn.cookies.get(COOKIE))
+
+    page_and_sign_in(app, auth, web)
 
     @app.post("/api/phone")
     async def phone_links(request: Request) -> P.PhoneLinks:
@@ -1959,20 +2009,6 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             links.append(P.PhoneLink(url=url, qr=segno.make(url, error="m").svg_data_uri(scale=6, border=2), outside=far))
         state = "off" if t is None else "up" if t.url else (t.problem or "starting")
         return P.PhoneLinks(links=links, valid_s=int(QR_S), local_only=local_only and not outside, tunnel=state)
-
-    @app.post("/api/login/phone")
-    async def login_phone(body: P.PhoneScan, request: Request):
-        host = address(request)
-        if auth.must_wait(host):
-            return JSONResponse({"detail": "too_many"}, status_code=429)
-        cookie = await asyncio.to_thread(auth.scan, body.code)
-        if cookie is None:
-            auth.got_wrong(host)
-            return JSONResponse({"detail": "wrong"}, status_code=401)
-        resp = JSONResponse({"ok": True})
-        resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https")
-        return resp
 
     @app.post("/api/assistant/plan")
     async def assistant_plan(body: P.AssistantAsk) -> P.AssistantPlan:
@@ -2062,7 +2098,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return P.SetupInfo(configured=ck.cfg.source is not None, config_path=str(connect.config_path(ck.cfg.source)),
                            adapter=ck.cfg.adapter, kachaka_ready=connect.kachaka_ready(),
                            ros2_ready=connect.ros2_ready(), networks=connect.local_addresses(),
-                           autostart=service.info())
+                           autostart=service.info(), fleet=ck.in_fleet)
 
     @app.post("/api/setup/kachaka/find")
     async def setup_find_kachaka() -> list[P.KachakaFound]:
@@ -2084,6 +2120,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.post("/api/setup/save")
     async def setup_save(body: P.RobotSetup) -> P.SetupSaved:
+        if ck.in_fleet:  # a [robot] beside [[robots]] would not start again
+            return JSONResponse({"detail": "one of several robots: change it under [[robots]] in the config file"},
+                                status_code=409)
         try:
             options = connect.options_for(body)
         except ValueError as e:
@@ -2824,7 +2863,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                                         webrtc=ck.webrtc is not None,
                                         ice_servers=[P.IceServer(**i) for i in ck.cfg.ice_servers],
                                         assistant=ck.assistant.setup is not None, voice=ck.ears is not None,
-                                        configured=ck.cfg.source is not None).model_dump_json())
+                                        configured=ck.cfg.source is not None, fleet=ck.in_fleet).model_dump_json())
 
         async def push():
             last_tof, last_event, failing = 0.0, ck.events.seq, False

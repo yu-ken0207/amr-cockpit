@@ -7,6 +7,7 @@ const BACKEND = "http://localhost:8960";
 
 export default defineConfig({
   plugins: [react()],
+  base: "./", // the same page serves one robot at / and each of several at /r/<id>/
   build: { outDir: "dist", emptyOutDir: true },
   worker: { format: "es" },
   server: {

@@ -132,7 +132,7 @@ def test_each_role_does_what_is_its_own_and_no_more(tmp_path):
         for c in (viewer, operator, admin):
             assert (ask(c).status_code == 403) == (c not in allowed)
     assert viewer.get("/api/session").json() == {"user": {"name": "viewer", "role": "viewer", "signed_in": True},
-                                                 "accounts": True, "token": False}
+                                                 "accounts": True, "token": False, "fleet_page": False}
 
 
 def receive(ws, kind):

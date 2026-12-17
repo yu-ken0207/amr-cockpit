@@ -48,6 +48,7 @@ button, select, input { font: inherit; color: inherit; }
 .btn:hover:not(:disabled) { filter: brightness(1.25); }
 .btn:active:not(:disabled) { transform: scale(.96); }
 .btn:disabled { opacity: .35; cursor: not-allowed; }
+a.btn, a.chip { color: var(--ink); text-decoration: none; } /* links that look like buttons */
 .btn.primary { background: var(--accent); }
 .btn.go { background: var(--go); color: #062b12; }
 .btn.on { background: var(--accent); }

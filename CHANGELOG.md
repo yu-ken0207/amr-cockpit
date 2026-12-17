@@ -21,9 +21,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `amr-cockpit --install-service` starts the cockpit at boot with the same options (a systemd user service), and `--remove-service` stops that. Settings › Robot shows whether it is on.
 - From outside without a VPN ([docs/remote.md](docs/remote.md)): `--tunnel` (or `[tunnel]`) runs a Cloudflare Tunnel, quick or with a fixed address, and Settings › Open on a phone offers its address. Requests carrying Cloudflare's headers always have to sign in. `[webrtc] ice_servers` gives WebRTC video STUN and TURN servers.
 - One-sentence commands ([docs/assistant.md](docs/assistant.md)): with `[assistant]` set to a language model on your own network (Ollama or any OpenAI-compatible server), **Command** turns a typed or spoken sentence into steps (go to a place, home, photo, speak, wait, run a route), shows them, and runs them after one press of Start. Anybody can stop it. Speaking needs `amr-cockpit[voice]` (faster-whisper, on the cockpit's own machine).
+- Several robots in one cockpit ([docs/fleet.md](docs/fleet.md)): `[[robots]]` lists them; each keeps its own page at `/r/<id>/`, and the cockpit's address shows them on one map, gives tasks to the nearest free robot (or the one named), queues what none can take, lines up each robot's map with the first one's by hand, and warns when two stand stuck together. They share accounts, notifications, the tunnel and the models. The simulated robot takes `dock = [x, y, yaw]` to run several in one office.
 
 ### Changed
 
+- The page asks for everything relative to its own address (`api/...`, not `/api/...`), so it also works under `/r/<id>/`. A proxy that served it under a path of its own needs nothing more.
 - `deploy/amr-cockpit.service` is gone: `--install-service` writes the unit. A service installed from it keeps working, and the command leaves it alone.
 - The twin features are described for any simulator a cockpit can drive, with what a twin must do ([docs/sim2real.md](docs/sim2real.md)), and marked experimental.
 - `POST /api/login` takes `password` (the access token, or with `name` an account's password) instead of `token`.

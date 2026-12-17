@@ -8,9 +8,9 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters, connect, look, people, service
+from . import __version__, adapters, connect, fleet, look, people, service
 from .config import load
-from .server import Cockpit, create_app
+from .server import Cockpit, Shared, create_app
 
 
 def main() -> None:
@@ -58,20 +58,32 @@ def main() -> None:
     if args.tunnel:
         cfg.tunnel = True
 
-    if cfg.adapter == "kachaka":  # to find the robot again when its address changes (adapters/kachaka_find.py)
-        cfg.adapter_options.setdefault("remember", str(cfg.data_dir / "kachaka.json"))
-    robot = adapters.create(cfg.adapter, cfg.adapter_options)
-    cockpit = Cockpit(cfg, robot)
-    cockpit.start()
     who = ", ".join(cfg.allow_networks) or "nobody"
-    print(f"AMR Cockpit {__version__}: {cfg.adapter} robot on http://{cfg.host}:{cfg.port} "
+    if cfg.robots:  # several robots ([[robots]]; fleet.py)
+        shared = Shared(cfg)
+        cockpits = {r.id: Cockpit(c, _robot(c), shared) for r in cfg.robots for c in [fleet.robot_config(cfg, r)]}
+        part = fleet.Fleet(cfg, cockpits, shared)
+        app, what = fleet.create_fleet_app(part), f"{len(cockpits)} robots ({', '.join(cockpits)})"
+        masking, looks = shared.masking, shared.looks_line
+    else:
+        part = Cockpit(cfg, _robot(cfg))
+        app, what = create_app(part), f"{cfg.adapter} robot"
+        masking, looks = part.masking, part.looks_line
+    part.start()
+    print(f"AMR Cockpit {__version__}: {what} on http://{cfg.host}:{cfg.port} "
           f"(no login from {who}; token login {'on' if cfg.token else 'off'}); "
-          f"people in patrol photos masked from {cockpit.masking}; {cockpit.looks_line}", flush=True)
+          f"people in patrol photos masked from {masking}; {looks}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
     # proxy_headers off: the app reads forwarded addresses itself (server.TRUSTED_PROXIES).
-    uvicorn.run(create_app(cockpit), host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2,
-                proxy_headers=False)
-    cockpit.close()  # background loops end before the interpreter does, not while it tears down
+    uvicorn.run(app, host=cfg.host, port=cfg.port, log_level="warning", timeout_graceful_shutdown=2, proxy_headers=False)
+    part.close()  # background loops end before the interpreter does, not while it tears down
+
+
+def _robot(cfg):
+    """The robot adapter a config names."""
+    if cfg.adapter == "kachaka":  # to find the robot again when its address changes (adapters/kachaka_find.py)
+        cfg.adapter_options.setdefault("remember", str(cfg.data_dir / "kachaka.json"))
+    return adapters.create(cfg.adapter, cfg.adapter_options)
 
 
 if __name__ == "__main__":

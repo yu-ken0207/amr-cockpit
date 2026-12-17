@@ -32,11 +32,11 @@ export function TwinSyncPage() {
       {s.failed && <pre className={styles.syncLog}>{s.failed}</pre>}
       <div className={styles.syncViews}>
         <figure>
-          <img src="/stream/front" alt={t("twin.real")} />
+          <img src="stream/front" alt={t("twin.real")} />
           <figcaption>{t("twin.real")}</figcaption>
         </figure>
         <figure>
-          {s.state === "on" ? <img key={opened} src={`/api/twin/stream/front?${opened}`} alt={t("twin.twin")} />
+          {s.state === "on" ? <img key={opened} src={`api/twin/stream/front?${opened}`} alt={t("twin.twin")} />
             : <div className={styles.syncEmpty}>{t(s.state === "starting" ? "twin.wait" : "twin.offHint")}</div>}
           <figcaption>{t("twin.twin")}</figcaption>
         </figure>

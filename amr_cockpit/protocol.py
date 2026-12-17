@@ -250,6 +250,7 @@ class HelloMsg(Model):
     ice_servers: list[IceServer] = []  # for the page's side of WebRTC, the same as the server's
     assistant: bool = False  # commands in a sentence: a local model is set up ([assistant])
     voice: bool = False  # ...and they can be said: faster-whisper is installed
+    fleet: bool = False  # one of several robots in this cockpit: the page links back to all of them (fleet.py)
     configured: bool = True  # started from a config file; without one the page offers to connect a robot
 
 
@@ -279,6 +280,7 @@ class SetupInfo(Model):
     ros2_ready: bool  # rclpy can be imported (the server runs in a sourced ROS 2 environment)
     networks: list[str]  # this machine's addresses whose /24 a search covers
     autostart: AutostartInfo
+    fleet: bool = False  # one of several robots: which robot it is, is set in the config file's [[robots]]
 
 
 class KachakaFound(Model):
@@ -879,7 +881,7 @@ class CuteStopMsg(Model):
 
 # ---------- commands in a sentence (assistant.py) ----------
 
-AssistantDo = Literal["goto", "home", "photo", "speak", "wait", "patrol"]
+AssistantDo = Literal["goto", "home", "photo", "speak", "wait", "patrol", "point"]  # point: sent by the fleet, never planned
 
 
 class AssistantStep(Model):
@@ -890,6 +892,9 @@ class AssistantStep(Model):
     text: str | None = Field(None, max_length=200)  # speak: what the robot says
     seconds: float | None = Field(None, ge=1, le=600)  # wait
     name: str = Field("", max_length=200)  # the place's or route's name, to show
+    x: float | None = None  # point: where on this robot's map (a task the fleet gave it; fleet.py)
+    y: float | None = None
+    yaw: float | None = None
 
 
 class AssistantAsk(Model):
@@ -914,6 +919,76 @@ class AssistantLive(Model):
     state: Literal["running", "done", "stopped", "failed"]
     why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", or the note of what failed
     by: str = ""  # who started it (an account's name; empty for none)
+
+
+class FleetRobot(Model):
+    """One robot of several, as the fleet page shows it (fleet.py)."""
+    id: str
+    name: str
+    online: bool
+    pose: tuple[float, float, float] | None  # on the reference map
+    battery: int | None
+    state: Literal["idle", "task", "busy", "driven", "low_battery", "estop", "offline"]
+    busy: str = ""  # busy: the note code of the mode that has it; driven: who drives it
+    task: str = ""  # the fleet task it is doing
+    reference: bool = False  # its map is the one the others are aligned to
+
+
+class FleetGoal(Model):
+    x: float  # on the reference map
+    y: float
+    yaw: float | None = None
+    name: str = Field("", max_length=200)  # a place's name, to show
+
+
+FleetThen = Literal["stay", "photo", "home"]
+
+
+class FleetTaskNew(Model):
+    goal: FleetGoal
+    robot: str | None = None  # None: the nearest idle robot
+    then: FleetThen = "stay"
+
+
+class FleetTask(Model):
+    id: str
+    goal: FleetGoal
+    asked: str | None  # the robot it was asked for; None: the nearest idle one
+    robot: str | None  # the robot doing it, once it started
+    then: FleetThen
+    state: Literal["queued", "running", "done", "failed", "cancelled"]
+    why: str = ""  # failed or cancelled: why
+    by: str = ""  # who gave it
+    at: float  # when it was given
+
+
+class FleetWarning(Model):
+    robots: tuple[str, str]
+    distance: float  # m
+    since: float
+
+
+class FleetAlign(Model):
+    """Where a robot's map sits on the reference map: turned by theta (rad) about its origin, then moved by x, y (m)."""
+    x: float = 0.0
+    y: float = 0.0
+    theta: float = 0.0
+
+
+class FleetPlace(Model):
+    name: str
+    x: float  # on the reference map
+    y: float
+    theta: float
+
+
+class FleetState(Model):
+    reference: str  # the robot whose map the others are aligned to
+    robots: list[FleetRobot]
+    tasks: list[FleetTask]  # queued and running first, then the last ones that ended
+    warnings: list[FleetWarning]  # two robots close together and both stuck
+    align: dict[str, FleetAlign]
+    places: list[FleetPlace]  # the reference robot's saved places
 
 
 class AssistantRunMsg(Model):
@@ -943,6 +1018,7 @@ class SessionInfo(Model):
     user: User | None  # None: sign in first
     accounts: bool  # there are accounts to sign in with
     token: bool  # the access token of the config file works too
+    fleet_page: bool = False  # this address is the page of several robots (fleet.py), not one robot's
 
 
 class LoginRequest(Model):
@@ -2268,6 +2344,9 @@ class Protocol(Model):
     assistant_ask: AssistantAsk
     assistant_plan: AssistantPlan
     assistant_heard: AssistantHeard
+    fleet_state: FleetState
+    fleet_task_new: FleetTaskNew
+    fleet_align: FleetAlign
     account_new: AccountNew
     account_change: AccountChange
     network_role: NetworkRole

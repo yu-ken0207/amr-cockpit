@@ -573,7 +573,8 @@
             "photo",
             "speak",
             "wait",
-            "patrol"
+            "patrol",
+            "point"
           ],
           "title": "Do",
           "type": "string"
@@ -636,6 +637,42 @@
           "maxLength": 200,
           "title": "Name",
           "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
         }
       },
       "required": [
@@ -644,7 +681,10 @@
         "route",
         "text",
         "seconds",
-        "name"
+        "name",
+        "x",
+        "y",
+        "yaw"
       ],
       "title": "AssistantStep",
       "type": "object"
@@ -5032,6 +5072,402 @@
       "title": "FindStopMsg",
       "type": "object"
     },
+    "FleetAlign": {
+      "additionalProperties": false,
+      "description": "Where a robot's map sits on the reference map: turned by theta (rad) about its origin, then moved by x, y (m).",
+      "properties": {
+        "x": {
+          "default": 0.0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.0,
+          "title": "Y",
+          "type": "number"
+        },
+        "theta": {
+          "default": 0.0,
+          "title": "Theta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "FleetAlign",
+      "type": "object"
+    },
+    "FleetGoal": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "name"
+      ],
+      "title": "FleetGoal",
+      "type": "object"
+    },
+    "FleetPlace": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "theta": {
+          "title": "Theta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "FleetPlace",
+      "type": "object"
+    },
+    "FleetRobot": {
+      "additionalProperties": false,
+      "description": "One robot of several, as the fleet page shows it (fleet.py).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "online": {
+          "title": "Online",
+          "type": "boolean"
+        },
+        "pose": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pose"
+        },
+        "battery": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery"
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "task",
+            "busy",
+            "driven",
+            "low_battery",
+            "estop",
+            "offline"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "busy": {
+          "default": "",
+          "title": "Busy",
+          "type": "string"
+        },
+        "task": {
+          "default": "",
+          "title": "Task",
+          "type": "string"
+        },
+        "reference": {
+          "default": false,
+          "title": "Reference",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "online",
+        "pose",
+        "battery",
+        "state",
+        "busy",
+        "task",
+        "reference"
+      ],
+      "title": "FleetRobot",
+      "type": "object"
+    },
+    "FleetState": {
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "robots": {
+          "items": {
+            "$ref": "#/$defs/FleetRobot"
+          },
+          "title": "Robots",
+          "type": "array"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/FleetTask"
+          },
+          "title": "Tasks",
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/FleetWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "align": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FleetAlign"
+          },
+          "title": "Align",
+          "type": "object"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/FleetPlace"
+          },
+          "title": "Places",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference",
+        "robots",
+        "tasks",
+        "warnings",
+        "align",
+        "places"
+      ],
+      "title": "FleetState",
+      "type": "object"
+    },
+    "FleetTask": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "goal": {
+          "$ref": "#/$defs/FleetGoal"
+        },
+        "asked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Asked"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "then": {
+          "enum": [
+            "stay",
+            "photo",
+            "home"
+          ],
+          "title": "Then",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "goal",
+        "asked",
+        "robot",
+        "then",
+        "state",
+        "why",
+        "by",
+        "at"
+      ],
+      "title": "FleetTask",
+      "type": "object"
+    },
+    "FleetTaskNew": {
+      "additionalProperties": false,
+      "properties": {
+        "goal": {
+          "$ref": "#/$defs/FleetGoal"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Robot"
+        },
+        "then": {
+          "default": "stay",
+          "enum": [
+            "stay",
+            "photo",
+            "home"
+          ],
+          "title": "Then",
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal",
+        "robot",
+        "then"
+      ],
+      "title": "FleetTaskNew",
+      "type": "object"
+    },
+    "FleetWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "robots": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Robots",
+          "type": "array"
+        },
+        "distance": {
+          "title": "Distance",
+          "type": "number"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        }
+      },
+      "required": [
+        "robots",
+        "distance",
+        "since"
+      ],
+      "title": "FleetWarning",
+      "type": "object"
+    },
     "FollowEnd": {
       "additionalProperties": false,
       "properties": {
@@ -6620,6 +7056,11 @@
           "title": "Voice",
           "type": "boolean"
         },
+        "fleet": {
+          "default": false,
+          "title": "Fleet",
+          "type": "boolean"
+        },
         "configured": {
           "default": true,
           "title": "Configured",
@@ -6636,6 +7077,7 @@
         "ice_servers",
         "assistant",
         "voice",
+        "fleet",
         "configured"
       ],
       "title": "HelloMsg",
@@ -11510,12 +11952,18 @@
         "token": {
           "title": "Token",
           "type": "boolean"
+        },
+        "fleet_page": {
+          "default": false,
+          "title": "Fleet Page",
+          "type": "boolean"
         }
       },
       "required": [
         "user",
         "accounts",
-        "token"
+        "token",
+        "fleet_page"
       ],
       "title": "SessionInfo",
       "type": "object"
@@ -11552,6 +12000,11 @@
         },
         "autostart": {
           "$ref": "#/$defs/AutostartInfo"
+        },
+        "fleet": {
+          "default": false,
+          "title": "Fleet",
+          "type": "boolean"
         }
       },
       "required": [
@@ -11561,7 +12014,8 @@
         "kachaka_ready",
         "ros2_ready",
         "networks",
-        "autostart"
+        "autostart",
+        "fleet"
       ],
       "title": "SetupInfo",
       "type": "object"
@@ -13551,6 +14005,15 @@
     "assistant_heard": {
       "$ref": "#/$defs/AssistantHeard"
     },
+    "fleet_state": {
+      "$ref": "#/$defs/FleetState"
+    },
+    "fleet_task_new": {
+      "$ref": "#/$defs/FleetTaskNew"
+    },
+    "fleet_align": {
+      "$ref": "#/$defs/FleetAlign"
+    },
     "account_new": {
       "$ref": "#/$defs/AccountNew"
     },
@@ -13675,6 +14138,9 @@
     "assistant_ask",
     "assistant_plan",
     "assistant_heard",
+    "fleet_state",
+    "fleet_task_new",
+    "fleet_align",
     "account_new",
     "account_change",
     "network_role",

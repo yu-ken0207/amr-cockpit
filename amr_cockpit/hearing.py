@@ -1,7 +1,7 @@
 """A command said instead of typed: the page records it and this machine turns it into text (docs/assistant.md).
 
-Optional: `pip install 'amr-cockpit[voice]'` brings faster-whisper. The model ([assistant] whisper_model, "small"
-by default, about 500 MB) is downloaded into the data folder the first time someone speaks, and runs on the GPU if
+Optional: `pip install 'amr-cockpit[voice]'` brings faster-whisper. The model ([assistant] whisper_model, "medium"
+by default, about 1.5 GB) is downloaded into the data folder the first time someone speaks, and runs on the GPU if
 there is one, else on the CPU, a sentence taking a second or a few. The voice never leaves this machine.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ def available() -> bool:
 
 
 class Ears:
-    def __init__(self, data_dir: Path, model: str = "small"):
+    def __init__(self, data_dir: Path, model: str = "medium"):
         self.folder, self.name = data_dir / "whisper", model
         self._model = None
         self._lock = threading.Lock()  # one at a time: a second sentence waits for the first

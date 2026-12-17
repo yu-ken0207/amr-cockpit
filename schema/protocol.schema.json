@@ -405,6 +405,265 @@
       "title": "AskMsg",
       "type": "object"
     },
+    "AssistantAsk": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "lang"
+      ],
+      "title": "AssistantAsk",
+      "type": "object"
+    },
+    "AssistantHeard": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "AssistantHeard",
+      "type": "object"
+    },
+    "AssistantLive": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "at": {
+          "title": "At",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "done",
+            "stopped",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "steps",
+        "at",
+        "state",
+        "why",
+        "by"
+      ],
+      "title": "AssistantLive",
+      "type": "object"
+    },
+    "AssistantPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "reply": {
+          "title": "Reply",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_model",
+                "model_failed",
+                "bad_answer"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reply",
+        "steps",
+        "problem",
+        "detail"
+      ],
+      "title": "AssistantPlan",
+      "type": "object"
+    },
+    "AssistantRunMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "assistant_run",
+          "title": "T",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "t",
+        "steps"
+      ],
+      "title": "AssistantRunMsg",
+      "type": "object"
+    },
+    "AssistantStep": {
+      "additionalProperties": false,
+      "description": "One step of a plan a local model made of a sentence, from what the cockpit can already do.",
+      "properties": {
+        "do": {
+          "enum": [
+            "goto",
+            "home",
+            "photo",
+            "speak",
+            "wait",
+            "patrol"
+          ],
+          "title": "Do",
+          "type": "string"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Route"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "maximum": 600,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "do",
+        "place",
+        "route",
+        "text",
+        "seconds",
+        "name"
+      ],
+      "title": "AssistantStep",
+      "type": "object"
+    },
+    "AssistantStopMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "assistant_stop",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "AssistantStopMsg",
+      "type": "object"
+    },
     "AutoHome": {
       "additionalProperties": false,
       "properties": {
@@ -6351,6 +6610,16 @@
           "title": "Ice Servers",
           "type": "array"
         },
+        "assistant": {
+          "default": false,
+          "title": "Assistant",
+          "type": "boolean"
+        },
+        "voice": {
+          "default": false,
+          "title": "Voice",
+          "type": "boolean"
+        },
         "configured": {
           "default": true,
           "title": "Configured",
@@ -6365,6 +6634,8 @@
         "robot",
         "webrtc",
         "ice_servers",
+        "assistant",
+        "voice",
         "configured"
       ],
       "title": "HelloMsg",
@@ -9669,7 +9940,9 @@
             "sentry_home",
             "sentry_quiet",
             "guard_start",
-            "guard_stop"
+            "guard_stop",
+            "assistant_run",
+            "assistant_stop"
           ],
           "title": "What",
           "type": "string"
@@ -12194,6 +12467,17 @@
             }
           ],
           "default": null
+        },
+        "assistant": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -12234,7 +12518,8 @@
         "dry_run",
         "sentry",
         "guard",
-        "drive"
+        "drive",
+        "assistant"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -12894,6 +13179,8 @@
     "client": {
       "discriminator": {
         "mapping": {
+          "assistant_run": "#/$defs/AssistantRunMsg",
+          "assistant_stop": "#/$defs/AssistantStopMsg",
           "cancel": "#/$defs/CancelMsg",
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
           "capture_auto_start": "#/$defs/CaptureAutoStartMsg",
@@ -13068,6 +13355,12 @@
         },
         {
           "$ref": "#/$defs/GuardStopMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantRunMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantStopMsg"
         }
       ],
       "title": "Client"
@@ -13249,6 +13542,15 @@
     "phone_scan": {
       "$ref": "#/$defs/PhoneScan"
     },
+    "assistant_ask": {
+      "$ref": "#/$defs/AssistantAsk"
+    },
+    "assistant_plan": {
+      "$ref": "#/$defs/AssistantPlan"
+    },
+    "assistant_heard": {
+      "$ref": "#/$defs/AssistantHeard"
+    },
     "account_new": {
       "$ref": "#/$defs/AccountNew"
     },
@@ -13370,6 +13672,9 @@
     "accounts_doc",
     "phone_links",
     "phone_scan",
+    "assistant_ask",
+    "assistant_plan",
+    "assistant_heard",
     "account_new",
     "account_change",
     "network_role",

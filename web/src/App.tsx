@@ -35,6 +35,7 @@ import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
 import { TopBar, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
+import { CommandPanel } from "./features/assistant/CommandPanel";
 import { TofCard } from "./features/tof/TofCard";
 import { useI18n } from "./i18n";
 import { useCaps, useLink, useRobot } from "./state/robot";
@@ -186,6 +187,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         <Alerts />
       </div>
       {panel === "talk" && <TalkPanel />}
+      {panel === "command" && <CommandPanel />}
       {panel === "shelf" && <ShelfPanel />}
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}

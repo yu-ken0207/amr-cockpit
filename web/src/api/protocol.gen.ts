@@ -47,7 +47,9 @@ export interface Protocol {
     | GuideStopMsg
     | SentryMsg
     | GuardStartMsg
-    | GuardStopMsg;
+    | GuardStopMsg
+    | AssistantRunMsg
+    | AssistantStopMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -107,6 +109,9 @@ export interface Protocol {
   accounts_doc: AccountsDoc;
   phone_links: PhoneLinks;
   phone_scan: PhoneScan;
+  assistant_ask: AssistantAsk;
+  assistant_plan: AssistantPlan;
+  assistant_heard: AssistantHeard;
   account_new: AccountNew;
   account_change: AccountChange;
   network_role: NetworkRole;
@@ -139,6 +144,8 @@ export interface HelloMsg {
   robot: RobotInfo;
   webrtc: boolean;
   ice_servers: IceServer[];
+  assistant: boolean;
+  voice: boolean;
   configured: boolean;
 }
 /**
@@ -279,6 +286,7 @@ export interface StateMsg {
   sentry: SentryLive | null;
   guard: GuardLive | null;
   drive: DriveLive | null;
+  assistant: AssistantLive | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -893,6 +901,31 @@ export interface DriveLive {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantLive".
+ */
+export interface AssistantLive {
+  steps: AssistantStep[];
+  at: number;
+  state: "running" | "done" | "stopped" | "failed";
+  why: string;
+  by: string;
+}
+/**
+ * One step of a plan a local model made of a sentence, from what the cockpit can already do.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantStep".
+ */
+export interface AssistantStep {
+  do: "goto" | "home" | "photo" | "speak" | "wait" | "patrol";
+  place: string | null;
+  route: string | null;
+  text: string | null;
+  seconds: number | null;
+  name: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
 export interface ResultMsg {
@@ -935,7 +968,9 @@ export interface ResultMsg {
     | "sentry_home"
     | "sentry_quiet"
     | "guard_start"
-    | "guard_stop";
+    | "guard_stop"
+    | "assistant_run"
+    | "assistant_stop";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -1538,6 +1573,21 @@ export interface GuardStartMsg {
  */
 export interface GuardStopMsg {
   t: "guard_stop";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantRunMsg".
+ */
+export interface AssistantRunMsg {
+  t: "assistant_run";
+  steps: AssistantStep[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantStopMsg".
+ */
+export interface AssistantStopMsg {
+  t: "assistant_stop";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3062,6 +3112,31 @@ export interface PhoneLink {
  */
 export interface PhoneScan {
   code: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantAsk".
+ */
+export interface AssistantAsk {
+  text: string;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantPlan".
+ */
+export interface AssistantPlan {
+  reply: string;
+  steps: AssistantStep[];
+  problem: ("no_model" | "model_failed" | "bad_answer") | null;
+  detail: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantHeard".
+ */
+export interface AssistantHeard {
+  text: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -58,6 +58,12 @@ class Config:
     tunnel_token: str | None = None  # a tunnel made in the Cloudflare dashboard; without it, a quick one
     tunnel_url: str | None = None  # that tunnel's address
     ice_servers: list[dict] = field(default_factory=list)  # [webrtc] ice_servers: STUN/TURN, for video across routers
+    assistant_url: str = ""  # [assistant] url: an OpenAI-compatible model for commands in a sentence (assistant.py)
+    assistant_model: str = ""
+    assistant_key: str = ""
+    assistant_extra: dict = field(default_factory=dict)  # added to each request, e.g. {reasoning_effort = "none"}
+    voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
+    whisper_model: str = "medium"
 
 
 def _ice_server(s: dict) -> dict:
@@ -73,8 +79,8 @@ def load(path: Path | None) -> Config:
     if path is not None:
         cfg.source = Path(path).resolve()
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture", "tunnel", "webrtc")
-        server, auth, agent, robot, autohome, s2r, capture, tun, webrtc = (raw.get(k, {}) for k in sections)
+        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture", "tunnel", "webrtc", "assistant")
+        server, auth, agent, robot, autohome, s2r, capture, tun, webrtc, helper = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
@@ -111,5 +117,13 @@ def load(path: Path | None) -> Config:
         if cfg.tunnel_token and not cfg.tunnel_url:
             raise ValueError("[tunnel] token needs url: the address the tunnel was given in the Cloudflare dashboard")
         cfg.ice_servers = [_ice_server(s) for s in webrtc.get("ice_servers", [])]
+        cfg.assistant_url = str(helper.get("url", "")).rstrip("/")
+        cfg.assistant_model = str(helper.get("model", ""))
+        cfg.assistant_key = str(helper.get("api_key", ""))
+        cfg.assistant_extra = dict(helper.get("extra", {}))
+        cfg.voice = bool(helper.get("voice", True))
+        cfg.whisper_model = str(helper.get("whisper_model", cfg.whisper_model))
+        if bool(cfg.assistant_url) != bool(cfg.assistant_model):
+            raise ValueError("[assistant] needs both url and model")
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
     return cfg

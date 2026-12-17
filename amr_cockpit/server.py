@@ -32,7 +32,10 @@ from . import webrtc as rtc
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import Alerts
+from . import assistant as assistant_mod
+from . import hearing
 from .asks import Asks
+from .assistant import Assistant, Setup
 from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
@@ -70,7 +73,7 @@ from .twin_sync import TwinSync
 from .teleop import Teleop
 from .zones import ZoneStore
 
-MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume",
+MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_run",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # what else waits while the guard stands (docs/guard.md): it has the robot and its light
 GUARD_HOLDS = {"cancel", "lights", "sentry_start", "cute_try"}
@@ -140,6 +143,7 @@ class Cockpit:
         self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts)
         self.agents = Networks(cfg.agent_networks)  # network only: no token or account opens the agent calls
         self.names: dict[str, str] = {}  # open pages -> the account each is signed in with
+        self.open_pages: set[str] = set()
         self.zone_store = ZoneStore(cfg.data_dir, model=P.KeepOut)
         # record-only areas: what patrols find changed in them is written down, never alerted (desks, a meeting room)
         self.record_only = ZoneStore(cfg.data_dir / "patrol", folder="record_only")
@@ -272,12 +276,18 @@ class Cockpit:
         self.drive_store = DriveStore(cfg.data_dir)
         self.drives = DriveRecorder(robot, self.teleop, self.drive_store, names=lambda c: self.names.get(c, ""),
                                     map_id=lambda: self.map_id, mask=self._mask_frame)
+        self.assistant = Assistant(Setup(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key, cfg.assistant_extra)
+                                   if cfg.assistant_url and cfg.assistant_model else None,
+                                   self._assistant_step, self._assistant_context,
+                                   ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
+        self.ears = hearing.Ears(cfg.data_dir, cfg.whisper_model) if self.assistant.setup and cfg.voice and hearing.available() else None
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
-        self.autohome = AutoHomeWatch(robot, self.teleop, self.go_home,
+        self.autohome = AutoHomeWatch(robot, self.teleop, self._autohome_go,
                                       busy=lambda: self.route.progress is not None or self.busy_with() is not None
-                                      or self.shelf_mover.shelf is not None or self.cute.playing,
+                                      or self.shelf_mover.shelf is not None or self.cute.playing
+                                      or (self.assistant.live is not None and self.assistant.live.state == "running"),
                                       driving=lambda: self.route.progress is not None or self.shelf_mover.shelf is not None
                                       or self.cute.playing,
                                       homing=lambda: (p := self.route.progress) is not None and p.kind == "home",
@@ -522,7 +532,7 @@ class Cockpit:
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(), guard=self.guard.state(),
-            drive=self.drives.live(),
+            drive=self.drives.live(), assistant=self.assistant.live,
         )
 
     # ---------- routes ----------
@@ -751,6 +761,71 @@ class Cockpit:
         if self.sentry.guarding():
             return "guarding"
         return "shelf" if status and status.get("shelf") else None
+
+    # ---------- commands in a sentence (assistant.py) ----------
+    def _assistant_context(self) -> tuple[list, list, str]:
+        _, status = self.robot.get("status")
+        now = []
+        if status is not None:
+            if status.get("battery") is not None:
+                now.append(f"battery {status['battery']}%")
+            now.append({"charging": "on its dock, charging", "full": "on its dock, charged"}.get(status["power"], "off its dock"))
+        if (p := self.route.progress) is not None:
+            now.append(f"driving to {p.name or p.kind}")
+        if (busy := self.busy_with()) is not None:
+            now.append(busy.replace("_", " "))
+        return ([(p.id, p.name) for p in self.places if p.id != DOCK], [(r.id, r.name) for r in self.patrol_store.routes()],
+                ", ".join(now) or "unknown")
+
+    def _assistant_step(self, page: str, step: P.AssistantStep, stopped) -> str:
+        """Do one step of a plan as page `page`, until it is over: "" when it went well, else why not. The plan keeps
+        the controls while it runs, also once that page is closed; somebody else who took them has taken over."""
+        if not self.teleop.take(page):
+            return "taken_over"
+
+        def failed(res: P.ResultMsg | None) -> str:
+            if res is None or res.ok:
+                return ""
+            e = res.error
+            return (e.note.code if e and e.note else "") or (e.detail if e else "") or "command_failed"
+
+        if step.do in ("goto", "home"):
+            if step.do == "goto" and self._on_dock():
+                self.teleop.depart(None)
+                if not assistant_mod.wait_while(self._on_dock, stopped, 30.0):
+                    return "" if stopped() else "dock_failed"
+                time.sleep(2.0)  # it has left the dock: let it settle before it is sent on
+            msg = P.GotoMsg(t="goto", id=step.place or "") if step.do == "goto" else P.HomeMsg(t="home")
+            if why := failed(self.handle(page, msg)):
+                return why
+            if self.own_home == self.route.run_id:  # the robot's own way home: no route to watch
+                return "" if self._route_end(assistant_mod.GO_S)[0] == "arrived" else "dock_failed"
+            run, end = self.route.run_id, time.monotonic() + assistant_mod.GO_S
+            while True:
+                outcome, note = self.route.wait(run, assistant_mod.POLL_S)
+                if outcome == "arrived":
+                    return ""
+                if outcome != "running":
+                    return outcome if outcome == "cancelled" else (note.code if note else "route_failed")
+                if stopped():
+                    return ""
+                if time.monotonic() > end:
+                    self.route.cancel()
+                    return "route_stuck"
+        if step.do == "photo":
+            return failed(self.handle(page, P.PhotoMsg(t="photo"))) and "no_camera"
+        if step.do == "speak":
+            if why := failed(self.handle(page, P.SpeakMsg(t="speak", text=step.text or ""))):
+                return why
+            assistant_mod.wait_while(lambda: True, stopped, min(12.0, 1.0 + len(step.text or "") / 6))  # while it says it
+            return ""
+        if step.do == "wait":
+            assistant_mod.wait_while(lambda: True, stopped, step.seconds or 5.0)
+            return ""
+        if why := failed(self.handle(page, P.PatrolStartMsg(t="patrol_start", route=step.route or ""))):
+            return why
+        assistant_mod.wait_while(lambda: self.patrol.live is not None, stopped, assistant_mod.PATROL_S)
+        return ""
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""
@@ -1424,6 +1499,12 @@ class Cockpit:
         self.capture_store.save_run(run)
         return run
 
+    def _autohome_go(self) -> CommandResult:
+        """Home on low battery or after standing idle: a plan from a sentence ends first, so its next step does not
+        send the robot away again."""
+        self.assistant.stop("low_battery")
+        return self.go_home()
+
     def go_home(self) -> CommandResult:
         """Back to the dock around keep-out zones; the robot's own docking does the last bit. With no way there
         on the map from where the robot says it stands (in a zone, against a wall, or not where it thinks it is),
@@ -1460,11 +1541,20 @@ class Cockpit:
         r, t = self.robot, self.teleop
         kind = msg.t
         if kind == "estop":
+            self.assistant.stop("estop")
             self.emergency_stop(me)
         elif kind == "estop_release":
             if t.estop is not None:
                 _log(f"emergency stop released by {me}")
             t.release_estop()
+        elif kind == "assistant_stop":  # anyone's, like the stop button: the plan and what it set going
+            running = self.assistant.live is not None and self.assistant.live.state == "running"
+            self.assistant.stop("cancelled")
+            if running:
+                if self.patrol.live is not None:
+                    self.patrol.end()
+                self.route.cancel()
+                r.cancel()
         elif kind == "stay":  # anyone's, like the stop button
             self.autohome.stay(msg.on)
         elif kind == "take":
@@ -1493,6 +1583,7 @@ class Cockpit:
                 return None  # standing guard, nobody drives (the page grays its keys)
             t.set_keys(me, msg.model_dump())
             if t.is_owner(me) and (msg.up or msg.down or msg.left or msg.right):
+                self.assistant.stop("taken_over")  # a drive key takes over from a plan too
                 self.sentry.pause("someone")  # it waits until the robot has been left alone
                 if self.capture.live is not None or self.reshoot.live is not None:
                     self.reshoot.stop(home=False)  # a drive key takes over: the capture ends, an auto re-shoot too
@@ -1609,6 +1700,8 @@ class Cockpit:
 
     def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
         r, t, kind = self.robot, self.teleop, msg.t
+        if kind == "cancel":
+            self.assistant.stop("cancelled")  # Stop (or Space) ends a plan made of a sentence, whatever else it does
         if self.cute.playing and (kind in MOTION or kind == "cancel"):
             self.cute.stop()  # a greeting gives way to anything else asked of the robot
             if kind == "cancel":
@@ -1734,6 +1827,12 @@ class Cockpit:
             else:
                 self.patrol.end()
             return None
+        if kind == "assistant_run":
+            if self.guard.live is not None:
+                return self._fail(kind, note="guard_running")
+            if not self.assistant.run(me, msg.steps, self.names.get(me, "")):
+                return self._fail(kind, note="command_running")
+            return P.ResultMsg(what=kind, ok=True)
         if kind == "patrol_start":
             self.shelf_mover.cancel()
             self.route.cancel()
@@ -1874,6 +1973,29 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https")
         return resp
+
+    @app.post("/api/assistant/plan")
+    async def assistant_plan(body: P.AssistantAsk) -> P.AssistantPlan:
+        """A sentence turned into a plan, or the answer to a question (Commands; assistant.py). Nothing runs yet."""
+        plan = await asyncio.to_thread(ck.assistant.plan, body.text, body.lang)
+        if plan.problem:
+            _log(f"assistant: {plan.problem} {plan.detail}")
+        return plan
+
+    @app.post("/api/assistant/hear")
+    async def assistant_hear(request: Request, lang: str = "en"):
+        """A spoken command as text, turned on this machine (hearing.py)."""
+        if ck.ears is None:
+            return JSONResponse({"detail": "voice needs faster-whisper: pip install 'amr-cockpit[voice]'"}, status_code=501)
+        audio = await request.body()
+        if not audio or len(audio) > hearing.MAX_BYTES:
+            return JSONResponse({"detail": "no audio, or too long"}, status_code=413)
+        try:
+            text = await asyncio.to_thread(ck.ears.hear, audio, lang)
+        except Exception as e:  # noqa: BLE001  audio it cannot read, or a model that would not load
+            _log(f"assistant: could not hear: {type(e).__name__}: {e}")
+            return JSONResponse({"detail": "could_not_hear"}, status_code=422)
+        return P.AssistantHeard(text=text)
 
     @app.post("/api/logout")
     async def logout():
@@ -2691,6 +2813,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         page = sock.query_params.get("listen") != "events"
         if page:
             robot.store.watch("page", +1)
+        ck.open_pages.add(me)
         if asks.name:
             ck.names[me] = asks.name
             _log(f"{me} is {asks.name} ({asks.role})")  # what they do is logged under the first
@@ -2700,6 +2823,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, user=user(asks), robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None,
                                         ice_servers=[P.IceServer(**i) for i in ck.cfg.ice_servers],
+                                        assistant=ck.assistant.setup is not None, voice=ck.ears is not None,
                                         configured=ck.cfg.source is not None).model_dump_json())
 
         async def push():
@@ -2766,6 +2890,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         finally:
             pusher.cancel()
             ck.names.pop(me, None)
+            ck.open_pages.discard(me)
             if page:
                 robot.store.watch("page", -1)
             if agent:

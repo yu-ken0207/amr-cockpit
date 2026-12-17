@@ -62,6 +62,14 @@ host = "192.0.2.10"      # the robot's IP address
 # token = ""               # a tunnel made in the Cloudflare dashboard, for a fixed address...
 # url = ""                 # ...and that address
 
+# [assistant]              # commands in one sentence, planned by a language model on your network (docs/assistant.md)
+# url = "http://192.168.1.20:11434/v1"   # an OpenAI-compatible server, here Ollama
+# model = "gemma4:12b"
+# extra = { reasoning_effort = "none" }  # sent with every request
+# api_key = ""             # for servers that want one
+# voice = true             # speak commands; needs pip install "amr-cockpit[voice]"
+# whisper_model = "medium" # about 1.5 GB, downloaded on the first spoken command
+
 # [webrtc]                 # STUN/TURN servers, for camera video over WebRTC across routers (docs/remote.md)
 # ice_servers = [{ urls = "stun:stun.cloudflare.com:3478" }]
 

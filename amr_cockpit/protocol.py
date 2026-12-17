@@ -248,6 +248,8 @@ class HelloMsg(Model):
     robot: RobotInfo
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
     ice_servers: list[IceServer] = []  # for the page's side of WebRTC, the same as the server's
+    assistant: bool = False  # commands in a sentence: a local model is set up ([assistant])
+    voice: bool = False  # ...and they can be said: faster-whisper is installed
     configured: bool = True  # started from a config file; without one the page offers to connect a robot
 
 
@@ -491,6 +493,7 @@ class StateMsg(Model):
     sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
     guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
     drive: DriveLive | None = None  # a manual drive being recorded (drives.py)
+    assistant: AssistantLive | None = None  # a plan made of a sentence, running or just ended (assistant.py)
 
 
 CommandKind = Literal[
@@ -500,6 +503,7 @@ CommandKind = Literal[
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
     "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "guard_start", "guard_stop",
+    "assistant_run", "assistant_stop",
 ]
 
 
@@ -873,13 +877,61 @@ class CuteStopMsg(Model):
     t: Literal["cute_stop"]
 
 
+# ---------- commands in a sentence (assistant.py) ----------
+
+AssistantDo = Literal["goto", "home", "photo", "speak", "wait", "patrol"]
+
+
+class AssistantStep(Model):
+    """One step of a plan a local model made of a sentence, from what the cockpit can already do."""
+    do: AssistantDo
+    place: str | None = Field(None, max_length=200)  # goto: a saved place's id
+    route: str | None = Field(None, max_length=200)  # patrol: a route's id
+    text: str | None = Field(None, max_length=200)  # speak: what the robot says
+    seconds: float | None = Field(None, ge=1, le=600)  # wait
+    name: str = Field("", max_length=200)  # the place's or route's name, to show
+
+
+class AssistantAsk(Model):
+    text: str = Field(min_length=1, max_length=500)
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class AssistantPlan(Model):
+    reply: str  # the model's answer to a question, or a line on what it will do
+    steps: list[AssistantStep]  # nothing runs until someone presses Start
+    problem: Literal["no_model", "model_failed", "bad_answer"] | None = None
+    detail: str = ""  # for the log
+
+
+class AssistantHeard(Model):
+    text: str  # what was said, as text; empty: nothing was heard
+
+
+class AssistantLive(Model):
+    steps: list[AssistantStep]
+    at: int  # the step running (0-based); len(steps) once done
+    state: Literal["running", "done", "stopped", "failed"]
+    why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", or the note of what failed
+    by: str = ""  # who started it (an account's name; empty for none)
+
+
+class AssistantRunMsg(Model):
+    t: Literal["assistant_run"]
+    steps: list[AssistantStep] = Field(min_length=1, max_length=12)
+
+
+class AssistantStopMsg(Model):
+    t: Literal["assistant_stop"]
+
+
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, StayMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantRunMsg, AssistantStopMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -2213,6 +2265,9 @@ class Protocol(Model):
     accounts_doc: AccountsDoc
     phone_links: PhoneLinks
     phone_scan: PhoneScan
+    assistant_ask: AssistantAsk
+    assistant_plan: AssistantPlan
+    assistant_heard: AssistantHeard
     account_new: AccountNew
     account_change: AccountChange
     network_role: NetworkRole

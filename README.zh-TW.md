@@ -126,7 +126,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # 從這些網段連進來不用�
 token = ""                                     # 其他人用這個權杖登入；空白就不能用權杖登入
 ```
 
-想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。
+想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。不用 VPN 從外面連（Cloudflare 通道，以及影像用的 STUN/TURN），見[從外面連](docs/remote.md)。想用一句話（打字或用說的）交代機器人做事、由自己網路裡的語言模型排步驟，見[一句話指令](docs/assistant.md)。
 
 權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區、照片和巡檢紀錄存在 `data_dir` 底下（沒設的話存在 `~/.local/share/amr-cockpit`，或環境變數 `AMR_COCKPIT_DATA` 指定的地方）。
 

@@ -7,7 +7,7 @@ import { usePatrol } from "../patrol/patrolState";
 import { netLine } from "./net";
 import styles from "./status.module.css";
 
-export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | null;
+export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "command" | null;
 type Task = { panel: Exclude<PanelName, null>; name: UiKey; live: UiKey | null; hint: UiKey };
 
 interface Props {
@@ -72,6 +72,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const mode = (() => {
     if (!state) return t("link.connecting");
     const tp = state.teleop, st = state.status;
+    if (state.assistant?.state === "running") return t("mode.assistant");
     if (state.guard) return t("mode.guard");
     if (tp.retrace.active) return t("mode.retracing");
     if (state.follow) return t("mode.following");
@@ -163,6 +164,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       <button className="chip glass" title={t(state?.drive ? "chip.drives.rec" : "chip.drives.hint")} onClick={() => { close(); openDrives(); }}>
         {state?.drive && <span className={styles.recDot} aria-label={t("chip.drives.rec")} />}{t("chip.drives")}
       </button>
+      {hello?.assistant && (mayRun || state?.assistant?.state === "running") && (
+        <button className={`chip glass ${panel === "command" || state?.assistant?.state === "running" ? "on" : ""}`}
+          title={t("chip.assistant.hint")} onClick={() => toggle("command")}>{t("chip.assistant")}</button>
+      )}
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} title={t("chip.talk.hint")}
         onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
     </>

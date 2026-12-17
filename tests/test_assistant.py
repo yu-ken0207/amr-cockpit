@@ -122,10 +122,12 @@ def test_a_plan_needs_the_controls_and_anyones_stop_ends_it(tmp_path, model):
         other.receive_text()
         wait = [{"do": "speak", "text": "hello"}, {"do": "wait", "seconds": 60}]
         other.send_text(json.dumps({"t": "take"}))
+        assert until(lambda: ck.teleop.owner is not None)  # two pages: the server takes each one's messages in turn
         owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
         res = receive(owner, lambda m: m["t"] == "result")
         assert not res["ok"] and res["error"]["note"]["code"] == "not_owner"
         other.send_text(json.dumps({"t": "drop"}))
+        assert until(lambda: ck.teleop.owner is None)
         owner.send_text(json.dumps({"t": "take"}))
         owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
         assert receive(owner, lambda m: m["t"] == "result")["ok"]
@@ -140,9 +142,10 @@ def test_a_plan_needs_the_controls_and_anyones_stop_ends_it(tmp_path, model):
         live = receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] != "running")["assistant"]
         assert live["why"] == "estop"
         other.send_text(json.dumps({"t": "estop_release"}))
+        assert until(lambda: ck.teleop.estop is None)
         owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
         receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] == "running")
         ck._autohome_go()  # low battery: home, and the plan does not send it away again
-        live = receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] != "running")["assistant"]
-        assert live["why"] == "low_battery"
+        assert until(lambda: ck.assistant.live.state != "running", 5)  # (no page asked: nothing pushes the state)
+        assert ck.assistant.live.why == "low_battery"
     ck.close()

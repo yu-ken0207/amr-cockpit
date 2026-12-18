@@ -17,8 +17,8 @@ ADMIN_READS = re.compile(r"/api/(setup|channels|accounts)(/.*)?")
 VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone signed in as them
                            r"|route"  # only works one out, to show it
                            r"|webrtc/[^/]+"  # the cameras, another way
-                           r"|patrol/runs/[^/]+/annotations|asks/[^/]+/answer)")  # agents': by network ([agent])
-OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
+                           r"|patrol/runs/[^/]+/(annotations|looks)|asks/[^/]+/answer)")  # agents': by network ([agent])
+OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|agent/plan|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
                              r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep)")
 ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"

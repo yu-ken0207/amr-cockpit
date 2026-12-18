@@ -1653,15 +1653,37 @@ class AnnotationRequest(Model):
     y: float | None = None
 
 
+class PatrolLookAsk(Model):
+    """An agent asks the run driving now for a closer look (stage B, docs/patrol.md#agent-api): at a stop or finding
+    of the run, from a spot if it gives one, facing a heading if it gives one, after waiting a while if it asks."""
+    target: str = Field(min_length=1, max_length=40)  # a stop or finding id of the run
+    x: float | None = None  # the spot to look at, on the map; without it, where the stop's photos were taken
+    y: float | None = None
+    yaw: float | None = None  # then face this heading (rad, map frame) before the photos
+    wait_s: float = Field(0.0, ge=0, le=60)  # stand this long before the photos (to let a door open, a light settle)
+    note: str = Field("", max_length=200)  # why, one line: kept with the look
+    by: str = Field("agent", min_length=1, max_length=40)
+
+
 class PatrolLook(Model):
     """A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it."""
     at: float
-    event: str
+    event: str  # the event it matched, or "agent:<name>" for one an agent asked for directly
     target: str  # the stop or finding that was judged
     x: float | None = None  # the spot, when known
     y: float | None = None
     outcome: Literal["approached", "turned", "here"]  # drove up to it, only turned toward it, or looked from where it was
     photos: list[str] = []
+    yaw: float | None = None  # the heading it was asked to face
+    wait_s: float = 0.0
+    note: str = ""
+
+
+class AgentPlan(Model):
+    """Steps an agent sends for the cockpit to run (stage C, docs/patrol.md#agent-api), as a sentence's plan runs:
+    go to a saved place or a point on the map, home, photo, speak, wait, a patrol route."""
+    steps: list[AssistantStep] = Field(min_length=1, max_length=12)
+    by: str = Field("agent", min_length=1, max_length=40)
 
 
 class PatrolAnnotation(AnnotationRequest):
@@ -1781,7 +1803,7 @@ class PatrolEventMsg(Model):
     """What a patrol run does, as it happens, for agents watching (experimental). Pages ignore these."""
     t: Literal["patrol_event"] = "patrol_event"
     seq: int  # counts up from 1 since the server started
-    event: Literal["started", "arrived", "photo", "finding", "change", "ended", "annotated"]
+    event: Literal["started", "arrived", "photo", "finding", "change", "looked", "ended", "annotated"]
     at: float
     run: str
     route: str
@@ -1797,6 +1819,7 @@ class PatrolEventMsg(Model):
     change: PatrolChange | None = None  # change: before ended; photos are masked (GET without ?raw=1)
     outcome: Literal["completed", "incomplete", "aborted"] | None = None  # ended
     annotation: PatrolAnnotation | None = None  # annotated
+    look: PatrolLook | None = None  # looked: a closer look taken, its photos fetched like a stop's
 
 
 class AskMsg(Model):

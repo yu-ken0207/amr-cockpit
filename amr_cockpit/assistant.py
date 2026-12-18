@@ -174,6 +174,28 @@ def checked(answer: str, places: list, routes: list) -> P.AssistantPlan:
     return P.AssistantPlan(reply=reply, steps=steps)
 
 
+def vetted(steps: list[P.AssistantStep], places: list, routes: list) -> list[P.AssistantStep] | str:
+    """Steps an agent sent (AgentPlan), with each place's and route's name, or why they cannot run. Unlike a model's
+    plan, a point on the map is allowed: an agent can know where to go without a saved place."""
+    names = {"place": dict(places), "route": dict(routes)}
+    out = []
+    for step in steps:
+        key = "place" if step.do == "goto" else "route" if step.do == "patrol" else None
+        if key is not None:
+            given = getattr(step, key) or ""
+            if given not in names[key]:
+                return f"no {key} {given!r}"
+            step = step.model_copy(update={"name": names[key][given]})
+        if step.do == "point" and (step.x is None or step.y is None):
+            return "point without x and y"
+        if step.do == "speak" and not step.text:
+            return "speak without text"
+        if step.do == "wait" and step.seconds is None:
+            step = step.model_copy(update={"seconds": 5.0})
+        out.append(step)
+    return out
+
+
 def wait_while(cond: Callable[[], bool], stopped: Callable[[], bool], timeout: float) -> bool:
     """Wait while `cond()` holds; False when it still held after `timeout`, or someone stopped it."""
     end = time.monotonic() + timeout

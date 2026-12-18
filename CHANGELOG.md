@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Agents can ask a patrol driving now for a closer look at a stop, from a spot, facing a heading, after a wait, and can send the robot steps to run through the cockpit's planner. A person always comes first: taking the controls stops the agent and says why ([docs/patrol.md](docs/patrol.md#agent-api)).
+
+### Fixed
+
+- A command to where the robot already is (a closer look facing the way it already faced, a stop driven to again after a look) no longer counts as failed and skips the stop.
+
 ## [0.2.0] - 2026-12-18
 
 The first release on PyPI and as a Docker image.

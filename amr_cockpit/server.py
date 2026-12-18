@@ -54,7 +54,7 @@ from .guide import Guide, GuideSettingsStore
 from . import maps as map_ops
 from .maps import MapArchive, Move
 from .notify import Channels, ChannelError, ChannelStore, telegram_chats
-from .patrol import PatrolRunner, PatrolStore, geometry
+from .patrol import LOOK_MAX_PER_RUN, PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
 from .reshoot import AutoReshoot, SeriesStore
 from .patrol_settings import PatrolSettingsStore, SettingsError
@@ -89,6 +89,7 @@ DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "pla
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 DOCK = "home"  # the place id of the dock
+AGENT = "agent:"  # how an agent's plan holds the controls: "agent:<its name>"
 OWN_HOME_SHOWS_S = 3.0  # the robot's own return home, just started, shows as its running command within this
 PERSIST_M = 0.5  # a change counts as still there when the last compared run had one of its kind this close
 SAME_FRAME = 0.8  # a map drawn again with this share of its old walls still in place kept its frame
@@ -1178,6 +1179,52 @@ class Cockpit:
             self.alerts.cleared(run, a.target, a.note)
         return a
 
+    def agent_look(self, run_id: str, req: P.PatrolLookAsk):
+        """An agent asks the run driving now for a closer look (stage B): taken at the next point the run can stop."""
+        run = self.patrol.run
+        if self.patrol.live is None or run is None or run.id != run_id:
+            return JSONResponse({"detail": "the run is not driving"}, status_code=409)
+        targets = {s.id for s in run.stops} | {f.id for f in self.patrol.live_findings(run_id)}
+        if req.target not in targets:
+            return JSONResponse({"detail": "unknown target"}, status_code=404)
+        if not self.patrol.look(AGENT + req.by, req.target, req.x, req.y, req.yaw, req.wait_s, req.note):
+            return JSONResponse({"detail": "already asked for this target, or the run has taken its "
+                                           f"{LOOK_MAX_PER_RUN} looks"}, status_code=409)
+        return {"ok": True}
+
+    def agent_run(self, plan: P.AgentPlan):
+        """An agent's steps, run as a sentence's plan runs (stage C). Only while nobody else has the robot: a person
+        driving, a patrol or another plan comes first, and whoever takes the controls stops it."""
+        if self.teleop.estop is not None:
+            return JSONResponse({"detail": "emergency stop"}, status_code=409)
+        if self.teleop.owner is not None:
+            return JSONResponse({"detail": "someone has the controls"}, status_code=409)
+        if (busy := self.busy_with()) is not None:
+            return JSONResponse({"detail": busy}, status_code=409)
+        places, routes, _ = self._assistant_context()
+        steps = assistant_mod.vetted(plan.steps, places, routes)
+        if isinstance(steps, str):
+            return JSONResponse({"detail": steps}, status_code=422)
+        page = AGENT + plan.by
+        if not self.teleop.take(page):
+            return JSONResponse({"detail": "someone has the controls"}, status_code=409)
+        if not self.assistant.run(page, steps, plan.by):
+            self.teleop.drop(page)
+            return JSONResponse({"detail": "another plan is running"}, status_code=409)
+        _log(f"agent {plan.by}: {len(steps)} steps")
+        return self.assistant.live
+
+    def agent_stop(self) -> P.AssistantLive | None:
+        """Stop an agent's plan, and the move it set going."""
+        live = self.assistant.live
+        if live is not None and live.state == "running" and (self.teleop.owner or "").startswith(AGENT):
+            self.assistant.stop("cancelled")
+            if self.patrol.live is not None:
+                self.patrol.end()
+            self.route.cancel()
+            self.robot.cancel()
+        return self.assistant.live
+
     def _react(self, run: P.PatrolRun, a: P.PatrolAnnotation) -> None:
         """An abnormal verdict naming an event: alert as that event says (once per event and spot), and take a
         closer look when the event is live and asks for one. The look does not wait for the alert to be a new one:
@@ -1586,6 +1633,13 @@ class Cockpit:
         elif kind == "stay":  # anyone's, like the stop button
             self.autohome.stay(msg.on)
         elif kind == "take":
+            owner = t.owner
+            if owner is not None and owner.startswith(AGENT) and owner != me:  # a person comes first: the agent stops
+                _log(f"{me} took the controls from {owner}")
+                self.assistant.stop("taken_over")
+                self.route.cancel()
+                r.cancel()
+                t.drop(owner)
             t.take(me)
         elif kind == "drop":
             t.drop(me)
@@ -2551,6 +2605,31 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return await asyncio.to_thread(telegram_chats, token)
         except ChannelError as e:
             return JSONResponse({"detail": str(e)}, status_code=422)
+
+    @app.post("/api/patrol/runs/{run_id}/looks")
+    async def patrol_look(run_id: str, body: P.PatrolLookAsk, request: Request):
+        if denied := not_an_agent(request):
+            return denied
+        return await asyncio.to_thread(ck.agent_look, run_id, body)
+
+    @app.post("/api/agent/plan")
+    async def agent_plan(body: P.AgentPlan, request: Request):
+        if denied := not_an_agent(request):
+            return denied
+        return await asyncio.to_thread(ck.agent_run, body)
+
+    @app.get("/api/agent/plan")
+    async def agent_plan_state(request: Request) -> P.AssistantLive | None:
+        """The plan running or last run, an agent's or a person's: its steps, the one it is on, how it ended."""
+        if denied := not_an_agent(request):
+            return denied
+        return ck.assistant.live
+
+    @app.delete("/api/agent/plan")
+    async def agent_plan_stop(request: Request) -> P.AssistantLive | None:
+        if denied := not_an_agent(request):
+            return denied
+        return await asyncio.to_thread(ck.agent_stop)
 
     @app.post("/api/patrol/runs/{run_id}/annotations")
     async def annotate(run_id: str, body: P.AnnotationRequest, request: Request):

@@ -381,7 +381,7 @@ class PatrolRunner:
         self.go_look = go_look  # drive to a point and face a heading, for closer looks
         self.ask = ask  # asks.Asks.ask: a question about a photo for an agent, for a stop's checks
         self.hooks = hooks or PatrolHooks()
-        self.wanted: list[tuple[str, str, float | None, float | None]] = []  # looks asked for: event, target, x, y
+        self.wanted: list[tuple] = []  # looks asked for: event, target, x, y, yaw, wait_s, note
         self.looked: set[tuple[str, str]] = set()
         self.shot_from: dict[str, tuple[float, float, float]] = {}  # stop id -> where its photos were taken
         self.plan: PatrolLookPlan | None = None  # the route's look points, while they match it
@@ -469,14 +469,15 @@ class PatrolRunner:
     def skip(self) -> None:
         self._flag("skip")
 
-    def look(self, event: str, target: str, x: float | None = None, y: float | None = None) -> bool:
-        """Ask the run for a closer look at a spot (or, without a position, at where a stop's photos were taken).
-        Once per event and spot, at most LOOK_MAX_PER_RUN times a run."""
+    def look(self, event: str, target: str, x: float | None = None, y: float | None = None, yaw: float | None = None,
+             wait_s: float = 0.0, note: str = "") -> bool:
+        """Ask the run for a closer look at a spot (or, without a position, at where a stop's photos were taken), then
+        facing `yaw` if given, after standing `wait_s`. Once per event and spot, at most LOOK_MAX_PER_RUN times a run."""
         with self.lock:
             if self.live is None or (event, target) in self.looked or len(self.looked) >= LOOK_MAX_PER_RUN:
                 return False
             self.looked.add((event, target))
-            self.wanted.append((event, target, x, y))
+            self.wanted.append((event, target, x, y, yaw, wait_s, note))
         self._flag("look")
         return True
 
@@ -678,11 +679,17 @@ class PatrolRunner:
         """Take the closer looks asked for: drive up to or turn to each spot, photograph it, record it."""
         with self.lock:
             wanted, self.wanted = self.wanted, []
-        for event, target, x, y in wanted:
+        for event, target, x, y, yaw, wait_s, note in wanted:
             if self._has("end") or self._has("abort"):
                 return
             self._phase("looking", index)
             outcome = self._look_at(target, x, y)
+            if yaw is not None and self.go_look is not None and (pose := self.robot.get("pose")[1]) is not None:
+                if self._go_look(pose[0], pose[1], yaw) and outcome == "here":
+                    outcome = "turned"
+            end = time.monotonic() + wait_s
+            while time.monotonic() < end and not (self._has("end") or self._has("abort")):
+                time.sleep(min(0.2, end - time.monotonic()))
             if self._has("end") or self._has("abort"):
                 return
             back = "back" in {c.id for c in self.robot.cameras}
@@ -698,12 +705,14 @@ class PatrolRunner:
                     self.robot.store.watch("back", -1)
                 if restore is not None:
                     self.set_light("back", restore)
-            look = PatrolLook(at=time.time(), event=event, target=target, x=x, y=y, outcome=outcome, photos=photos)
+            look = PatrolLook(at=time.time(), event=event, target=target, x=x, y=y, outcome=outcome, photos=photos,
+                              yaw=yaw, wait_s=wait_s, note=note)
             with self.lock:
                 self.run = self.run.model_copy(update={"looks": self.run.looks + [look]})
                 run = self.run
             self.store.save_run(run)
             _log(f"patrol: closer look for {event} at {target} ({outcome}, {len(photos)} photos)")
+            self._event("looked", look=look)
             try:
                 self.hooks.look_done(run, look)
             except Exception:  # noqa: BLE001  an alert that fails must not stop the run

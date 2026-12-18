@@ -8623,6 +8623,7 @@
             "photo",
             "finding",
             "change",
+            "looked",
             "ended",
             "annotated"
           ],
@@ -8781,6 +8782,17 @@
             }
           ],
           "default": null
+        },
+        "look": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatrolLook"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -8801,7 +8813,8 @@
         "finding",
         "change",
         "outcome",
-        "annotation"
+        "annotation",
+        "look"
       ],
       "title": "PatrolEventMsg",
       "type": "object"
@@ -9242,6 +9255,28 @@
           },
           "title": "Photos",
           "type": "array"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "wait_s": {
+          "default": 0.0,
+          "title": "Wait S",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
         }
       },
       "required": [
@@ -9251,7 +9286,10 @@
         "x",
         "y",
         "outcome",
-        "photos"
+        "photos",
+        "yaw",
+        "wait_s",
+        "note"
       ],
       "title": "PatrolLook",
       "type": "object"

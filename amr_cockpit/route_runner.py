@@ -376,7 +376,9 @@ class RouteRunner:
                 elif now - best_at >= STUCK_S:
                     return False, Note(code="route_stuck", params={"codes": ", ".join(sorted(seen))} if seen else {})
             elif started or now - t0 > START_WAIT_S:
-                return started, None
+                # Never seen driving: a command to where it already is can end before a poll sees it (a closer look
+                # turning to the way it already faces, a stop driven to again after one).
+                return started or (near is None and self._near(*goal, ARRIVE_M)), None
             time.sleep(0.2)
         return False, None
 

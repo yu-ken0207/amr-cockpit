@@ -1012,7 +1012,7 @@ export interface PongMsg {
 export interface PatrolEventMsg {
   t: "patrol_event";
   seq: number;
-  event: "started" | "arrived" | "photo" | "finding" | "change" | "ended" | "annotated";
+  event: "started" | "arrived" | "photo" | "finding" | "change" | "looked" | "ended" | "annotated";
   at: number;
   run: string;
   route: string;
@@ -1028,6 +1028,7 @@ export interface PatrolEventMsg {
   change: PatrolChange | null;
   outcome: ("completed" | "incomplete" | "aborted") | null;
   annotation: PatrolAnnotation | null;
+  look: PatrolLook | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1118,6 +1119,24 @@ export interface PatrolAnnotation {
   y: number | null;
   kind: "stop" | "finding" | "change";
   at: number;
+}
+/**
+ * A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolLook".
+ */
+export interface PatrolLook {
+  at: number;
+  event: string;
+  target: string;
+  x: number | null;
+  y: number | null;
+  outcome: "approached" | "turned" | "here";
+  photos: string[];
+  yaw: number | null;
+  wait_s: number;
+  note: string;
 }
 /**
  * A question about what a camera sees, for an agent to answer (asks.py). The photo: GET /api/asks/{id}/photo
@@ -1922,21 +1941,6 @@ export interface PatrolCheckResult {
   note: string;
   by: string | null;
   ok: boolean | null;
-}
-/**
- * A closer look a run took: it stopped, turned to (and if it could, drove up to) a spot and photographed it.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "PatrolLook".
- */
-export interface PatrolLook {
-  at: number;
-  event: string;
-  target: string;
-  x: number | null;
-  y: number | null;
-  outcome: "approached" | "turned" | "here";
-  photos: string[];
 }
 /**
  * How much of what the lidar saw within `reach` of the path the cameras photographed (patrol-v2.md).

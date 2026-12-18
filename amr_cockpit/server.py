@@ -2963,6 +2963,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                                         assistant=ck.assistant.setup is not None, voice=ck.ears is not None,
                                         configured=ck.cfg.source is not None, fleet=ck.in_fleet).model_dump_json())
 
+        states = pacing.StatePace()  # a slow link gets the newest state, not a queue of old ones (pacing.py)
+
         async def push():
             last_tof, last_event, failing = 0.0, ck.events.seq, False
             while True:
@@ -2970,7 +2972,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     await sock.close(code=4408)
                     return
                 try:
-                    state = ck.state() if page else None
+                    state = ck.state() if page and states.due() else None
                 except Exception:  # noqa: BLE001  a reading that does not fit must not stop the page's feed for good
                     if not failing:
                         _log("state for the page failed (logged once until it works again):\n" + traceback.format_exc())
@@ -2978,6 +2980,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                 else:
                     failing = False
                     if state is not None:
+                        states.went()
                         await sock.send_text(state.model_dump_json())
                 for e in ck.events.since(last_event):
                     await sock.send_text(e.model_dump_json())
@@ -3002,6 +3005,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     continue
                 if msg.t == "frames_seen":  # a camera stream's frames got through (pacing.py)
                     ck.paces.seen(msg.stream, msg.n)
+                    continue
+                if msg.t == "state_seen":  # state messages got through (pacing.py)
+                    states.got(msg.n)
                     continue
                 now = who(sock)
                 if now is None or not now.may(access.message_needs(msg.t)):

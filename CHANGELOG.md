@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- On a link too slow for ten state messages a second, the page gets the newest state instead of falling behind by more every second (8 kB/s: under 1 s instead of 17 s after half a minute).
 - The example agents wait for the cockpit and connect again when it restarts, instead of stopping.
 - A command to where the robot already is (a closer look facing the way it already faced, a stop driven to again after a look) no longer counts as failed and skips the stop.
 

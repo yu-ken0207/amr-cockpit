@@ -13045,6 +13045,28 @@
       "title": "StateMsg",
       "type": "object"
     },
+    "StateSeenMsg": {
+      "additionalProperties": false,
+      "description": "The page has the `n`th state message since it connected: more may go (pacing.py). A client that never says\ngets every one.",
+      "properties": {
+        "t": {
+          "const": "state_seen",
+          "title": "T",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "n"
+      ],
+      "title": "StateSeenMsg",
+      "type": "object"
+    },
     "Status": {
       "additionalProperties": false,
       "properties": {
@@ -13747,6 +13769,7 @@
           "sentry_stop": "#/$defs/SentryMsg",
           "speak": "#/$defs/SpeakMsg",
           "speed": "#/$defs/SpeedMsg",
+          "state_seen": "#/$defs/StateSeenMsg",
           "stay": "#/$defs/StayMsg",
           "take": "#/$defs/TakeMsg",
           "tof": "#/$defs/TofMsg",
@@ -13886,6 +13909,9 @@
         },
         {
           "$ref": "#/$defs/FramesSeenMsg"
+        },
+        {
+          "$ref": "#/$defs/StateSeenMsg"
         }
       ],
       "title": "Client"

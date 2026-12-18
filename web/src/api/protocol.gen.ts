@@ -50,7 +50,8 @@ export interface Protocol {
     | GuardStopMsg
     | AssistantRunMsg
     | AssistantStopMsg
-    | FramesSeenMsg;
+    | FramesSeenMsg
+    | StateSeenMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -1625,6 +1626,17 @@ export interface AssistantStopMsg {
 export interface FramesSeenMsg {
   t: "frames_seen";
   stream: string;
+  n: number;
+}
+/**
+ * The page has the `n`th state message since it connected: more may go (pacing.py). A client that never says
+ * gets every one.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StateSeenMsg".
+ */
+export interface StateSeenMsg {
+  t: "state_seen";
   n: number;
 }
 /**

@@ -9,6 +9,10 @@ size: past SLOW_S the camera's frames go at half the width and lower quality (a 
 back at full size once a full one would take under QUICK_S again.
 
 A page that never says (an <img>, a video player) is not held back past ALONE_S a frame.
+
+The state messages on the page's WebSocket (ten a second, a few kB each with the lidar points) fill a link slower than
+about 50 kB/s the same way, so a page that says which it has got ("state_seen") is sent the newest state only while
+at most STATE_WINDOW are on the way (StatePace); a client that never says gets every one, as before.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ SLOW_S = 0.6  # a frame took longer than this (smoothed): small frames
 QUICK_S = 0.35  # a full one would take under this: full frames again
 SMOOTH = 0.3  # weight of the newest sample
 SMALL_QUALITY = 60
+STATE_WINDOW = 3  # state messages on the way at once, for a page that says which it has got
 
 
 class Pace:
@@ -109,3 +114,25 @@ def shrink(jpg: bytes) -> bytes:
         out = io.BytesIO()
         small.save(out, "JPEG", quality=SMALL_QUALITY)
         return out.getvalue()
+
+
+class StatePace:
+    """The state messages of one WebSocket: whether the next may go now. Until the page first says it has one, all
+    go; then while STATE_WINDOW are on the way the next waits (up to ALONE_S): the one after that is newer anyway."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+        self.seen: int | None = None  # the last the page said it has; None until it says
+        self.last = 0.0  # when the last one went (monotonic)
+
+    def due(self) -> bool:
+        if self.seen is None or self.sent - self.seen < STATE_WINDOW:
+            return True
+        return time.monotonic() - self.last >= ALONE_S
+
+    def went(self) -> None:
+        self.sent += 1
+        self.last = time.monotonic()
+
+    def got(self, n: int) -> None:
+        self.seen = max(self.seen or 0, min(n, self.sent))

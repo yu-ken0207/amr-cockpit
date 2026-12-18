@@ -111,6 +111,7 @@ export class RobotLink {
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
+    let states = 0; // state messages on this connection
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       if (ev.code === UNAUTHORIZED || ev.code === FORBIDDEN) {
@@ -133,6 +134,7 @@ export class RobotLink {
           break;
         case "state":
           this.update({ state: msg });
+          ws.send(JSON.stringify({ t: "state_seen", n: ++states } satisfies ClientMsg)); // the next may go (pacing.py)
           break;
         case "pong":
           this.update({ rtt: Math.round(performance.now() - msg.ts) });

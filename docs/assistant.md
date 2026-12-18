@@ -50,6 +50,18 @@ whisper_model = "medium"  # "small" is a third of the size and fine for English,
 
 Browsers allow the microphone only on https:// pages and on the computer's own address (`localhost`). On a phone at `http://192.168.x.x` the button stays grey; open the cockpit through the tunnel ([From outside](remote.md)) to speak from it.
 
+## Checking the model
+
+A model may put another place in for one it was not given: asked for a meeting room the robot has not saved, one sent it to a shelf's home. Before trusting a new model, and after saving new places, let it plan sentences made from the robot's own places and routes:
+
+```bash
+amr-cockpit --config cockpit.toml --check-commands --lang zh-TW
+```
+
+Each saved place gets "go there, take a photo and come back", each route "run it once", and there are "go home", a place the robot does not have and a question. Each line says what the model planned, **OK** when those are the steps it should have, **WRONG** with the steps it should have had otherwise. It only plans: nothing is driven, and it can run while the cockpit does. It exits with 1 when something came out wrong, so it can run in a script.
+
+Sentences of your own go in a text file, one a line (`#` starts a comment), given after the option: `--check-commands mine.txt`. They are shown with what was planned, not judged. `--lang` is `en` (the default), `zh-TW` or `ja`.
+
 ## While it runs
 
 - Starting a plan takes control of the robot, as driving does; while somebody else has control, **Start** is refused until they let go.

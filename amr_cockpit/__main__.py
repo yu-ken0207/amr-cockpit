@@ -9,9 +9,10 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__, adapters, connect, fleet, look, people, service
+from . import __version__, adapters, command_check, connect, fleet, look, people, service
 from .config import load
-from .server import Cockpit, Shared, create_app
+from .patrol import PatrolStore
+from .server import DOCK, Cockpit, Shared, create_app
 
 
 def main() -> None:
@@ -27,6 +28,11 @@ def main() -> None:
                     help="download the second person detector's model into the data folder, then exit")
     ap.add_argument("--get-look-model", action="store_true",
                     help="download DINOv2 small's weights (for comparing patrol photos' looks) into the data folder, then exit")
+    ap.add_argument("--check-commands", nargs="?", const="", metavar="FILE",
+                    help="ask [assistant]'s model to plan sentences made from the robot's places and routes, say which "
+                         "came out wrong, then exit; FILE adds sentences of your own, one a line (nothing is driven)")
+    ap.add_argument("--lang", choices=sorted(command_check.SENTENCES), default="en",
+                    help="the language of --check-commands' sentences")
     ap.add_argument("--tunnel", action="store_true",
                     help="reachable from outside through a Cloudflare quick tunnel (needs cloudflared; sign-in needed)")
     ap.add_argument("--install-service", action="store_true",
@@ -48,6 +54,8 @@ def main() -> None:
     if args.get_look_model:
         print(f"look model: {look.fetch_model(cfg.data_dir)}")
         return
+    if args.check_commands is not None:
+        sys.exit(_check_commands(cfg, args))
     if args.adapter and args.adapter != cfg.adapter:
         cfg.adapter, cfg.adapter_options = args.adapter, {}
     if args.host:
@@ -95,6 +103,18 @@ def _closing(app, close):
             return message
         return await app(scope, receiving, send)
     return wrapped
+
+
+def _check_commands(cfg, args) -> int:
+    """--check-commands for each robot: its places and routes as the cockpit would tell the model."""
+    own = Path(args.check_commands) if args.check_commands else None
+    worst = 0
+    for c in [fleet.robot_config(cfg, r) for r in cfg.robots] or [cfg]:
+        robot = _robot(c)
+        places = [(p.id, p.name) for p in robot.locations() if p.id != DOCK] if "navigation" in robot.features else []
+        routes = [(r.id, r.name) for r in PatrolStore(c.data_dir).routes()]
+        worst = max(worst, command_check.check(c, places, routes, args.lang, own))
+    return worst
 
 
 def _robot(cfg):

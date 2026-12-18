@@ -84,6 +84,8 @@ amr-cockpit --config cockpit.toml --install-service
 
 That installs a systemd user service running it with the same options, starts it, and lets it start before anyone logs in. If that last step needs root, it prints the one command to run. `--remove-service` takes it away, and Settings › Robot shows whether it is on. Its output: `journalctl --user -u amr-cockpit -f`. In Docker, run the container with `--restart unless-stopped` instead.
 
+To restart it, or swap in a newer web page, without cutting off what the robot is doing, wait until it rests on its dock with nothing running: `until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`.
+
 ## Drive a ROS 2 robot with Nav2
 
 The ROS 2 adapter is an ordinary ROS 2 node: it reads a laser scan, odometry, tf, the map and cameras, and drives with `cmd_vel` and Nav2's `navigate_to_pose`. It uses rclpy from your ROS 2 install (tested with Jazzy, on NVIDIA Isaac Sim's Nova Carter).

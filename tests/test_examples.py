@@ -89,3 +89,14 @@ def test_the_reviewer_asks_for_a_closer_look_when_it_cannot_tell(tmp_path):
         assert got == {"a": "normal", "b": "normal"}  # the closer look's verdict replaced "unclear"
     finally:
         ck.close()
+
+
+def test_idle_check_says_what_keeps_the_robot_busy():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("idle_check", Path(__file__).parents[1] / "tools" / "idle_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.why_busy({"status": {"power": "charging", "command": None}}) == []
+    assert mod.why_busy({"status": {"power": "discharging"}, "sentry": {"phase": "walking"},
+                         "assistant": {"state": "running"}}) == ["off its dock (discharging)", "sentry", "assistant"]

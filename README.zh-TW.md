@@ -84,6 +84,8 @@ amr-cockpit --config cockpit.toml --install-service
 
 它會裝好一個用同樣選項執行的 systemd 使用者服務、馬上啟動，並設定成沒人登入也會跑；最後這步如果要管理員權限，會印出要執行的那一行。`--remove-service` 會移除，「設定 › 機器人」可以看到有沒有開。看輸出：`journalctl --user -u amr-cockpit -f`。用 Docker 的話，執行容器時改加 `--restart unless-stopped`。
 
+要重啟或換新網頁、又不想打斷機器人正在做的事，就等它停在充電座、沒有任務在跑再動手：`until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`。
+
 ## 開 ROS 2 機器人（Nav2）
 
 ROS 2 adapter 就是一個普通的 ROS 2 節點：讀光達、里程計、tf、地圖和鏡頭，用 `cmd_vel` 和 Nav2 的 `navigate_to_pose` 開車。它用你電腦上 ROS 2 裡的 rclpy（在 Jazzy 上用 NVIDIA Isaac Sim 的 Nova Carter 測過）。

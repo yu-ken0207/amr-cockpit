@@ -82,6 +82,23 @@ def test_a_detour_the_robots_own_navigation_reports_is_not_taken_for_being_stuck
     assert runner.alert is None and r.cancelled == 0
 
 
+def test_a_route_cancelled_as_it_starts_is_not_waited_for(fake):
+    # The sentry started a route to look closer and a halt cancelled it before the sentry read which run to wait
+    # for: it read the number after it, which no route had, and waited the leg's whole timeout.
+    r = _stuck_robot(fake)
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    started = runner.run_id
+    runner.cancel()
+    t = time.time()
+    assert runner.wait(runner.run_id, 5.0) == ("cancelled", None)
+    assert runner.wait(started, 5.0) == ("cancelled", None)
+    assert time.time() - t < 1.0
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok  # the next route is waited for as before
+    assert runner.wait(runner.run_id, 0.3) == ("running", None)
+    runner.cancel()
+
+
 def test_goal_in_a_zone_is_refused():
     runner = RouteRunner(MockAdapter(), lambda: [Zone(id="z", x1=4, y1=4, x2=5, y2=5)])
     assert runner.start([(1, 1), (4.5, 4.5)], Finish(kind="point"), "pin").detail == "goal_in_zone"

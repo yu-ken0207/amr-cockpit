@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - On a link too slow for ten state messages a second, the page gets the newest state instead of falling behind by more every second (8 kB/s: under 1 s instead of 17 s after half a minute).
 - The example agents wait for the cockpit and connect again when it restarts, instead of stopping.
+- The sentry no longer waits three minutes, standing still, when it was halted just as it set off to look closer at somebody: a route cancelled as it starts counts as ended at once for whoever waits for it.
 - A command to where the robot already is (a closer look facing the way it already faced, a stop driven to again after a look) no longer counts as failed and skips the stop.
 
 ## [0.2.0] - 2026-12-18

@@ -186,9 +186,13 @@ class RouteRunner:
         return CommandResult(ok=True)
 
     def cancel(self) -> None:
+        """Stop the route. The run number it moves on to is no route, and is told as cancelled too: whoever reads
+        run_id just after a route they started was cancelled waits for that number (2026-12-18, the sentry halted
+        as it set off to look closer at somebody, then waited out LEG_TIMEOUT_S for a route nobody started)."""
         with self.lock:
             self._end(self.run_id, "cancelled")
             self.run_id += 1
+            self._end(self.run_id, "cancelled")
             self.progress = None
             self.leg_target = None
 

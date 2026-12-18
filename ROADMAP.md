@@ -2,13 +2,6 @@
 
 What comes next, roughly in order. Each item is something people operating robots remotely ask for, and each fits what AMR Cockpit is for: driving and running robots from the browser, including when nobody is on site.
 
-| | Feature | Why |
-|---|---|---|
-| 1 | **Video across the internet without a VPN** (WebRTC through STUN and TURN). | Reaching a robot from anywhere without setting up a VPN. |
-| 2 | **Several robots on one map.** | One site often has more than one robot. |
-
-Also planned:
-
 - **Agents that do more than review a patrol**: ask for a closer look at the current stop, then drive through the cockpit's planner (stages B and C in [docs/patrol.md](docs/patrol.md#agent-api)).
 
 Done since the first version:
@@ -25,5 +18,8 @@ Done since the first version:
 - Accounts with roles: watch, drive, or administer. See [docs/accounts.md](docs/accounts.md).
 - Drive records: cameras, map position, keys and commands on one timeline, to replay. See [docs/drive-records.md](docs/drive-records.md).
 - Gamepad driving.
+- From outside without a VPN: a Cloudflare Tunnel, and WebRTC video through STUN and TURN. See [docs/remote.md](docs/remote.md).
+- Several robots in one cockpit, on one map, with tasks for the nearest free one. See [docs/fleet.md](docs/fleet.md).
+- One-sentence commands, typed or spoken, planned by a language model on your own network. See [docs/assistant.md](docs/assistant.md).
 
 Not planned: a web terminal, parameter editing and topic inspection. Those are developer tools, and dedicated visualization tools already do them well.

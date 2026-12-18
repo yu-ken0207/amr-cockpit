@@ -5,6 +5,7 @@ import type { DriveControls } from "../drive/useDriveKeys";
 import { DriveSliders } from "../gauges/Gauges";
 import { usePatrol } from "../patrol/patrolState";
 import { netLine } from "./net";
+import { robotTurns, videoStats } from "../cameras/frames";
 import styles from "./status.module.css";
 
 export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "command" | null;
@@ -60,8 +61,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const { unseen } = usePatrol();
   const owner = state?.teleop.owner;
   const camId = hello?.robot.capabilities.cameras[0]?.id ?? "";
+  const now = performance.now(); // re-drawn with each state message: the newest frame's age as of now
   const net = netLine({
-    connected, rtt, fps: state && hello ? (state.fps[camId] ?? 0) : 0, frameMs: state?.frame_ms[camId],
+    connected, rtt, fps: videoStats.fps(camId, now) ?? (state && hello ? (state.fps[camId] ?? 0) : 0),
+    frameMs: state?.frame_ms[camId], ageMs: videoStats.age(camId, robotTurns.serverTime(now) + (rtt ?? 0) / 2000),
     hasCamera: !!hello?.robot.capabilities.cameras.length,
   }, t);
   const battery = state?.status?.battery;
@@ -135,7 +138,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </button>
   );
   const slow = net.slow && (
-    <div className={`chip glass ${styles.bad}`} title={net.detail}>{net.text}</div>
+    <div className={`chip glass ${net.late ? styles.late : styles.bad}`} title={net.detail}>{net.text}</div>
   );
   // who drives: on a computer a button by the stop button, on a phone the first line of the menu
   const other = state?.teleop.owner_name ? t("owner.named", { name: state.teleop.owner_name }) : t("owner.other");

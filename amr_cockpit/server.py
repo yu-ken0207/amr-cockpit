@@ -26,7 +26,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, people, photos, privacy, safety, service, tunnel
+from . import access, connect, look, pacing, people, photos, privacy, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -299,6 +299,8 @@ class Cockpit:
                                    self._assistant_step, self._assistant_context,
                                    ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
         self.ears = shared.ears if self.assistant.setup else None
+        self.paces = pacing.Paces()  # camera streams no faster than they get through
+        self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
         self.places_version: str | None = None
         self.places_rev = 0
         self.places_left: list[P.PlaceLeftBehind] = []
@@ -340,6 +342,13 @@ class Cockpit:
         for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome,
                      self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
+
+    async def small_frame(self, cam: str, t: float, jpg: bytes) -> bytes:
+        """A camera's frame at half the size, for a slow link (pacing.py); made once for every stream that wants it."""
+        got = self._small.get(cam)
+        if got is None or got[0] != t:
+            got = self._small[cam] = (t, await asyncio.to_thread(pacing.shrink, jpg))
+        return got[1]
 
     def _mask_frame(self, cam: str, jpg: bytes) -> bytes:
         """A recorded drive's frame as it is stored: people masked, by the robot's detector or else the cockpit's."""
@@ -2788,25 +2797,35 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         """Each new JPEG of a camera the moment it arrives, as a multipart part. The length lets a page read frame
         by frame; X-Taken (when the camera took it, on the clock of the state messages' `at`) lets it make up for
         the robot turning since."""
+        sid = request.query_params.get("pace", "")[:64]  # the page says on its WebSocket which frames it has
+
         async def frames():
             robot.store.watch(cam.id, +1)
             fresh = asyncio.Event()
             robot.store.waiter(cam.id, asyncio.get_running_loop(), fresh)
+            pace = ck.paces.open(sid) if sid else None
             last = 0.0
             try:
                 while who(request) is not None:  # a page signed out stops getting pictures too
+                    if pace is not None:
+                        await pace.room()  # no faster than they get through (pacing.py)
                     fresh.clear()  # before reading: a frame that arrives meanwhile sets it again
                     t, jpg = robot.get(cam.id)
                     if jpg is not None and t != last:
                         last = t
                         taken = t - (robot.frame_age(cam.id) or 0.0)
-                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
-                               + b"\r\nX-Taken: " + f"{taken:.3f}".encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                        data = await ck.small_frame(cam.id, t, jpg) if pace is not None and pace.small else jpg
+                        n = b"\r\nX-Frame: " + str(pace.went(len(data), len(jpg))).encode() if pace is not None else b""
+                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode()
+                               + b"\r\nX-Taken: " + f"{taken:.3f}".encode() + n + b"\r\n\r\n" + data + b"\r\n")
+                        continue  # a newer frame may be there already
                     try:
                         await asyncio.wait_for(fresh.wait(), timeout=1.0)  # the next frame, the moment it arrives
                     except asyncio.TimeoutError:
                         pass
             finally:
+                if pace is not None:
+                    ck.paces.close(sid, pace)
                 robot.store.unwait(cam.id, fresh)
                 robot.store.watch(cam.id, -1)
         return frames()
@@ -2901,6 +2920,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     continue
                 if msg.t == "ping":
                     await sock.send_text(P.PongMsg(ts=msg.ts).model_dump_json())
+                    continue
+                if msg.t == "frames_seen":  # a camera stream's frames got through (pacing.py)
+                    ck.paces.seen(msg.stream, msg.n)
                     continue
                 now = who(sock)
                 if now is None or not now.may(access.message_needs(msg.t)):

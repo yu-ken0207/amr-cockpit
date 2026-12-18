@@ -1000,13 +1000,20 @@ class AssistantStopMsg(Model):
     t: Literal["assistant_stop"]
 
 
+class FramesSeenMsg(Model):
+    """The page has frame `n` of camera stream `stream` (the id it gave the stream): the next may go (pacing.py)."""
+    t: Literal["frames_seen"]
+    stream: str = Field(max_length=64)
+    n: int = Field(ge=1)
+
+
 ClientMsg = Annotated[Union[
     EStopMsg, EStopReleaseMsg, TakeMsg, DropMsg, PingMsg, KeysMsg, SpeedMsg, TofMsg, DepartMsg, HomeMsg, CancelMsg, StayMsg, RetraceMsg,
     CancelRetraceMsg, PhotoMsg, GotoMsg, GotoPoseMsg, SpeakMsg, VolumeMsg, MoveShelfMsg, ReturnShelfMsg,
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantRunMsg, AssistantStopMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantRunMsg, AssistantStopMsg, FramesSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)

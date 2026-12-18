@@ -58,6 +58,12 @@ ice_servers = [
 
 None is set by default, so nothing is asked of any outside server. The page uses the same servers as the cockpit, so a TURN password is seen by everyone who can open the page: use one made for this. WebRTC needs `pip install 'amr-cockpit[webrtc]'`, and each browser chooses it under Settings › Video and language. When it cannot connect within 8 seconds, the page says so and uses MJPEG.
 
+## On a slow link
+
+MJPEG over a slow link (a phone on mobile data, a VPN through a relay) is kept from falling behind: the page says which frames have come, and the cockpit sends the next only while two at most are on the way, skipping the ones that came meanwhile. When a frame takes longer than 0.6 s to get there, the cameras come at half the size and lower quality, and back at full size once the link is quick enough again. The picture then has fewer frames a second, but they are recent.
+
+The top bar says how old the picture on this page is, frames held up on the way included; past one second it shows in red.
+
 ## In Docker
 
 The image has no cloudflared. Run it next to the cockpit, for example `cloudflare/cloudflared tunnel --url http://cockpit:8960` in the same Compose project; requests from it are treated as outside as above.

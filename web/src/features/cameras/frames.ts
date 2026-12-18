@@ -32,9 +32,10 @@ function find(buf: Uint8Array, seq: number[]): number {
   return -1;
 }
 
-/** The complete parts at the start of a multipart stream's bytes (each says its Content-Length), and the rest. */
-export function parts(buf: Uint8Array): { found: { jpg: Uint8Array; taken: number }[]; rest: Uint8Array } {
-  const found: { jpg: Uint8Array; taken: number }[] = [];
+/** The complete parts at the start of a multipart stream's bytes (each says its Content-Length), and the rest.
+ *  `n`: the frame's number in a paced stream (X-Frame), to say back; 0 when it has none. */
+export function parts(buf: Uint8Array): { found: { jpg: Uint8Array; taken: number; n: number }[]; rest: Uint8Array } {
+  const found: { jpg: Uint8Array; taken: number; n: number }[] = [];
   for (;;) {
     const end = find(buf, HEADER_END);
     if (end < 0) break;
@@ -44,21 +45,24 @@ export function parts(buf: Uint8Array): { found: { jpg: Uint8Array; taken: numbe
     const start = end + 4, n = Number(length[1]);
     if (buf.length < start + n) break;
     const taken = /x-taken:\s*([\d.]+)/i.exec(head);
-    found.push({ jpg: buf.slice(start, start + n), taken: taken ? Number(taken[1]) : NaN });
+    const frame = /x-frame:\s*(\d+)/i.exec(head);
+    found.push({ jpg: buf.slice(start, start + n), taken: taken ? Number(taken[1]) : NaN, n: frame ? Number(frame[1]) : 0 });
     buf = buf.subarray(start + n);
   }
   return { found, rest: buf };
 }
 
-/** Read a camera stream until the returned function is called; it reconnects when the stream drops. */
-export function openFrames(url: string, onFrame: (f: Frame) => void): () => void {
+/** Read a camera stream until the returned function is called; it reconnects when the stream drops. `seen(stream,
+ *  n)`: says which frames got here, so the server sends no faster than they get through (pacing.py on the server). */
+export function openFrames(url: string, onFrame: (f: Frame) => void, seen?: (stream: string, n: number) => void): () => void {
   let stopped = false, made = 0, shown = 0;
   const ctl = new AbortController();
   void (async () => {
     while (!stopped) {
       let pause = 1000;
+      const stream = Math.random().toString(36).slice(2, 12); // a new one each connection: its frames count from 1
       try {
-        const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+        const res = await fetch(seen ? `${url}&pace=${stream}` : url, { signal: ctl.signal, cache: "no-store" });
         if (!res.ok || !res.body) pause = 3000; // signed out, say: the page restarts streams after signing in
         else {
           const reader = res.body.getReader();
@@ -71,6 +75,8 @@ export function openFrames(url: string, onFrame: (f: Frame) => void): () => void
             joined.set(value, buf.length);
             const { found, rest } = parts(joined);
             buf = rest;
+            const last = found[found.length - 1]?.n;
+            if (seen && last) seen(stream, last); // it has come, before it is decoded: the next may go
             for (const { jpg, taken } of found) {
               const n = ++made;
               createImageBitmap(new Blob([jpg], { type: "image/jpeg" })).then((bitmap) => {
@@ -139,6 +145,37 @@ export class Turns {
 
 /** One robot per page. */
 export const robotTurns = new Turns();
+
+/** How old the newest frame of each camera is on this page, and how many came in the last two seconds: what the
+ *  link line says, rather than how old frames were when they reached the server. */
+export class VideoStats {
+  private last: Record<string, { taken: number; times: number[] }> = {};
+
+  /** A frame of camera `id`, taken at server time `taken`, came at page time `now` (ms). */
+  note(id: string, taken: number, now: number): void {
+    const c = (this.last[id] ??= { taken: NaN, times: [] });
+    c.taken = taken;
+    c.times.push(now);
+    while (c.times.length && c.times[0]! < now - 2000) c.times.shift();
+  }
+
+  /** The newest frame's age (ms) at page time `now`, by the server time then; null before a frame or a clock. */
+  age(id: string, serverNow: number): number | null {
+    const c = this.last[id];
+    return c && Number.isFinite(c.taken) && Number.isFinite(serverNow) ? Math.max(0, (serverNow - c.taken) * 1000) : null;
+  }
+
+  /** Frames a second over the last two seconds; null before any. */
+  fps(id: string, now: number): number | null {
+    const c = this.last[id];
+    if (!c) return null;
+    return Math.round(c.times.filter((t) => t >= now - 2000).length / 2);
+  }
+
+  forget(id: string): void { delete this.last[id]; }
+}
+
+export const videoStats = new VideoStats();
 
 /**
  * Read a camera over WebRTC until the returned function is called; `onFail` when it cannot (no answer, the

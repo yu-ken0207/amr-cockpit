@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- On a slow link the camera picture no longer falls further and further behind (ten seconds and more on a phone over mobile data): the cockpit sends a frame only while two at most are on the way, sends them at half the size while frames take over 0.6 s, and the top bar says how old the picture on the page is, in red past a second ([docs/remote.md](docs/remote.md#on-a-slow-link)).
 - Stopped with SIGTERM or Ctrl+C, the cockpit now ends its background loops and the cloudflared it started; before, uvicorn ended the process first and cloudflared kept running.
 - The server starts without the optional `people` extra (OpenCV); before, a plain install stopped on start.
 

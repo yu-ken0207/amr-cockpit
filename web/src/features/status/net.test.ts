@@ -23,4 +23,13 @@ describe("the link line", () => {
   it("says only that the link is slow when the round trip is long and the frames are fine", () => {
     expect(netLine({ ...good, rtt: 250, frameMs: 10 }, t).text).toBe("net.slowLink");
   });
+
+  it("goes by how old the frames on this page are when known, red past a second", () => {
+    expect(videoDelay(30, 20, 2345)).toBe(2350); // held up on the way: the server's side looked quick
+    const n = netLine({ ...good, ageMs: 2345 }, t);
+    expect(n.slow && n.late).toBe(true);
+    expect(n.text).toBe('net.slow{"s":"2.4"}');
+    expect(netLine({ ...good, ageMs: 600 }, t).late).toBe(false);
+    expect(netLine({ ...good, ageMs: null }, t).slow).toBe(false); // no frame yet: as before
+  });
 });

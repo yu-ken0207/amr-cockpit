@@ -5795,6 +5795,34 @@
       "title": "Footprint",
       "type": "object"
     },
+    "FramesSeenMsg": {
+      "additionalProperties": false,
+      "description": "The page has frame `n` of camera stream `stream` (the id it gave the stream): the next may go (pacing.py).",
+      "properties": {
+        "t": {
+          "const": "frames_seen",
+          "title": "T",
+          "type": "string"
+        },
+        "stream": {
+          "maxLength": 64,
+          "title": "Stream",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "stream",
+        "n"
+      ],
+      "title": "FramesSeenMsg",
+      "type": "object"
+    },
     "GotoMsg": {
       "additionalProperties": false,
       "properties": {
@@ -13654,6 +13682,7 @@
           "find_stop": "#/$defs/FindStopMsg",
           "follow_start": "#/$defs/FollowStartMsg",
           "follow_stop": "#/$defs/FollowStopMsg",
+          "frames_seen": "#/$defs/FramesSeenMsg",
           "goto": "#/$defs/GotoMsg",
           "goto_pose": "#/$defs/GotoPoseMsg",
           "guard_start": "#/$defs/GuardStartMsg",
@@ -13816,6 +13845,9 @@
         },
         {
           "$ref": "#/$defs/AssistantStopMsg"
+        },
+        {
+          "$ref": "#/$defs/FramesSeenMsg"
         }
       ],
       "title": "Client"

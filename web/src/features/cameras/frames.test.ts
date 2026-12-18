@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CameraInfo } from "../../api/protocol";
-import { MAX_AHEAD, MAX_TURN, parts, strips, Turns } from "./frames";
+import { MAX_AHEAD, MAX_TURN, parts, strips, Turns, VideoStats } from "./frames";
 
 const PINHOLE: CameraInfo = { width: 1280, height: 720, K: [500, 0, 640, 0, 500, 360, 0, 0, 1], D: [0, 0, 0, 0, 0] };
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -31,6 +31,27 @@ describe("reading a camera stream", () => {
 
   it("has no time for a frame from a server that does not say", () => {
     expect(Number.isNaN(parts(part([255, 216, 255, 217])).found[0]!.taken)).toBe(true);
+  });
+
+  it("reads a paced stream's frame number, to say back", () => {
+    const head = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 2\r\nX-Taken: 1.000\r\nX-Frame: 17\r\n\r\n";
+    expect(parts(new Uint8Array([...enc(head), 1, 2])).found[0]!.n).toBe(17);
+    expect(parts(part([1, 2], 1)).found[0]!.n).toBe(0); // not paced
+  });
+});
+
+describe("how the video is doing on this page", () => {
+  it("says how old the newest frame is now, held-up frames included, and how many came", () => {
+    const v = new VideoStats();
+    expect(v.age("front", 100)).toBeNull();
+    for (let i = 0; i < 10; i++) v.note("front", 90 + i * 0.1, 1000 + i * 200); // five a second
+    expect(v.age("front", 91.2)).toBeCloseTo(300); // taken at 90.9
+    expect(v.age("front", 95)).toBeCloseTo(4100); // nothing since: older and older
+    expect(v.age("front", NaN)).toBeNull(); // no server clock yet
+    expect(v.fps("front", 2800)).toBe(5);
+    expect(v.fps("front", 6000)).toBe(0);
+    v.forget("front");
+    expect(v.fps("front", 2800)).toBeNull();
   });
 });
 

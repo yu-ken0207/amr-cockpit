@@ -49,7 +49,8 @@ export interface Protocol {
     | GuardStartMsg
     | GuardStopMsg
     | AssistantRunMsg
-    | AssistantStopMsg;
+    | AssistantStopMsg
+    | FramesSeenMsg;
   session: SessionInfo;
   login: LoginRequest;
   robot: RobotInfo;
@@ -1595,6 +1596,17 @@ export interface AssistantRunMsg {
  */
 export interface AssistantStopMsg {
   t: "assistant_stop";
+}
+/**
+ * The page has frame `n` of camera stream `stream` (the id it gave the stream): the next may go (pacing.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FramesSeenMsg".
+ */
+export interface FramesSeenMsg {
+  t: "frames_seen";
+  stream: string;
+  n: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -409,6 +409,38 @@ def test_the_page_reads_frames_as_plain_bytes_which_every_browser_streams(tmp_pa
     assert c.get("/stream/front/frames").status_code == 401
 
 
+def test_a_paced_stream_sends_no_more_than_got_through_and_the_page_says_which(tmp_path):
+    ck, c = make(tmp_path)
+    c.post("/api/login", json={"password": "tok"})
+    stop = threading.Event()
+
+    def camera():
+        k = 0
+        while not stop.is_set():
+            k += 1
+            ck.robot.store.put("front", b"\xff\xd8" + f"frame {k}".encode() + b"\xff\xd9", taken=time.time())
+            time.sleep(0.02)
+    threading.Thread(target=camera, daemon=True).start()
+    try:
+        with c.websocket_connect("/ws", headers={"origin": "http://testserver"}) as ws, \
+                c.stream("GET", "/stream/front/frames?pace=s1") as r:
+            ws.receive_json()  # hello
+            chunks, buf = r.iter_bytes(), b""
+            while buf.count(b"X-Frame: ") < 2:
+                buf += next(chunks)
+            time.sleep(0.4)  # fifty frames came meanwhile: none of them sent
+            assert ck.paces._by_id["s1"].sent == 2 and re.findall(rb"X-Frame: (\d+)", buf) == [b"1", b"2"]
+            ws.send_json({"t": "frames_seen", "stream": "s1", "n": 2})
+            while buf.count(b"X-Frame: ") < 4:
+                buf += next(chunks)
+            assert re.findall(rb"X-Frame: (\d+)", buf)[2:4] == [b"3", b"4"]
+            last = re.findall(rb"frame (\d+)", buf)
+            assert int(last[2]) > int(last[1]) + 10  # the newest went, not the ones that waited
+    finally:
+        stop.set()
+    assert "s1" not in ck.paces._by_id
+
+
 def test_a_patrol_that_finds_the_back_light_on_for_reversing_puts_it_back_off_at_the_end(tmp_path):
     ck, c = make(tmp_path)
     ck.reversing_light.tick(True, 100.0)

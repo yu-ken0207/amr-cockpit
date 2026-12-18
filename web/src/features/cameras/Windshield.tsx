@@ -6,7 +6,7 @@ import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/r
 import { useToast } from "../../ui/Toast";
 import { settled, springStep, type Spring } from "../../ui/spring";
 import { useMapState, useRouteSummary, type Route } from "../map/mapState";
-import { clear, drawFrame, openFrames, openWebRTC, robotTurns, type Frame } from "./frames";
+import { clear, drawFrame, openFrames, openWebRTC, robotTurns, videoStats, type Frame } from "./frames";
 import { drawOverlay } from "./overlay";
 import {
   coverTransform, decodeGrid, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, wallBetween,
@@ -86,8 +86,9 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     const ice = (JSON.parse(iceKey) as { urls: string[]; username?: string | null; credential?: string | null }[])
       .map(({ urls, username, credential }) => ({ urls, ...(username ? { username } : {}), ...(credential ? { credential } : {}) }));
     for (const id of ids.split(" ")) {
-      const keep = (f: Frame) => { got[id]?.bitmap.close(); got[id] = f; };
-      const mjpeg = () => stops.push(openFrames(`stream/${id}/frames?${streamKey}`, keep));
+      const keep = (f: Frame) => { got[id]?.bitmap.close(); got[id] = f; videoStats.note(id, f.taken, performance.now()); };
+      const seen = (stream: string, n: number) => link.send({ t: "frames_seen", stream, n });
+      const mjpeg = () => stops.push(openFrames(`stream/${id}/frames?${streamKey}`, keep, seen));
       if (!webrtc) { mjpeg(); continue; }
       // a video frame does not say when it was taken: when it arrived, less how old frames reach the server
       const takenOf = (arrived: number) => robotTurns.serverTime(arrived) - (link.snapshot.state?.frame_ms[id] ?? 0) / 1000;
@@ -98,7 +99,7 @@ export function Windshield({ reversing }: { reversing: boolean }) {
     }
     return () => {
       stops.forEach((stop) => stop());
-      for (const id of Object.keys(got)) { got[id]!.bitmap.close(); delete got[id]; }
+      for (const id of Object.keys(got)) { got[id]!.bitmap.close(); delete got[id]; videoStats.forget(id); }
     };
   }, [ids, streamKey, webrtc, link, toast, t, iceKey]);
 

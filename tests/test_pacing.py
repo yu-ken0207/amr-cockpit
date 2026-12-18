@@ -1,0 +1,88 @@
+"""Camera frames no faster than they get through, smaller when the link is slow (pacing.py)."""
+import asyncio
+import io
+
+from PIL import Image
+
+from amr_cockpit import pacing
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_at_most_window_frames_on_the_way():
+    async def go():
+        pace = pacing.Pace()
+        for _ in range(pacing.WINDOW):
+            await asyncio.wait_for(pace.room(), 0.1)  # room at once
+            pace.went(1000, 1000)
+        waiting = asyncio.ensure_future(pace.room())
+        await asyncio.sleep(0.05)
+        assert not waiting.done()  # two on the way: the next waits
+        pace.got(1)
+        await asyncio.wait_for(waiting, 0.1)
+    run(go())
+
+
+def test_a_page_that_never_says_is_not_held_back_for_long(monkeypatch):
+    monkeypatch.setattr(pacing, "ALONE_S", 0.1)
+
+    async def go():
+        pace = pacing.Pace()
+        pace.went(1, 1)
+        pace.went(1, 1)
+        await asyncio.wait_for(pace.room(), 0.5)
+    run(go())
+
+
+def test_slow_frames_make_them_small_and_quick_ones_full_again(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(pacing.time, "monotonic", lambda: clock[0])
+    pace = pacing.Pace()
+    for n in range(1, 6):  # full frames taking a second each
+        pace.went(90_000, 90_000)
+        clock[0] += 1.0
+        pace.got(n)
+    assert pace.small
+    for n in range(6, 30):  # small ones, a third of the bytes, taking 0.2 s: a full one would take 0.6 s
+        pace.went(30_000, 90_000)
+        clock[0] += 0.2
+        pace.got(n)
+    assert pace.small
+    for n in range(30, 60):  # the link got quicker: small ones take 0.05 s, so a full one about 0.15 s
+        pace.went(30_000, 90_000)
+        clock[0] += 0.05
+        pace.got(n)
+    assert not pace.small
+
+
+def test_word_for_frames_already_counted_or_not_sent_changes_nothing():
+    pace = pacing.Pace()
+    pace.went(1, 1)
+    pace.got(5)
+    pace.got(0)
+    assert pace.seen == 0
+    pace.got(1)
+    assert pace.seen == 1
+
+
+def test_paces_by_stream_and_a_closed_one_forgotten():
+    paces = pacing.Paces()
+    a = paces.open("a")
+    a.went(1, 1)
+    paces.seen("a", 1)
+    paces.seen("nobody", 1)
+    assert a.seen == 1
+    paces.close("a", a)
+    paces.seen("a", 2)
+    assert a.seen == 1
+
+
+def test_shrink_halves_the_picture():
+    out = io.BytesIO()
+    Image.new("RGB", (640, 360), (120, 30, 200)).save(out, "JPEG", quality=95)
+    small = pacing.shrink(out.getvalue())
+    with Image.open(io.BytesIO(small)) as im:
+        assert im.size == (320, 180)
+    assert len(small) < len(out.getvalue())

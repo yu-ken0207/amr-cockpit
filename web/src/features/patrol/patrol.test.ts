@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolRoute, PatrolRun } from "../../api/protocol";
 import { dirKey, lookAt, nextRun, nextStart, routeStatus, shortWhen } from "./logic";
+import { lookAsker } from "./events";
 
 const route = (over: Partial<PatrolRoute>): PatrolRoute => ({
   id: "r", name: "n", map_id: "m", stops: [], trial: null, validated: false, look: null,
@@ -67,5 +68,12 @@ describe("what needs a look", () => {
     const a = { target: "s0", kind: "stop" as const, by: "vlm", note: "", severity: null, at: 500, event: null, x: null, y: null };
     expect(lookAt(run({ annotations: [{ ...a, verdict: "normal" }] }))).toBe(0);
     expect(lookAt(run({ annotations: [{ ...a, verdict: "abnormal", severity: "high" }] }))).toBe(500);
+  });
+});
+
+describe("lookAsker", () => {
+  it("tells an agent's ask from an event's reaction", () => {
+    expect(lookAsker("agent:vlm")).toEqual({ agent: "vlm" });
+    expect(lookAsker("person_down")).toEqual({ event: "person_down" });
   });
 });

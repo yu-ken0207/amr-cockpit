@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolChange, PatrolLook, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -10,6 +10,7 @@ import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import { GuardRecord } from "../guard/GuardRecord";
 import { SentryRecord } from "../sentry/SentryRecord";
+import { BUILTIN_EVENTS, isBuiltinEvent, lookAsker } from "./events";
 import { usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
 
@@ -65,6 +66,35 @@ function Verdicts({ items }: { items: PatrolAnnotation[] }) {
       </span>
     </div>
   ));
+}
+
+/** The closer looks taken at one stop or finding: who asked, how it went, why, and the photos. */
+function Looks({ items, runId, caption, onPhoto }: {
+  items: PatrolLook[]; runId: string; caption: string; onPhoto: (name: string, caption: string) => void;
+}) {
+  const { t } = useI18n();
+  return items.map((lk) => {
+    const who = lookAsker(lk.event);
+    const name = "agent" in who ? who.agent
+      : isBuiltinEvent(who.event) ? t(BUILTIN_EVENTS[who.event]) : who.event;
+    return (
+      <div key={lk.at} className={styles.look}>
+        <div className={styles.sub}>
+          <b>{t("patrol.look.title")}</b>・{t("patrol.look.by", { who: name })}・{t(`patrol.look.outcome.${lk.outcome}`)}
+          {lk.note ? `：${lk.note}` : ""}
+        </div>
+        {lk.photos.length > 0 && (
+          <div className={styles.thumbs}>
+            {lk.photos.map((p) => (
+              <button key={p} className={styles.thumb} onClick={(e) => { e.stopPropagation(); onPhoto(p, `${caption}・${t("patrol.look.title")}`); }}>
+                <img src={api.patrolPhoto(runId, p)} alt={`${caption} ${p}`} loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  });
 }
 
 /** Where the robot was at time t, from the track (linear between points). */
@@ -410,6 +440,7 @@ export function RecordsPage() {
                           {s.state === "skipped" ? note(s.reason) : s.at ? t("patrol.records.at", { time: hhmmss(s.at) }) : ""}
                         </div>
                         <Verdicts items={run.annotations.filter((a) => a.target === s.id)} />
+                        <Looks items={run.looks.filter((lk) => lk.target === s.id)} runId={run.id} caption={`${i + 1} ${s.name}`} onPhoto={show} />
                         {(s.checks ?? []).map((c) => (
                           <div key={c.id} className={`${styles.sub} ${c.ok === false ? styles.bad : ""}`}>
                             {c.ok === true ? "✓" : c.ok === false ? "✕" : "?"} {c.question}
@@ -445,6 +476,7 @@ export function RecordsPage() {
                         {f.stage === "candidate" && !f.normal && <div className={styles.sub}>{t("patrol.candidate")}</div>}
                         {f.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
                         <Verdicts items={run.annotations.filter((a) => a.target === f.id)} />
+                        <Looks items={run.looks.filter((lk) => lk.target === f.id)} runId={run.id} caption={t(`patrol.kind.${f.kind}`)} onPhoto={show} />
                         {f.kind === "obstacle" && !f.normal && (
                           <button className={styles.mini} style={{ marginTop: 6 }} onClick={(e) => { e.stopPropagation(); markNormal(f); }}>{t("patrol.normal")}</button>
                         )}

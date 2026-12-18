@@ -155,6 +155,10 @@
 .thumb { flex: none; width: 104px; height: 58px; border-radius: 8px; overflow: hidden; background: #222; border: none; padding: 0; cursor: zoom-in; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumbs { display: flex; gap: 6px; }
+.look { margin-top: 6px; }
+.look .thumbs { margin-top: 4px; flex-wrap: wrap; gap: 4px; }
+.look .thumb { width: 64px; height: 36px; border-radius: 6px; }
+.look b { font-weight: 600; color: var(--ink); }
 .light {
   position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .85); display: grid; place-items: center; cursor: zoom-out;
 }

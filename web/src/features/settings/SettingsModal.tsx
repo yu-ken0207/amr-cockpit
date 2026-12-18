@@ -15,15 +15,11 @@ import { RobotSetup } from "./RobotSetup";
 import { PhonePage } from "../phone/PhonePage";
 import { sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
+import { BUILTIN_EVENTS, isBuiltinEvent } from "../patrol/events";
 import s from "./settings.module.css";
 
 const SEVERITIES = ["low", "medium", "high"] as const;
 const REACTIONS = ["notify", "look_closer"] as const;
-const BUILTIN = {
-  person_down: "patrol.event.person_down", smoke_fire: "patrol.event.smoke_fire", new_object: "patrol.event.new_object",
-  gone: "patrol.event.gone", door_open: "patrol.event.door_open", after_hours: "patrol.event.after_hours",
-  check_failed: "patrol.event.check_failed",
-} as const;
 const TIME = /^\d\d:\d\d$/;
 
 /** The stored settings and a way to change them: every change is saved at once (one at a time, in order). */
@@ -312,7 +308,7 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
   const [draft, setDraft] = useState({ name: "", look_for: "" });
   const [noChannel, setNoChannel] = useState(false);
   useEffect(() => { void api.channels().then((l) => setNoChannel(!!l && !l.some((c) => c.ready && c.on))); }, []);
-  const name = (e: PatrolEventType) => (e.builtin && e.id in BUILTIN ? t(BUILTIN[e.id as keyof typeof BUILTIN]) : e.name);
+  const name = (e: PatrolEventType) => (e.builtin && isBuiltinEvent(e.id) ? t(BUILTIN_EVENTS[e.id]) : e.name);
   const change = (id: string, upd: Partial<PatrolEventType>) =>
     save({ ...doc, events: doc.events.map((e) => (e.id === id ? { ...e, ...upd } : e)) });
   const remove = (e: PatrolEventType) => {

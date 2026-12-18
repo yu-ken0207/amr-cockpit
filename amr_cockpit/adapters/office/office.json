@@ -1,0 +1,229 @@
+{
+ "materials": [
+  {
+   "name": "floor",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/laminate_floor_02.jpg"
+  },
+  {
+   "name": "ceiling",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.86,
+    0.86,
+    0.85
+   ]
+  },
+  {
+   "name": "wall",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.8,
+    0.79,
+    0.76
+   ]
+  },
+  {
+   "name": "skirting",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.32,
+    0.32,
+    0.33
+   ]
+  },
+  {
+   "name": "light_panel",
+   "emit": true,
+   "cut": false,
+   "color": [
+    1.0,
+    0.97,
+    0.92
+   ]
+  },
+  {
+   "name": "frame",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.55,
+    0.56,
+    0.58
+   ]
+  },
+  {
+   "name": "window",
+   "emit": true,
+   "cut": false,
+   "color": [
+    0.82,
+    0.9,
+    1.0
+   ]
+  },
+  {
+   "name": "metal_office_desk",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/metal_office_desk_diff_1k.jpg"
+  },
+  {
+   "name": "dining_chair_02",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/dining_chair_02_diff_1k.jpg"
+  },
+  {
+   "name": "dark_plastic",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.06,
+    0.06,
+    0.07
+   ]
+  },
+  {
+   "name": "monitor_screen",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.02,
+    0.025,
+    0.03
+   ]
+  },
+  {
+   "name": "table_top",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.62,
+    0.48,
+    0.34
+   ]
+  },
+  {
+   "name": "table_leg",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.25,
+    0.25,
+    0.27
+   ]
+  },
+  {
+   "name": "wooden_display_shelves_01",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/wooden_display_shelves_01_diff_1k.jpg"
+  },
+  {
+   "name": "potted_plant_01_leaves",
+   "emit": false,
+   "cut": true,
+   "texture": "textures/potted_plant_01_leaves_diff_1k.png"
+  },
+  {
+   "name": "potted_plant_01_pot",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/potted_plant_01_pot_diff_1k.jpg"
+  },
+  {
+   "name": "drawer_cabinet",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/drawer_cabinet_diff_1k.jpg"
+  },
+  {
+   "name": "cardboard_box_01",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/cardboard_box_01_diff_1k.jpg"
+  },
+  {
+   "name": "steel_frame_shelves_03",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/steel_frame_shelves_03_diff_1k.jpg"
+  },
+  {
+   "name": "steel_frame_shelves_03_drawers",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/steel_frame_shelves_03_drawers_diff_1k.jpg"
+  },
+  {
+   "name": "potted_plant_02_pot",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/potted_plant_02_pot_diff_1k.jpg"
+  },
+  {
+   "name": "potted_plant_02_leaves",
+   "emit": false,
+   "cut": true,
+   "texture": "textures/potted_plant_02_leaves_diff_1k.png"
+  },
+  {
+   "name": "modern_wooden_cabinet",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/modern_wooden_cabinet_diff_1k.jpg"
+  },
+  {
+   "name": "projector_screen_frame",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/projector_screen_frame_diff_1k.jpg"
+  },
+  {
+   "name": "projector_screen",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/projector_screen_diff_1k.jpg"
+  },
+  {
+   "name": "wall_clock",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/wall_clock_diff_1k.jpg"
+  },
+  {
+   "name": "wall_clock_glass",
+   "emit": false,
+   "cut": false,
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  {
+   "name": "hanging_picture_frame_01_glass",
+   "emit": false,
+   "cut": true,
+   "texture": "textures/hanging_picture_frame_01_diff_1k.png"
+  },
+  {
+   "name": "hanging_picture_frame_01_artwork",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/hanging_picture_frame_01_artwork_diff_1k.jpg"
+  },
+  {
+   "name": "hanging_picture_frame_01",
+   "emit": false,
+   "cut": false,
+   "texture": "textures/hanging_picture_frame_01_diff_1k.jpg"
+  }
+ ],
+ "light_max": 30.921875
+}

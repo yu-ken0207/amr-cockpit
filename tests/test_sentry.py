@@ -604,7 +604,7 @@ def test_a_point_out_of_reach_again_is_left_out_longer(tmp_path, quick):
         i = next(iter(ck.sentry.failed))
         assert ck.sentry.failed[i] == 1 and ck.sentry.away[i] - time.time() <= 5.0
         ck.sentry.failed[i] = len(sn.UNREACHABLE_S)  # out of reach every time so far: the next is for the stretch
-        ck.sentry.away = {}
+        ck.sentry.away = {j: math.inf for j in range(len(ck.sentry.pts)) if j != i}  # it is the one to go to next
         wait_for(lambda: ck.sentry.failed.get(i, 0) > len(sn.UNREACHABLE_S), 60, "out of reach again")
         assert ck.sentry.away[i] == math.inf
     finally:

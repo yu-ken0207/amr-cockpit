@@ -27,6 +27,9 @@ dependencies = [
     "numpy>=1.26",
     "pillow>=10",
     "segno>=1.6",  # QR codes for signing a phone in
+    # The simulated robot's cameras draw the office in 3D (adapters/office3d.py). On ARM there is no prebuilt
+    # moderngl and pip would need a C++ compiler, so it is left to `pip install moderngl` there: the flat office meanwhile.
+    "moderngl>=5.10; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
 ]
 
 [project.optional-dependencies]
@@ -50,7 +53,7 @@ include = ["amr_cockpit*"]
 
 # The built page goes into the wheel (`cd web && npm run build:package` first), so installing needs no Node.js.
 [tool.setuptools.package-data]
-amr_cockpit = ["web/index.html", "web/assets/*"]
+amr_cockpit = ["web/index.html", "web/assets/*", "adapters/office/*", "adapters/office/textures/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

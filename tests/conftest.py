@@ -1,4 +1,5 @@
 """A fake robot for testing the driving rules without hardware."""
+import os
 import time
 
 import numpy as np
@@ -8,6 +9,10 @@ from amr_cockpit.adapters.base import CommandResult, RobotAdapter
 from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.server import Cockpit
+
+# The simulated cameras draw the flat office in tests: the same pictures on every machine, with an OpenGL device or
+# not. test_office3d.py tries the 3D office.
+os.environ.setdefault("AMR_COCKPIT_FLAT_OFFICE", "1")
 
 
 class FakeRobot(RobotAdapter):

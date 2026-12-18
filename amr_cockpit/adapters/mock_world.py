@@ -10,8 +10,10 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
+from . import office_layout
+
 RES = 0.05  # m per cell
-WIDTH_M, HEIGHT_M = 16.0, 11.0
+WIDTH_M, HEIGHT_M = office_layout.WIDTH_M, office_layout.HEIGHT_M
 ORIGIN = (-0.5, -0.5)  # map coordinates of the bottom-left corner
 WALL_H = 1.0
 
@@ -31,11 +33,28 @@ class Person:
     clap_hz: float = 0.0  # claps a second, hands in front of them at mid height (cute.py)
 
 
-HAND_M = 0.07  # a hand, as the cameras see it
+HAND_M = 0.07  # half a hand across, as the cameras see it
 
 
 def hands_together(p: Person, t: float) -> bool:
     return p.clap_hz > 0 and (t * p.clap_hz * 2) % 2 < 1
+
+
+def clapping_hands(x: float, y: float, people, t: float) -> list[tuple[float, float, float]]:
+    """Where the hands of those clapping are, as a camera at (x, y) sees them: in front of them, at mid height,
+    apart, then together."""
+    out = []
+    for q in people:
+        if q.clap_hz <= 0:
+            continue
+        d = math.hypot(x - q.x, y - q.y)
+        if d <= PERSON_R + 0.1:
+            continue
+        ux, uy = (x - q.x) / d, (y - q.y) / d  # toward the camera
+        hx, hy = q.x + ux * (PERSON_R + 0.05), q.y + uy * (PERSON_R + 0.05)
+        for off in ((0.0,) if hands_together(q, t) else (-0.16, 0.16)):
+            out.append((hx - uy * off, hy + ux * off, q.height * 0.55))
+    return out
 
 
 def hit_people(x: float, y: float, angles: np.ndarray, people) -> np.ndarray:
@@ -63,15 +82,7 @@ def build_office() -> np.ndarray:
         grid[max(r0, 0):max(r1, 0), max(c0, 0):max(c1, 0)] = value
 
     box(0, 0, WIDTH_M, HEIGHT_M, FREE)
-    for x0, y0, x1, y1 in [
-        (-0.1, -0.1, WIDTH_M + 0.1, 0.0), (-0.1, HEIGHT_M, WIDTH_M + 0.1, HEIGHT_M + 0.1),  # outer walls
-        (-0.1, -0.1, 0.0, HEIGHT_M + 0.1), (WIDTH_M, -0.1, WIDTH_M + 0.1, HEIGHT_M + 0.1),
-        (8.0, 0.0, 8.1, 3.0), (8.0, 4.2, 8.1, 7.0),  # wall with a door between the two halves
-        (8.0, 7.0, 11.0, 7.1), (12.2, 7.0, 16.0, 7.1),  # meeting room wall with a door
-        (1.5, 6.5, 2.9, 7.2), (3.6, 6.5, 5.0, 7.2), (1.5, 8.6, 2.9, 9.3), (3.6, 8.6, 5.0, 9.3),  # desks
-        (5.0, 2.8, 5.4, 3.2), (11.8, 3.6, 12.2, 4.0),  # pillars
-        (13.0, 8.5, 15.0, 9.5),  # meeting table
-    ]:
+    for x0, y0, x1, y1 in office_layout.SOLID:
         box(x0, y0, x1, y1, OCCUPIED)
     return grid
 
@@ -87,6 +98,7 @@ class World:
         self.grid = build_office()
         self.rows, self.cols = self.grid.shape
         self.solid = self.grid != FREE  # unknown counts as solid for the simulation
+        self._said_3d = False
 
     def cell(self, x, y):
         c = np.floor((np.asarray(x) - ORIGIN[0]) / RES).astype(int)
@@ -122,7 +134,24 @@ class World:
 
     def render(self, x: float, y: float, yaw: float, cam_h: float, light: int,
                width: int = 480, height: int = 270, hfov_deg: float = 100.0, people=()) -> bytes:
-        """First-person JPEG from a camera at (x, y) looking along yaw, cam_h above the floor, with `people`."""
+        """First-person JPEG from a camera at (x, y) looking along yaw, cam_h above the floor, with `people`: the
+        office in 3D (office3d.py) when it can be drawn here, else the flat office."""
+        from . import office3d
+        r = office3d.renderer()
+        if r is not None:
+            try:
+                return r.render(x, y, yaw, cam_h, light, width, height, hfov_deg, people,
+                                clapping_hands(x, y, people, time.time()))
+            except Exception as e:  # noqa: BLE001  the flat office keeps the cameras going
+                if not self._said_3d:
+                    self._said_3d = True
+                    print(f"{time.strftime('%H:%M:%S')} simulated cameras: a 3D frame failed ({e}); "
+                          "drawing the flat office for it", flush=True)
+        return self.render_flat(x, y, yaw, cam_h, light, width, height, hfov_deg, people)
+
+    def render_flat(self, x: float, y: float, yaw: float, cam_h: float, light: int,
+                    width: int = 480, height: int = 270, hfov_deg: float = 100.0, people=()) -> bytes:
+        """The office as walls of one height and a tiled floor, people as columns: drawn with numpy alone."""
         f, cx, cy = self.intrinsics(width, height, hfov_deg)
         u = np.arange(width) + 0.5
         ang = np.arctan((cx - u) / f)  # left positive

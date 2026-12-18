@@ -196,6 +196,6 @@ def test_the_simulated_person_is_seen_by_lidar_and_camera():
     assert d["label"] == "person" and abs(d["dist"] - (2.0 - 1.2 - 0.18)) < 0.1
     pts = robot.get("scan")[1]
     assert np.min(np.hypot(pts[:, 0] - 0.8, pts[:, 1])) < 0.2
-    robot.people.append(Person(2.0, 3.0))  # behind the pillar's side, out of view: not detected
+    robot.people.append(Person(2.0, 3.0))  # off to the side, outside the camera's view: not detected
     time.sleep(0.4)
     assert len(robot.get("detection")[1]) == 1

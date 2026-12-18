@@ -9,7 +9,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Agents can ask a patrol driving now for a closer look at a stop, from a spot, facing a heading, after a wait, and can send the robot steps to run through the cockpit's planner. A person always comes first: taking the controls stops the agent and says why ([docs/patrol.md](docs/patrol.md#agent-api)).
 - The records show each closer look under its stop or finding: who asked for it, whether the robot drove up or turned, why, and its photos.
 - `tools/slow_link/`: a slow link on this machine and readers that print how old the frames and the state are when they arrive, to check the cockpit on a slow link ([docs/remote.md](docs/remote.md#measuring-it)).
+- The simulated robot's cameras show the office in 3D: desks, chairs, shelves, plants and a wood floor under baked light, and people with a body instead of columns. It is drawn with OpenGL, on the CPU where there is no GPU, and the flat office comes back where OpenGL cannot start. `moderngl` is now installed with the cockpit on x86 (on ARM, `pip install moderngl`: it is built there, with g++), and the container image has both. The furniture is from Poly Haven (CC0); `tools/office/` builds the office again ([README](tools/office/README.md)).
 - Two example agents: `examples/patrol_reviewer.py` judges a patrol's stops with a vision language model and asks for a closer look when it cannot tell, `examples/agent_plan.py` sends the robot steps from the command line.
+
+### Changed
+
+- The simulated office has furniture along its walls where the map now has it too, and one pillar instead of two.
 
 ### Fixed
 

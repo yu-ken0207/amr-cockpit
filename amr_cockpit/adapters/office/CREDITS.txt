@@ -1,0 +1,3 @@
+The simulated office's furniture and floor texture are from Poly Haven (https://polyhaven.com), CC0:
+cardboard_box_01, dining_chair_02, drawer_cabinet, hanging_picture_frame_01, laminate_floor_02, metal_office_desk, modern_wooden_cabinet, potted_plant_01, potted_plant_02, projector_screen, steel_frame_shelves_03, wall_clock, wooden_display_shelves_01.
+The office itself (tools/office/ in https://github.com/yu-ken0207/amr-cockpit) is under the project's licence.

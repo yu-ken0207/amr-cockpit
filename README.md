@@ -52,6 +52,8 @@ Not a developer tool like RViz or Foxglove: there is no topic browser or paramet
 
 The simulated robot drives around a small office with walls, desks, a dock, lidar and two rendered cameras. To see how the page makes up for video delay, set `camera_delay = 0.25` under `[robot.mock]` in the config file: its cameras then lag as a real robot's do. With `walker = true` there, someone walks round the office for it to follow. With `caller = [3.2, 1.4]`, someone crouches there and claps, for cute mode.
 
+Its cameras show the office in 3D: furniture and a wood floor under baked light, people with a body, drawn with OpenGL on the GPU, or on the CPU with Mesa where there is none (about 40 ms a frame). On ARM, `pip install moderngl` first (it is built there, with g++). Where OpenGL cannot start, the log says why and the cameras draw a flat office instead; `AMR_COCKPIT_FLAT_OFFICE=1` asks for the flat one. How the office is made, and how to change it: [tools/office/](tools/office/README.md).
+
 ## Drive a Kachaka
 
 1. Turn on the API in the Kachaka app's settings.

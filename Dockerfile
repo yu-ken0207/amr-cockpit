@@ -15,6 +15,12 @@ COPY web/ ./
 RUN npm run build:package
 
 FROM python:3.12-slim
+# OpenGL without a screen, for the simulated robot's 3D office: Mesa draws it on the CPU, or the GPU does when
+# the container is given one (docker run --gpus all).
+# moderngl has no prebuilt wheel for ARM: g++ builds it, and goes again.
+RUN apt-get update && apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri g++ \
+    && pip install --no-cache-dir "moderngl>=5.10" \
+    && apt-get purge -y g++ && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY pyproject.toml LICENSE ./
 COPY docs/pypi.md docs/pypi.md

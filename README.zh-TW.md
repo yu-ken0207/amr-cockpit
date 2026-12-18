@@ -52,6 +52,8 @@ amr-cockpit
 
 模擬機器人會在一間小辦公室裡跑，有牆、桌子、充電座、光達和兩個即時算出來的鏡頭畫面。想看網頁怎麼補影像延遲，可以在設定檔的 `[robot.mock]` 加上 `camera_delay = 0.25`，模擬鏡頭就會像真的機器人一樣晚一點才到。在同一段加上 `walker = true`，辦公室裡會有一個人走來走去，可以試跟隨模式。加上 `caller = [3.2, 1.4]`，那裡會有一個人蹲著拍手，可以試可愛模式。
 
+模擬鏡頭看到的是 3D 辦公室：家具、木地板、事先算好的光線，人有身體。有 GPU 時用 GPU 畫，沒有時用 Mesa 在 CPU 上畫（一張約 40 毫秒）。ARM 電腦要先 `pip install moderngl`（在 ARM 上要用 g++ 編譯）。OpenGL 打不開時，紀錄會寫原因，鏡頭改畫原本的平面辦公室；設 `AMR_COCKPIT_FLAT_OFFICE=1` 也會畫平面的。辦公室怎麼做、怎麼改，見 [tools/office/](tools/office/README.md)。
+
 ## 開 Kachaka
 
 1. 在 Kachaka App 的設定裡打開 API。

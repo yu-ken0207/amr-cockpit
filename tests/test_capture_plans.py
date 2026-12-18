@@ -252,7 +252,7 @@ def test_a_zigzag_drawn_on_the_map_comes_back_as_a_leg(tmp_path):
     deadline = time.time() + 5
     while ck.map is None and time.time() < deadline:
         time.sleep(0.1)
-    leg = ck.capture_zigzag(P.CaptureZigzag(x1=0.5, y1=0.5, x2=7.5, y2=6.0, spacing_m=1.5))
+    leg = ck.capture_zigzag(P.CaptureZigzag(x1=1.0, y1=0.5, x2=7.5, y2=6.0, spacing_m=1.5))
     assert isinstance(leg, P.CaptureLeg) and len(leg.points) >= 6 and leg.issue is None
 
 

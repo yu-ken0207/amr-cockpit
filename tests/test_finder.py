@@ -27,7 +27,8 @@ def wait_end(ck, secs=240):
     return ck.find_store.runs()[0]
 
 
-AREA = P.CaptureArea(x1=1.5, y1=0.5, x2=5.5, y2=4.0, lane_every_m=3.0, single_every_m=3.0)
+# The lower left room, by the dock: lanes along its walls and between them, so turns to look from.
+AREA = P.CaptureArea(x1=0.5, y1=0.5, x2=7.9, y2=4.0, lane_every_m=3.0, single_every_m=3.0)
 
 
 def test_someone_is_found_by_the_detector_alone_and_it_stays_there(tmp_path):

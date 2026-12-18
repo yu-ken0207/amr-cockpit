@@ -66,6 +66,18 @@ The robot's state (where it is, the lidar points, the battery) is held back the 
 
 The top bar says how old the picture on this page is, frames held up on the way included; past one second it shows in red.
 
+### Measuring it
+
+`tools/slow_link/` holds what these numbers were measured with, to measure again after changing how the cockpit sends: a proxy that makes a slow link on this machine, and two readers that print how old the frames and the state are when they arrive. Run them on the cockpit's machine, so the clocks agree:
+
+```
+python tools/slow_link/proxy.py --to 8960 --listen 8974 --rate 8000      # 8 kB/s to the page, 50 ms each way
+python tools/slow_link/state_age.py ws://127.0.0.1:8974/ws               # add --silent to see it without pacing
+python tools/slow_link/frame_age.py http://127.0.0.1:8974/stream/front --pace t1   # without --pace: an <img>
+```
+
+Or open http://127.0.0.1:8974 in a browser and watch the top bar. A page open on the robot keeps its sensors awake: close it afterwards.
+
 ## In Docker
 
 The image has no cloudflared. Run it next to the cockpit, for example `cloudflare/cloudflared tunnel --url http://cockpit:8960` in the same Compose project; requests from it are treated as outside as above.

@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Agents can ask a patrol driving now for a closer look at a stop, from a spot, facing a heading, after a wait, and can send the robot steps to run through the cockpit's planner. A person always comes first: taking the controls stops the agent and says why ([docs/patrol.md](docs/patrol.md#agent-api)).
 - The records show each closer look under its stop or finding: who asked for it, whether the robot drove up or turned, why, and its photos.
+- `tools/slow_link/`: a slow link on this machine and readers that print how old the frames and the state are when they arrive, to check the cockpit on a slow link ([docs/remote.md](docs/remote.md#measuring-it)).
 - Two example agents: `examples/patrol_reviewer.py` judges a patrol's stops with a vision language model and asks for a closer look when it cannot tell, `examples/agent_plan.py` sends the robot steps from the command line.
 
 ### Fixed

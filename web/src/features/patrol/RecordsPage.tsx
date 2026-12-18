@@ -269,7 +269,7 @@ export function RecordsPage() {
               const changed = r.changes.filter((c) => !c.normal).length;
               return (
                 <button key={r.id} className={`${styles.item} ${!sentrySel && !guardSel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
-                  <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}</small></div>
+                  <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}{r.onboard ? `・${t("patrol.onboardTag")}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
                       {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `・${t("patrol.findings")} ${found}` : ""}
@@ -336,7 +336,7 @@ export function RecordsPage() {
         {run && (
           <>
             <div>
-              <div style={{ fontSize: 17, fontWeight: 600 }}>{run.name}{run.trial ? `・${t("patrol.trialTag")}` : ""}</div>
+              <div style={{ fontSize: 17, fontWeight: 600 }}>{run.name}{run.trial ? `・${t("patrol.trialTag")}` : ""}{run.onboard ? `・${t("patrol.onboardTag")}` : ""}</div>
               <div className={styles.hint} style={{ marginTop: 4 }}>
                 {t("patrol.records.summary", {
                   when: `${dayLabel(run.id.slice(0, 8))} ${hhmm(run.started)}${run.ended ? `–${hhmm(run.ended)}` : ""}`,

@@ -41,6 +41,8 @@ NoteCode = Literal[
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "robot_unreachable", "wrong_map",
+    "robot_on_its_own",  # the robot's onboard agent has it: the cockpit sends it nothing (docs/onboard.md)
+    "cockpit_back",  # the robot's agent handed it back to the cockpit
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
     "spin_stale", "follow_running", "follow_done", "follow_blocked", "follow_cancelled", "follow_estop", "follow_busy",
     "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
@@ -456,6 +458,16 @@ class DriveLive(Model):
     frames: int
 
 
+class OnboardLive(Model):
+    """The robot's onboard agent (docs/onboard.md), as the cockpit sees it."""
+    on_own: bool  # the agent drives the robot: the cockpit sends it nothing
+    since: float | None = None  # on its own since then
+    asked: float | None = None  # the agent's last ask for a lease
+    lease_s: float  # on its own after this long without one
+    in_control: bool = False  # the agent says it drives the robot (it lets go on the answer)
+    records: int = 0  # records it has waiting to send
+
+
 class StateMsg(Model):
     t: Literal["state"] = "state"
     at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
@@ -475,6 +487,7 @@ class StateMsg(Model):
     places_rev: int  # changes when the robot's saved places change (the page reloads them)
     places_left: list[PlaceLeftBehind] = []  # saved places that stayed put when their map was moved (maps.left_behind)
     records_rev: int  # changes when a patrol record changes after the run (annotations, "this is normal")
+    onboard: OnboardLive | None = None  # the robot's onboard agent, when one is set up (docs/onboard.md)
     autohome: AutoHome
     lights: Lights
     route: RouteProgress | None
@@ -1299,8 +1312,9 @@ class SentrySession(Model):
     started: float
     until: float  # when its hours end
     ended: float | None = None
-    outcome: Literal["running", "done", "stopped", "failed"] = "running"
+    outcome: Literal["running", "done", "stopped", "failed", "handed_over"] = "running"  # handed_over: to the robot
     map_id: str | None = None
+    onboard: bool = False  # walked by the robot's own agent while it was on its own (docs/onboard.md)
     points: int = 0  # turning points laid out
     seen: int = 0  # of them seen at least once
     unreachable: list[Vec2] = []  # points it could not get to
@@ -1783,6 +1797,7 @@ class PatrolRun(Model):
     started: float
     ended: float | None = None
     outcome: Literal["running", "completed", "incomplete", "aborted", "skipped", "missed"]
+    onboard: bool = False  # driven by the robot's own agent while it was on its own (docs/onboard.md)
     reason: Note | None = None  # why it was aborted, skipped or missed
     stops: list[PatrolRunStop] = []
     docked: bool = False  # back on the dock at the end

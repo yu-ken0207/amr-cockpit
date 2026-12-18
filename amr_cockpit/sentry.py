@@ -365,7 +365,7 @@ class Sentry:
                  alerts=None, recorder: Callable[[Callable], object] | None = None,
                  light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
                  minute_s: float = 60.0, restarts: tuple[str, str] | None = None,
-                 guard_on: Callable[[], bool] = lambda: False):
+                 guard_on: Callable[[], bool] = lambda: False, held: Callable[[], bool] = lambda: False):
         self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
         self.restarts = restarts
         self.points_of, self.areas_of, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
@@ -374,6 +374,8 @@ class Sentry:
         self.say, self.alerts, self.recorder, self.light, self.lang = say, alerts, recorder, light, lang
         self.minute_s = minute_s
         self.guard_on = guard_on  # the guard stands (guard.py): it has the robot, the sentry stands down
+        self.held = held  # the robot is on its own (docs/onboard.md): the stretch ends, handed over, none starts
+        self.onboard = False  # this is the robot's own agent: its sessions say so
         # The state: held only briefly (never over a drive, a file or a question), and not at all to read `live`,
         # which the server's event loop reads ten times a second.
         self.lock = threading.RLock()
@@ -541,6 +543,8 @@ class Sentry:
             self.wake.clear()
 
     def _wanted(self, now: float) -> tuple[str, float] | None:
+        if self.held():
+            return None
         s, h = self.settings()
         with self.lock:
             if self.wanted_manual is not None:
@@ -560,7 +564,7 @@ class Sentry:
         self._open(*want, now)
         try:
             self._stretch()
-            outcome = "stopped" if "stop" in self.flags else "done"
+            outcome = "stopped" if "stop" in self.flags else "handed_over" if self.held() else "done"
         except Exception:  # noqa: BLE001  recorded as failed; no new stretch for FAILED_S (no message every tick)
             _log("failed:\n" + traceback.format_exc())
             outcome = "failed"
@@ -574,7 +578,7 @@ class Sentry:
         """Whether the stretch ends: Stop, or its hours over (not while `guarding`: what it guards keeps it there
         until Continue or Home)."""
         with self.lock:
-            if self.closed or "stop" in self.flags or self.session is None:
+            if self.closed or "stop" in self.flags or self.session is None or self.held():
                 return True
             if guarding:
                 return False
@@ -589,7 +593,8 @@ class Sentry:
     def _open(self, trigger: str, until: float, now: float) -> None:
         sid = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
         with self.lock:
-            self.session = P.SentrySession(id=sid, trigger=trigger, started=now, until=until, map_id=self.map_id())
+            self.session = P.SentrySession(id=sid, trigger=trigger, started=now, until=until, map_id=self.map_id(),
+                                           onboard=self.onboard)
             self.flags.clear()
             self.paused, self.pending, self.quiet, self.no_agent_told = None, None, False, False
             self.told_people, self.asked_lying, self.away, self.overdue = [], [], {}, set()

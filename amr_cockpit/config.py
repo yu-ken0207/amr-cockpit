@@ -79,6 +79,9 @@ class Config:
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
     whisper_model: str = "medium"
     robots: list[RobotEntry] = field(default_factory=list)  # [[robots]]: several robots in one cockpit (fleet.py)
+    onboard_token: str | None = None  # [onboard] token: the robot's agent asks with it; without it, no agent
+    onboard_lease_s: float = 120.0  # [onboard] lease_s: the robot's agent takes over after this long unheard
+    onboard: bool = False  # this cockpit is the robot's own agent, driving it while it is on its own (onboard/)
 
 
 def _ice_server(s: dict) -> dict:
@@ -120,8 +123,9 @@ def load(path: Path | None) -> Config:
     if path is not None:
         cfg.source = Path(path).resolve()
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture", "tunnel", "webrtc", "assistant")
-        server, auth, agent, robot, autohome, s2r, capture, tun, webrtc, helper = (raw.get(k, {}) for k in sections)
+        sections = ("server", "auth", "agent", "robot", "autohome", "sim2real", "capture", "tunnel", "webrtc", "assistant",
+                    "onboard")
+        server, auth, agent, robot, autohome, s2r, capture, tun, webrtc, helper, onboard = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         if "data_dir" in server:
@@ -165,5 +169,12 @@ def load(path: Path | None) -> Config:
         if bool(cfg.assistant_url) != bool(cfg.assistant_model):
             raise ValueError("[assistant] needs both url and model")
         cfg.robots = _robots(raw.get("robots", []), has_robot="robot" in raw)
+        cfg.onboard_token = onboard.get("token") or None
+        if cfg.onboard_token is not None and len(cfg.onboard_token) < 24:
+            raise ValueError("[onboard] token must be at least 24 characters: it also seals the channels' key")
+        cfg.onboard_lease_s = float(onboard.get("lease_s", cfg.onboard_lease_s))
+        if cfg.onboard_lease_s < 30:
+            raise ValueError("[onboard] lease_s must be at least 30: a restart of the cockpit must not look like a loss")
     cfg.token = os.environ.get("AMR_COCKPIT_TOKEN") or cfg.token
+    cfg.onboard_token = os.environ.get("AMR_COCKPIT_ONBOARD_TOKEN") or cfg.onboard_token
     return cfg

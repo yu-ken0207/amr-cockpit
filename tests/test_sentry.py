@@ -869,3 +869,22 @@ def test_somebody_lying_down_where_a_thing_is_marked_to_stand_is_told_without_gu
     finally:
         ck.sentry.stop()
         ck.close()
+
+
+def test_a_stretch_is_handed_over_when_the_robot_goes_on_its_own(tmp_path, quick):
+    """The robot's onboard agent took it (docs/onboard.md): the cockpit's stretch ends, handed over, and none starts
+    again until the robot is the cockpit's."""
+    robot, ck, told = started(tmp_path, walk_min=2, rest_min=1)
+    own = {"now": False}
+    ck.sentry.held = lambda: own["now"]
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "walking")
+        own["now"] = True
+        wait_for(lambda: ck.sentry.state() is None, 60, "the stretch to end")
+        assert ck.sentry_store.sessions()[0].outcome == "handed_over"
+        assert not ck.sentry.onboard and not ck.sentry_store.sessions()[0].onboard
+        time.sleep(1.0)
+        assert ck.sentry.state() is None  # it does not start again meanwhile
+    finally:
+        ck.close()

@@ -7870,6 +7870,8 @@
             "server_down",
             "robot_unreachable",
             "wrong_map",
+            "robot_on_its_own",
+            "cockpit_back",
             "spin_running",
             "spin_done",
             "spin_blocked",
@@ -7986,6 +7988,64 @@
         "w"
       ],
       "title": "Odom",
+      "type": "object"
+    },
+    "OnboardLive": {
+      "additionalProperties": false,
+      "description": "The robot's onboard agent (docs/onboard.md), as the cockpit sees it.",
+      "properties": {
+        "on_own": {
+          "title": "On Own",
+          "type": "boolean"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since"
+        },
+        "asked": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asked"
+        },
+        "lease_s": {
+          "title": "Lease S",
+          "type": "number"
+        },
+        "in_control": {
+          "default": false,
+          "title": "In Control",
+          "type": "boolean"
+        },
+        "records": {
+          "default": 0,
+          "title": "Records",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "on_own",
+        "since",
+        "asked",
+        "lease_s",
+        "in_control",
+        "records"
+      ],
+      "title": "OnboardLive",
       "type": "object"
     },
     "PasswordChange": {
@@ -9569,6 +9629,11 @@
           "title": "Outcome",
           "type": "string"
         },
+        "onboard": {
+          "default": false,
+          "title": "Onboard",
+          "type": "boolean"
+        },
         "reason": {
           "anyOf": [
             {
@@ -9667,6 +9732,7 @@
         "started",
         "ended",
         "outcome",
+        "onboard",
         "reason",
         "stops",
         "docked",
@@ -11595,6 +11661,8 @@
                 "server_down",
                 "robot_unreachable",
                 "wrong_map",
+                "robot_on_its_own",
+                "cockpit_back",
                 "spin_running",
                 "spin_done",
                 "spin_blocked",
@@ -11724,7 +11792,8 @@
             "running",
             "done",
             "stopped",
-            "failed"
+            "failed",
+            "handed_over"
           ],
           "title": "Outcome",
           "type": "string"
@@ -11740,6 +11809,11 @@
           ],
           "default": null,
           "title": "Map Id"
+        },
+        "onboard": {
+          "default": false,
+          "title": "Onboard",
+          "type": "boolean"
         },
         "points": {
           "default": 0,
@@ -11830,6 +11904,7 @@
         "ended",
         "outcome",
         "map_id",
+        "onboard",
         "points",
         "seen",
         "unreachable",
@@ -12789,6 +12864,17 @@
           "title": "Records Rev",
           "type": "integer"
         },
+        "onboard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnboardLive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "autohome": {
           "$ref": "#/$defs/AutoHome"
         },
@@ -13020,6 +13106,7 @@
         "places_rev",
         "places_left",
         "records_rev",
+        "onboard",
         "autohome",
         "lights",
         "route",

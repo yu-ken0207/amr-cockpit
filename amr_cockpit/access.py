@@ -8,7 +8,8 @@ import re
 
 from .protocol import Role
 
-PUBLIC = {"/api/session", "/api/login", "/api/login/phone", "/api/logout"}
+PUBLIC = {"/api/session", "/api/login", "/api/login/phone", "/api/logout",
+          "/api/onboard/lease", "/api/onboard/records"}  # the robot's agent: its own token (docs/onboard.md)
 
 # What is read with GET is for everyone, but for these.
 ADMIN_READS = re.compile(r"/api/(setup|channels|accounts)(/.*)?")
@@ -20,7 +21,7 @@ VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone
                            r"|patrol/runs/[^/]+/(annotations|looks)|asks/[^/]+/answer)")  # agents': by network ([agent])
 OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|agent/plan|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
-                             r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep)")
+                             r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep|onboard/take-back)")
 ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"
                           r"|drives/[^/]+)")  # deleting a recorded drive
 

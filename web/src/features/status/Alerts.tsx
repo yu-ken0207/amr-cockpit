@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { isCharging, useLink, useRobot } from "../../state/robot";
 import styles from "./status.module.css";
@@ -38,6 +39,15 @@ export function Alerts() {
 
   if (!state) return null;
   const items: { tone: "bad" | "warn"; title: string; text: string; action?: { label: string; run: () => void } }[] = [];
+  // The robot's onboard agent drives it (docs/onboard.md): the cockpit sends it nothing until the agent is back.
+  const own = state.onboard;
+  if (own?.on_own) {
+    const since = own.since != null ? new Date(own.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    items.push({ tone: "warn", title: t("alert.onboard"), text: t(own.in_control ? "alert.onboard.handing" : "alert.onboard.text", { since }),
+                 action: own.in_control ? undefined : { label: t("alert.onboard.takeBack"), run: () => {
+                   if (window.confirm(t("alert.onboard.confirm"))) void api.onboardTakeBack();
+                 } } });
+  }
   for (const e of errors) items.push({ tone: "bad", title: t("alert.error", { code: e.code }), text: pick(e.texts) || t("alert.error.fallback") });
   if (zoneAlert) items.push({ tone: "bad", title: t("alert.zone"), text: note(zoneAlert) });
   if (routeAlert) items.push({ tone: "bad", title: t("alert.route"), text: note(routeAlert) });

@@ -2,7 +2,7 @@ import type {
   KeepOut, KeepOutDoc,
   AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantPlan, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
-  SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
+  OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
 /** Says "denied" when the server refuses something to this page's role, wherever it was asked from. */
@@ -70,6 +70,7 @@ export const api = {
   saveZones: (zones: KeepOut[]) => request<KeepOutDoc>("api/zones", json("PUT", { zones })),
   recordOnly: () => request<ZonesDoc>("api/patrol/record-only"),
   saveRecordOnly: (zones: Zone[]) => request<ZonesDoc>("api/patrol/record-only", json("PUT", { zones })),
+  onboardTakeBack: () => request<OnboardLive | null>("api/onboard/take-back", { method: "POST" }),
   sentryAreas: () => request<SentryAreasDoc>("api/sentry/areas"),
   saveSentryAreas: (areas: SentryArea[]) => request<SentryAreasDoc>("api/sentry/areas", json("PUT", { areas })),
   sentryPoints: () => request<SentryPoints>("api/sentry/points"),

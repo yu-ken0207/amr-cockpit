@@ -401,6 +401,7 @@ class PatrolRunner:
         self.abort_note: Note | None = None
         self.wake = threading.Event()
         self.last_pose = None
+        self.onboard = False  # this is the robot's own agent (docs/onboard.md): its runs say so
 
     # ---------- control (any thread) ----------
     def start(self, route: PatrolRoute, trigger: str = "manual") -> CommandResult:
@@ -413,7 +414,7 @@ class PatrolRunner:
             now = time.time()
             trial = not route.validated
             self.run = PatrolRun(id=run_id, route=route.id, name=route.name, map_id=route.map_id, trial=trial,
-                                 trigger=trigger, started=now, outcome="running",
+                                 trigger=trigger, started=now, outcome="running", onboard=self.onboard,
                                  stops=[PatrolRunStop(id=s.id, name=s.name, x=s.x, y=s.y, note=s.note, state="not_started")
                                         for s in route.stops])
             self.live = PatrolLive(run=run_id, route=route.id, name=route.name, trial=trial, trigger=trigger,

@@ -53,7 +53,7 @@ export function SentryRecord({ session: s }: { session: SentrySession }) {
       <div className={styles.right}>
         <div className={styles.group}>
           {t("sentry.record.tag")}・{t("sentry.record.span", { start: hhmm(s.started), end: s.ended ? hhmm(s.ended) : "--:--" })}
-          ・{t(`sentry.record.outcome.${s.outcome}`)}
+          ・{t(`sentry.record.outcome.${s.outcome}`)}{s.onboard ? `・${t("patrol.onboardTag")}` : ""}
         </div>
         <p className={styles.hint}>
           {t("sentry.record.walks", { n: s.walks.length, min: minutes, m: metres })}<br />

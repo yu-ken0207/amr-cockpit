@@ -10,9 +10,11 @@ Next, in this order unless an issue asks louder:
 4. **Standard interfaces.** Speak the robot fleet standards an operator's other systems use (VDA 5050, and ISO 21423 when it is published), so the cockpit can take orders from a fleet manager or hand its robots to one, alongside robots of other makes.
 5. **Incidents from first alert to closed.** Each alert becomes an incident with who took it, what was done and when it was closed, with reminders while nobody has, handing on to an on-call service, and the time to close over a month.
 6. **Audit log.** Who signed in, drove, started or stopped what, and changed which setting, when and from where, kept and searchable by an admin, for a security review.
-7. **On its own when the link drops.** When the robot cannot reach the cockpit's machine (the network down, that machine off), it does not just stand there: it ends what it was doing safely, goes back to its dock, and keeps the night's work that it can do by itself, such as the sentry's walks and alerts sent from the robot's side, keeping records to hand back when the link returns. How much is possible depends on what runs on the robot: a Kachaka keeps only what its own app can do, a ROS 2 robot can run part of the cockpit beside Nav2.
+7. **On its own when the link drops, on ROS 2 robots too.** A Kachaka carries on by itself when it cannot reach the cockpit (see below); a ROS 2 robot could run the same agent beside Nav2.
 
 Done since the first version:
+
+- On its own when the link drops (Kachaka): an agent on the robot carries on with the patrol or sentry, or goes home, keeps the schedule, and hands the robot and its records back when the link returns; the channels are kept on the robot sealed. See [docs/onboard.md](docs/onboard.md).
 
 - Scheduled patrols: routes of stops with what to check at each, a trial run, schedules, records with what was met on the way and a map replay, people masked in stored photos, and an agent API to review runs. See [docs/patrol.md](docs/patrol.md).
 - Click a spot on the floor in the camera view to drive there along a route that avoids keep-out zones.

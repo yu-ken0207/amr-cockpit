@@ -272,6 +272,7 @@ export interface StateMsg {
   places_rev: number;
   places_left: PlaceLeftBehind[];
   records_rev: number;
+  onboard: OnboardLive | null;
   autohome: AutoHome;
   lights: Lights;
   route: RouteProgress | null;
@@ -397,6 +398,8 @@ export interface Note {
     | "server_down"
     | "robot_unreachable"
     | "wrong_map"
+    | "robot_on_its_own"
+    | "cockpit_back"
     | "spin_running"
     | "spin_done"
     | "spin_blocked"
@@ -522,6 +525,20 @@ export interface PlaceLeftBehind {
    */
   to: [number, number];
   theta: number;
+}
+/**
+ * The robot's onboard agent (docs/onboard.md), as the cockpit sees it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OnboardLive".
+ */
+export interface OnboardLive {
+  on_own: boolean;
+  since: number | null;
+  asked: number | null;
+  lease_s: number;
+  in_control: boolean;
+  records: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1911,6 +1928,7 @@ export interface PatrolRun {
   started: number;
   ended: number | null;
   outcome: "running" | "completed" | "incomplete" | "aborted" | "skipped" | "missed";
+  onboard: boolean;
   reason: Note | null;
   stops: PatrolRunStop[];
   docked: boolean;
@@ -2301,8 +2319,9 @@ export interface SentrySession {
   started: number;
   until: number;
   ended: number | null;
-  outcome: "running" | "done" | "stopped" | "failed";
+  outcome: "running" | "done" | "stopped" | "failed" | "handed_over";
   map_id: string | null;
+  onboard: boolean;
   points: number;
   seen: number;
   unreachable: [number, number][];
@@ -2499,6 +2518,8 @@ export interface SentryPoints {
         | "server_down"
         | "robot_unreachable"
         | "wrong_map"
+        | "robot_on_its_own"
+        | "cockpit_back"
         | "spin_running"
         | "spin_done"
         | "spin_blocked"

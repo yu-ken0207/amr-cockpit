@@ -38,6 +38,12 @@ def main() -> None:
     ap.add_argument("--install-service", action="store_true",
                     help="start the cockpit at boot with these same options (a systemd user service), then exit")
     ap.add_argument("--remove-service", action="store_true", help="stop starting it at boot, then exit")
+    ap.add_argument("--install-onboard", action="store_true",
+                    help="put the onboard agent on the Kachaka named in the config, over SSH (needs [onboard] token; "
+                         "docs/onboard.md), then exit")
+    ap.add_argument("--onboard-cockpit-url", metavar="URL",
+                    help="with --install-onboard: this cockpit's address as the robot reaches it (default: worked out)")
+    ap.add_argument("--remove-onboard", action="store_true", help="take the onboard agent off the robot, then exit")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
     if args.install_service:
@@ -56,6 +62,8 @@ def main() -> None:
         return
     if args.check_commands is not None:
         sys.exit(_check_commands(cfg, args))
+    if args.install_onboard or args.remove_onboard:
+        sys.exit(_onboard(cfg, args))
     if args.adapter and args.adapter != cfg.adapter:
         cfg.adapter, cfg.adapter_options = args.adapter, {}
     if args.host:
@@ -115,6 +123,23 @@ def _check_commands(cfg, args) -> int:
         routes = [(r.id, r.name) for r in PatrolStore(c.data_dir).routes()]
         worst = max(worst, command_check.check(c, places, routes, args.lang, own))
     return worst
+
+
+def _onboard(cfg, args) -> int:
+    """--install-onboard and --remove-onboard (onboard/install.py)."""
+    from .onboard import install
+    robot = args.host or cfg.adapter_options.get("host")
+    if (args.adapter or cfg.adapter) != "kachaka" or not robot:
+        print("the onboard agent goes on a Kachaka: the config needs [robot] adapter = \"kachaka\" and its host")
+        return 2
+    if args.remove_onboard:
+        return install.remove(robot)
+    if not cfg.onboard_token:
+        print("set [onboard] token first (at least 24 characters; the robot asks with it), and restart the cockpit")
+        return 2
+    url = args.onboard_cockpit_url or install.cockpit_url_for(robot, args.port or cfg.port)
+    print(f"the agent will ask {url}", flush=True)
+    return install.install(robot, url.rstrip("/"), cfg.onboard_token)
 
 
 def _robot(cfg):

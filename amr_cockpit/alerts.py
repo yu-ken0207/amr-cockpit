@@ -63,6 +63,15 @@ TEXT = {
         "offline": {"down": "The robot has not answered since {since}",
                     "down_body": "Scheduled patrols cannot set off until it does. Check that it is switched on and on the network.",
                     "back": "The robot answers again", "back_body": "It did not answer for {minutes} minutes, from {since}."},
+        "onboard": {"own": "The robot is on its own since {since}",
+                    "own_body": "Its agent on board has not reached the cockpit in a while and drives it now: it goes on "
+                                "with the patrol or the sentry it was on, or goes home. The cockpit sends it nothing "
+                                "until the agent reaches it again.",
+                    "back": "The cockpit has the robot again",
+                    "back_body": "The robot was on its own for {minutes} minutes. What it did comes back with its records.",
+                    "records": "The robot's records from while it was on its own are in",
+                    "records_body": "{runs} patrol runs and {sessions} sentry stretches. Smoke and somebody lying down "
+                                    "were not asked about meanwhile: look at its photos."},
         "lost": {
             "title": "The robot may not know where it is, and cannot get back to its dock",
             "body": "It was out of reach for {minutes} minutes (most likely a restart of its own) and came back saying "
@@ -86,6 +95,7 @@ TEXT = {
                 "battery_low": "not enough battery for the plan and the way back",
                 "not_docked": "the robot was not on its dock", "wrong_map": "the robot is on another map",
                 "unknown_plan": "the plan was deleted", "server_down": "the cockpit was not running",
+                "robot_on_its_own": "the robot was on its own", "cockpit_back": "the cockpit was back",
                 "robot_unreachable": "the robot did not answer"},
         "moved": {"title": "The robot has a new network address",
                   "body": "It answers at {new} now, not at {old}: probably the router gave it another address. The cockpit found it by its serial number and uses the new address. To keep it from changing, reserve an address for the robot on the router."},
@@ -184,6 +194,13 @@ TEXT = {
         "offline": {"down": "機器人從 {since} 起連不上",
                     "down_body": "連回來之前，排程巡檢都沒辦法出發。請確認機器人有開機、有連上網路。",
                     "back": "機器人恢復連線", "back_body": "從 {since} 起斷線 {minutes} 分鐘。"},
+        "onboard": {"own": "機器人從 {since} 起自己接手",
+                    "own_body": "機器人上的看門狗一段時間連不到駕駛台，現在由它開：原本在巡檢或哨兵就接著做，不然就回充電座。"
+                                "看門狗連回來之前，駕駛台不會送指令給機器人。",
+                    "back": "駕駛台接回機器人",
+                    "back_body": "機器人自己接手了 {minutes} 分鐘，期間的紀錄會一起交回來。",
+                    "records": "機器人自己接手期間的紀錄已交回",
+                    "records_body": "巡檢 {runs} 趟、哨兵 {sessions} 段。這段時間冒煙、有人倒地沒有問代理人，請看照片確認。"},
         "lost": {
             "title": "機器人的定位可能跑掉了，回不了充電座",
             "body": "它斷線 {minutes} 分鐘（多半是自己重開），回來後回報的位置離原本 {m} 公尺，從那裡回不了充電座。"
@@ -202,7 +219,7 @@ TEXT = {
         "why": {"patrol_running": "還有巡檢在跑", "capture_running": "已經有拍攝在跑", "someone_driving": "有人在開機器人", "guard_running": "機器人在警戒",
                 "estop_active": "緊急停止還沒解除", "carrying_shelf": "機器人身上載著架子", "robot_error": "機器人回報錯誤",
                 "battery_low": "電量不夠跑完計畫再回來", "not_docked": "機器人不在充電座上",
-                "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行",
+                "wrong_map": "機器人在別張地圖上", "unknown_plan": "計畫已經刪除", "server_down": "駕駛台當時沒在執行", "robot_on_its_own": "機器人當時自己接手", "cockpit_back": "駕駛台連回來了",
                 "robot_unreachable": "機器人連不上"},
         "moved": {"title": "機器人的網路位址換了",
                   "body": "現在在 {new}，不是原本的 {old}，多半是路由器重新分配了位址。駕駛台用序號找到它，已改連新位址。要避免再換，可以在路由器幫機器人保留固定位址。"},
@@ -295,6 +312,15 @@ TEXT = {
         "offline": {"down": "ロボットが {since} から応答しません",
                     "down_body": "応答が戻るまで、予定の巡回は出発できません。電源とネットワークを確認してください。",
                     "back": "ロボットの応答が戻りました", "back_body": "{since} から {minutes} 分間応答がありませんでした。"},
+        "onboard": {"own": "ロボットが {since} から自分で動いています",
+                    "own_body": "ロボット上のエージェントがしばらくコックピットに届かず、いまはロボットを動かしています。"
+                                "巡回や見回りの途中ならそのまま続け、そうでなければ充電ドックに戻ります。"
+                                "エージェントがまた届くまで、コックピットはロボットに指示を送りません。",
+                    "back": "コックピットがロボットを取り戻しました",
+                    "back_body": "ロボットは {minutes} 分間自分で動いていました。その間の記録も戻ってきます。",
+                    "records": "ロボットが自分で動いていた間の記録が戻りました",
+                    "records_body": "巡回 {runs} 回、見回り {sessions} 回。その間、煙や倒れている人はエージェントに"
+                                    "尋ねていません。写真を確認してください。"},
         "lost": {
             "title": "ロボットが自分の位置を見失った可能性があります。充電ドックに戻れません",
             "body": "{minutes} 分間応答がなく（おそらく自動再起動）、復帰後に報告した位置が元の位置から {m} m ずれています。"
@@ -316,6 +342,7 @@ TEXT = {
                 "battery_low": "計画を終えて戻るだけの電池がなかった", "not_docked": "ロボットが充電ドックにいなかった",
                 "wrong_map": "ロボットが別の地図にいる", "unknown_plan": "計画が削除された",
                 "server_down": "コックピットが動いていなかった",
+                "robot_on_its_own": "ロボットが自分で動いていた", "cockpit_back": "コックピットが戻った",
                 "robot_unreachable": "ロボットが応答しなかった"},
         "moved": {"title": "ロボットのネットワークアドレスが変わりました",
                   "body": "今は {new} で応答しています（以前は {old}）。ルーターが別のアドレスを割り当てたようです。コックピットはシリアル番号で見つけ、新しいアドレスにつなぎ直しました。変わらないようにするには、ルーターでロボットのアドレスを固定してください。"},
@@ -405,6 +432,7 @@ class Alerts(PatrolHooks):
         self.settings, self.channels, self.photo, self.near = settings, channels, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
+        self.own_since: float | None = None  # the robot is on its own since then (on_own)
         self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
         self.lock = threading.Lock()
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
@@ -599,6 +627,27 @@ class Alerts(PatrolHooks):
         else:
             embed = {"title": t["down"].format(since=when), "description": t["down_body"], "color": COLOR["medium"]}
         self.channels.post(not back, {**embed, **self._link()})
+
+    def on_own(self, own: bool, since: float) -> None:
+        """The robot's onboard agent took it over, or the cockpit has it again (docs/onboard.md)."""
+        if not self.settings.get().messages.offline:
+            return
+        t = self._t()["onboard"]
+        if own:
+            embed = {"title": t["own"].format(since=time.strftime("%m-%d %H:%M", time.localtime(since))),
+                     "description": t["own_body"], "color": COLOR["medium"]}
+        else:
+            embed = {"title": t["back"], "description": t["back_body"].format(
+                minutes=round((time.time() - (self.own_since or time.time())) / 60)), "color": COLOR["ok"]}
+        self.own_since = since if own else None
+        self.channels.post(False, {**embed, **self._link()})
+
+    def onboard_records(self, folders: list[str]) -> None:
+        """What the robot did while on its own came back (docs/onboard.md)."""
+        t = self._t()["onboard"]
+        runs = sum(f.startswith("patrol/") for f in folders)
+        self.channels.post(False, {"title": t["records"], "description": t["records_body"].format(
+            runs=runs, sessions=len(folders) - runs), "color": COLOR["low"], **self._link()})
 
     def _lost(self, link: dict) -> bool:
         """The robot cannot get home, and came back from being out of reach somewhere else than it stood: it most

@@ -91,9 +91,12 @@ class Scheduler:
     """Runs every kind of job in `jobs` on its schedule; `prune` is done once an hour (old photos and records)."""
 
     def __init__(self, state_path: Path, jobs: list[Jobs], prune: list[Callable[[], None]] = (),
-                 now: Callable[[], datetime] = datetime.now):
+                 now: Callable[[], datetime] = datetime.now, held: Callable[[], bool] = lambda: False):
+        """`held()`: the robot is not this cockpit's now (on its own, docs/onboard.md): no slot is handled meanwhile,
+        and those it did not run itself are recorded as missed for that reason when it comes back."""
         self.closed = threading.Event()  # set by close(): the loops start() began end
-        self.jobs, self.prune, self.now = list(jobs), list(prune), now
+        self.jobs, self.prune, self.now, self.held = list(jobs), list(prune), now, held
+        self.held_since: datetime | None = None
         self.path = Path(state_path)
         self.pending: list[Pending] = []
         self.lock = threading.Lock()
@@ -144,9 +147,22 @@ class Scheduler:
                 _log("scheduler tick failed:\n" + traceback.format_exc())
             self.closed.wait(TICK_S)
 
+    def merge_done(self, done: dict[str, list[str]]) -> None:
+        """Slots handled elsewhere (the robot on its own) count as handled here too."""
+        with self.lock:
+            for key, slots in done.items():
+                mine = self.done.setdefault(key, [])
+                mine.extend(s for s in slots if s not in mine)
+                mine.sort()
+                del mine[:-KEEP_DONE]
+
     def tick(self) -> None:
         now = self.now()
         with self.lock:
+            if self.held():
+                self.held_since = self.held_since or self.last or now
+                return
+            gone_since, self.held_since = self.held_since, None
             since = self.last or now - timedelta(seconds=GRACE_S)  # first start: a time just passed still runs
             enabled: dict[tuple[str, str], object] = {}
             for jobs in self.jobs:
@@ -158,7 +174,8 @@ class Scheduler:
                                 p.jobs is jobs and p.item == it.id and p.slot == slot for p in self.pending):
                             continue
                         if (now - slot).total_seconds() > GRACE_S:  # passed while the server was down
-                            self._skip(jobs, it, slot, "missed", "server_down")
+                            self._skip(jobs, it, slot, "missed", "robot_on_its_own"
+                                       if gone_since is not None and slot >= gone_since else "server_down")
                         else:
                             _log(f"{jobs.name} {it.name}: {slot:%H:%M} is due")
                             self.pending.append(Pending(jobs, it.id, slot, now.timestamp()))
@@ -172,6 +189,9 @@ class Scheduler:
 
     def _try_pending(self, enabled: dict, now: datetime) -> None:
         for p in list(self.pending):
+            if self._handled(p.jobs.key(p.item), p.slot):  # handled elsewhere meanwhile (the robot on its own)
+                self.pending.remove(p)
+                continue
             item = enabled.get((p.jobs.name, p.item))
             if item is None:  # switched off or deleted meanwhile
                 self.pending.remove(p)

@@ -128,7 +128,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
 token = ""                                     # everyone else signs in with this; empty: no token
 ```
 
-To give each person an account and choose who can only watch, who can drive and who can change settings, see [Accounts and roles](docs/accounts.md). To reach the cockpit from outside without a VPN (a Cloudflare Tunnel, and STUN/TURN for the video), see [From outside](docs/remote.md). To give the robot a task in one sentence, typed or spoken, with a language model on your own network, see [One-sentence commands](docs/assistant.md). To run several robots from one cockpit, with tasks for the nearest free one, see [Several robots](docs/fleet.md).
+To give each person an account and choose who can only watch, who can drive and who can change settings, see [Accounts and roles](docs/accounts.md). To reach the cockpit from outside without a VPN (a Cloudflare Tunnel, and STUN/TURN for the video), see [From outside](docs/remote.md). To give the robot a task in one sentence, typed or spoken, with a language model on your own network, see [One-sentence commands](docs/assistant.md). To run several robots from one cockpit, with tasks for the nearest free one, see [Several robots](docs/fleet.md). For a Kachaka that carries on by itself when it cannot reach the cockpit, see [On its own when the link drops](docs/onboard.md).
 
 The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir` (without one, in `~/.local/share/amr-cockpit`, or where `AMR_COCKPIT_DATA` says).
 

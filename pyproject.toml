@@ -38,6 +38,7 @@ people = ["opencv-python-headless>=4.8"]  # a second person detector for masking
 ros2 = ["pyyaml>=6"]  # rclpy itself comes from your ROS 2 install (see adapters/ros2.py)
 webrtc = ["aiortc>=1.14"]  # cameras over WebRTC as well as MJPEG (see webrtc.py)
 voice = ["faster-whisper>=1.1"]  # commands said instead of typed, turned into text on this machine (see hearing.py)
+onboard = ["cryptography>=41"]  # the agent on the robot, and sealing the channels for it (see docs/onboard.md)
 dev = ["pytest>=8", "httpx2>=2.15"]
 
 [project.urls]

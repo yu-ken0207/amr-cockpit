@@ -69,6 +69,10 @@ host = "192.0.2.10"      # the robot's IP address
 # token = ""               # a tunnel made in the Cloudflare dashboard, for a fixed address...
 # url = ""                 # ...and that address
 
+# [onboard]                # the robot carries on by itself when it cannot reach the cockpit (docs/onboard.md)
+# token = ""               # at least 24 characters; then amr-cockpit --install-onboard puts the agent on the robot
+# lease_s = 120            # on its own after this long without hearing from the cockpit
+
 # [assistant]              # commands in one sentence, planned by a language model on your network (docs/assistant.md)
 # url = "http://192.168.1.20:11434/v1"   # an OpenAI-compatible server, here Ollama
 # model = "gemma4:12b"

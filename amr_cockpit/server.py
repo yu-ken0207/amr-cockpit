@@ -9,6 +9,9 @@ import re
 import subprocess
 import typing
 import gzip
+import hmac
+import json
+import zipfile
 import threading
 import time
 import traceback
@@ -53,6 +56,8 @@ from .forecast import forecast as capture_forecast
 from .guide import Guide, GuideSettingsStore
 from . import maps as map_ops
 from .maps import MapArchive, Move
+from .onboard.gate import Gated
+from .onboard.link import RECORD_UPLOAD_MAX, OnboardLink
 from .notify import Channels, ChannelError, ChannelStore, telegram_chats
 from .patrol import LOOK_MAX_PER_RUN, PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
@@ -154,6 +159,14 @@ class Cockpit:
 
     def __init__(self, cfg: Config, robot: RobotAdapter, shared: Shared | None = None):
         """`shared`: one of several robots (fleet.py), with what they share; None: the only one."""
+        # The robot's onboard agent (docs/onboard.md): while the robot is on its own, the cockpit commands it not.
+        # One robot only: robots of a fleet would share the token.
+        self.onboard = (OnboardLink(cfg.data_dir, cfg.onboard_token, robot_host=lambda: cfg.adapter_options.get("host"),
+                                    doing=self._doing, channels=lambda: self.channels.all(), lease_s=cfg.onboard_lease_s)
+                        if cfg.onboard_token and not cfg.onboard and shared is None else None)
+        if self.onboard is not None:
+            robot = Gated(robot, self.onboard.on_own)
+        self.handing_back = False  # the robot's agent: the cockpit is back, what runs here lets go
         self.cfg, self.robot = cfg, robot
         self.in_fleet = shared is not None
         shared = shared or Shared(cfg)
@@ -269,7 +282,7 @@ class Cockpit:
                                            if p.schedule.enabled],
                  start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
                  blocker=self.capture_blocker, record=self._capture_not_started),
-        ], prune=[self.patrol_store.prune, self.capture_store.prune, self.guard_store.prune])
+        ], prune=[self.patrol_store.prune, self.capture_store.prune, self.guard_store.prune], held=self.on_own)
         self.sentry_areas = ZoneStore(cfg.data_dir / "patrol", folder="sentry_areas", model=P.SentryArea)
         self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
         self.sentry_store = SentryStore(cfg.data_dir)
@@ -283,7 +296,8 @@ class Cockpit:
                              map_id=lambda: self.map_id, people=self.people, say=speak, alerts=self.alerts,
                              recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
                              lang=lambda: self.patrol_settings.get().messages.language,
-                             restarts=cfg.robot_restarts, guard_on=lambda: self.guard.live is not None)
+                             restarts=cfg.robot_restarts, guard_on=lambda: self.guard.live is not None,
+                             held=self.on_own)
         self.guard = Guard(robot, self.teleop, self.guard_store,
                            settings=lambda: (self.patrol_settings.guard(), self.patrol_settings.sentry()),
                            go=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True),
@@ -316,6 +330,10 @@ class Cockpit:
                                       threshold=cfg.autohome_battery, idle_sec=cfg.autohome_idle_sec,
                                       away_sec=cfg.autohome_away_sec, retry_sec=cfg.autohome_retry_sec,
                                       flat=cfg.autohome_flat, kept_in=cfg.data_dir / "autohome.json")
+        if self.onboard is not None:
+            self.onboard.changed = self._onboard_changed
+        if cfg.onboard:  # the robot's own agent: what it runs says so
+            self.patrol.onboard = self.sentry.onboard = True
 
     def start(self) -> None:
         self.capture_store.prune()
@@ -335,6 +353,8 @@ class Cockpit:
         self.twin.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
+        if self.onboard is not None:
+            threading.Thread(target=self._onboard_loop, daemon=True, name="onboard").start()
 
     def close(self) -> None:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
@@ -550,6 +570,7 @@ class Cockpit:
             places_rev=self.places_rev,
             places_left=self.places_left,
             records_rev=self.records_rev,
+            onboard=self.onboard_view(),
             autohome=self.autohome.view(),
             lights=self.lights,
             route=self.route.progress,
@@ -778,7 +799,7 @@ class Cockpit:
         if self.sentry.out():
             self.sentry.pause("stuck")
         deadline = time.time() + STAND_DOWN_S
-        while self.busy_with() is not None and time.time() < deadline:
+        while self.busy_with() not in (None, "robot_on_its_own") and time.time() < deadline:
             time.sleep(0.2)
         self._halt()
 
@@ -865,7 +886,70 @@ class Cockpit:
                            (self.delivery.live, "delivery_running"), (self.guide.live, "guide_running")):
             if live is not None:
                 return code
+        if self.on_own():  # the robot's onboard agent has it
+            return "robot_on_its_own"
         return None
+
+    def on_own(self) -> bool:
+        """The robot is not this cockpit's now (docs/onboard.md): its onboard agent drives it; or, this being the
+        agent, it is handing the robot back."""
+        if self.cfg.onboard:
+            return self.handing_back
+        return self.onboard is not None and self.onboard.on_own()
+
+    def _doing(self) -> dict:
+        """What the cockpit is doing, for the robot's agent to carry on with if it is left on its own."""
+        p, s = self.patrol.live, self.sentry.state()
+        return {"map": self.map_id,
+                "patrol": {"route": p.route, "index": min(p.index, len(p.stops)), "trigger": p.trigger,
+                           "run": p.run} if p is not None and not p.trial else None,
+                "sentry": {"trigger": s.trigger, "until": s.until} if s is not None else None,
+                "busy": self.busy_with()}
+
+    def onboard_view(self) -> P.OnboardLive | None:
+        k = self.onboard
+        if k is None or not k.seen():
+            return None
+        return P.OnboardLive(on_own=k.on_own(), since=k.on_own_since, asked=k.polled_at, lease_s=k.lease_s,
+                             in_control=bool(k.agent.get("in_control")), records=int(k.agent.get("records") or 0))
+
+    def _onboard_changed(self, own: bool) -> None:
+        if own:  # the cockpit's modes let go: the agent carries on with what they did (its last lease said so)
+            threading.Thread(target=self._let_go, daemon=True, name="let-go").start()
+            self.alerts.on_own(True, self.onboard.on_own_since or time.time())
+        else:
+            self.alerts.on_own(False, time.time())
+
+    def _let_go(self, why: str = "robot_on_its_own") -> None:
+        """Every mode lets go of the robot: it went on its own; or, the robot's agent, the cockpit is back."""
+        if self.patrol.live is not None:
+            self.patrol.abort(why)
+        self.capture.stop(home=False)
+        self.reshoot.stop(False)
+        for mode in (self.follow, self.finder, self.delivery, self.guide):
+            mode.stop()
+        self.guard.stop()
+        if self.cute.playing:
+            self.cute.stop()
+        self.route.cancel()
+
+    def _onboard_loop(self) -> None:
+        while not self.closed.is_set():
+            try:
+                self.onboard.check()
+            except Exception:  # noqa: BLE001  a bad round must not end the loop
+                _log("onboard check failed:\n" + traceback.format_exc())
+            self.closed.wait(1.0)
+
+    def take_records(self, data: bytes) -> list[str]:
+        """The robot's agent sends what it did while on its own: its runs and sessions, and the scheduled times it
+        handled, which are then not recorded as missed here."""
+        folders, done = self.onboard.take_records(data)
+        self.scheduler.merge_done(done)
+        if folders:
+            self.records_rev += 1
+            self.alerts.onboard_records(folders)
+        return folders
 
     def _follow_route(self, start: tuple[float, float], goal: tuple[float, float]) -> list | None:
         """A way on the map for following someone (map frame), or None."""
@@ -1308,7 +1392,8 @@ class Cockpit:
                 _log(f"reversing light: {type(e).__name__}")
             self.closed.wait(0.2)
 
-    def start_patrol(self, route_id: str, trigger: str = "manual") -> CommandResult:
+    def start_patrol(self, route_id: str, trigger: str = "manual", from_stop: int = 0) -> CommandResult:
+        """`from_stop`: the stops before it were done already (the robot's agent carrying on with a patrol)."""
         why = self.busy_with()
         if why is not None and why != "patrol_running":  # the patrol runner says so itself
             return CommandResult(ok=False, detail=why)
@@ -1325,7 +1410,10 @@ class Cockpit:
         where = {p.id: p for p in self.places}
         stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
                  for s in route.stops]
-        return self.patrol.start(self.route_view(route.model_copy(update={"stops": stops})), trigger)
+        view = self.route_view(route.model_copy(update={"stops": stops}))  # the whole route: its trial still counts
+        if from_stop:
+            view = view.model_copy(update={"stops": view.stops[from_stop:], "look": None})
+        return self.patrol.start(view, trigger)
 
     def _schedulable(self) -> list[P.PatrolRoute]:
         if self.map is not None:
@@ -1344,6 +1432,8 @@ class Cockpit:
 
     def departure_blocker(self) -> tuple[str, bool] | None:
         """Why a scheduled patrol may not leave now: (note code, waits for charging) or None."""
+        if self.on_own():
+            return "robot_on_its_own", False
         if not self.robot_up():
             return "robot_unreachable", False
         t = self.teleop
@@ -2630,6 +2720,55 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if denied := not_an_agent(request):
             return denied
         return await asyncio.to_thread(ck.agent_stop)
+
+    # ---------- the robot's onboard agent (docs/onboard.md) ----------
+    def not_the_agent(request: Request) -> JSONResponse | None:
+        """The agent asks with [onboard] token, and nothing else opens these."""
+        host = address(request)
+        if ck.onboard is None:
+            return JSONResponse({"detail": "no onboard agent is set up here"}, status_code=404)
+        if ck.auth.must_wait(host):
+            return JSONResponse({"detail": "too_many"}, status_code=429)
+        given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(given.encode(), ck.onboard.token.encode()):
+            ck.auth.got_wrong(host)
+            return JSONResponse({"detail": "login required"}, status_code=401)
+        return None
+
+    @app.post("/api/onboard/lease")
+    async def onboard_lease(request: Request):
+        if denied := not_the_agent(request):
+            return denied
+        try:
+            ask = json.loads(await request.body() or b"{}")
+        except ValueError:
+            return JSONResponse({"detail": "not json"}, status_code=422)
+        if not isinstance(ask, dict):
+            return JSONResponse({"detail": "not an object"}, status_code=422)
+        return await asyncio.to_thread(ck.onboard.lease, address(request) or "", ask)
+
+    @app.post("/api/onboard/records")
+    async def onboard_records(request: Request):
+        """One zip of the agent's records at a time (link.RECORD_UPLOAD_MAX at most)."""
+        if denied := not_the_agent(request):
+            return denied
+        size = int(request.headers.get("content-length") or 0)
+        if size > RECORD_UPLOAD_MAX:
+            return JSONResponse({"detail": "too large"}, status_code=413)
+        data = await request.body()
+        if len(data) > RECORD_UPLOAD_MAX:
+            return JSONResponse({"detail": "too large"}, status_code=413)
+        try:
+            return {"taken": await asyncio.to_thread(ck.take_records, data)}
+        except (zipfile.BadZipFile, ValueError) as e:
+            return JSONResponse({"detail": str(e)}, status_code=422)
+
+    @app.post("/api/onboard/take-back")
+    async def onboard_take_back() -> P.OnboardLive | None:
+        """The robot is the cockpit's again although its agent has not asked: the agent stopped or cannot ask."""
+        if ck.onboard is not None:
+            await asyncio.to_thread(ck.onboard.take_back)
+        return ck.onboard_view()
 
     @app.post("/api/patrol/runs/{run_id}/annotations")
     async def annotate(run_id: str, body: P.AnnotationRequest, request: Request):

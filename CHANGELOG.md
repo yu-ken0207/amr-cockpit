@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+The first release on PyPI and as a Docker image.
+
+### Updating from 0.1.0
+
+- Without `data_dir` under `[server]`, data now goes to `~/.local/share/amr-cockpit`, not the folder the code is in. To keep using the old one, add `data_dir = "data"` (relative to the config file), or move the folder.
+- A script that signs in with `POST /api/login` sends `password` instead of `token`.
+- A service set up from `deploy/amr-cockpit.service` keeps working; `amr-cockpit --install-service` now writes one and leaves a hand-made one alone.
+
 ### Added
 
 - Install with `pipx install amr-cockpit`: the page is built into the package, so no Node.js is needed.
@@ -78,5 +88,6 @@ The first release: a browser console for driving and running mobile robots.
 - English, Japanese and Traditional Chinese.
 - Sign-in with a token, with trusted networks that need none.
 
-[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yu-ken0207/amr-cockpit/releases/tag/v0.1.0

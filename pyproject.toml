@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amr-cockpit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Drive an autonomous mobile robot from the browser: cameras, keep-out zones, navigation, safety limits."
 readme = "docs/pypi.md"  # the PyPI page: README.md's pictures need links that work off GitHub
 license = "Apache-2.0"

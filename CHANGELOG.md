@@ -6,11 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- The records show each closer look under its stop or finding: who asked for it, whether the robot drove up or turned, why, and its photos.
 - Agents can ask a patrol driving now for a closer look at a stop, from a spot, facing a heading, after a wait, and can send the robot steps to run through the cockpit's planner. A person always comes first: taking the controls stops the agent and says why ([docs/patrol.md](docs/patrol.md#agent-api)).
+- The records show each closer look under its stop or finding: who asked for it, whether the robot drove up or turned, why, and its photos.
+- Two example agents: `examples/patrol_reviewer.py` judges a patrol's stops with a vision language model and asks for a closer look when it cannot tell, `examples/agent_plan.py` sends the robot steps from the command line.
 
 ### Fixed
 
+- The example agents wait for the cockpit and connect again when it restarts, instead of stopping.
 - A command to where the robot already is (a closer look facing the way it already faced, a stop driven to again after a look) no longer counts as failed and skips the stop.
 
 ## [0.2.0] - 2026-12-18

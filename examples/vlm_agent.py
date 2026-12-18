@@ -60,7 +60,7 @@ async def main(cockpit: str, ollama: str, model: str) -> None:
                             await asyncio.to_thread(handle, cockpit, ollama, model, msg)
                         except Exception as e:  # noqa: BLE001  one question that fails is only one
                             print(f"{time.strftime('%H:%M:%S')} failed: {type(e).__name__}: {e}", flush=True)
-        except OSError as e:
+        except (OSError, websockets.ConnectionClosed) as e:  # the cockpit restarted or went away: wait for it
             print(f"{time.strftime('%H:%M:%S')} connection: {e}; again in 5 s", flush=True)
             await asyncio.sleep(5)
 

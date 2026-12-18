@@ -141,6 +141,18 @@ Stage A:
 - Who may call: events need only what the page needs (trusted network or token). Unmasked frames, verdicts, closer looks and plans additionally need the caller's address in `[agent] allow_networks` (default: this machine only); pages elsewhere get 403. A plan also needs the operator role when accounts are on. No separate agent credentials.
 - The API is marked experimental until a second robot adapter has used it.
 
+Two examples show the API in use. Run them on an agent host:
+
+```
+# Judge each stop's photos with a vision language model on Ollama, post the verdicts, and ask for a closer look when
+# the photos do not show enough (then judge that too). What to check is each stop's note; what is wrong, the
+# patrol's events.
+python examples/patrol_reviewer.py --cockpit http://127.0.0.1:8960 --ollama http://<host>:11434 --model gemma4:12b
+
+# Send the robot steps and follow them; Ctrl+C stops them.
+python examples/agent_plan.py goto:printer photo "speak:Back soon" home
+```
+
 ## UI
 
 A **Patrol** tab beside the driving view, with two pages: **Routes** (list, map editor with stops and planned route, stop list, on-the-way options, schedule, trial run button) and **Records** (runs by day, map with path and markers, replay timeline, per-stop photos and findings). The driving view is unchanged apart from the patrol banner while a run is active.

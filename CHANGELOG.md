@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+### Updating from 0.2.0
+
+Nothing has to change: the configuration file and the protocol only gained fields. To let a Kachaka robot carry on by itself when it cannot reach the cockpit, add `[onboard] token` and run `amr-cockpit --install-onboard` ([docs/onboard.md](docs/onboard.md)).
+
 ### Added
 
 - Agents can ask a patrol driving now for a closer look at a stop, from a spot, facing a heading, after a wait, and can send the robot steps to run through the cockpit's planner. A person always comes first: taking the controls stops the agent and says why ([docs/patrol.md](docs/patrol.md#agent-api)).
@@ -113,6 +119,7 @@ The first release: a browser console for driving and running mobile robots.
 - English, Japanese and Traditional Chinese.
 - Sign-in with a token, with trusted networks that need none.
 
-[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yu-ken0207/amr-cockpit/releases/tag/v0.1.0

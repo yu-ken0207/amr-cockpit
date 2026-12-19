@@ -103,8 +103,8 @@ class OnboardLink:
             _log(f"an agent asked from {client} for the first time")
         self.check()
         send, gone = mirror.changes(self.data_dir, ask.get("have") or {})
-        out: dict = {"lease_s": self.lease_s, "ask_s": ASK_S, "now": now, "doing": self.doing(), "send": send,
-                     "gone": gone}
+        out: dict = {"lease_s": self.lease_s, "ask_s": ASK_S, "now": now, "tz": local_zone(), "doing": self.doing(),
+                     "send": send, "gone": gone}
         host = self.robot_host()
         if host is not None and host != client and self.refused != client:
             self.refused = client
@@ -149,6 +149,25 @@ class OnboardLink:
         if got:
             _log(f"took the robot's records: {', '.join(got)}")
         return got, done
+
+
+def local_zone() -> str:
+    """This machine's time zone, for the agent to keep the same clock (the robot's may be set to another zone): its
+    name where the system has one, else its offset as a POSIX TZ ("<+08>-8")."""
+    tz = os.environ.get("TZ", "")
+    if tz:
+        return tz
+    try:
+        real = os.path.realpath("/etc/localtime")
+        if "zoneinfo/" in real:
+            return real.split("zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    off = -(time.altzone if time.daylight and time.localtime().tm_isdst else time.timezone)
+    h, m = divmod(abs(off) // 60, 60)
+    sign = "+" if off >= 0 else "-"
+    name = f"{sign}{h:02d}{m:02d}" if m else f"{sign}{h:02d}"
+    return f"<{name}>{'-' if off >= 0 else '+'}{h}" + (f":{m:02d}" if m else "")
 
 
 DONE_FILE = "schedule_done.json"

@@ -1,6 +1,7 @@
 """The robot on its own when it cannot reach the cockpit (docs/onboard.md): the lease, the gate, the sealed
 channels, the copy of the settings, taking over, handing back and the records that come back."""
 import io
+import os
 import secrets as tokens
 import json
 import time
@@ -347,3 +348,20 @@ def test_on_the_robot_the_agent_reaches_its_api_where_kachaka_api_does():
     from amr_cockpit.onboard.agent import robot_inside
     host, port = robot_inside()
     assert host and port == 26400
+
+
+def test_the_agent_keeps_the_cockpits_time_zone(tmp_path, monkeypatch):
+    from amr_cockpit.onboard.link import local_zone
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        ck, c = make(tmp_path / "cockpit")
+        monkeypatch.setattr("amr_cockpit.onboard.link.local_zone", lambda: "Asia/Taipei")
+        agent = Agent(AgentConfig(cockpit="", token=TOKEN, data_dir=tmp_path / "robot"), post=Line(c))
+        agent.round()
+        assert os.environ["TZ"] == "Asia/Taipei" and time.strftime("%z") == "+0800"
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+    monkeypatch.setenv("TZ", "<+0530>-5:30")
+    assert local_zone() == "<+0530>-5:30"

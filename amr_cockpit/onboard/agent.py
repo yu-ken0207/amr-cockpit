@@ -150,6 +150,11 @@ class Agent:
             with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 json.dump(answer["channels"], f)
             tmp.replace(p)
+        tz = answer.get("tz")
+        if isinstance(tz, str) and tz and os.environ.get("TZ") != tz:  # scheduled times as the cockpit keeps them
+            os.environ["TZ"] = tz
+            time.tzset()
+            _log(f"keeping the cockpit's time zone: {tz} (now {time.strftime('%H:%M')})")
         skew = time.time() - float(answer.get("now", time.time()))
         if abs(skew) > 60:
             _log(f"the robot's clock is {skew:+.0f} s off the cockpit's: scheduled times follow the robot's")

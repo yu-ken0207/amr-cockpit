@@ -80,6 +80,6 @@ Run `--install-onboard` again after updating the cockpit, so that both sides spe
 - **One direction down.** If the robot's asks reach the cockpit but the answers do not come back, the agent takes over while the cockpit thinks it has the robot. The first answer that gets through ends it. Both sides use the same 2 minutes.
 - **Memory.** The Playground has 512 MB. With the simulated robot the agent's cockpit uses about 120 MB while it drives; the robot's own detector finds people, so no model of the cockpit's is loaded.
 - **Turning the Playground off** in the Kachaka app turns the API off too, and the agent with it: use **Take back**.
-- **Clocks.** Scheduled times follow the robot's clock while it is on its own. The agent's log says when it is more than a minute off the cockpit's.
+- **Clocks.** The agent keeps the cockpit's time zone, which comes with each lease (the Playground may be set to another). Scheduled times follow the robot's clock while it is on its own; the agent's log says when it is more than a minute off the cockpit's.
 - One robot per cockpit: with `[[robots]]` (several robots) `[onboard]` is not used yet.
 - The agent drives the robot only through the robot's own API, as the cockpit does.

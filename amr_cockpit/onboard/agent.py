@@ -27,6 +27,7 @@ from typing import Callable
 
 from ..notify import KINDS, ChannelStore
 from . import mirror, secret
+from .gate import Gated
 from .link import ASK_S, DONE_FILE, LEASE_S, RECORD_UPLOAD_MAX, record_folder
 
 MAP_WAIT_S = 60.0  # after taking over, how long the map may take to come before it acts without
@@ -89,6 +90,7 @@ class Agent:
         self.closed = threading.Event()
         self.sending = threading.Event()  # records are waiting to go
         self.reachable: bool | None = None
+        self.winding: threading.Thread | None = None  # what ran while on its own, winding down after handing back
 
     # ---------- the loop ----------
     def run(self) -> None:
@@ -96,10 +98,11 @@ class Agent:
         threading.Thread(target=self._send_loop, daemon=True, name="onboard-records").start()
         while not self.closed.is_set():
             try:
-                self.round()
+                gave_back = self.round()
             except Exception as e:  # noqa: BLE001  a bad round must not end the agent
                 _log(f"round failed: {type(e).__name__}: {e}")
-            self.closed.wait(self.ask_s)
+                gave_back = False
+            self.closed.wait(0.2 if gave_back else self.ask_s)  # handed back: say so at once
 
     def close(self) -> None:
         self.closed.set()
@@ -107,7 +110,7 @@ class Agent:
         if self.ck is not None:
             self.hand_back()
 
-    def round(self, now: float | None = None) -> None:
+    def round(self, now: float | None = None) -> bool:
         """One ask: an answer hands the robot back if it has it, and keeps the copy up to date; none for the
         lease's length, and it takes the robot over."""
         now = time.time() if now is None else now
@@ -119,15 +122,18 @@ class Agent:
                 _log(f"the cockpit does not answer: {type(e).__name__}: {e}")
         self.reachable = answer is not None
         if answer is None:
-            if self.ck is None and now - self.last_ok > self.lease_s:
+            if self.ck is None and self.winding is None and now - self.last_ok > self.lease_s:
                 self.take_over()
-            return
+            return False
         self.last_ok = now
-        if self.ck is not None:
+        gave_back = self.ck is not None
+        if gave_back:
             self.hand_back()
-        self._take(answer)
+        if self.winding is None:  # its files are its own until what ran here has wound down
+            self._take(answer)
         if self._waiting():
             self.sending.set()
+        return gave_back
 
     def _ask(self) -> dict:
         return {"have": mirror.manifest(self.cfg.data_dir), "channels": self._sealed().get("rev"),
@@ -210,32 +216,41 @@ class Agent:
             _log(f"going home: {'sent' if r.ok else r.detail}")
 
     def hand_back(self) -> None:
-        """The cockpit answers again: what runs here stops, the robot is left still, and this cockpit ends; the
-        scheduled times it handled wait to go back with its records."""
+        """The cockpit answers again: the robot is stopped and given back at once (nothing here commands it from
+        then on, gate.py); what ran here winds down meanwhile, and its records and the scheduled times it handled
+        go back once it has (_wind_down)."""
         with self.lock:
             ck, self.ck = self.ck, None
         if ck is None:
             return
         _log("the cockpit answers again: handing the robot back")
-        ck.handing_back = True
-        ck._let_go("cockpit_back")
-        deadline = time.time() + LET_GO_S
-        while (ck.busy_with() not in (None, "robot_on_its_own") or ck.sentry.out() or ck.sentry.session is not None) \
-                and time.time() < deadline:
-            time.sleep(0.2)
+        ck.handing_back = True  # its commands are refused from here on (the robot is gated on it)
+        ck.route.cancel()
         try:
-            ck.robot.cancel()
+            getattr(ck.robot, "wrapped", ck.robot).cancel()
         except Exception as e:  # noqa: BLE001  it may not answer: the cockpit drives it from here anyway
             _log(f"cancel failed: {type(e).__name__}")
+        self.winding = threading.Thread(target=self._wind_down, args=(ck,), daemon=True, name="onboard-wind-down")
+        self.winding.start()
+
+    def _wind_down(self, ck) -> None:
+        """What ran while on its own winds down after the robot was handed back; then its records can go."""
+        ck._let_go("cockpit_back")
+        ck.sentry.wake.set()
+        deadline = time.time() + LET_GO_S
+        while (ck.busy_with() not in (None, "robot_on_its_own") or ck.sentry.session is not None) \
+                and time.time() < deadline:
+            time.sleep(0.2)
         done = dict(ck.scheduler.done)
         ck.close()
         (self.dir / "done.json").write_text(json.dumps(done), encoding="utf-8")
+        self.winding = None
         self.sending.set()
 
     # ---------- records ----------
     def _waiting(self) -> list[str]:
         """The records to send: its runs and sessions (the cockpit's are never copied here)."""
-        if self.ck is not None:
+        if self.ck is not None or self.winding is not None:
             return []
         out = []
         for parent, depth in ((self.cfg.data_dir / "patrol" / "runs", "patrol/runs"), (self.cfg.data_dir / "sentry", "sentry")):
@@ -260,10 +275,12 @@ class Agent:
         deleted here."""
         done_p = self.dir / "done.json"
         folders = self._waiting()
+        if self.winding is not None:
+            return
         if not folders and done_p.exists():
             folders = [None]
         for folder in folders:
-            if self.ck is not None:
+            if self.ck is not None or self.winding is not None:
                 return
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:  # photos are JPEG already
@@ -305,7 +322,10 @@ class Agent:
         cfg = Config(data_dir=self.cfg.data_dir, adapter=self.cfg.adapter, onboard=True, adapter_options=options)
         shared = Shared(cfg)
         shared.channels = MemoryChannels(channels)
-        return Cockpit(cfg, adapters.create(cfg.adapter, cfg.adapter_options), shared)
+        made: list = []  # the cockpit, once made: the robot refuses its commands once it hands the robot back
+        robot = Gated(adapters.create(cfg.adapter, cfg.adapter_options), lambda: bool(made) and made[0].handing_back)
+        made.append(Cockpit(cfg, robot, shared))
+        return made[0]
 
 
 def robot_inside() -> tuple[str, int]:

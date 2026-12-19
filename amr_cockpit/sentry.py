@@ -543,7 +543,7 @@ class Sentry:
             self.wake.clear()
 
     def _wanted(self, now: float) -> tuple[str, float] | None:
-        if self.held():
+        if self.held() or self.map_id() is None:  # no stretch before the map: it lays its points on it
             return None
         s, h = self.settings()
         with self.lock:
@@ -792,8 +792,12 @@ class Sentry:
             self._update(phase="returning", target=None)
             r = self.go_home()
         self.home_tried = time.time()
-        if r.ok:
-            self.wait(LEG_TIMEOUT_S)
+        if not r.ok:
+            _log(f"the way home was not taken: {r.detail or r.code}")
+        else:
+            outcome, why = self.wait(LEG_TIMEOUT_S)
+            if outcome != "arrived" and not self.on_dock():
+                _log(f"the way home ended {outcome}{f' ({why.code})' if why else ''}")
         if self.paused is None and not self._ending() and self._missed_dock():
             _log("did not get onto the dock")
             with self.lock:

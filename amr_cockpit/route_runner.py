@@ -22,6 +22,7 @@ ARRIVE_M = 0.4  # close enough to a corner to start the next leg
 MERGE_M = 0.3  # corners closer than this are merged
 ROOM_M = 0.15  # beyond the body's half width, how far straight lines between corners stay from zones
 START_WAIT_S = 5.0  # the robot must start a leg within this time
+FRESH_WAIT_S = 30.0  # no state read since the leg's command went out for this long: the robot does not answer
 ERROR_GRACE_S = 3.0  # a robot error lasting this long during a leg ends the route
 STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this long ends the route
 # ...except within this distance of a dock or saved place: the robot's own final approach (turning, backing onto
@@ -356,8 +357,13 @@ class RouteRunner:
         seen: set[str] = set()  # the robot's error codes during the leg, told with being stuck (22002: too narrow)
         best, best_left, best_at = math.inf, math.inf, time.time()
         while self._current(run):
-            _, status = self.robot.get("status")
+            t, status = self.robot.get("status")
             now = time.time()
+            if status and status.get("command_at", t) < t0:  # read before this leg's command went out
+                if now - t0 > FRESH_WAIT_S:
+                    return False, Note(code="robot_unreachable")
+                time.sleep(0.2)
+                continue
             if status and status["command"]:
                 started = True
                 errors = status["errors"]

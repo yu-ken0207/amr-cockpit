@@ -307,7 +307,8 @@ def test_the_agent_takes_over_hands_back_and_sends_its_records(tmp_path):
     line.up = True
     agent.round()
     assert agent.ck is None and made[0].handing_back
-    assert agent._ask()["agent"]["in_control"] is False
+    assert agent._ask()["agent"]["in_control"] is False  # at once: what ran there winds down meanwhile
+    assert agent.winding is None or agent.winding.join(10) is None
     agent.send_records()
     assert (tmp_path / "cockpit" / "patrol" / "runs" / rid / "run.json").exists()
     assert ck.patrol_store.run(rid).onboard
@@ -365,3 +366,20 @@ def test_the_agent_keeps_the_cockpits_time_zone(tmp_path, monkeypatch):
         time.tzset()
     monkeypatch.setenv("TZ", "<+0530>-5:30")
     assert local_zone() == "<+0530>-5:30"
+
+
+def test_handing_back_stops_the_robot_at_once_and_its_cockpit_commands_it_no_more(tmp_path):
+    from amr_cockpit.adapters.mock import MockAdapter as Mock
+    agent = Agent(AgentConfig(cockpit="", token=TOKEN, data_dir=tmp_path, adapter="mock"))
+    ck = agent.make_cockpit({})
+    agent.ck = ck
+    cancelled = []
+    raw = ck.robot.wrapped
+    raw.cancel = lambda: cancelled.append(time.time()) or CommandResult(ok=True)
+    t = time.time()
+    agent.hand_back()
+    assert cancelled and cancelled[0] - t < 1.0 and agent.ck is None
+    assert ck.robot.return_home().detail == "robot_on_its_own"  # what still runs there drives it no more
+    agent.winding.join(25)
+    assert agent.winding is None and (tmp_path / "onboard" / "done.json").exists()
+    assert isinstance(raw, Mock)

@@ -20,6 +20,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A route no longer takes a state the Kachaka robot reported before its leg went out as that leg's answer: a busy robot answered late, and the way home after **Stop** was taken as over where it began, so the robot stood there until it was sent home ten minutes later. The sentry now says in its log when the way home was refused or ended short.
+- The sentry no longer starts a stretch before the map is in, which had no points to walk.
+- The robot's agent gives the robot back within a second of the cockpit answering again, instead of after what it ran had wound down (about 20 s).
+
 - On a link too slow for ten state messages a second, the page gets the newest state instead of falling behind by more every second (8 kB/s: under 1 s instead of 17 s after half a minute).
 - The example agents wait for the cockpit and connect again when it restarts, instead of stopping.
 - The sentry no longer waits three minutes, standing still, when it was halted just as it set off to look closer at somebody: a route cancelled as it starts counts as ended at once for whoever waits for it.

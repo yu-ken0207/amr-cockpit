@@ -267,10 +267,14 @@ class KachakaAdapter(RobotAdapter):
             try:
                 g = pb2.GetRequest()
                 b = self.stub.GetBatteryInfo(g, timeout=2)
-                cmd = self.stub.GetCommandState(g, timeout=2)
                 manual = self.stub.GetManualControlEnabled(g, timeout=2)
                 codes = list(self.stub.GetError(g, timeout=2).error_codes)
                 shelf = self.stub.GetMovingShelfId(g, timeout=2).shelf_id
+                # The command last, and when it was asked: the five calls take seconds on a busy robot, and a
+                # route must not take a command state read before it sent its own for the answer to it (2026-12-19:
+                # the sentry's way home, judged over as it started, left the robot standing after Stop).
+                command_at = time.time()
+                cmd = self.stub.GetCommandState(g, timeout=2)
                 power = POWER.get(pb2.PowerSupplyStatus.Name(b.power_supply_status).replace("POWER_SUPPLY_STATUS_", ""),
                                   "unknown")
                 if codes != last_codes:
@@ -297,6 +301,7 @@ class KachakaAdapter(RobotAdapter):
                     "battery": round(b.remaining_percentage),
                     "power": power,
                     "command": running,
+                    "command_at": command_at,
                     "manual": manual.enabled,
                     "shelf": shelf or None,
                     "errors": [{"code": c, "texts": self.error_texts(c)} for c in codes],

@@ -99,6 +99,33 @@ def test_a_route_cancelled_as_it_starts_is_not_waited_for(fake):
     runner.cancel()
 
 
+def test_a_state_read_before_the_leg_went_out_is_not_taken_for_its_answer(fake):
+    # 2026-12-19: Stop cancelled the sentry's walk and it set off home; the robot's state, read before the way home
+    # went out, still said the walk's command ran, the next said none (the robot had not started the new one yet),
+    # and the leg was taken as over, far from the dock: the robot stood there for ten minutes.
+    r = fake(command=None, pose=(0.0, 0.0, 0.0))
+    sent = {}
+    r.move_to_pose = lambda x, y, yaw: sent.setdefault("at", time.time()) and CommandResult(ok=True)
+
+    def get(name):
+        now = time.time()
+        ts = now - sent["at"] if "at" in sent else -1.0
+        if name == "pose":
+            return now, (2.0, 0.0, 0.0) if ts >= 1.5 else (0.0, 0.0, 0.0)
+        if name != "status":
+            return now, r.data.get(name)
+        st = dict(r.data["status"])
+        if ts < 0.3:  # read before the command went out: the walk's command still ran
+            st.update(command="move_to_pose_command", command_at=sent.get("at", now) - 1.0)
+        else:
+            st.update(command="move_to_pose_command" if 0.8 <= ts < 1.5 else None, command_at=now)
+        return now, st
+    r.get = get
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "home").ok
+    assert runner.wait(runner.run_id, 10.0)[0] == "arrived"
+
+
 def test_goal_in_a_zone_is_refused():
     runner = RouteRunner(MockAdapter(), lambda: [Zone(id="z", x1=4, y1=4, x2=5, y2=5)])
     assert runner.start([(1, 1), (4.5, 4.5)], Finish(kind="point"), "pin").detail == "goal_in_zone"

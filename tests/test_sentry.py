@@ -888,3 +888,14 @@ def test_a_stretch_is_handed_over_when_the_robot_goes_on_its_own(tmp_path, quick
         assert ck.sentry.state() is None  # it does not start again meanwhile
     finally:
         ck.close()
+
+
+def test_no_stretch_starts_before_the_map_is_in(tmp_path, quick):
+    """Its points are laid on the map: a stretch begun before it came had none (2026-12-19, "0 points")."""
+    robot = MockAdapter()
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
+    assert ck.map is None
+    ck.sentry.wanted_manual = time.time() + 600
+    assert ck.sentry._wanted(time.time()) is None
+    ck.refresh_map()
+    assert ck.sentry._wanted(time.time())[0] == "manual"

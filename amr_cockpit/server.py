@@ -554,7 +554,7 @@ class Cockpit:
         teleop = self.teleop.state()
         return P.StateMsg(
             at=round(now, 3),
-            status=P.Status(**status) if status else None,
+            status=P.Status(**{k: v for k, v in status.items() if k != "command_at"}) if status else None,  # when it was read: for the route only
             teleop=teleop.model_copy(update={"owner_name": self.names.get(teleop.owner or "", "")}),
             scan=np.round(near, 3).tolist(),
             blind=np.round(blind, 3).tolist(),

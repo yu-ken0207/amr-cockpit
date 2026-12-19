@@ -391,3 +391,16 @@ def test_being_stuck_tells_the_errors_the_robot_said_on_the_way(fake, monkeypatc
     assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
     _wait(runner)
     assert runner.alert.code == "route_stuck" and runner.alert.params["codes"] == "22002"
+
+
+def test_the_page_state_leaves_out_when_the_status_was_read(fake, tmp_path):
+    # 2026-12-19: the Kachaka adapter's status said when it was read, and the page got no state at all.
+    from amr_cockpit.config import Config
+    from amr_cockpit.server import Cockpit
+    r = fake(pose=(0.0, 0.0, 0.0))
+    r.data["status"]["command_at"] = time.time()
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), r)
+    try:
+        assert ck.state().status is not None
+    finally:
+        ck.close()

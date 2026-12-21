@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The full map has **Dock** too: on a phone the map card has no room for it, so there was no way to send the robot home.
+
 ## [0.3.0] - 2026-12-19
 
 ### Updating from 0.2.0

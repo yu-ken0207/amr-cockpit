@@ -38,6 +38,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const ms = useMapState();
   const summary = useRouteSummary();
   const canNavigate = useFeature("navigation");
+  const canDock = useFeature("docking");  // on a phone the map card is too small for it: going home is here
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Rect | null>(null);
   // record-only areas: what patrols find changed in them is written down, never alerted
@@ -240,6 +241,10 @@ export function MapModal({ onClose }: { onClose: () => void }) {
                   onClick={() => { ms.goPin(); onClose(); }}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
               )}
               {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
+              {canDock && !ms.pin && (
+                <button className="btn" disabled={!canAct && !ms.dry} title={t("map.home.hint")}
+                  onClick={() => { ms.goHome(); onClose(); }}>{t(ms.dry ? "dry.map.home" : "map.home")}</button>
+              )}
             </>
           )}
           {kind ? (

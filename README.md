@@ -84,7 +84,7 @@ amr-cockpit --config cockpit.toml --install-service
 
 That installs a systemd user service running it with the same options, starts it, and lets it start before anyone logs in. If that last step needs root, it prints the one command to run. `--remove-service` takes it away, and Settings › Robot shows whether it is on. Its output: `journalctl --user -u amr-cockpit -f`. In Docker, run the container with `--restart unless-stopped` instead.
 
-To restart it, or swap in a newer web page, without cutting off what the robot is doing, wait until it rests on its dock with nothing running: `until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`.
+To restart it, or swap in a newer web page, without cutting off what the robot is doing, wait until it rests on its dock with nothing running: `until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`. To send the robot home, or pause the sentry, from that machine without a page: `python tools/send.py home --take`, `python tools/send.py sentry_stop`.
 
 ## Drive a ROS 2 robot with Nav2
 

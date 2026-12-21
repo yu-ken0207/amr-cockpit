@@ -100,3 +100,17 @@ def test_idle_check_says_what_keeps_the_robot_busy():
     assert mod.why_busy({"status": {"power": "charging", "command": None}}) == []
     assert mod.why_busy({"status": {"power": "discharging"}, "sentry": {"phase": "walking"},
                          "assistant": {"state": "running"}}) == ["off its dock (discharging)", "sentry", "assistant"]
+
+
+def test_send_builds_the_message_and_tells_a_charging_robot():
+    import importlib.util
+    from pathlib import Path
+    import pytest
+    spec = importlib.util.spec_from_file_location("send", Path(__file__).parents[1] / "tools" / "send.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.message("goto_pose", ["x=1.5", "yaw=null", "name=Kitchen", "via=[]"]) == \
+        {"t": "goto_pose", "x": 1.5, "yaw": None, "name": "Kitchen", "via": []}
+    with pytest.raises(ValueError):
+        mod.message("home", ["bad"])
+    assert mod.charging({"status": {"power": "full"}}) and not mod.charging({"status": {"power": "discharging"}})

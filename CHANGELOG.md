@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - The full map has **Dock** too: on a phone the map card has no room for it, so there was no way to send the robot home.
+- `tools/send.py` sends a running cockpit one message from the command line and prints its answer, taking the controls for it when asked: send the robot home or pause the sentry without a page (README, Start at boot).
 
 ## [0.3.0] - 2026-12-19
 

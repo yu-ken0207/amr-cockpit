@@ -11,7 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- The Traditional Chinese wording of the page, the notifications and what the robot says follows one style: no "you", written rather than spoken words, one name for each thing (**回充電座**, **停止**, **離線自主**, **標記**, **實體機器人**). The renamed things have the same names in English and Japanese: **Dock**, **Running offline**, **Marker**, **Baseline**, **Mark as fixed**.
+- The Traditional Chinese wording of the page, the notifications and what the robot says follows one style: no "you", written rather than spoken words, one name for each thing (**回充電座**, **停止**, **離線自主**, **標記**, **實體機器人**), and settings read as names rather than questions. The renamed things have the same names in English and Japanese: **Dock**, **Running offline**, **Marker**, **Baseline**, **Mark as fixed**.
 
 ## [0.3.0] - 2026-12-19
 

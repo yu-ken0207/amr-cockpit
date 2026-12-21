@@ -367,7 +367,7 @@ def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
     assert al.sentry_event(s, first, None) and al.sentry_event(s, again, None)
     (c1, e1, _), (c2, e2, _) = d.posts
     assert c1 is True and "冒煙或火光" in e1["title"] and "繼續哨兵" in e1["description"]
-    assert c2 is False and "又看到煙或火光" in e2["title"] and "未停下" in e2["description"]
+    assert c2 is False and "再次偵測到煙霧或火光" in e2["title"] and "未停下" in e2["description"]
 
 
 def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to_mark_a_thing(tmp_path):
@@ -420,4 +420,4 @@ def test_a_robot_that_came_back_somewhere_else_and_cannot_get_home_is_told_as_lo
     assert c is True and "定位可能跑掉" in e["title"] and "4 分鐘" in e["description"] and "11.6 公尺" in e["description"]
     jump = None  # on its dock again: a failure after that is a failure
     al.autohome("home_failed", 80, tries=1)
-    assert "回不了充電座（已試 1 次）" in d.posts[-1][1]["title"]
+    assert "無法回充電座（已嘗試 1 次）" in d.posts[-1][1]["title"]

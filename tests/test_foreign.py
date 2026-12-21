@@ -113,7 +113,7 @@ def test_the_message_says_what_ran_and_where(tmp_path):
     d = FakeChannels()
     Alerts(st, d, lambda run, name: None).someone_else("command", "return_home_command", (1.25, -3.0, 0.0))
     mention, embed, _ = d.posts[0]
-    assert mention and embed["title"] == "有人不是透過駕駛台在控制機器人"
+    assert mention and embed["title"] == "有人透過駕駛台以外的方式控制機器人"
     assert "「回充電座」" in embed["description"] and "地圖 (1.2, -3.0)" in embed["description"]
     assert "自行回充電座" in embed["description"]
     Alerts(st, d, lambda run, name: None).someone_else("manual", None, None)

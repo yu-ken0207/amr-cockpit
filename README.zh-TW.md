@@ -84,7 +84,7 @@ amr-cockpit --config cockpit.toml --install-service
 
 它會裝好一個用同樣選項執行的 systemd 使用者服務、馬上啟動，並設定成沒人登入也會跑；最後這步如果要管理員權限，會印出要執行的那一行。`--remove-service` 會移除，「設定 › 機器人」可以看到有沒有開。看輸出：`journalctl --user -u amr-cockpit -f`。用 Docker 的話，執行容器時改加 `--restart unless-stopped`。
 
-要重啟或換新網頁、又不想打斷機器人正在做的事，就等它停在充電座、沒有任務在跑再動手：`until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`。
+要重啟或換新網頁、又不想打斷機器人正在做的事，就等它停在充電座、沒有任務在跑再動手：`until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`。手邊沒有網頁時，也能在那台電腦上叫機器人回家或暫停哨兵：`python tools/send.py home --take`、`python tools/send.py sentry_stop`。
 
 ## 開 ROS 2 機器人（Nav2）
 
@@ -107,9 +107,9 @@ python3 -m venv ~/amr-cockpit                 # 用 ROS 2 用的那個 Python，
 | A、D / ←、→ | 原地轉；和前進一起按是轉彎 |
 | S / ↓ | 倒車（主畫面換成後鏡頭）；倒車時 A、D 跟開車一樣，往左打車尾就往左 |
 | Shift（按著） | 慢速 |
-| 空白鍵 | 停車，也會取消機器人正在做的事；沒有控制權時是緊急停止 |
-| 點畫面上的地面 | 在那裡放大頭針 |
-| Enter / Esc | 開到大頭針 / 清掉大頭針 |
+| 空白鍵 | 停止，也會取消機器人正在做的事；沒有控制權時是緊急停止 |
+| 點畫面上的地面 | 在那裡放置標記 |
+| Enter / Esc | 前往標記 / 取消標記 |
 | P / T / M / L | 拍照 / 深度相機 / 大地圖 / 車燈 |
 
 同一時間只有一個人能開。打開網頁只是在看；沒人在控制時，按方向鍵或任何指令就會拿到控制權。導航途中按任何方向鍵，就換成手動開。
@@ -130,7 +130,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # 從這些網段連進來不用�
 token = ""                                     # 其他人用這個權杖登入；空白就不能用權杖登入
 ```
 
-想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。不用 VPN 從外面連（Cloudflare 通道，以及影像用的 STUN/TURN），見[從外面連](docs/remote.md)。想用一句話（打字或用說的）交代機器人做事、由自己網路裡的語言模型排步驟，見[一句話指令](docs/assistant.md)。一個駕駛台管多台機器人、把任務派給最近的空閒機器人，見[多台機器人](docs/fleet.md)。想讓 Kachaka 連不到駕駛台時自己接手（接著巡檢或哨兵，不然回充電座），見[斷線時自己接手](docs/onboard.md)（英文）。
+想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。不用 VPN 從外面連（Cloudflare 通道，以及影像用的 STUN/TURN），見[從外面連](docs/remote.md)。想用一句話（打字或用說的）交代機器人做事、由自己網路裡的語言模型排步驟，見[一句話指令](docs/assistant.md)。一個駕駛台管多台機器人、把任務派給最近的空閒機器人，見[多台機器人](docs/fleet.md)。想讓 Kachaka 連不到駕駛台時離線自主（接著巡檢或哨兵，不然回充電座），見[離線自主](docs/onboard.md)（英文）。
 
 權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區、照片和巡檢紀錄存在 `data_dir` 底下（沒設的話存在 `~/.local/share/amr-cockpit`，或環境變數 `AMR_COCKPIT_DATA` 指定的地方）。
 

@@ -1926,7 +1926,7 @@ class CuteSettings(Model):
     wag_period_s: float = Field(default=1.6, ge=0.8, le=4.0)  # ...each taking this long
     lights: bool = True  # eyes (front light) and tail (back light) take part
     speak: bool = True
-    bark: str = Field(default="汪汪！", max_length=40)  # what it says when it lifts its paw
+    bark: str = Field(default="汪汪", max_length=40)  # what it says when it lifts its paw
     linger_s: float = Field(default=3.0, ge=0.0, le=20.0)  # it waits, facing them, this long at the end
     cooldown_s: float = Field(default=20.0, ge=3.0, le=600.0)  # after a greeting, no other for this long
     from_dock: bool = False  # called while on the dock: leave it to come over (otherwise eyes, tail and voice only)

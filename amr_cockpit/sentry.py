@@ -128,7 +128,7 @@ DOWN_Q = {"en": "Is anybody on the floor in this picture, fallen or slumped down
           "zh-TW": "這張照片裡有沒有人倒在地上（躺著或趴著）？站著或坐著的人不算。",
           "ja": "この写真に床に倒れている人はいますか？立っている人・座っている人は含みません。"}
 SAY = {"en": "Hello. It is after hours, and the patrol robot is making its rounds.",
-       "zh-TW": "您好，現在是下班時間，巡檢機器人正在巡邏。",
+       "zh-TW": "您好，現在是下班時間，巡檢機器人巡邏中。",
        "ja": "こんにちは。時間外の見回り中です。"}
 
 

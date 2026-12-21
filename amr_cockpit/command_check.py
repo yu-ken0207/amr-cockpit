@@ -18,7 +18,7 @@ NOW = "battery 80%, on its dock, charging"  # the robot as the model is told it 
 
 # (sentence, the steps it should get); {p} a place's name, {r} a route's, {x} a place the robot does not have
 SENTENCES = {
-    "zh-TW": {"place": "去{p}拍一張照再回來", "route": "跑一次{r}", "home": "回去充電", "unknown": "去{x}",
+    "zh-TW": {"place": "去{p}拍一張照再回來", "route": "執行一次{r}", "home": "回充電座", "unknown": "去{x}",
               "question": "現在電量多少？", "x": "頂樓停機坪"},
     "en": {"place": "Go to {p}, take a photo and come back", "route": "Run {r} once", "home": "Go back and charge",
            "unknown": "Go to {x}", "question": "How much battery is left?", "x": "the rooftop helipad"},

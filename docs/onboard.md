@@ -24,7 +24,7 @@ When no answer has come for **2 minutes** (`lease_s`), the robot is on its own. 
 
 Scheduled patrols and the sentry's hours carry on as set while the robot is on its own. A trial run is not carried on: it ends with the link.
 
-At the same time the cockpit stops sending the robot anything: no command from the page, a schedule or a mode reaches it, so the two never drive it at once. The page shows **The robot is on its own** across the top. The cockpit's own patrol ends as "the robot was on its own", and its sentry stretch as handed to the robot's agent.
+At the same time the cockpit stops sending the robot anything: no command from the page, a schedule or a mode reaches it, so the two never drive it at once. The page shows **The robot is running offline** across the top. The cockpit's own patrol ends as "the robot was on its own", and its sentry stretch as handed to the robot's agent.
 
 When an answer comes again, the agent stops the robot and says so on its next ask, within a second; from then on the cockpit has the robot. What the agent ran winds down meanwhile without commanding the robot any more, and its records go once it has. The agent sends each run and sentry stretch it made, and the scheduled times it handled, so they are not recorded as missed. They show in the records marked **by the robot on its own**, and a message says how many came back.
 

@@ -81,11 +81,11 @@ CLEAR_V, CLEAR_S = 0.1, 6.0
 STALE_S = 3.0  # no lidar or odometry for this long: it stops
 END_SHOWN_S = 15.0  # how long the page is told how the last one ended
 SAY = {
-    "start": {"en": "Please stand in front of me.", "zh-TW": "請站到我前面。", "ja": "前に立ってください。"},
-    "found": {"en": "OK, I'll follow you.", "zh-TW": "好，我跟著你。", "ja": "ついていきます。"},
-    "lost": {"en": "I can't see you.", "zh-TW": "我看不到你了。", "ja": "見失いました。"},
-    "again": {"en": "There you are.", "zh-TW": "找到你了。", "ja": "見つけました。"},
-    "nobody": {"en": "There is nobody in front of me.", "zh-TW": "前面沒有人。", "ja": "前に誰もいません。"},
+    "start": {"en": "Please stand in front of me.", "zh-TW": "請站到我的前方。", "ja": "前に立ってください。"},
+    "found": {"en": "OK, I'll follow you.", "zh-TW": "好的，我會跟著您。", "ja": "ついていきます。"},
+    "lost": {"en": "I can't see you.", "zh-TW": "看不到您了。", "ja": "見失いました。"},
+    "again": {"en": "There you are.", "zh-TW": "找到您了。", "ja": "見つけました。"},
+    "nobody": {"en": "There is nobody in front of me.", "zh-TW": "前方沒有人。", "ja": "前に誰もいません。"},
     "end": {"en": "I'll stop following.", "zh-TW": "跟隨結束。", "ja": "追従を終わります。"},
 }
 ENDED = {"steer_taken_over": "taken_over", "steer_robot_error": "robot_error", "steer_busy": "busy"}

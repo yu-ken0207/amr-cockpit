@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The full map has **Dock** too: on a phone the map card has no room for it, so there was no way to send the robot home.
 - `tools/send.py` sends a running cockpit one message from the command line and prints its answer, taking the controls for it when asked: send the robot home or pause the sentry without a page (README, Start at boot).
 
+### Changed
+
+- The Traditional Chinese wording of the page, the notifications and what the robot says follows one style: no "you", written rather than spoken words, one name for each thing (**回充電座**, **停止**, **離線自主**, **標記**, **實體機器人**). The renamed things have the same names in English and Japanese: **Dock**, **Running offline**, **Marker**, **Baseline**, **Mark as fixed**.
+
 ## [0.3.0] - 2026-12-19
 
 ### Updating from 0.2.0

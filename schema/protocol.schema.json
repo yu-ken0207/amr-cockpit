@@ -3338,7 +3338,7 @@
           "type": "boolean"
         },
         "bark": {
-          "default": "汪汪！",
+          "default": "汪汪",
           "maxLength": 40,
           "title": "Bark",
           "type": "string"

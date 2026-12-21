@@ -115,7 +115,7 @@ def test_the_message_says_what_ran_and_where(tmp_path):
     mention, embed, _ = d.posts[0]
     assert mention and embed["title"] == "有人不是透過駕駛台在控制機器人"
     assert "「回充電座」" in embed["description"] and "地圖 (1.2, -3.0)" in embed["description"]
-    assert "自己回充電座" in embed["description"]
+    assert "自行回充電座" in embed["description"]
     Alerts(st, d, lambda run, name: None).someone_else("manual", None, None)
     assert "手動操控" in d.posts[1][1]["description"] and "地圖" not in d.posts[1][1]["description"]
 

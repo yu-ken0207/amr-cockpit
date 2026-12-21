@@ -367,7 +367,7 @@ def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
     assert al.sentry_event(s, first, None) and al.sentry_event(s, again, None)
     (c1, e1, _), (c2, e2, _) = d.posts
     assert c1 is True and "冒煙或火光" in e1["title"] and "繼續哨兵" in e1["description"]
-    assert c2 is False and "又看到煙或火光" in e2["title"] and "沒有停下來" in e2["description"]
+    assert c2 is False and "又看到煙或火光" in e2["title"] and "未停下" in e2["description"]
 
 
 def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to_mark_a_thing(tmp_path):
@@ -385,11 +385,11 @@ def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to
                down.model_copy(update={"id": "e3", "unsure": True, "standing": True})):
         assert al.sentry_event(s, ev, None)
     (c0, e0, _), (c1, e1, _), (c2, e2, _), (c3, e3, _) = d.posts
-    assert c0 is True and "之後就不會再報" in e0["description"]
-    assert c1 is True and "有人倒地" in e1["title"] and "不 @" in e1["description"]
-    assert c2 is False and "疑似有人倒地" in e2["title"] and "不確定" in e2["description"] and "不 @" in e2["description"]
-    assert c3 is False and "疑似有人倒地" in e3["title"] and "標過是固定的東西" in e3["description"]
-    assert "按「這是固定的東西」" not in e3["description"]
+    assert c0 is True and "之後不再通報" in e0["description"]
+    assert c1 is True and "有人倒地" in e1["title"] and "不提及（@）" in e1["description"]
+    assert c2 is False and "疑似有人倒地" in e2["title"] and "無法確定" in e2["description"] and "不提及（@）" in e2["description"]
+    assert c3 is False and "疑似有人倒地" in e3["title"] and "已標示為固定物品" in e3["description"]
+    assert "按「標示為固定物品」" not in e3["description"]
 
 
 def test_a_stuck_sentry_is_told_with_the_mention_other_pauses_without(tmp_path):
@@ -402,7 +402,7 @@ def test_a_stuck_sentry_is_told_with_the_mention_other_pauses_without(tmp_path):
     al.sentry_paused(s, "stuck")
     al.sentry_paused(s, "someone")
     (c1, e1, _), (c2, _, _) = d.posts
-    assert c1 is True and "回不了充電座" in e1["description"] and c2 is False
+    assert c1 is True and "無法回充電座" in e1["description"] and c2 is False
 
 
 def test_a_robot_that_came_back_somewhere_else_and_cannot_get_home_is_told_as_lost_once(tmp_path):

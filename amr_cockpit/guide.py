@@ -38,14 +38,14 @@ DOCK_S = 15.0  # leaving the dock: given up after this long
 STALE_S = 3.0  # no lidar or odometry for this long: it ends
 END_SHOWN_S = 15.0
 SAY = {
-    "start": {"en": "Please stand in front of me.", "zh-TW": "請站到我前面。", "ja": "前に立ってください。"},
-    "follow": {"en": "Please follow me.", "zh-TW": "好，請跟我來。", "ja": "ついてきてください。"},
+    "start": {"en": "Please stand in front of me.", "zh-TW": "請站到我的前方。", "ja": "前に立ってください。"},
+    "follow": {"en": "Please follow me.", "zh-TW": "好的，請跟我來。", "ja": "ついてきてください。"},
     "this_way": {"en": "This way, please.", "zh-TW": "這邊走。", "ja": "こちらです。"},
     "here": {"en": "Here we are: {place}.", "zh-TW": "到了，這裡是{place}。", "ja": "{place}に着きました。"},
-    "arrived": {"en": "Here we are.", "zh-TW": "到了。", "ja": "着きました。"},
-    "lost": {"en": "I can't see you, so I'll stop here.", "zh-TW": "我找不到你了，先停在這裡。",
+    "arrived": {"en": "Here we are.", "zh-TW": "已到達。", "ja": "着きました。"},
+    "lost": {"en": "I can't see you, so I'll stop here.", "zh-TW": "找不到您，先停在這裡等候。",
              "ja": "見失ったので、ここで終わります。"},
-    "nobody": {"en": "There is nobody in front of me.", "zh-TW": "前面沒有人。", "ja": "前に誰もいません。"},
+    "nobody": {"en": "There is nobody in front of me.", "zh-TW": "前方沒有人。", "ja": "前に誰もいません。"},
 }
 
 

@@ -23,11 +23,11 @@ RUN_ID = re.compile(r"^\d{8}-\d{6}$")
 KEEP = 100  # deliveries kept on record
 SAY = {
     "here": {"en": "Your delivery is here. Please take it, then press Received on the page.",
-             "zh-TW": "您的東西送到了，拿好之後請在網頁上按「收到」。",
+             "zh-TW": "您的物品已送達，取件後請在網頁上按「收到」。",
              "ja": "お届け物です。受け取ったら画面の「受け取りました」を押してください。"},
-    "thanks": {"en": "Thank you. I'll take the shelf back.", "zh-TW": "謝謝，我把架子帶回去了。",
+    "thanks": {"en": "Thank you. I'll take the shelf back.", "zh-TW": "謝謝，貨架將送回原位。",
                "ja": "ありがとうございます。棚を戻します。"},
-    "unclaimed": {"en": "Nobody took it, so I'll take it back.", "zh-TW": "沒有人來拿，我先帶回去了。",
+    "unclaimed": {"en": "Nobody took it, so I'll take it back.", "zh-TW": "無人取件，貨架將送回原位。",
                   "ja": "受け取りがなかったので、持ち帰ります。"},
 }
 

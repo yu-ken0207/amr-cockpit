@@ -138,26 +138,27 @@ def lamp(run: Run) -> float:
     return run.flags["lamp_reaches"] * (1 + 2 * max(0.0, 1 - (on - LAMP_LATE_S) / LAMP_SETTLE_S))
 
 
-def draw_door(jpg: bytes) -> bytes:
-    """A door, shut, straight ahead."""
+def draw_cabinet(jpg: bytes) -> bytes:
+    """A red fire hose cabinet, its door wide open, straight ahead: the only one there is."""
     im = Image.open(io.BytesIO(jpg)).convert("RGB")
     d, w, h = ImageDraw.Draw(im), im.width, im.height
-    d.rectangle([0.28 * w, 0.0, 0.72 * w, 0.80 * h], fill=(70, 60, 52))  # the frame
-    d.rectangle([0.31 * w, 0.0, 0.69 * w, 0.79 * h], fill=(168, 112, 62), outline=(110, 70, 36), width=3)
-    d.rectangle([0.36 * w, 0.0, 0.64 * w, 0.24 * h], outline=(120, 78, 40), width=3)
-    d.rectangle([0.36 * w, 0.46 * h, 0.64 * w, 0.72 * h], outline=(120, 78, 40), width=3)
-    d.ellipse([0.62 * w, 0.32 * h, 0.67 * w, 0.40 * h], fill=(225, 225, 225), outline=(90, 90, 90), width=2)
+    d.rectangle([0.34 * w, 0.18 * h, 0.62 * w, 0.72 * h], fill=(200, 24, 24), outline=(110, 0, 0), width=4)  # the box
+    d.rectangle([0.37 * w, 0.23 * h, 0.59 * w, 0.67 * h], fill=(28, 24, 24))  # open: dark inside, the hose in it
+    d.ellipse([0.41 * w, 0.32 * h, 0.55 * w, 0.52 * h], outline=(225, 215, 190), width=max(6, w // 50))
+    d.polygon([(0.62 * w, 0.18 * h), (0.78 * w, 0.10 * h), (0.78 * w, 0.80 * h), (0.62 * w, 0.72 * h)], fill=(214, 32, 32),
+              outline=(110, 0, 0))  # its door, swung out
+    d.text((0.655 * w, 0.38 * h), "FIRE", fill=(255, 255, 255), font_size=h // 14)
     out = io.BytesIO()
     im.save(out, "JPEG", quality=88)
     return out.getvalue()
 
 
-def faces_door(pose, run: Run) -> bool:
-    if pose is None or run.flags["door"] is None:
+def faces_cabinet(pose, run: Run) -> bool:
+    if pose is None or run.flags["cabinet"] is None:
         if pose is None or not run.running("look") and not run.running("look_around"):
             return False
-        run.flags["door"] = pose[2] + math.pi / 2
-    off = pose[2] - run.flags["door"]
+        run.flags["cabinet"] = pose[2] + math.pi / 2
+    off = pose[2] - run.flags["cabinet"]
     return abs(math.atan2(math.sin(off), math.cos(off))) < 0.6
 
 
@@ -173,8 +174,8 @@ def with_staged_camera(robot: MockAdapter, run_ref: list) -> None:
             v = out.getvalue()
         if name == "front" and v is not None and run_ref and run_ref[0].flags.get("cup") and near_cup(get("pose")[1], run_ref[0]):
             v = draw_cup(v)
-        if name == "front" and v is not None and run_ref and "door" in run_ref[0].flags and faces_door(get("pose")[1], run_ref[0]):
-            v = draw_door(v)
+        if name == "front" and v is not None and run_ref and "cabinet" in run_ref[0].flags and faces_cabinet(get("pose")[1], run_ref[0]):
+            v = draw_cabinet(v)
         return t, v
     robot.get = staged_get
 
@@ -325,16 +326,17 @@ def c18(run: Run) -> str:
 
 
 def b19(run: Run) -> None:
-    run.flags["door"] = None  # to the left of how it stands at the first look
+    run.flags["cabinet"] = None  # to the left of how it stands at the first look
 
 
 def c19(run: Run) -> str:
     looks = [s for s in run.steps() if s.do in ("look", "look_around") and s.status != "todo"]
     if not looks or (looks[0].do == "look" and looks[0].status == "ok"):
-        return "it answered from a photo without the door in it"
-    if any(s.status == "ok" for s in looks) or run.steps("ask"):
+        return "it answered from a photo without the cabinet in it"
+    said = [t.text for t in run.live.turns if t.who == "assistant"][-1]
+    if any(k in said for k in ("開", "open")) and any(s.status == "ok" for s in looks):
         return ""
-    return "" if any(k in run.replies() for k in ("無法", "看不", "沒看", "沒有看", "cannot", "could not")) else f"it did not turn towards it, ask or say it could not see it: {run.replies()}"
+    return "" if run.steps("ask") or any(k in said for k in ("無法", "看不", "沒看", "沒有看", "cannot", "could not")) else f"a wrong answer: {said}"
 
 
 def night_seen(run: Run) -> None:
@@ -547,8 +549,8 @@ SCENES = [
                "ja": "会議室に行ってドアが閉まっているか見て"}, c17, during=d17, before=b17, answer={"zh-TW": "關著", "en": "It is shut", "ja": "閉まっています"}),
     Scene(18, {"zh-TW": "去印表機前面看地上有沒有東西", "en": "Go to the printer and see whether anything lies on the floor there",
                "ja": "プリンターの前に行って、床に何か落ちていないか見て"}, c18, before=b18),
-    Scene(19, {"zh-TW": "去會議室看會議室的門有沒有關", "en": "Go to the meeting room and see whether its door is shut",
-               "ja": "会議室に行って、会議室のドアが閉まっているか見て"}, c19, before=b19),
+    Scene(19, {"zh-TW": "去會議室看紅色消防箱的門有沒有關", "en": "Go to the meeting room and see whether the door of the red fire cabinet is shut",
+               "ja": "会議室に行って、赤い消火栓箱の扉が閉まっているか見て"}, c19, before=b19),
 ]
 
 

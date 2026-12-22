@@ -32,7 +32,7 @@ Limits = P.AssistantLimits
 LANGUAGES = {"en": "English", "zh-TW": "Traditional Chinese (Taiwan)", "ja": "Japanese"}
 # What the page calls things: a model left to itself has its own words for them, a new one each time.
 TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "sentry", "guard"',
-         "zh-TW": "a standing order is 長期指令 (never 訂單 or 命令), the Start button 「開始」, the dock 充電座, a patrol 巡檢, the "
+         "zh-TW": "a standing order is 長期指令 (never 訂單 or 命令), the Start button 「開始」, the dock 充電座 (never 基地), a patrol 巡檢, the "
                   "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
 TURNS_KEPT = 40  # lines of conversation kept
@@ -84,7 +84,9 @@ try a step that failed again, put it again (one marked ok is done: never put it 
 done), give "done": true, no steps, and in "reply" what was found or why it ended. A look that went "unsure"
 is no answer: never tell the person what it guessed as if it had been seen, not after a later look at something else either.
 When you cannot tell and it
-matters, look again (closer, from another side) or ask the person. Only a step does something: what
+matters, look again (closer, from another side) or ask the person. A look from the same spot in the same direction shows
+the same again: put a step that moves or turns it before the look, or a wait when somebody is in the way. Say only what
+the steps you give do: no "going closer" without a step that does. Only a step does something: what
 they ask for that holds from now on or under a condition ("if", "when the battery") is an "order" step, first in
 "steps"; saying in "reply" that it is set, without that step, sets nothing. What "records" found is the whole answer to a
 question about the past: answer from it with its numbers, names and times, say so when there is no record, add

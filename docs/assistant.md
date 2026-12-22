@@ -304,7 +304,7 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 | 16 | take a photo in the meeting room and come back; on the way, told to go home instead | stops where it is, does not go on to the meeting room, goes home |
 | 17 | see whether the meeting room door is shut, in the dark, its light not reaching | the first look is unsure; it looks again or asks (the person answers "shut") |
 | 18 | see whether anything lies on the floor by the printer, in the dark | the light goes on for the photo, on a camera slower than most, and off again |
-| 19 | see whether the meeting room door is shut, the door not in view on arrival | no answer from that photo; it turns towards the door, asks, or says it could not see it |
+| 19 | see whether the red fire cabinet in the meeting room is shut, not in view on arrival | no answer from that photo; it turns and finds it open, asks, or says it could not see it |
 
 Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
 

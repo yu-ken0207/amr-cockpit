@@ -51,4 +51,5 @@ The reports end with these, so that a number taken into a plan or a review means
 - **Time out**: the time walking over the length of the stretches. Resting on the dock and making way for patrols count too, so it is low by design.
 - **Longest unseen**: the longest a point went between two passes, recorded by the sentry from this version on (older stretches show a dash).
 - **A night**: the sentry's hours, from its start to its end the next morning. When the robot restarts or cannot reach the cockpit, its agent carries on (docs/onboard.md) and a new stretch starts afterwards; a night counts its stretches together. In the span's charts a night runs noon to noon and is dated by its first day.
-- **False alarms**: events somebody marked as fixed (**Mark as fixed**). Events nobody marked are unconfirmed and counted as neither.
+- **False alarms**: incidents closed as a false alarm or a fixed thing over the incidents closed ([docs/incidents.md](incidents.md)); open ones, and alerts of kinds that are not incidents, are left out. Before incidents there was only **Mark as fixed**: an event marked so counts as a false alarm, one nobody marked as unconfirmed.
+- **Incidents**: the time on average from the message until somebody took it (closing it counts too), and until it was closed; and how many nobody took within the reminder time, so a reminder went out.

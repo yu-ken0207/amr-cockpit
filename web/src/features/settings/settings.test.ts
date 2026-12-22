@@ -8,12 +8,14 @@ const doc = {
   sentry: { scheduled: true } as unknown as PatrolSettings["sentry"],
   guard: { home_at: 30 } as unknown as PatrolSettings["guard"],
   messages: { link: "http://robot:8960", summary: true, foreign: false, offline: true, language: "en" },
+  incidents: { kinds: ["person_down", "smoke_fire"], remind_min: 5, reminders: 3, escalate_to: null },
 } as PatrolSettings;
 
 describe("saving the settings", () => {
   it("sends all of them, messages in the page's language", () => {
     const u = toUpdate(doc, "zh-TW");
-    expect(u).toMatchObject({ messages: { link: "http://robot:8960", foreign: false, language: "zh-TW" }, compare: doc.compare });
+    expect(u).toMatchObject({ messages: { link: "http://robot:8960", foreign: false, language: "zh-TW" }, compare: doc.compare,
+      incidents: doc.incidents });
   });
 });
 

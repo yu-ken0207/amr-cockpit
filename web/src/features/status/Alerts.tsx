@@ -13,7 +13,7 @@ function notify(title: string, body: string) {
 const AWAY_SAID_S = 540; // of the ten minutes it may stand off its dock, said once the first has passed
 
 /** Robot errors, connection problems, battery and keep-out stops. New ones also raise a browser notification. */
-export function Alerts() {
+export function Alerts({ openIncidents }: { openIncidents: () => void }) {
   const { t, note, pick } = useI18n();
   const { state, mayRun } = useRobot();
   const seen = useRef({ errors: "", autohome: "", zone: false, route: false, estop: false });
@@ -38,7 +38,14 @@ export function Alerts() {
   }, [errKey, auto?.state, zoneAlert, routeAlert, estopBy, hello?.you, errors, pick, note, t]);
 
   if (!state) return null;
-  const items: { tone: "bad" | "warn"; title: string; text: string; action?: { label: string; run: () => void } }[] = [];
+  // anyone: who is on duty may only watch (viewers take and close incidents too)
+  const items: { tone: "bad" | "warn"; title: string; text: string; action?: { label: string; run: () => void; anyone?: boolean } }[] = [];
+  const inc = state.incidents;
+  if (inc && inc.open > 0) {
+    items.push({ tone: inc.waiting > 0 ? "bad" : "warn", title: t("incident.banner", { n: inc.open }),
+                 text: inc.waiting > 0 ? t("incident.bannerWaiting", { n: inc.waiting }) : t("incident.bannerTaken"),
+                 action: { label: t("incident.view"), run: openIncidents, anyone: true } });
+  }
   // The robot's onboard agent drives it (docs/onboard.md): the cockpit sends it nothing until the agent is back.
   const own = state.onboard;
   if (own?.on_own) {
@@ -82,7 +89,7 @@ export function Alerts() {
       {items.map((a, i) => (
         <div key={i} className={`glass ${styles.alert} ${styles[a.tone]}`}>
           <b>{a.title}</b><span>{a.text}</span>
-          {a.action && mayRun && <button className={styles.alertAction} onClick={a.action.run}>{a.action.label}</button>}
+          {a.action && (mayRun || a.action.anyone) && <button className={styles.alertAction} onClick={a.action.run}>{a.action.label}</button>}
         </div>
       ))}
     </div>

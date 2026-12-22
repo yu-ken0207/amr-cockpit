@@ -144,6 +144,16 @@ class Channels:
                     box = self.boxes.get(kind) or self.boxes.setdefault(kind, Outbox(kind, self._live(kind)))
                 box.put(mention, message, image)
 
+    def post_to(self, kind: str, mention: bool, message: dict, image: bytes | None = None) -> bool:
+        """Send to one channel, also when it is off for other messages (an incident nobody took, incidents.py):
+        whether it is set up."""
+        if self.store.get(kind) is None:
+            return False
+        with self.lock:
+            box = self.boxes.get(f"{kind}!") or self.boxes.setdefault(f"{kind}!", Outbox(kind, lambda: self.store.get(kind)))
+        box.put(mention, message, image)
+        return True
+
     def _live(self, kind: str) -> Callable[[], dict | None]:
         def config() -> dict | None:  # read for every message: it may have been changed, switched off or removed
             c = self.store.get(kind)

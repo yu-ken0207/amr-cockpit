@@ -72,6 +72,10 @@ TEXT: dict[str, dict] = {
         "sentry_line": "{nights} 晚、{n} 段；行走 {walk}，外出時間佔比 {out}。各段結束方式：{list}",
         "kinds_line": "異常分類：{list}", "none": "沒有",
         "false_line": "誤報：{a} 件已標示為固定物品；{b} 件沒有人標記（未確認）。",
+        "incidents_head": "事件處理", "false_rate": "誤報率 {p}",
+        "incidents_line": "事件 {n} 件：已結案 {closed} 件（真的 {real}、誤報 {false_alarm}、固定的東西 {fixed}），未結案 {open} 件。"
+                          "平均 {take} 有人接手、{close} 結案；超過時限沒人接手 {late} 件。",
+        "outcome": {"real": "真的", "false_alarm": "誤報", "fixed_thing": "固定的東西", "open": "未結案"},
         "health": "機器人運作狀態",
         "health_line": "駕駛台記錄了 {samples} 分鐘（另有約 {off} 分鐘駕駛台沒在執行，不算進可用度）。{restarts}"
                        "其中連得到 {up} 分鐘、連得到且沒有錯誤 {ok} 分鐘。最低電量 {battery}。",
@@ -92,7 +96,10 @@ TEXT: dict[str, dict] = {
             "unseen": "最久沒看的間隔：同一個點位兩次被經過之間最長隔多久（這個版本起才有記錄）。",
             "night": "一晚：哨兵設定的開始時間到隔天的結束時間。機器人自己重開或連不到駕駛台時，哨兵會交給機器人上的程式，回來後再開始新的一段；報告把同一晚的幾段合在一起算。",
             "nights": "每晚：從當天中午到隔天中午算同一晚，日期標當天。",
-            "false": "誤報：被標示為固定物品的異常。沒有人標記的列為未確認，不算進誤報也不算進正確。",
+            "false": "誤報率：結案為「誤報」或「固定的東西」的事件 ÷ 已結案的事件；沒結案的，以及不算事件的通知（設定的事件種類以外），不算進去。"
+                     "這個版本之前的通知沒有事件，只看有沒有被標示為固定物品。",
+            "incidents": "接手與結案時間：從通知發出到有人按「我來處理」（直接結案也算）、到結案的平均時間。"
+                         "超過時限沒人接手：在提醒間隔內沒人接手、因此發了提醒的事件。",
             "where": "位置：用最近的巡檢點位或存好的地點描述，方向依地圖的上下左右。",
         },
         "csv": {"time": "時間", "kind": "類別", "what": "內容", "where": "位置", "x": "x", "y": "y", "date": "日期",
@@ -148,6 +155,10 @@ TEXT: dict[str, dict] = {
         "sentry_line": "{nights} nights, {n} stretches; walking {walk}, time out {out}. Ends: {list}",
         "kinds_line": "Events: {list}", "none": "none",
         "false_line": "False alarms: {a} marked as fixed; {b} not marked (unconfirmed).",
+        "incidents_head": "Incidents", "false_rate": "false alarms {p}",
+        "incidents_line": "{n} incidents: {closed} closed ({real} real, {false_alarm} false alarms, {fixed} fixed things), "
+                          "{open} open. Taken in {take} and closed in {close} on average; {late} not taken in time.",
+        "outcome": {"real": "real", "false_alarm": "false alarm", "fixed_thing": "fixed thing", "open": "open"},
         "health": "The robot's health",
         "health_line": "The cockpit wrote {samples} minutes (about {off} more it was not running, not counted). {restarts}"
                        "Reachable {up} minutes, reachable with no error {ok}. Lowest battery {battery}.",
@@ -168,7 +179,12 @@ TEXT: dict[str, dict] = {
             "unseen": "Longest unseen: the longest a point went between two passes (recorded since this version).",
             "night": "A night: from the sentry's start to its end the next morning. When the robot restarts or cannot reach the cockpit, it carries on by itself and a new stretch starts after; a night counts its stretches together.",
             "nights": "A night in the charts: noon to noon, dated by its first day.",
-            "false": "False alarms: events marked as fixed. Events nobody marked are unconfirmed, counted as neither.",
+            "false": "False alarm rate: incidents closed as a false alarm or a fixed thing over the incidents closed; open ones, "
+                     "and alerts of kinds that are not incidents, are left out. Before this version there were no incidents: "
+                     "only whether an event was marked as fixed.",
+            "incidents": "Time to take and to close: from the message to somebody pressing Take it (closing it counts too), and "
+                         "to closing it, on average. Not taken in time: incidents nobody took within the reminder time, so a "
+                         "reminder went out.",
             "where": "Places: by the nearest patrol stop or saved place, the way as on the map.",
         },
         "csv": {"time": "time", "kind": "kind", "what": "what", "where": "where", "x": "x", "y": "y", "date": "date",
@@ -222,6 +238,10 @@ TEXT: dict[str, dict] = {
         "sentry_line": "{nights} 晩、{n} 区間；走行 {walk}、外出時間の割合 {out}。各区間の終わり方：{list}",
         "kinds_line": "異常の内訳：{list}", "none": "なし",
         "false_line": "誤報：固定物として登録 {a} 件；未登録 {b} 件（未確認）。",
+        "incidents_head": "インシデント対応", "false_rate": "誤報率 {p}",
+        "incidents_line": "インシデント {n} 件：完了 {closed} 件（本物 {real}、誤報 {false_alarm}、固定物 {fixed}）、未完了 {open} 件。"
+                          "対応開始まで平均 {take}、完了まで {close}；時間内に誰も対応しなかったもの {late} 件。",
+        "outcome": {"real": "本物", "false_alarm": "誤報", "fixed_thing": "固定物", "open": "未完了"},
         "health": "ロボットの稼働状況",
         "health_line": "コックピットが記録したのは {samples} 分（ほかに約 {off} 分はコックピットが動いておらず、稼働率に含めません）。{restarts}"
                        "うち接続できた {up} 分、接続できエラーのない {ok} 分。最低バッテリー {battery}。",
@@ -242,7 +262,10 @@ TEXT: dict[str, dict] = {
             "unseen": "最長の見ていない間隔：同じポイントを二度通る間の最長の時間（このバージョンから記録）。",
             "night": "一晩：見回りの開始時刻から翌朝の終了時刻まで。ロボットの再起動やコックピットとの切断ではロボット上のプログラムが引き継ぎ、戻ったあと新しい区間が始まります；同じ夜の区間はまとめて数えます。",
             "nights": "グラフの夜：その日の正午から翌日の正午まで、最初の日の日付。",
-            "false": "誤報：固定物として登録された異常。誰も登録していないものは未確認で、どちらにも数えません。",
+            "false": "誤報率：「誤報」または「固定物」として完了したインシデント ÷ 完了したインシデント。未完了のもの、インシデントにならない種類の通知は数えません。"
+                     "このバージョンより前はインシデントがないため、固定物として登録されたかどうかだけで見ます。",
+            "incidents": "対応開始・完了までの時間：通知から「対応する」が押されるまで（そのまま完了も含む）と、完了までの平均。"
+                         "時間内に誰も対応しなかった：お知らせの間隔内に誰も対応せず、お知らせが送られたインシデント。",
             "where": "場所：いちばん近い巡回ポイントか保存した場所で示し、方向は地図の上下左右。",
         },
         "csv": {"time": "時刻", "kind": "種類", "what": "内容", "where": "場所", "x": "x", "y": "y", "date": "日付",
@@ -307,6 +330,7 @@ class Sources:
     places: list
     routes: list[P.PatrolRoute]
     lang: str = "en"
+    incidents: list[P.Incident] = field(default_factory=list)  # oldest first
 
 
 def _hm(hhmm: str) -> dtime:
@@ -393,13 +417,15 @@ class Night:
     events: list[tuple[P.SentrySession, P.SentryEvent]] = field(default_factory=list)
     home_failed: list[float] = field(default_factory=list)
     own: list[tuple[float, float]] = field(default_factory=list)  # handed over to the robot, until the next stretch
+    incidents: list[P.Incident] = field(default_factory=list)
 
 
 def night(src: Sources, day: date) -> Night:
     a, b = night_bounds(day, src.sentry)
     ss = sorted((s for s in src.sessions if a - 1800 <= s.started < b), key=lambda s: s.started)
     runs = sorted((r for r in src.runs if a <= r.started < b + 60 and not r.trial), key=lambda r: r.started)
-    n = Night(day=day, since=a, until=b, sessions=ss, runs=runs, rows=src.health_rows(a, b))
+    n = Night(day=day, since=a, until=b, sessions=ss, runs=runs, rows=src.health_rows(a, b),
+              incidents=[i for i in src.incidents if a - 1800 <= i.at <= b])
     for s in ss:
         end = s.ended or min(b, s.until)
         n.span_s += max(0.0, min(end, b) - max(s.started, a))
@@ -456,6 +482,7 @@ class Period:
     reached: int = 0
     events: list[tuple[P.SentrySession, P.SentryEvent]] = field(default_factory=list)
     unreached: list[tuple[str, int, tuple[float, float]]] = field(default_factory=list)  # where, how often, (x, y)
+    incidents: list[P.Incident] = field(default_factory=list)
 
 
 def period(src: Sources, first: date, last: date, where: Where | None = None) -> Period:
@@ -474,6 +501,7 @@ def period(src: Sources, first: date, last: date, where: Where | None = None) ->
     p.stops = sum(len(r.stops) for r in ran)
     p.reached = sum(1 for r in ran for st in r.stops if st.state == "reached")
     p.events = [(s, e) for s in ss for e in s.events]
+    p.incidents = [i for i in src.incidents if a <= i.at < b]
     where = where or Where([], text(src.lang))
     t = text(src.lang)
     count: collections.Counter = collections.Counter()
@@ -491,6 +519,42 @@ def period(src: Sources, first: date, last: date, where: Where | None = None) ->
             at.setdefault(k, (x, y))
     p.unreached = [(k, v, at[k]) for k, v in count.most_common()]
     return p
+
+
+@dataclass
+class IncidentStats:
+    n: int = 0
+    closed: int = 0
+    real: int = 0
+    false_alarm: int = 0
+    fixed: int = 0
+    take_s: float | None = None  # on average, from the message to somebody taking it
+    close_s: float | None = None  # ...and to closing it
+    late: int = 0  # nobody took it within the reminder time
+
+    @property
+    def false_share(self) -> float | None:
+        return (self.false_alarm + self.fixed) / self.closed if self.closed else None
+
+
+def incident_stats(items: list[P.Incident]) -> IncidentStats:
+    taken = [i.taken_at - i.at for i in items if i.taken_at is not None]
+    closed = [i for i in items if i.state == "closed"]
+    return IncidentStats(n=len(items), closed=len(closed),
+                         real=sum(1 for i in closed if i.outcome == "real"),
+                         false_alarm=sum(1 for i in closed if i.outcome == "false_alarm"),
+                         fixed=sum(1 for i in closed if i.outcome == "fixed_thing"),
+                         take_s=sum(taken) / len(taken) if taken else None,
+                         close_s=sum(i.closed_at - i.at for i in closed) / len(closed) if closed else None,
+                         late=sum(1 for i in items if i.reminders > 0))
+
+
+def event_verdict(s: P.SentrySession, e: P.SentryEvent, incidents: list[P.Incident], t: dict) -> str:
+    """What became of an event: its incident's outcome, else whether somebody marked it as fixed."""
+    inc = next((i for i in incidents if i.source == "sentry" and i.ref == s.id and i.target == e.id), None)
+    if inc is not None:
+        return t["outcome"][inc.outcome or "open"]
+    return t["standing"] if e.standing else t["unconfirmed"]
 
 
 def per_day(p: Period, restarts: tuple[str, str] | None) -> list[dict]:

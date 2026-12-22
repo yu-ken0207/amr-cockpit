@@ -7171,6 +7171,353 @@
       "title": "IceServer",
       "type": "object"
     },
+    "Incident": {
+      "additionalProperties": false,
+      "description": "An alert somebody has to see to (docs/incidents.md).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "patrol",
+            "sentry",
+            "guard"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "target": {
+          "default": "",
+          "title": "Target",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "where": {
+          "default": "",
+          "title": "Where",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "state": {
+          "default": "open",
+          "enum": [
+            "open",
+            "taken",
+            "closed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "taken_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken By"
+        },
+        "taken_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken At"
+        },
+        "closed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed By"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed At"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "real",
+                "false_alarm",
+                "fixed_thing"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "reminders": {
+          "default": 0,
+          "title": "Reminders",
+          "type": "integer"
+        },
+        "escalated": {
+          "default": false,
+          "title": "Escalated",
+          "type": "boolean"
+        },
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/IncidentStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "ref",
+        "target",
+        "title",
+        "where",
+        "photo",
+        "at",
+        "state",
+        "taken_by",
+        "taken_at",
+        "closed_by",
+        "closed_at",
+        "outcome",
+        "note",
+        "reminders",
+        "escalated",
+        "steps"
+      ],
+      "title": "Incident",
+      "type": "object"
+    },
+    "IncidentClose": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": [
+            "real",
+            "false_alarm",
+            "fixed_thing"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
+        },
+        "then": {
+          "anyOf": [
+            {
+              "enum": [
+                "continue",
+                "home"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Then"
+        }
+      },
+      "required": [
+        "outcome",
+        "note",
+        "then"
+      ],
+      "title": "IncidentClose",
+      "type": "object"
+    },
+    "IncidentSettings": {
+      "additionalProperties": false,
+      "description": "Which alerts become incidents somebody takes and closes, and the reminders while nobody has (incidents.py).",
+      "properties": {
+        "kinds": {
+          "default": [
+            "person_down",
+            "smoke_fire"
+          ],
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Kinds",
+          "type": "array"
+        },
+        "remind_min": {
+          "default": 5,
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Remind Min",
+          "type": "integer"
+        },
+        "reminders": {
+          "default": 3,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Reminders",
+          "type": "integer"
+        },
+        "escalate_to": {
+          "anyOf": [
+            {
+              "enum": [
+                "discord",
+                "slack",
+                "telegram",
+                "line",
+                "webhook"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Escalate To"
+        }
+      },
+      "required": [
+        "kinds",
+        "remind_min",
+        "reminders",
+        "escalate_to"
+      ],
+      "title": "IncidentSettings",
+      "type": "object"
+    },
+    "IncidentStep": {
+      "additionalProperties": false,
+      "description": "Something that happened to an incident.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "what": {
+          "enum": [
+            "taken",
+            "reminded",
+            "escalated",
+            "closed",
+            "robot"
+          ],
+          "title": "What",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "what",
+        "by",
+        "note"
+      ],
+      "title": "IncidentStep",
+      "type": "object"
+    },
+    "IncidentsLive": {
+      "additionalProperties": false,
+      "properties": {
+        "open": {
+          "default": 0,
+          "title": "Open",
+          "type": "integer"
+        },
+        "waiting": {
+          "default": 0,
+          "title": "Waiting",
+          "type": "integer"
+        },
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "open",
+        "waiting",
+        "rev"
+      ],
+      "title": "IncidentsLive",
+      "type": "object"
+    },
     "KachakaFound": {
       "additionalProperties": false,
       "properties": {
@@ -9960,6 +10307,18 @@
             "home_at": 30,
             "back_at": 90
           }
+        },
+        "incidents": {
+          "$ref": "#/$defs/IncidentSettings",
+          "default": {
+            "kinds": [
+              "person_down",
+              "smoke_fire"
+            ],
+            "remind_min": 5,
+            "reminders": 3,
+            "escalate_to": null
+          }
         }
       },
       "required": [
@@ -9968,7 +10327,8 @@
         "compare",
         "hours",
         "sentry",
-        "guard"
+        "guard",
+        "incidents"
       ],
       "title": "PatrolSettings",
       "type": "object"
@@ -10037,6 +10397,17 @@
             }
           ],
           "default": null
+        },
+        "incidents": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -10045,7 +10416,8 @@
         "hours",
         "sentry",
         "guard",
-        "messages"
+        "messages",
+        "incidents"
       ],
       "title": "PatrolSettingsUpdate",
       "type": "object"
@@ -13089,6 +13461,14 @@
           ],
           "default": null
         },
+        "incidents": {
+          "$ref": "#/$defs/IncidentsLive",
+          "default": {
+            "open": 0,
+            "waiting": 0,
+            "rev": 0
+          }
+        },
         "guard": {
           "anyOf": [
             {
@@ -13161,6 +13541,7 @@
         "guide_end",
         "dry_run",
         "sentry",
+        "incidents",
         "guard",
         "drive",
         "assistant"
@@ -14129,6 +14510,12 @@
     "guard_session": {
       "$ref": "#/$defs/GuardSession"
     },
+    "incident": {
+      "$ref": "#/$defs/Incident"
+    },
+    "incident_close": {
+      "$ref": "#/$defs/IncidentClose"
+    },
     "evidence_photos": {
       "$ref": "#/$defs/EvidencePhotos"
     },
@@ -14326,6 +14713,8 @@
     "find_run",
     "sentry_session",
     "guard_session",
+    "incident",
+    "incident_close",
     "evidence_photos",
     "sentry_areas_doc",
     "sentry_areas_update",

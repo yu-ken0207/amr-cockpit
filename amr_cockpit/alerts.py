@@ -16,6 +16,7 @@ import threading
 import time
 from typing import Callable
 
+from .incidents import SENTRY_KIND
 from .notify import Channels
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
@@ -427,6 +428,7 @@ class Alerts(PatrolHooks):
         route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any.
         `jumped()`: the robot came back from being out of reach somewhere else than it stood (health.py), or None."""
         self.where: Callable[[float, float], str] | None = None  # a spot in words (reports.Where), set by the server
+        self.desk = None  # incidents.Desk, set by the server: alerts of the kinds that are incidents open one
         self.settings, self.channels, self.photo, self.near = settings, channels, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
@@ -727,6 +729,15 @@ class Alerts(PatrolHooks):
             return {}
         return {"url": f"{link}/?sentry={session}" + (f"&event={event}" if event else "")}
 
+    def _incident(self, message: dict, kind: str, source: str, ref: str, target: str, title: str, where: str,
+                  photo: str | None) -> dict:
+        """The message as it goes out: for an alert of a kind that is an incident, it opens one, and its link opens
+        that."""
+        if self.desk is None:
+            return message
+        inc = self.desk.open(kind, source, ref, target, title, where, photo)
+        return self.desk.message(inc, message)
+
     def _spot(self, x: float, y: float) -> str:
         t = self._t()
         name = self.near(x, y) if self.near is not None else None
@@ -761,10 +772,13 @@ class Alerts(PatrolHooks):
         if not ev.again:
             desc = "\n".join(line for line in (desc, hint) if line)
         title = st["again_title"] if ev.again else st["kind"][ev.kind]
+        message = {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
+                   "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}
+        if not ev.again:
+            message = self._incident(message, SENTRY_KIND[ev.kind], "sentry", s.id, ev.id, title, self._spot(x, y),
+                                     f"/api/sentry/sessions/{s.id}/photos/{ev.photo}" if ev.photo else None)
         # seen again: briefly, without the mention (somebody already saw to it)
-        self.channels.post(not ev.again,
-                          {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
-                           "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
+        self.channels.post(not ev.again, message, photo)
         return True
 
     # ---------- the guard (guard.py) ----------
@@ -780,9 +794,12 @@ class Alerts(PatrolHooks):
         desc = "\n".join((gt["by"][g.by], gt["at"].format(where=where), gt["open"]))
         fields = [{"name": t["where"], "value": self._spot(g.x, g.y)},
                   {"name": t["time"], "value": _hhmm(g.at)}]
-        self.channels.post(mention,
-                          {"title": gt["sure" if sure else "unsure"], "description": desc,
-                           "color": COLOR["high" if sure else "medium"], "fields": fields, **self._link()}, photo)
+        message = {"title": gt["sure" if sure else "unsure"], "description": desc,
+                   "color": COLOR["high" if sure else "medium"], "fields": fields, **self._link()}
+        if sure:
+            message = self._incident(message, "after_hours", "guard", s.id, g.id, gt["sure"], self._spot(g.x, g.y),
+                                     f"/api/guard/sessions/{s.id}/photos/{g.photo}" if g.photo else None)
+        self.channels.post(mention, message, photo)
         return True
 
     def guard_lit(self, s: GuardSession, g: GuardSighting, photo: bytes) -> None:
@@ -808,9 +825,12 @@ class Alerts(PatrolHooks):
         if stuck and self._lost(self._sentry_link(s.id)):
             return
         desc = st["why"][why] if stuck else f"{st['why'][why]}\n{st['back']}"
-        self.channels.post(stuck,
-                          {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
-                           **self._sentry_link(s.id)})
+        message = {"title": st["paused"], "description": desc, "color": COLOR["medium" if stuck else "low"],
+                   **self._sentry_link(s.id)}
+        if stuck:
+            message = self._incident(message, "stuck", "sentry", s.id, f"stuck-{int(time.time())}", st["why"][why],
+                                     "", None)
+        self.channels.post(stuck, message)
 
     def sentry_unanswered(self, s: SentrySession, ev: SentryEvent, minutes: int) -> None:
         """It guarded what it told for `minutes` and nobody pressed Continue or Home: it goes home. With the mention:
@@ -901,9 +921,11 @@ class Alerts(PatrolHooks):
                       {"name": t["time"], "value": _hhmm(time.time())}]
             extra = t["late"] if late else t["looking"] if ev.reaction == "look_closer" and live_run else ""
             desc = "\n".join(x for x in (note, extra) if x)
-            self.channels.post(True, {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
-                                        "color": COLOR[ev.severity], "fields": fields, **self._link()},
-                              self.photo(run.id, photo) if photo else None)
+            message = {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
+                       "color": COLOR[ev.severity], "fields": fields, **self._link()}
+            message = self._incident(message, ev.id, "patrol", run.id, target, self.name(ev), where,
+                                     f"/api/patrol/runs/{run.id}/photos/{photo}" if photo else None)
+            self.channels.post(True, message, self.photo(run.id, photo) if photo else None)
         return True
 
     def _link(self) -> dict:

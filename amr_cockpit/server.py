@@ -29,7 +29,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, pacing, people, photos, privacy, reports, safety, service, tunnel
+from . import access, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -288,6 +288,9 @@ class Cockpit:
         self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
         self.sentry_store = SentryStore(cfg.data_dir)
         self.alerts.where = lambda x, y: self.report_where(self.map_id)(x, y)
+        self.incidents = incidents.Desk(incidents.IncidentStore(cfg.data_dir), self.patrol_settings,
+                                        self.alerts.channels, photo=self._incident_photo)
+        self.alerts.desk = self.incidents
         self.sentry_layout: tuple | None = None  # (map, zones revision, spacing) -> the turning points
         self.sentry = Sentry(robot, self.teleop, self.sentry_store,
                              settings=lambda: (self.patrol_settings.sentry(), self.patrol_settings.hours()),
@@ -353,6 +356,7 @@ class Cockpit:
         if "lights_back" in self.robot.features:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
+        self.incidents.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
         if self.onboard is not None:
@@ -362,7 +366,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome,
+        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents,
                      self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -572,6 +576,7 @@ class Cockpit:
             places_rev=self.places_rev,
             places_left=self.places_left,
             records_rev=self.records_rev,
+            incidents=self.incidents.live(),
             onboard=self.onboard_view(),
             autohome=self.autohome.view(),
             lights=self.lights,
@@ -774,7 +779,8 @@ class Cockpit:
             sessions=self.sentry_store.sessions_since(since - 86400), runs=self.patrol_store.runs_since(since - 86400),
             health_rows=self.health.rows, errors=lambda rows, a, b: summarize(rows, a, b).errors,
             sentry=self.patrol_settings.sentry(), restarts=self.cfg.robot_restarts, places=self.places,
-            routes=self.patrol_store.routes(), lang=self.report_lang())
+            routes=self.patrol_store.routes(), lang=self.report_lang(),
+            incidents=self.incidents.store.since(since - 86400))
 
     def _report_places(self, map_id: str | None) -> list:
         if map_id is None or map_id == self.map_id:
@@ -809,8 +815,13 @@ class Cockpit:
         elif kind == "sentry_quiet":
             if not self.sentry.quiet_people():
                 return self._fail(kind, note="sentry_off")
-        elif not self.sentry.go_on("continue" if kind == "sentry_continue" else "home"):
-            return self._fail(kind, note="sentry_off")
+        else:
+            live = self.sentry.live
+            how = "continue" if kind == "sentry_continue" else "home"
+            if not self.sentry.go_on(how):
+                return self._fail(kind, note="sentry_off")
+            if live is not None and live.event is not None:  # whoever pressed it is on what it guarded
+                self.incidents.robot_told("sentry", live.session, live.event.id, "", how)
         return None
 
     def _halt(self) -> None:
@@ -1405,6 +1416,62 @@ class Cockpit:
         if self.patrol_settings.get().messages.foreign:
             _, pose = self.robot.get("pose")
             self.alerts.someone_else(kind, command, pose)
+
+    def _incident_photo(self, inc: P.Incident) -> bytes | None:
+        """An incident's photo, from its run, sentry stretch or guard session."""
+        if not inc.photo:
+            return None
+        name = inc.photo.rsplit("/", 1)[-1]
+        store = {"patrol": self.patrol_store, "sentry": self.sentry_store, "guard": self.guard_store}[inc.source]
+        path = store.photo(inc.ref, name)
+        return path.read_bytes() if path is not None else None
+
+    def take_incident(self, iid: str, by: str) -> P.Incident | None:
+        return self.incidents.take(iid, by)
+
+    def close_incident(self, iid: str, by: str, req: P.IncidentClose, may_drive: bool):
+        """Close an incident; a fixed thing is marked where it was told (not told again there), and the sentry
+        guarding it walks on or goes home when asked (operators). A string says why not."""
+        inc = self.incidents.store.get(iid)
+        if inc is None:
+            return "unknown"
+        if inc.state == "closed":
+            return "closed"
+        guarding = self.sentry.live if inc.source == "sentry" else None
+        guards_it = guarding is not None and guarding.phase == "guarding" and guarding.session == inc.ref \
+            and guarding.event is not None and guarding.event.id == inc.target
+        if req.then is not None and not may_drive:
+            return "not_allowed"
+        if req.outcome == "fixed_thing":
+            if inc.source == "sentry":
+                self.mark_sentry_standing(inc.ref, inc.target, True)
+            elif inc.source == "patrol":
+                run = self.patrol_store.run(inc.ref)
+                if run is not None and any(c.id == inc.target for c in run.changes):
+                    self.change_normal(inc.ref, inc.target)
+                elif run is not None and any(f.id == inc.target for f in run.findings):
+                    self.mark_normal(inc.ref, inc.target)
+        done = self.incidents.resolve(iid, by, req.outcome, req.note)
+        if req.then is not None and guards_it:
+            self.sentry.go_on(req.then)
+        return done if done is not None else "closed"
+
+    def mark_sentry_standing(self, sid: str, eid: str, on: bool) -> P.SentryEvent | None:
+        """Somebody says what the sentry told about is a thing standing there (on), or takes that back (docs/sentry.md):
+        somebody there or lying down only, at a place the sentry could tell; None otherwise."""
+        s = self.sentry_store.session(sid)
+        ev = next((e for e in s.events if e.id == eid), None) if s is not None else None
+        if s is None or ev is None or ev.kind not in ("person", "person_down") or ev.x is None or ev.y is None or s.map_id is None:
+            return None
+        self.sentry_store.mark_standing(s.map_id, (ev.x, ev.y), time.time(), on)
+        with self.sentry.lock:  # the stretch running now keeps its own copy: the same event there too
+            live = self.sentry.session if self.sentry.session is not None and self.sentry.session.id == sid else None
+            for e in (live.events if live is not None else []):
+                if e.id == eid:
+                    e.standing = on
+        ev.standing = on
+        self.sentry_store.save(live if live is not None else s)
+        return ev
 
     def _stored_photo(self, run_id: str, name: str) -> bytes | None:
         path = self.patrol_store.photo(run_id, name)
@@ -2182,7 +2249,37 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     def who(conn: HTTPConnection) -> Who | None:
         return auth.who(address(conn), conn.cookies.get(COOKIE))
 
+    def name_of(conn: HTTPConnection) -> str:
+        w = who(conn)
+        return w.name if w is not None else ""
+
     page_and_sign_in(app, auth, web)
+
+    @app.get("/api/incidents")
+    async def incidents_list() -> list[P.Incident]:
+        """Newest first (docs/incidents.md)."""
+        return await asyncio.to_thread(ck.incidents.store.all)
+
+    @app.get("/api/incidents/{iid}")
+    async def incident_one(iid: str):
+        inc = await asyncio.to_thread(ck.incidents.store.get, iid)
+        return inc if inc is not None else JSONResponse({"detail": "unknown incident"}, status_code=404)
+
+    @app.post("/api/incidents/{iid}/take")
+    async def incident_take(iid: str, request: Request):
+        """Somebody is on it: anyone signed in, viewers too."""
+        inc = await asyncio.to_thread(ck.take_incident, iid, name_of(request))
+        return inc if inc is not None else JSONResponse({"detail": "unknown or closed"}, status_code=404)
+
+    @app.post("/api/incidents/{iid}/close")
+    async def incident_close(iid: str, body: P.IncidentClose, request: Request):
+        """What it was. Anyone signed in; sending the sentry on or home with it takes an operator."""
+        w = who(request)
+        out = await asyncio.to_thread(ck.close_incident, iid, w.name if w else "", body,
+                                      w is not None and w.may("operator"))
+        if isinstance(out, str):
+            return JSONResponse({"detail": out}, status_code={"unknown": 404, "not_allowed": 403}.get(out, 409))
+        return out
 
     @app.post("/api/phone")
     async def phone_links(request: Request) -> P.PhoneLinks:
@@ -2625,8 +2722,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return run if run is not None else JSONResponse({"detail": "unknown run"}, status_code=404)
 
     @app.post("/api/patrol/runs/{run_id}/changes/{change_id}/normal")
-    async def patrol_change_normal(run_id: str, change_id: str):
-        return await asyncio.to_thread(ck.change_normal, run_id, change_id)
+    async def patrol_change_normal(run_id: str, change_id: str, request: Request):
+        out = await asyncio.to_thread(ck.change_normal, run_id, change_id)
+        if not isinstance(out, JSONResponse):
+            ck.incidents.marked_fixed("patrol", run_id, change_id, name_of(request))
+        return out
 
     @app.get("/api/maps/moving")
     async def maps_moving() -> P.MapMoving:
@@ -2651,8 +2751,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return await asyncio.to_thread(ck.replan_looks, route_id)
 
     @app.post("/api/patrol/runs/{run_id}/findings/{finding_id}/normal")
-    async def finding_is_normal(run_id: str, finding_id: str):
-        return await asyncio.to_thread(ck.mark_normal, run_id, finding_id)
+    async def finding_is_normal(run_id: str, finding_id: str, request: Request):
+        out = await asyncio.to_thread(ck.mark_normal, run_id, finding_id)
+        if not isinstance(out, JSONResponse):
+            ck.incidents.marked_fixed("patrol", run_id, finding_id, name_of(request))
+        return out
 
     @app.delete("/api/patrol/routes/{route_id}/baseline")
     async def reset_baseline(route_id: str):
@@ -3011,23 +3114,14 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return found if found is not None else JSONResponse({"detail": "unknown session"}, status_code=404)
 
     @app.put("/api/sentry/sessions/{sid}/events/{eid}/standing")
-    async def sentry_standing(sid: str, eid: str, on: bool = True):
+    async def sentry_standing(sid: str, eid: str, request: Request, on: bool = True):
         """Somebody says what the sentry told about is a thing standing there (on), or takes that back: the place is
         not told again, and somebody lying down there is told without the mention and not guarded (docs/sentry.md).
         Somebody there or lying down only, at a place the sentry could tell."""
         def mark():
-            s = ck.sentry_store.session(sid)
-            ev = next((e for e in s.events if e.id == eid), None) if s is not None else None
-            if s is None or ev is None or ev.kind not in ("person", "person_down") or ev.x is None or ev.y is None or s.map_id is None:
-                return None
-            ck.sentry_store.mark_standing(s.map_id, (ev.x, ev.y), time.time(), on)
-            with ck.sentry.lock:  # the stretch running now keeps its own copy: the same event there too
-                live = ck.sentry.session if ck.sentry.session is not None and ck.sentry.session.id == sid else None
-                for e in (live.events if live is not None else []):
-                    if e.id == eid:
-                        e.standing = on
-            ev.standing = on
-            ck.sentry_store.save(live if live is not None else s)
+            ev = ck.mark_sentry_standing(sid, eid, on)
+            if ev is not None and on:
+                ck.incidents.marked_fixed("sentry", sid, eid, name_of(request))
             return ev
         ev = await asyncio.to_thread(mark)
         return ev if ev is not None else JSONResponse({"detail": "not somebody told about at a known place"}, status_code=404)

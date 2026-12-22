@@ -537,7 +537,7 @@ def night_pdf(n: R.Night, ctx: Context, lang: str) -> bytes:
         x, y = (e.x, e.y) if e.x is not None else (e.from_x, e.from_y)
         img = _photo(ctx.sentry_photo(s.id, e.photo)) if e.photo else None
         pg.event(x_right, w, img, f"{i + 1}　{R.hhmm(e.at)}　{t['kind'][e.kind]}",
-                 f"{where(x, y)}\n{e.note or t['no_note']}\n{t['standing'] if e.standing else t['unconfirmed']}")
+                 f"{where(x, y)}\n{e.note or t['no_note']}\n{R.event_verdict(s, e, n.incidents, t)}")
     for i, (x, y) in enumerate(n.unreached):
         pg.para(f"×{i + 1}　{t['unreached_at'].format(where=where(x, y))}", 9.5, BAD)
     if n.home_failed:
@@ -586,6 +586,7 @@ def period_pdf(p: R.Period, ctx: Context, lang: str, restarts) -> bytes:
     pg.title(t["period"], period)
     tl = t["tile"]
     marked = sum(1 for _, e in p.events if e.standing)
+    inc = R.incident_stats(p.incidents)
     cov = [s.seen / s.points for s in p.sessions if s.points and s.ended and s.walks]
     nights = sorted({R.night_of(s.started) for s in p.sessions})
     pg.tiles([
@@ -593,7 +594,8 @@ def period_pdf(p: R.Period, ctx: Context, lang: str, restarts) -> bytes:
         (tl["completion"], R.pct(p.done / len(p.scheduled) if p.scheduled else None), t["of_runs"].format(a=p.done, b=len(p.scheduled))),
         (tl["stops"], R.pct(p.reached / p.stops if p.stops else None), t["of_stops"].format(a=p.reached, b=p.stops)),
         (tl["sentry"], t["nights"].format(n=len(nights)), t["avg_cov"].format(p=R.pct(sum(cov) / len(cov) if cov else None))),
-        (tl["events"], t["count"].format(n=len(p.events)), t["marked"].format(n=marked)),
+        (tl["events"], t["count"].format(n=len(p.events)),
+         t["false_rate"].format(p=R.pct(inc.false_share)) if inc.closed else t["marked"].format(n=marked)),
     ])
     days = R.per_day(p, restarts)
     top = p.unreached[:6]
@@ -677,6 +679,13 @@ def period_pdf(p: R.Period, ctx: Context, lang: str, restarts) -> bytes:
         kinds[e.kind] = kinds.get(e.kind, 0) + 1
     pg.para(t["kinds_line"].format(list="、".join(f"{t['kind'][k]} {v}" for k, v in kinds.items()) or t["none"]))
     pg.para(t["false_line"].format(a=marked, b=len(p.events) - marked))
+    if inc.n:
+        pdf.ln(2)
+        pg.heading(t["incidents_head"], 12)
+        pg.para(t["incidents_line"].format(n=inc.n, closed=inc.closed, real=inc.real, false_alarm=inc.false_alarm,
+                                           fixed=inc.fixed, open=inc.n - inc.closed, late=inc.late,
+                                           take=R.minutes(inc.take_s, t) if inc.take_s is not None else "—",
+                                           close=R.minutes(inc.close_s, t) if inc.close_s is not None else "—"))
     pdf.ln(2)
     pg.heading(t["health"], 12)
     av = p.avail
@@ -697,13 +706,13 @@ def period_pdf(p: R.Period, ctx: Context, lang: str, restarts) -> bytes:
             x_, y_ = (e.x, e.y) if e.x is not None else (e.from_x, e.from_y)
             pg.event(pdf.l_margin, pg.width, _photo(ctx.sentry_photo(s.id, e.photo)),
                      f"{datetime.fromtimestamp(e.at):%m/%d %H:%M}　{t['kind'][e.kind]}",
-                     f"{where(x_, y_)}\n{e.note}\n{t['standing'] if e.standing else t['unconfirmed']}", photo_w=55)
+                     f"{where(x_, y_)}\n{e.note}\n{R.event_verdict(s, e, p.incidents, t)}", photo_w=55)
     pg.heading(t["stretches"], 12)
     pg.table(t["stretch_head"], [[f"{datetime.fromtimestamp(s.started):%m/%d %H:%M}",
                                   f"{datetime.fromtimestamp(s.ended):%m/%d %H:%M}" if s.ended else "—",
                                   t["sentry_out"].get(s.outcome, s.outcome), f"{s.seen}/{s.points}", str(len(s.events)),
                                   str(len(s.unreachable))] for s in p.sessions], [30, 30, 40, 26, 22, 30])
-    pg.methods(["availability", "completion", "stops", "coverage", "out", "nights", "false", "where"])
+    pg.methods(["availability", "completion", "stops", "coverage", "out", "nights", "false", "incidents", "where"])
     return bytes(pdf.output())
 
 

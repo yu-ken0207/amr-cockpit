@@ -20,6 +20,7 @@ interface Props {
   toggleLights: () => void;
   openPatrol: () => void;
   openHealth: () => void;
+  openIncidents: () => void;
   openSettings: () => void;
   openConnect: () => void; // Settings > Robot
   openPhotos: () => void;
@@ -32,7 +33,7 @@ interface Props {
 /** The top bar: status (it opens the health page), the stop button and, while someone holds it, who drives; then the
  *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
  *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth,
+export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
   openSettings, openConnect, openPhotos, openDrives, signIn, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
@@ -241,6 +242,10 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       </div>
       <DriveSliders drive={drive} />
       <div className={styles.menuList}>
+        <button className={styles.menuRow} onClick={() => { close(); openIncidents(); }}>
+          <b>{t("incident.title")} ›</b>
+          {(state?.incidents?.open ?? 0) > 0 && <span className="dim">{t("incident.banner", { n: state?.incidents?.open ?? 0 })}</span>}
+        </button>
         <button className={styles.menuRow} onClick={() => { close(); openSettings(); }}><b>{t("menu.settings")} ›</b></button>
       </div>
     </>

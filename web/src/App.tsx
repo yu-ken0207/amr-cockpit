@@ -37,6 +37,7 @@ import { TopBar, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { CommandPanel } from "./features/assistant/CommandPanel";
 import { download } from "./features/reports/Reports";
+import { IncidentsModal } from "./features/incidents/IncidentsModal";
 import { TofCard } from "./features/tof/TofCard";
 import { useI18n } from "./i18n";
 import { useCaps, useLink, useRobot } from "./state/robot";
@@ -73,13 +74,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
   const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
   const [drivesOpen, setDrivesOpen] = useState(false);
+  const [incidentsAt, setIncidentsAt] = useState<{ focus: string | null } | null>(null);
   const [touring, setTouring] = useState(false); // the first-drive tour is open (tips/Tips.tsx)
   const [panel, setPanel] = useState<PanelName>(null);
   const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
-  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen;
+  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen || !!incidentsAt;
   const drive = useDriveKeys(!modal && !touring);
   const { compact, narrow, touch } = useLayout();
   const ms = useMapState();
@@ -96,6 +98,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     if (!session) return;
     setSentryFocus({ session, event: q.get("event") ?? "" });
     setPanel("sentry");
+    history.replaceState(null, "", location.pathname);
+  }, []);
+
+  useEffect(() => { // an incident's message: ?incident=<id> opens it, to take it and close it
+    const q = new URLSearchParams(location.search);
+    const focus = q.get("incident");
+    if (!focus) return;
+    setIncidentsAt({ focus });
     history.replaceState(null, "", location.pathname);
   }, []);
 
@@ -187,13 +197,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
         openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesOpen(true)}
+        openIncidents={() => setIncidentsAt({ focus: null })}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
         {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
           : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <DryRunBanner />
-        <Alerts />
+        <Alerts openIncidents={() => setIncidentsAt({ focus: null })} />
       </div>
       {panel === "talk" && <TalkPanel />}
       {panel === "command" && <CommandPanel />}
@@ -225,6 +236,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       {settingsAt && <SettingsModal start={settingsAt.section} signIn={signIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
       {drivesOpen && <DrivesModal onClose={() => setDrivesOpen(false)} />}
+      {incidentsAt && <IncidentsModal focus={incidentsAt.focus} onClose={() => setIncidentsAt(null)} />}
       <Tips drive={drive} modal={modal} onTour={setTouring} />
     </>
   );

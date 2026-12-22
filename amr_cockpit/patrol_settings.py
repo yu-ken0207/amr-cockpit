@@ -11,8 +11,8 @@ import threading
 import time
 from pathlib import Path
 
-from .protocol import (CompareSettings, GuardSettings, MessageSettings, PatrolEventType, PatrolSettings,
-                       PatrolSettingsUpdate, SentrySettings, WorkHours)
+from .protocol import (CompareSettings, GuardSettings, IncidentSettings, MessageSettings, PatrolEventType,
+                       PatrolSettings, PatrolSettingsUpdate, SentrySettings, WorkHours)
 
 DEFAULT_EVENTS = [
     PatrolEventType(id="person_down", look_for="someone lying on the floor", live=True, severity="high",
@@ -79,7 +79,7 @@ class PatrolSettingsStore:
 
     def get(self) -> PatrolSettings:
         return PatrolSettings(events=self.events(), messages=self.messages(), compare=self.compare(), hours=self.hours(),
-                              sentry=self.sentry(), guard=self.guard())
+                              sentry=self.sentry(), guard=self.guard(), incidents=self.incidents())
 
     def messages(self) -> MessageSettings:
         try:
@@ -111,6 +111,12 @@ class PatrolSettingsStore:
         except ValueError:
             return GuardSettings()
 
+    def incidents(self) -> IncidentSettings:
+        try:
+            return IncidentSettings.model_validate(self._load().get("incidents", {}))
+        except ValueError:
+            return IncidentSettings()
+
     def after_hours(self, t: float) -> bool:
         """Whether time `t` (epoch seconds) is outside the work hours."""
         return not at_work(self.hours(), t)
@@ -141,6 +147,8 @@ class PatrolSettingsStore:
         hours = (u.hours or self.hours()).model_dump()
         sentry = (u.sentry or self.sentry()).model_dump()
         guard = (u.guard or self.guard()).model_dump()
+        incidents = (u.incidents or self.incidents()).model_dump()
+        incidents["kinds"] = list(dict.fromkeys(incidents["kinds"]))
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
             doc = {"events": events,
@@ -148,7 +156,8 @@ class PatrolSettingsStore:
                    "compare": compare,
                    "hours": hours,
                    "sentry": sentry,
-                   "guard": guard}
+                   "guard": guard,
+                   "incidents": incidents}
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)

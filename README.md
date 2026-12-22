@@ -42,7 +42,7 @@ Open http://localhost:8960, press **Leave the dock**, and drive with W/A/S/D. To
 </tr>
 </table>
 
-And more: a **sentry** that walks the place after hours and sends a message when it sees somebody, smoke, or somebody lying on the floor; a **guard** that stands at the door; **follow me** and **show someone the way**; deliveries on a shelf; **notifications** on Discord, Slack, Telegram, LINE or your own webhook; **reports** of a night, a run or a month as PDF and CSV; **accounts** that can watch, drive or administer; capture runs for 3D reconstruction; what changed since earlier runs; health history; English, 日本語 and 繁體中文. **[All features](docs/features.md)**
+And more: a **sentry** that walks the place after hours and sends a message when it sees somebody, smoke, or somebody lying on the floor; a **guard** that stands at the door; **follow me** and **show someone the way**; deliveries on a shelf; **notifications** on Discord, Slack, Telegram, LINE or your own webhook; **reports** of a night, a run or a month as PDF and CSV; **incidents** taken and closed, told again while nobody has; **accounts** that can watch, drive or administer; capture runs for 3D reconstruction; what changed since earlier runs; health history; English, 日本語 and 繁體中文. **[All features](docs/features.md)**
 
 ### What it is not
 

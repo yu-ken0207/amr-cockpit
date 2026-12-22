@@ -468,6 +468,12 @@ class OnboardLive(Model):
     records: int = 0  # records it has waiting to send
 
 
+class IncidentsLive(Model):
+    open: int = 0  # not closed
+    waiting: int = 0  # of those, nobody has taken
+    rev: int = 0  # changes whenever an incident does (the page reloads the list)
+
+
 class StateMsg(Model):
     t: Literal["state"] = "state"
     at: float  # when the server made it (unix s); camera frames' X-Taken is on this clock
@@ -506,6 +512,7 @@ class StateMsg(Model):
     guide_end: GuideEnd | None = None  # how the last one ended, for a while after
     dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
     sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
+    incidents: IncidentsLive = IncidentsLive()  # alerts somebody has to see to (incidents.py)
     guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
     drive: DriveLive | None = None  # a manual drive being recorded (drives.py)
     assistant: AssistantLive | None = None  # a plan made of a sentence, running or just ended (assistant.py)
@@ -1586,6 +1593,56 @@ class MessageSettings(Model):
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
 
 
+class IncidentSettings(Model):
+    """Which alerts become incidents somebody takes and closes, and the reminders while nobody has (incidents.py)."""
+    # event ids (PatrolEventType.id: person_down, smoke_fire, after_hours, new_object, check_failed, custom ones) and
+    # "stuck" (the sentry stuck where it stands)
+    kinds: list[Annotated[str, Field(min_length=1, max_length=40)]] = ["person_down", "smoke_fire"]
+    remind_min: int = Field(5, ge=1, le=120)  # nobody has taken it this long: told again
+    reminders: int = Field(3, ge=0, le=10)  # this many times
+    escalate_to: ChannelKind | None = None  # then once to this channel, also when it is off for other messages
+
+
+IncidentOutcome = Literal["real", "false_alarm", "fixed_thing"]
+
+
+class IncidentStep(Model):
+    """Something that happened to an incident."""
+    at: float
+    what: Literal["taken", "reminded", "escalated", "closed", "robot"]  # robot: somebody pressed Continue or Dock
+    by: str = ""  # the account's name; "" when it has none (a token, a network that needs no login)
+    note: str = ""
+
+
+class Incident(Model):
+    """An alert somebody has to see to (docs/incidents.md)."""
+    id: str
+    kind: str  # IncidentSettings.kinds
+    source: Literal["patrol", "sentry", "guard"]
+    ref: str  # the run, sentry stretch or guard session
+    target: str = ""  # in it: the stop, finding or change; the sentry event; the guard sighting
+    title: str  # as told, in the messages' language
+    where: str = ""
+    photo: str | None = None  # the cockpit path of its photo
+    at: float
+    state: Literal["open", "taken", "closed"] = "open"
+    taken_by: str | None = None
+    taken_at: float | None = None
+    closed_by: str | None = None
+    closed_at: float | None = None
+    outcome: IncidentOutcome | None = None
+    note: str = ""  # what was done (closed as real)
+    reminders: int = 0
+    escalated: bool = False
+    steps: list[IncidentStep] = []
+
+
+class IncidentClose(Model):
+    outcome: IncidentOutcome
+    note: str = Field("", max_length=300)
+    then: Literal["continue", "home"] | None = None  # the sentry guarding it: walk on or go home (operators)
+
+
 class CompareSettings(Model):
     """Comparing runs with earlier runs at the same time of day (patrol-v2.md)."""
     min_size: float = Field(0.15, ge=0.05, le=2.0)  # m: smaller changes are left out
@@ -1653,6 +1710,7 @@ class PatrolSettings(Model):
     hours: WorkHours = WorkHours()
     sentry: SentrySettings = SentrySettings()
     guard: GuardSettings = GuardSettings()
+    incidents: IncidentSettings = IncidentSettings()
 
 
 class PatrolSettingsUpdate(Model):
@@ -1662,6 +1720,7 @@ class PatrolSettingsUpdate(Model):
     sentry: SentrySettings | None = None  # None keeps the stored ones
     guard: GuardSettings | None = None  # None keeps the stored ones
     messages: MessageSettings | None = None  # None keeps the stored ones
+    incidents: IncidentSettings | None = None  # None keeps the stored ones
 
 
 class AnnotationRequest(Model):
@@ -2366,6 +2425,8 @@ class Protocol(Model):
     find_run: FindRun
     sentry_session: SentrySession
     guard_session: GuardSession
+    incident: Incident
+    incident_close: IncidentClose
     evidence_photos: EvidencePhotos
     sentry_areas_doc: SentryAreasDoc
     sentry_areas_update: SentryAreasUpdate

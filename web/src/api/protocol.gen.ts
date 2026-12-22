@@ -82,6 +82,8 @@ export interface Protocol {
   find_run: FindRun;
   sentry_session: SentrySession;
   guard_session: GuardSession;
+  incident: Incident;
+  incident_close: IncidentClose;
   evidence_photos: EvidencePhotos;
   sentry_areas_doc: SentryAreasDoc;
   sentry_areas_update: SentryAreasUpdate;
@@ -291,6 +293,7 @@ export interface StateMsg {
   guide_end: GuideEnd | null;
   dry_run: DryRunLive | null;
   sentry: SentryLive | null;
+  incidents: IncidentsLive;
   guard: GuardLive | null;
   drive: DriveLive | null;
   assistant: AssistantLive | null;
@@ -884,6 +887,11 @@ export interface SentryEvent {
   again: boolean;
   unsure: boolean;
   standing: boolean;
+}
+export interface IncidentsLive {
+  open: number;
+  waiting: number;
+  rev: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2404,6 +2412,54 @@ export interface GuardSighting {
   left: number | null;
 }
 /**
+ * An alert somebody has to see to (docs/incidents.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Incident".
+ */
+export interface Incident {
+  id: string;
+  kind: string;
+  source: "patrol" | "sentry" | "guard";
+  ref: string;
+  target: string;
+  title: string;
+  where: string;
+  photo: string | null;
+  at: number;
+  state: "open" | "taken" | "closed";
+  taken_by: string | null;
+  taken_at: number | null;
+  closed_by: string | null;
+  closed_at: number | null;
+  outcome: ("real" | "false_alarm" | "fixed_thing") | null;
+  note: string;
+  reminders: number;
+  escalated: boolean;
+  steps: IncidentStep[];
+}
+/**
+ * Something that happened to an incident.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "IncidentStep".
+ */
+export interface IncidentStep {
+  at: number;
+  what: "taken" | "reminded" | "escalated" | "closed" | "robot";
+  by: string;
+  note: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "IncidentClose".
+ */
+export interface IncidentClose {
+  outcome: "real" | "false_alarm" | "fixed_thing";
+  note: string;
+  then: ("continue" | "home") | null;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "EvidencePhotos".
  */
@@ -2856,6 +2912,7 @@ export interface PatrolSettings {
   hours: WorkHours;
   sentry: SentrySettings;
   guard: GuardSettings;
+  incidents: IncidentSettings;
 }
 /**
  * What messages say and which go out, whatever channel they go to.
@@ -2928,6 +2985,15 @@ export interface GuardSettings {
   back_at: number;
 }
 /**
+ * Which alerts become incidents somebody takes and closes, and the reminders while nobody has (incidents.py).
+ */
+export interface IncidentSettings {
+  kinds: string[];
+  remind_min: number;
+  reminders: number;
+  escalate_to: ("discord" | "slack" | "telegram" | "line" | "webhook") | null;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PatrolSettingsUpdate".
  */
@@ -2938,6 +3004,7 @@ export interface PatrolSettingsUpdate {
   sentry: SentrySettings1 | null;
   guard: GuardSettings1 | null;
   messages: MessageSettings | null;
+  incidents: IncidentSettings1 | null;
 }
 /**
  * Comparing runs with earlier runs at the same time of day (patrol-v2.md).
@@ -3007,6 +3074,18 @@ export interface GuardSettings1 {
   mention_unsure: boolean;
   home_at: number;
   back_at: number;
+}
+/**
+ * Which alerts become incidents somebody takes and closes, and the reminders while nobody has (incidents.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "IncidentSettings".
+ */
+export interface IncidentSettings1 {
+  kinds: string[];
+  remind_min: number;
+  reminders: number;
+  escalate_to: ("discord" | "slack" | "telegram" | "line" | "webhook") | null;
 }
 /**
  * How the robot follows a person (follow_me.py, docs/follow.md); kept on the server, set on the page.
@@ -3604,6 +3683,15 @@ export interface CaptureSchedule1 {
   times: string[];
   days: number[];
   skip: string[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "IncidentsLive".
+ */
+export interface IncidentsLive1 {
+  open: number;
+  waiting: number;
+  rev: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GuardSettings, PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
+import type { ChannelInfo, ChannelKind, GuardSettings, IncidentSettings, PatrolEventType, PatrolSettings, SentrySettings, WorkHours } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
 import { useRobot } from "../../state/robot";
@@ -9,6 +9,7 @@ import { setTransport, useTransport, type Transport } from "../cameras/transport
 import { newId } from "../patrol/patrolState";
 import { AccountsPage } from "./AccountsPage";
 import { ChannelList } from "./ChannelList";
+import { NAMES } from "./channels";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
 import { NONE_SAVED, saveTips } from "../tips/tips";
 import { RobotSetup } from "./RobotSetup";
@@ -91,6 +92,7 @@ export function SettingsModal({ onClose, start, signIn }: { onClose: () => void;
       <h3 className={s.pageTitle}>{t(`settings.${section}` as UiKey)}</h3>
       {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "display" ? <Display /> : section === "phone" ? <PhonePage /> : !doc ? null
         : section === "notify" ? <Notify doc={doc} save={save} />
+          : section === "incidents" ? <Incidents doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />
             : section === "sentry" ? <Sentry doc={doc} save={save} />
             : section === "guard" ? <Guard doc={doc} save={save} />
@@ -135,6 +137,46 @@ function Notify({ doc, save }: PageProps) {
         <Toggle label={t("patrol.set.offline")} on={m.offline} onChange={(v) => to({ offline: v })} />
       </Card>
       <p className={s.foot}>{t("patrol.set.messagesHint")}</p>
+    </>
+  );
+}
+
+/** Which alerts are incidents somebody takes and closes, and how they are told again while nobody has. */
+function Incidents({ doc, save }: PageProps) {
+  const { t } = useI18n();
+  const v = doc.incidents;
+  const [channels, setChannels] = useState<ChannelInfo[] | null>(null);
+  useEffect(() => { void api.channels().then(setChannels); }, []);
+  const to = (upd: Partial<IncidentSettings>) => save({ ...doc, incidents: { ...v, ...upd } });
+  const kinds = [...doc.events.map((e) => ({ id: e.id, name: isBuiltinEvent(e.id) ? t(BUILTIN_EVENTS[e.id]) : e.name })),
+    { id: "stuck", name: t("incident.kind.stuck") }];
+  const ready = (channels ?? []).filter((c) => c.ready);
+  return (
+    <>
+      <Card>
+        {kinds.map((k) => (
+          <Toggle key={k.id} label={k.name} on={v.kinds.includes(k.id)}
+            onChange={(on) => to({ kinds: on ? [...v.kinds, k.id] : v.kinds.filter((x) => x !== k.id) })} />
+        ))}
+      </Card>
+      <p className={s.foot}>{t("set.incidents.kindsHint")}</p>
+      <Card>
+        <Item label={t("set.incidents.remind")}>
+          <NumberField label={t("set.incidents.remind")} value={v.remind_min} lo={1} hi={120} step={1} unit={t("patrol.set.minutes")}
+            onSave={(n) => to({ remind_min: n })} />
+        </Item>
+        <Item label={t("set.incidents.reminders")}>
+          <NumberField label={t("set.incidents.reminders")} value={v.reminders} lo={0} hi={10} step={1} unit={t("set.incidents.times")}
+            onSave={(n) => to({ reminders: n })} />
+        </Item>
+        <Item label={t("set.incidents.escalate")} hint={t("set.incidents.escalateHint")}>
+          <select className="field" value={v.escalate_to ?? ""} aria-label={t("set.incidents.escalate")}
+            onChange={(e) => to({ escalate_to: (e.target.value || null) as ChannelKind | null })}>
+            <option value="">{t("set.incidents.noEscalate")}</option>
+            {ready.map((c) => <option key={c.kind} value={c.kind}>{NAMES[c.kind] ?? t("channel.webhook")}</option>)}
+          </select>
+        </Item>
+      </Card>
     </>
   );
 }

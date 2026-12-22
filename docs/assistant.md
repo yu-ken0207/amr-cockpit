@@ -1,40 +1,164 @@
 # One-sentence commands
 
-Say what the robot should do in one sentence, typed or spoken: *"Go to the meeting room, take a photo, then come back."* A language model on your own network turns it into steps the cockpit already knows, the page shows them, and nothing moves until somebody presses **Start**.
+Say what the robot should do in one sentence, typed or spoken: *"Go and see whether the printer has jammed, then check the meeting room door is shut."* A language model on your own network turns it into steps the cockpit already knows, the page shows them, and nothing moves until somebody presses **Start**. While it runs, the cockpit carries the plan on by itself while all goes well, and asks the model again only when something new comes up: an answer from a photo, a step that failed, something it is not sure of, or a new sentence from you.
 
-![The Command panel with a plan](images/assistant.png)
+![The assistant drawer with a plan](images/assistant.png)
 
 ## What it can do
 
-A plan is made of at most 12 of these steps:
+The model is given the actions this robot has, and nothing else. The list is made from what the robot's adapter says it can do, so a robot without a speaker is never asked to speak.
 
-| Step | What the robot does |
+| Layer | Actions | When it is offered |
+|---|---|---|
+| Every robot | go to a saved place; wait; turn to face a direction; look around (turn round, a photo every 90°); the robot's state now; ask a person; send a notification | always (going somewhere needs a map and navigation) |
+| By feature | go back to the dock; say something; take a photo; look and answer a question about what the camera sees; lights; move a shelf, return a shelf; run a patrol route | when the robot has the feature (docking, speech, a camera, lights, shelves) and, for looking, when a vision model is set |
+| This robot's own | whatever the adapter adds, with its own words and parameters (for example sit and stand on a legged robot) | when the adapter registers it |
+
+The model is also told what the robot is: its size, its speed, its cameras and how high they sit (a Kachaka's camera is 7 cm above the floor, so it cannot see a desk top), and the saved places with the line each has in **Settings › Places**. Asked something that is not a task (*"Where are you and how full is the battery?"*, *"Can you see what is on my desk?"*) it answers in words and makes no plan. Asked for something none of the actions can do, it says so and does not put something else in its place.
+
+Patrol, sentry, guard, find, follow, show the way and delivery as whole modes come next (stage B); until then only a patrol route can be run from a sentence.
+
+## How it runs
+
+### Plan, then Start
+
+1. The **planning model** turns the sentence into steps, shown in the drawer as a list.
+2. **Start** runs them. Starting takes control of the robot, as driving does; while somebody else has control, Start is refused.
+
+### Carrying on, and when it asks again
+
+After each step the cockpit decides whether to ask the **decision model**:
+
+| The step | Asks the model? |
 |---|---|
-| Go to a place | drives to a saved place (leaving the dock first if it is on it) |
-| Go back to the dock | drives home |
-| Take a photo | saves a photo, as the **Photo** button does |
-| Say something | says a sentence through its speaker |
-| Wait | waits up to 10 minutes |
-| Run a route | runs a saved patrol route to the end |
+| went well, brought nothing new, and the next step is already known | no, it goes straight on |
+| went well and brought something new (an answer about a photo, the state it read) | yes: what follows may change |
+| failed (blocked, could not get there, the camera did not answer) | yes: wait, try again, another way, skip it, or give up |
+| was not sure (the vision model could not tell) | yes: look again, from closer or another side, or ask a person |
+| was stopped by a person (Stop, the emergency stop, somebody took the controls) | no: the plan ends at once and is never taken back |
 
-The model sees only the names of the saved places and routes and a line on what the robot is doing now. It cannot drive by hand, change settings or do anything else. When the sentence asks for something these steps cannot do, or is a question, it answers in words and makes no plan.
+A run of short steps that all go well (*photo, say something, wait 2 s, photo*) costs no model time; moving steps take tens of seconds anyway.
 
-## Turning it on
+### Changing the plan while it runs
 
-Any server that speaks the OpenAI chat API works. With [Ollama](https://ollama.com) on a machine on the same network:
+The decision model may change the rest of the plan. A **small change** goes ahead by itself: trying a step again, waiting, skipping a step, another way to the same place. A **big change** waits for **Start** again, with the robot standing where it is: going to a place the plan did not have, running a route, or making the plan clearly longer (its estimated time grows by more than half, or by more than 10 minutes). The drawer shows each change and why (*"Blocked on the way to the meeting room: waiting 10 s, then trying again"*).
+
+### Saying something while it runs
+
+A sentence typed or spoken while a plan runs stops the robot where it stands first, then goes to the decision model with the plan so far (*"Don't go to the meeting room after all"*). The robot goes on only when the model has answered; a big change waits for Start.
+
+### Asking a person
+
+When it cannot tell (*"Is the meeting room door shut? It is too dark to see"*), it may ask whoever is watching. The question shows in the drawer with its choices, what it will do if nobody answers, and a countdown. With no answer in 2 minutes it does what it said. Asking does not notify anyone by itself; sending a notification is its own action.
+
+### Ending
+
+A plan ends when the model says it is done, with a line saying what it found, or when:
+
+- a person stops it (Stop in the drawer or the status bar, the emergency stop, Cancel, driving by hand, taking the controls);
+- it reaches a limit (below);
+- the models fail or do not answer: it stops where it is and says so, and never waits on them while moving;
+- the battery reaches the threshold: the plan ends and the robot goes home.
+
+### Limits
+
+| | Default | Setting |
+|---|---|---|
+| Steps in one task | 30 | `max_steps` |
+| Times it asks a model in one task | 50 | `max_asks` |
+| Time for one task | 2 hours | `max_minutes` |
+| Waiting for a person's answer | 2 minutes | `answer_s` |
+
+Past a limit the plan stops and says which.
+
+## What each step reports
+
+Each step comes back in one form, which the drawer shows and the decision model reads:
+
+| Field | What | Example |
+|---|---|---|
+| `result` | `ok`, `failed`, `stopped`, `unsure` | `failed` |
+| `reason` | a fixed code (below) | `blocked` |
+| `retry` | whether trying again can help | yes |
+| `note` | one line a person can read | Blocked on the way to the meeting room, waited 10 s |
+| `found` | what it brought back: the answer about a photo and the photo, the state, a person's answer | Paper jammed in the output tray, photo 3 |
+| `new` | whether `found` holds something new (asks the model) | yes |
+| `robot` | where it is, battery, on the dock, carrying a shelf | |
+| `seconds` | how long it took | 42 |
+
+Reasons fall into groups, and the model is told what to do with each:
+
+| Group | Codes | What the model is told |
+|---|---|---|
+| On the way | `blocked`, `unreachable`, `stuck` | wait, try again, or go another way; after two failures at the same place, report it |
+| Refused by safety | `keep_out`, `battery_low`, `estop` | never try the same way again |
+| A person took over | `taken_over`, `cancelled` | ends the plan at once; the model is not asked |
+| The robot | `no_camera`, `robot_error`, `no_answer` (the vision model failed) | try once more, then report |
+| Cannot | `not_supported` | tell the person it cannot, do not make up another way |
+| Too long | `timeout` | report; the model decides whether to go on |
+
+## What the model is given
+
+Each time, kept short: the sentence; the plan and which step it is on; each step's report (a long task is summed up); the robot now (where, battery, on the dock, a shelf, a mode running); anything new (a sentence said while it runs, an alert); the time and day. The photos go only to the vision model.
+
+## Models
+
+Three jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
+
+| Job | When | Wants | Suggested |
+|---|---|---|---|
+| Planning | each new sentence | clever: understands what was meant and orders the steps | a 20–30 B model (gemma4:31b or gpt-oss:20b) |
+| Decisions | when something new comes up | quick: the robot stands still while it thinks | a ~12 B model (gemma4:12b) |
+| Looking | each look-and-answer step | understands low, wide photos; open questions too | a vision model (gemma4:12b) |
+
+A job left empty uses the planning model. Each may have a fallback model, tried when the first fails or times out. Models on an Ollama server are kept loaded while the cockpit runs (Ollama unloads an idle model, and loading takes seconds).
 
 ```toml
 [assistant]
-url = "http://192.168.1.20:11434/v1"   # the model server; the cockpit adds /chat/completions
-model = "gemma4:12b"
-extra = { reasoning_effort = "none" }  # sent with every request: here, no thinking, for an answer in a few seconds
+url = "http://192.168.1.20:11434/v1"   # planning: any OpenAI-compatible server; the cockpit adds /chat/completions
+model = "gemma4:31b"
+fallback = "gemma4:12b"
+extra = { reasoning_effort = "none" }
+
+[assistant.decide]
+model = "gemma4:12b"                    # url, api_key and extra are those of planning unless given here
+
+[assistant.look]
+model = "gemma4:12b"                    # a vision model; without it there is no look-and-answer step
+
+[assistant.limits]
+max_steps = 30
+max_asks = 50
+max_minutes = 120
+answer_s = 120
 ```
 
-Without `[assistant]` the **Command** button is not shown. `api_key = "..."` is sent as a bearer token for servers that want one. The model has to be able to answer in JSON (`response_format` `json_object`); a model of 8 B parameters or more makes reliable plans, and one that thinks before answering is better told not to, or it takes far longer.
+What is set in **Settings › Models** is kept in the data folder and wins over the config.
+
+### A cloud model for planning (optional)
+
+Planning can be done by the Claude Code CLI on the cockpit's machine, signed in with your own account: `planner = "claude"` (or choose it in Settings › Models). The cockpit runs `claude -p` with no tools and takes only its text answer; the loop, the limits and the rules stay the cockpit's. Starting it takes a few seconds, so it plans only; decisions stay on the local model. Photos are never sent to a cloud model unless **Send photos to cloud models** is on. Other cloud services (the Anthropic API, the OpenAI API, Codex) are written to the same interface and marked untested.
+
+## On the screen
+
+- **The status bar**, under the top bar while a plan is proposed or running: *Assistant: see whether the printer has jammed · step 2 of 3: look at the output tray*, with **Stop**, and a tap opens the drawer. It shows *Waiting for Start*, *Thinking…* or *Question: 1:42 left* when that is what it is doing.
+- **The drawer**, on the right, opened from the **Assistant** button in the top bar or the status bar, closed with **Hide**; it does not cover the camera on a wide screen. From the top:
+  - the conversation: what you said and what it answered, with the photos it looked at;
+  - the plan running: each step done, running or to come, and each change with why;
+  - a card when it needs you: **Start** for a plan or a big change, or a question with its choices and countdown;
+  - the input, typed or spoken; while a plan runs, what you say goes to it as described above.
+- **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner and whether photos may be sent; the limits.
+- **Settings › Places** (admins): each saved place with one line on it (*Printer area: the output tray often jams; nobody should be here after hours*), which the model is given.
+
+On a phone the drawer opens over the whole screen.
+
+## Turning it on
+
+Any server that speaks the OpenAI chat API works, with at least `[assistant] url` and `model` (above). Without them the **Assistant** button is not shown. `api_key = "..."` is sent as a bearer token for servers that want one. The models have to be able to answer in JSON (`response_format` `json_object`); a model of 8 B parameters or more makes reliable plans, and one that thinks before answering is better told not to, or it takes far longer.
 
 ## Speaking instead of typing
 
-The **Speak** button records up to 15 seconds and turns it into text on the cockpit's own machine with [faster-whisper](https://github.com/SYSTRAN/faster-whisper); nothing is sent elsewhere. It needs the extra package:
+The microphone button records up to 15 seconds and turns it into text on the cockpit's own machine with [faster-whisper](https://github.com/SYSTRAN/faster-whisper); nothing is sent elsewhere. It needs the extra package:
 
 ```bash
 pipx install "amr-cockpit[voice]"     # or: pip install "amr-cockpit[voice]"
@@ -44,30 +168,31 @@ The first spoken command downloads the model into the data folder (`whisper/`), 
 
 ```toml
 [assistant]
-voice = true              # false hides the Speak button
+voice = true              # false hides the microphone button
 whisper_model = "medium"  # "small" is a third of the size and fine for English, but often wrong for Chinese and Japanese
 ```
 
 Browsers allow the microphone only on https:// pages and on the computer's own address (`localhost`). On a phone at `http://192.168.x.x` the button stays grey; open the cockpit through the tunnel ([From outside](remote.md)) to speak from it.
 
-## Checking the model
+## Checking the models
 
-A model may put another place in for one it was not given: asked for a meeting room the robot has not saved, one sent it to a shelf's home. Before trusting a new model, and after saving new places, let it plan sentences made from the robot's own places and routes:
+A model may put another place in for one it was not given: asked for a meeting room the robot has not saved, one sent it to a shelf's home. Before trusting a new model, and after saving new places, let it plan sentences made from the robot's own places, routes and actions:
 
 ```bash
 amr-cockpit --config cockpit.toml --check-commands --lang zh-TW
 ```
 
-Each saved place gets "go there, take a photo and come back", each route "run it once", and there are "go home", a place the robot does not have and a question. Each line says what the model planned, **OK** when those are the steps it should have, **WRONG** with the steps it should have had otherwise. It only plans: nothing is driven, and it can run while the cockpit does. It exits with 1 when something came out wrong, so it can run in a script.
+Each saved place gets "go there, take a photo and come back", each route "run it once", and there are "go home", a place the robot does not have, an action this robot does not have (it must answer that it cannot), and a question. Each line says what the model planned, **OK** when those are the steps it should have, **WRONG** with the steps it should have had otherwise. It only plans: nothing is driven, and it can run while the cockpit does. It exits with 1 when something came out wrong, so it can run in a script.
 
 Sentences of your own go in a text file, one a line (`#` starts a comment), given after the option: `--check-commands mine.txt`. They are shown with what was planned, not judged. `--lang` is `en` (the default), `zh-TW` or `ja`.
 
-## While it runs
+## Who may do what
 
-- Starting a plan takes control of the robot, as driving does; while somebody else has control, **Start** is refused until they let go.
-- The panel shows each step as it is done, and the top bar says **Following a command**.
-- **Stop** in the panel ends it, and anybody who can open the cockpit may press it, viewers too. The emergency stop, **Cancel**, and driving by hand all stop it as well.
-- A step that fails ends the plan, and the panel says why (could not reach the place, stuck on the way, the camera did not answer...).
-- While a plan runs, going home after the robot sat idle waits for it, as it does for a patrol. At the battery threshold the plan ends and the robot goes home.
+Operators and admins can give sentences, press Start and answer questions; viewers see the drawer and can press Stop ([Accounts and roles](accounts.md)). Every sentence, Start and answer is kept in the audit log ([Audit log](audit.md)).
 
-Operators and admins can make and start plans; viewers only see them and can stop them ([Accounts and roles](accounts.md)).
+## How it is built
+
+- `assistant.py` holds the loop: plan, run, decide, with the limits. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
+- The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.
+- The loop never does what has to happen at once: the robot's own controller stops it for an obstacle, the cockpit's safety layer holds keep-out zones, the emergency stop and the battery, and only then is the model asked what to do next. A model that is slow, wrong or offline leaves the robot standing safely.

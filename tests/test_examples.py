@@ -100,6 +100,11 @@ def test_idle_check_says_what_keeps_the_robot_busy():
     assert mod.why_busy({"status": {"power": "charging", "command": None}}) == []
     assert mod.why_busy({"status": {"power": "discharging"}, "sentry": {"phase": "walking"},
                          "assistant": {"state": "running"}}) == ["off its dock (discharging)", "sentry", "assistant"]
+    resting = {"at": 1000.0, "status": {"power": "charging"}, "sentry": {"phase": "resting", "next_walk": 1400.0}}
+    assert mod.why_busy(resting) == ["sentry"]
+    assert mod.why_busy(resting, sentry_rest=300) == []
+    assert mod.why_busy(resting, sentry_rest=600) == ["sentry"]
+    assert mod.why_busy({**resting, "sentry": {"phase": "walking", "next_walk": 9e9}}, sentry_rest=300) == ["sentry"]
 
 
 def test_send_builds_the_message_and_tells_a_charging_robot():

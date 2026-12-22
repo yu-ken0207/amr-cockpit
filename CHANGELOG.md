@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `tools/update_live.py` moves a cockpit run from a git clone as a service to a newer commit: it waits until the robot rests on its dock with nothing running, builds the page, restarts the service and goes back when it does not come up, and installs the agent on the robot again when its code changed. `tools/idle_check.py --sentry-rest S` lets a sentry resting on its dock count as idle.
 - The full map has **Dock** too: on a phone the map card has no room for it, so there was no way to send the robot home.
 - `tools/send.py` sends a running cockpit one message from the command line and prints its answer, taking the controls for it when asked: send the robot home or pause the sentry without a page (README, Start at boot).
 

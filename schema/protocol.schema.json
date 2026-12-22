@@ -872,7 +872,8 @@
             "move_shelf",
             "return_shelf",
             "patrol",
-            "robot"
+            "robot",
+            "records"
           ],
           "title": "Do",
           "type": "string"
@@ -1030,6 +1031,60 @@
           "title": "Args",
           "type": "object"
         },
+        "about": {
+          "anyOf": [
+            {
+              "enum": [
+                "sentry",
+                "patrols",
+                "health",
+                "incidents",
+                "finds",
+                "deliveries"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "About"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "enum": [
+                "last_night",
+                "today",
+                "yesterday",
+                "this_week",
+                "last_week",
+                "last_7_days",
+                "last_30_days"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Span"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date"
+        },
         "name": {
           "default": "",
           "maxLength": 200,
@@ -1114,6 +1169,9 @@
         "on",
         "action",
         "args",
+        "about",
+        "span",
+        "date",
         "name",
         "x",
         "y",

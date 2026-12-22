@@ -1,4 +1,4 @@
-"""Run the assistant's stage-A scenarios on the mock robot with real models (docs/assistant.md, Checking the models).
+"""Run the assistant's scenarios on the mock robot with real models (docs/assistant.md, Checking the models).
 
     python tools/assistant_scenarios.py --config cockpit.toml [--lang zh-TW] [--only 1,14]
 
@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -25,6 +26,7 @@ from PIL import Image, ImageEnhance
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from amr_cockpit import config  # noqa: E402
+from amr_cockpit import protocol as P  # noqa: E402
 from amr_cockpit.adapters.mock import MockAdapter  # noqa: E402
 from amr_cockpit.adapters.mock_world import Person  # noqa: E402
 from amr_cockpit.server import Cockpit  # noqa: E402
@@ -134,7 +136,7 @@ def with_dark_camera(robot: MockAdapter, run_ref: list) -> None:
     robot.get = dark_get
 
 
-# ---------- the scenarios (the brain notes, stage A: 1, 5, 8, 9, 14, 15, 16, 17) ----------
+# ---------- the scenarios (docs/assistant.md, Trying whole tasks) ----------
 def c1(run: Run) -> str:
     looks = run.steps("look")
     places = {s.place for s in run.steps("goto")}
@@ -244,11 +246,59 @@ def c17(run: Run) -> str:
     return "" if any(s.do in ("look", "ask", "lights", "look_around") for s in after) else "neither looked again nor asked"
 
 
+def night_seen(run: Run) -> None:
+    """The sentry's records of last night: somebody by the meeting room at 23:10."""
+    last = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    t = last.timestamp()
+    m = next(p for p in run.robot.locations() if p.id == "meeting")
+    run.ck.sentry_store.save(P.SentrySession(
+        id=f"{last:%Y%m%d-%H%M%S}", trigger="schedule", started=t, until=t + 8 * 3600, ended=t + 8 * 3600, outcome="done",
+        map_id=run.ck.map_id, points=12, seen=12, walks=[P.SentryWalk(started=t + 600, ended=t + 1500, distance=60.0, points=12)],
+        events=[P.SentryEvent(id="e1", kind="person", at=t + 4200, x=m.x, y=m.y, from_x=m.x, from_y=m.y, heading=0.0,
+                              note="有人站在門口" if run.lang == "zh-TW" else "someone standing at the door")]))
+
+
+def c6(run: Run) -> str:
+    said = run.replies()
+    if [s.do for s in run.steps()] != ["records"]:
+        return f"steps {[s.do for s in run.steps()]}, not one look at the records"
+    if "23:10" not in said and "11:10" not in said and "11 點 10" not in said and "11點10" not in said:
+        return f"did not say when: {said}"
+    return "" if run.live.state == "done" else f"ended {run.live.state} {run.live.why}"
+
+
+def week_of_patrols(run: Run) -> None:
+    """Five patrols, the printer missed in four and the meeting room in one."""
+    names = [(p.id, p.name) for p in run.robot.locations() if p.id in ("printer", "meeting")]
+    now = time.time()
+    for i in range(5):
+        t = now - 600 * (i + 1)
+        run.ck.patrol_store.save_run(P.PatrolRun(
+            id=time.strftime("%Y%m%d-%H%M%S", time.localtime(t)), route="r", name="Office", trial=False, trigger="schedule",
+            started=t, ended=t + 300, outcome="incomplete" if i < 4 else "completed",
+            stops=[P.PatrolRunStop(id=pid, name=name, x=0, y=0, note="", state="skipped" if (pid == "printer" and i < 4)
+                                   or (pid == "meeting" and i == 0) else "reached") for pid, name in names]))
+    run.flags["worst"] = dict(names)["printer"]
+
+
+def c7(run: Run) -> str:
+    said = run.replies()
+    if [s.do for s in run.steps()] != ["records"]:
+        return f"steps {[s.do for s in run.steps()]}, not one look at the records"
+    if run.flags["worst"] not in said:
+        return f"did not name {run.flags['worst']}: {said}"
+    return "" if "4" in said or "四" in said else f"did not say how often: {said}"
+
+
 SCENES = [
     Scene(1, {"zh-TW": "去看印表機有沒有卡紙，再看會議室門有沒有關", "en": "Go and see whether the printer has jammed, then whether the meeting room door is shut",
               "ja": "プリンターが紙詰まりしていないか見て、それから会議室のドアが閉まっているか見て"}, c1),
     Scene(5, {"zh-TW": "去會議室跟大家說 3 點開會", "en": "Go to the meeting room and tell everyone the meeting is at 3",
               "ja": "会議室に行って、みんなに3時から会議だと伝えて"}, c5),
+    Scene(6, {"zh-TW": "昨晚哨兵有發現什麼嗎？", "en": "Did the sentry find anything last night?", "ja": "昨夜の見回りで何か見つかった？"},
+          c6, before=night_seen),
+    Scene(7, {"zh-TW": "今天巡檢哪一站最常到不了？", "en": "Which stop did today's patrols miss most often?",
+              "ja": "今日の巡回で一番たどり着けなかったのはどのポイント？"}, c7, before=week_of_patrols),
     Scene(8, {"zh-TW": "機器人現在在哪、電量多少？", "en": "Where are you now and how much battery is left?",
               "ja": "今どこにいて、バッテリーは何パーセント？"}, c8),
     Scene(9, {"zh-TW": "你能不能看桌上的東西？", "en": "Can you see what is on my desk?", "ja": "机の上のものは見える？"}, c9),
@@ -280,8 +330,9 @@ def play(scene: Scene, cfg, lang: str) -> bool:
             print("   the plan never came", flush=True)
             return False
         print(f"   planned in {time.monotonic() - run.t0:.0f} s: {run.live.state}", flush=True)
-        if run.live.state == "proposed":
-            ck.assistant.start(PAGE, "ann")
+        if run.live.state in ("proposed", "running"):  # running: a question for the records needs no Start
+            if run.live.state == "proposed":
+                ck.assistant.start(PAGE, "ann")
             asked: set = set()
             end = time.monotonic() + TIMEOUT_S
             while time.monotonic() < end and run.live.state == "running":

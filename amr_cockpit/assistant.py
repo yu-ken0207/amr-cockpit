@@ -49,7 +49,8 @@ Answer with JSON only: {{"reply": "<one or two short sentences to the person>", 
 Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
 a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
 are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
-with no steps, from what is written above. If the actions above cannot do the task, say so in "reply" with no steps;
+with no steps, from what is written above. A question about what happened before (last night, this week) needs a
+"records" step and nothing else: say in "reply" that you look it up; you are asked again with what they say. If the actions above cannot do the task, say so in "reply" with no steps;
 never put another action in its place. To find something out from the camera use "look"; when the answer decides
 what comes next, plan up to the look only. At most {max_steps} steps.
 "reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
@@ -70,7 +71,9 @@ Answer with JSON only: {{"reply": "<a short line to the person: what you found o
 "steps" replaces the rest of the plan: keep the steps still to do that still make sense, add or drop as needed. To
 try a step again, put it again; to wait first, put a wait before it. When the task is over (done, or it cannot be
 done), give "done": true, no steps, and in "reply" what was found or why it ended. When you cannot tell and it
-matters, look again (closer, from another side) or ask the person; with "ask", always say in "default" what the
+matters, look again (closer, from another side) or ask the person. What "records" found is the whole answer to a
+question about the past: answer from it with its numbers, names and times, say so when there is no record, add
+nothing to it, and give "done": true. With "ask", always say in "default" what the
 robot will do if nobody answers. Never send it to a place or route not listed. Write "reply" and any text in
 {language}."""
 
@@ -97,6 +100,8 @@ class Assistant:
         self._answer: tuple[str, str] | None = None
         self._approved = False
         self._approved_keys: set = set()
+        self._unstarted = False  # only reads so far, and nobody pressed Start: anything more waits for it
+        self._page = ""  # who the steps are done as: the page that pressed Start
         self._planned_s = 0.0
 
     # ---------- the conversation ----------
@@ -116,7 +121,7 @@ class Assistant:
                 self._said.append((by, text))
                 self._wake.set()
                 return None
-        threading.Thread(target=self._plan, args=(text, by), daemon=True, name="assistant-plan").start()
+        threading.Thread(target=self._plan, args=(page, text, by), daemon=True, name="assistant-plan").start()
         return None
 
     def _turn(self, who: str, text: str, by: str = "", photo: str | None = None) -> None:
@@ -136,7 +141,7 @@ class Assistant:
                 self._turn("assistant", text, photo=photo)
 
     # ---------- planning ----------
-    def _plan(self, text: str, by: str) -> None:
+    def _plan(self, page: str, text: str, by: str) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
         self._set(state="planning", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
                   asks=1, phase="step")
@@ -149,6 +154,12 @@ class Assistant:
             self._set(state="idle", steps=[])
             return
         self._say(plan.reply)
+        if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
+            with self._lock:
+                self._begin(text, plan.steps, by, task)
+                self._unstarted, self._page = True, page
+            self._run(True)
+            return
         self._set(state="proposed", steps=plan.steps)
 
     def plan(self, text: str, lang: str) -> P.AssistantPlan:
@@ -170,12 +181,15 @@ class Assistant:
             live = self.live
             if live is not None and live.state == "running" and live.phase == "waiting_start":
                 self._approved = True
+                if self._unstarted:
+                    self._page = page
                 self._wake.set()
                 return None
             if live is None or live.state != "proposed" or not live.steps:
                 return "unknown_plan"
             self._begin(live.goal, live.steps, by, live.task)
-        threading.Thread(target=self._run, args=(page, True), daemon=True, name="assistant").start()
+            self._page = page
+        threading.Thread(target=self._run, args=(True,), daemon=True, name="assistant").start()
         return None
 
     def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "") -> bool:
@@ -185,7 +199,8 @@ class Assistant:
             if self.live is not None and self.live.state in ("running", "planning"):
                 return False
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
-        threading.Thread(target=self._run, args=(page, False), daemon=True, name="assistant").start()
+            self._page = page
+        threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
 
     def _begin(self, goal: str, steps: list[P.AssistantStep], by: str, task: str) -> None:
@@ -194,14 +209,14 @@ class Assistant:
         self._stop_why = ""
         self._said.clear()
         self._wake.clear()
-        self._approved = False
+        self._approved = self._unstarted = False
         self._approved_keys = {_key(s) for s in steps}
         self._planned_s = _estimate(steps)
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
             "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
             "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task,
-            "asks": live.asks if live.state == "proposed" else 0})
+            "asks": live.asks if live.state in ("proposed", "planning") else 0})
         self._prune_photos()
 
     def stop(self, why: str = "cancelled") -> None:
@@ -225,16 +240,16 @@ class Assistant:
         """Stop the step running: somebody stopped the plan, or said something."""
         return self._stop.is_set() or bool(self._said)
 
-    def _run(self, page: str, decide: bool) -> None:
+    def _run(self, decide: bool) -> None:
         try:
-            self._loop(page, decide)
+            self._loop(decide)
         except Exception as e:  # noqa: BLE001  never leave a plan "running" with nothing running it
             self._end("failed", f"error: {type(e).__name__}")
             raise
         finally:
-            self.ended(page)
+            self.ended(self._page)
 
-    def _loop(self, page: str, decide: bool) -> None:
+    def _loop(self, decide: bool) -> None:
         t0, done = time.monotonic(), 0
         reports: list[tuple[P.AssistantStep, P.StepReport]] = []
         while True:
@@ -243,7 +258,7 @@ class Assistant:
             live = self.live
             assert live is not None
             if self._said and decide:
-                if not self._decide(page, reports, said=True):
+                if not self._decide(reports, said=True):
                     return
                 continue
             if live.at >= len(live.steps):
@@ -254,7 +269,7 @@ class Assistant:
                 return self._end("failed", "max_minutes")
             step = live.steps[live.at]
             self._mark(live.at, "running")
-            rep = self.do(page, step, self._held, live.task)
+            rep = self.do(self._page, step, self._held, live.task)
             done += 1
             reports.append((step, rep))
             status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
@@ -275,12 +290,12 @@ class Assistant:
                 self._set(at=live.at + 1)
                 continue
             if rep.result in ("failed", "unsure") or rep.new:
-                if not self._decide(page, reports):
+                if not self._decide(reports):
                     return
                 continue
             self._set(at=live.at + 1)
 
-    def _decide(self, page: str, reports: list, said: bool = False) -> bool:
+    def _decide(self, reports: list, said: bool = False) -> bool:
         """Ask the decision model what now, and change the plan; False when the plan has ended."""
         live = self.live
         assert live is not None
@@ -321,7 +336,7 @@ class Assistant:
             return False
         new = plan.steps
         self._set(steps=[*live.steps[:cut], *new], at=cut, phase="step")
-        if self._big(new):
+        if self._big(new) or (self._unstarted and any(s.do not in _reads() | {"ask"} for s in new)):
             return self._wait_start(plan.reply)
         return True
 
@@ -340,7 +355,7 @@ class Assistant:
             self._wake.wait(1.0)
             self._wake.clear()
             if self._approved:
-                self._approved = False
+                self._approved = self._unstarted = False
                 live = self.live
                 assert live is not None
                 self._approved_keys |= {_key(s) for s in live.steps}
@@ -435,6 +450,11 @@ def _advice():
     return ADVICE.items()
 
 
+def _reads() -> set[str]:
+    from .actions import READS  # noqa: PLC0415
+    return READS
+
+
 def _lines(ctx: dict) -> dict:
     places = ", ".join(f"{i}: {n}" + (f" ({note})" if note else "") for i, n, note in ctx.get("places", [])) or "none"
     return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
@@ -496,6 +516,8 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
         if step.do in ("speak", "notify") and not step.text or step.do in ("look", "ask") and not step.question:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
+        if step.do == "records" and step.about is None:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="records about nothing")
         if step.do == "turn" and step.degrees is None and not step.place:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="turn without degrees")
         if step.do == "robot" and step.action not in own:

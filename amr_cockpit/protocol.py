@@ -903,7 +903,7 @@ class CuteStopMsg(Model):
 
 # what a plan is made of (actions.py: which a robot is offered); point is sent by the fleet and agents, never planned
 AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "status", "ask", "notify", "photo", "look",
-                      "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot"]
+                      "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot", "records"]
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
@@ -923,6 +923,9 @@ class AssistantStep(Model):
     on: bool | None = None  # lights
     action: str | None = Field(None, max_length=60)  # robot: one of the adapter's own actions
     args: dict = Field(default_factory=dict)  # robot: its parameters
+    about: Literal["sentry", "patrols", "health", "incidents", "finds", "deliveries"] | None = None  # records: which
+    span: Literal["last_night", "today", "yesterday", "this_week", "last_week", "last_7_days", "last_30_days"] | None = None
+    date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # records: one day (or the night it began), not a span
     name: str = Field("", max_length=200)  # the place's, route's or action's name, to show
     x: float | None = None  # point: where on this robot's map
     y: float | None = None

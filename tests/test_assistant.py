@@ -22,7 +22,7 @@ from amr_cockpit.server import Cockpit, create_app
 CTX = {"places": [("meeting", "Meeting room", "door shut after hours"), ("desk", "Desk area", "")],
        "routes": [("night", "Night round")], "shelves": [("S1", "Snack shelf")],
        "dos": ["goto", "home", "wait", "turn", "status", "ask", "notify", "photo", "look", "speak", "patrol",
-               "move_shelf", "robot"], "robot_actions": ["chime"], "actions": [], "robot": "a test robot", "now": "on its dock"}
+               "move_shelf", "robot", "records"], "robot_actions": ["chime"], "actions": [], "robot": "a test robot", "now": "on its dock"}
 
 
 def plan(steps, reply="OK"):
@@ -297,6 +297,24 @@ def test_three_jobs_with_fallbacks_and_keys_never_sent_back(tmp_path, model):
     assert content[0]["text"] == "what?" and content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
     with pytest.raises(M.ModelFailed):
         M.chat(M.Model(model, "broken"), "s", "u")
+
+
+def test_a_question_for_the_records_needs_no_start_but_anything_more_does(tmp_path):
+    got = P.StepReport(result="ok", note="read the records", found="Stops not reached: door 3", new=True)
+    ask = plan([{"do": "records", "about": "patrols", "span": "this_week"}], "Looking it up.")
+    models = Scripted([ask, ask], [json.dumps({"reply": "The door, 3 times.", "steps": [], "done": True}),
+                                   json.dumps({"reply": "The door; going to see.", "steps": [{"do": "turn", "degrees": 90}]})])
+    robot = Robot({"records": got})
+    a = make(models, robot, tmp_path)
+    a.say("p1", "ann", "which stop is missed most?", "en")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert a.live.turns[-1].text == "The door, 3 times." and robot.done == ["records"] and a.live.asks == 2
+    a.say("p1", "ann", "which stop is missed most?", "en")
+    assert until(lambda: a.live.phase == "waiting_start")  # a small turn too: nobody has pressed Start yet
+    assert robot.done == ["records", "records"] and a._page == "p1"
+    a.start("p2", "bob")
+    assert until(lambda: a.live.state == "done") and robot.done[-1] == "turn" and a._page == "p2"
+    assert A.checked(plan([{"do": "records"}]), CTX).problem == "bad_answer"
 
 
 def test_claude_can_plan(tmp_path, monkeypatch):

@@ -979,7 +979,8 @@ export interface AssistantStep {
     | "move_shelf"
     | "return_shelf"
     | "patrol"
-    | "robot";
+    | "robot"
+    | "records";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -995,6 +996,9 @@ export interface AssistantStep {
   args: {
     [k: string]: unknown;
   };
+  about: ("sentry" | "patrols" | "health" | "incidents" | "finds" | "deliveries") | null;
+  span: ("last_night" | "today" | "yesterday" | "this_week" | "last_week" | "last_7_days" | "last_30_days") | null;
+  date: string | null;
   name: string;
   x: number | null;
   y: number | null;

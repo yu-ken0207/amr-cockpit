@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from . import privacy
+from . import privacy, records
 from . import protocol as P
 
 if TYPE_CHECKING:
@@ -76,6 +76,8 @@ NOTE_REASON = {  # the cockpit's own note codes, as reasons
     "route_timeout": "timeout",
 }
 RETRY = {"way", "robot", "time"}
+READS = {"records", "status"}  # only read something: they run without Start and without the controls
+HANDS_OFF = READS | {"ask", "notify", "wait"}  # need no controls: the robot does not do anything
 
 
 @dataclass
@@ -130,6 +132,10 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True) -> list[Ac
     if nav:
         out.append(Action("patrol", '{"do": "patrol", "route": "<route id>"}: run a saved patrol route from start to '
                           "end", "feature", big=True))
+    out.append(Action("records", '{"do": "records", "about": "sentry|patrols|health|incidents|finds|deliveries", "span": '
+                      '"last_night|today|yesterday|this_week|last_week|last_7_days|last_30_days"} (or "date": "YYYY-MM-DD" '
+                      "for one day): read what the cockpit has on record (what the sentry saw, patrols and the stops "
+                      "they missed, errors and battery, incidents...); the robot does not move", "common"))
     for a in robot_actions(r):
         out.append(Action("robot", f'{{"do": "robot", "action": "{a["name"]}", "args": {json.dumps(a.get("params", {}))}}}: '
                           f'{a["line"]}', "robot"))
@@ -178,7 +184,7 @@ def report(result: str, reason: str = "", note: str = "", found: str = "", photo
            new: bool = False, started: float = 0.0, robot: str = "") -> P.StepReport:
     reason = reason_of(reason) if result in ("failed", "stopped") else reason
     return P.StepReport(result=result, reason=reason, retry=REASONS.get(reason, "") in RETRY, note=note[:300],
-                        found=found[:1000], photo=photo, new=new, robot=robot,
+                        found=found[:records.MAX_CHARS], photo=photo, new=new, robot=robot,
                         seconds=round(time.monotonic() - started, 1) if started else 0.0)
 
 
@@ -193,7 +199,7 @@ class Doer:
         ck = self.ck
         if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready())} | {"point"}:
             return report("failed", "not_supported", f"this robot cannot {step.do}", started=t0, robot=self.robot_now())
-        if step.do not in ("status", "ask", "notify", "wait") and not ck.teleop.take(page):
+        if step.do not in HANDS_OFF and not ck.teleop.take(page):
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
@@ -389,6 +395,9 @@ class Doer:
     def _status(self, page, step, stopped, task):
         now = self.robot_now()
         return report("ok", note=now, found=now, new=True)
+
+    def _records(self, page, step, stopped, task):
+        return report("ok", note="read the records", found=records.read(self.ck, step, self.lang()), new=True)
 
     def _ask(self, page, step, stopped, task):
         answer = self.ck.assistant.ask_person(step, stopped)  # waits, with the drawer showing the question

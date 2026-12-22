@@ -8,6 +8,9 @@ export function stepText(s: AssistantStep, t: T): string {
   if (s.do === "point" && !s.name) return t("assistant.step.pointBare");
   if (s.do === "turn" && !s.place) return t(s.degrees && s.degrees < 0 ? "assistant.step.turnRight" : "assistant.step.turnLeft", { degrees: Math.abs(Math.round(s.degrees ?? 0)) });
   if (s.do === "lights") return t(s.on === false ? "assistant.step.lightsOff" : "assistant.step.lightsOn", { which: t(s.light === "back" ? "assistant.light.back" : "assistant.light.front") });
+  if (s.do === "records") return t("assistant.step.records", {
+    about: t(`assistant.about.${s.about ?? "patrols"}` as UiKey), span: s.date ?? t(`assistant.span.${s.span ?? "last_7_days"}` as UiKey),
+  });
   return t(`assistant.step.${s.do === "point" ? "goto" : s.do}` as UiKey, {
     name: s.name || s.place || s.route || s.shelf || s.action || "", text: s.text ?? "", seconds: s.seconds ?? 0,
     question: s.question ?? "", shelf: s.shelf ?? "",

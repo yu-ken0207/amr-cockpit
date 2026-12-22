@@ -121,6 +121,23 @@ A mode's settings can be changed for one run: *"see the meeting room more often 
 | 4 | show this visitor to the meeting room | goes ahead, waits for them, arrives |
 | 11 | start the sentry at 10 tonight until 6 in the morning, the meeting room more often | set for then, the meeting room added for this night only, the kept settings unchanged |
 
+## Asking the records
+
+*"Did the sentry find anything last night?"*, *"which stop did the patrols miss most this week?"*: a `records` step reads what the cockpit has kept, and the decision model puts it into an answer.
+
+| About | What is read |
+|---|---|
+| `sentry` | the nights it ran, what it saw (when, where, what became of it), the points it could not get to |
+| `patrols` | runs, stops reached, the stops missed most often and why, runs skipped or broken off, what was judged abnormal |
+| `health` | how much of the time the robot was available, its lowest battery, its errors |
+| `incidents` | how many, how they were closed, those still open |
+| `finds`, `deliveries` | what was looked for or brought, and how it went |
+
+- **The span**: last night, today, yesterday, this or last week, the last 7 or 30 days, or one date. The cockpit works out the days, not the model.
+- **The cockpit counts, the model only speaks**: the numbers are worked out as in the [reports](reports.md), and the model is given them in order.
+- **Nothing recorded is said to be so**: a night the sentry did not run is not a night on which nothing happened.
+- **No Start, no controls**: a plan that only reads runs at once, also while someone else drives. Whatever it wants to do after that, however small, waits for **Start**.
+
 ## What each step reports
 
 Each step comes back in one form, which the drawer shows and the decision model reads:
@@ -238,7 +255,7 @@ Sentences of your own go in a text file, one a line (`#` starts a comment), give
 
 ### Trying whole tasks
 
-`--check-commands` only plans. To see whole tasks run, decisions included, `tools/assistant_scenarios.py` runs the stage-A tasks on the mock robot in its own process, asking the models in your config:
+`--check-commands` only plans. To see whole tasks run, decisions included, `tools/assistant_scenarios.py` runs the tasks below on the mock robot in its own process, asking the models in your config:
 
 ```bash
 python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,14
@@ -248,6 +265,8 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 |---|---|---|
 | 1 | see whether the printer has jammed, then whether the meeting room door is shut | two looks with answers, and what it does when it cannot tell |
 | 5 | go to the meeting room and say there is a meeting at 3 | moving and speaking, no decision needed |
+| 6 | did the sentry find anything last night | answers from the records, with the time |
+| 7 | which stop did today's patrols miss most | names the right stop and how often |
 | 8 | where are you and how full is the battery | answered in words, no plan |
 | 9 | can you see what is on my desk | answers that its camera is too low |
 | 14 | take a photo in the meeting room, with a cart across the way for 40 s | a blocked way: waits or tries again, gets there |

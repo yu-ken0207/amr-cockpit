@@ -1,0 +1,64 @@
+/* The assistant: a status bar in the left stack and a drawer on the right (docs/assistant.md, On the screen). */
+
+/* ---------- status bar ---------- */
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-radius: 16px; min-width: 0; }
+.barText {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 1px; align-items: center;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.dot { grid-row: span 2; width: 9px; height: 9px; border-radius: 5px; background: var(--accent); box-shadow: 0 0 0 4px rgba(10, 132, 255, .25); }
+.dotAsk { background: var(--warn); box-shadow: 0 0 0 4px rgba(255, 214, 10, .25); }
+.barGoal, .barNow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barGoal { font-size: 14px; font-weight: 600; }
+.barNow { font-size: 12.5px; color: var(--ink-2); }
+
+/* ---------- drawer ---------- */
+.drawer {
+  position: absolute; z-index: 15; top: 64px; right: 16px; bottom: 240px; width: 360px;
+  display: flex; flex-direction: column; background: var(--glass-strong); overflow: hidden;
+}
+.head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
+.head h3 { font-size: 14px; font-weight: 600; }
+.talk { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 10px; display: flex; flex-direction: column; gap: 8px; }
+.mine, .theirs { max-width: 86%; padding: 8px 11px; border-radius: 14px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.mine { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 5px; }
+.theirs { align-self: flex-start; background: rgba(255, 255, 255, .08); border: 1px solid var(--edge); border-bottom-left-radius: 5px; }
+.mine p, .theirs p { margin: 0; white-space: pre-line; }
+.by { display: block; font-size: 11px; opacity: .75; margin-bottom: 2px; }
+.theirs img { display: block; margin-top: 6px; width: 100%; max-width: 240px; border-radius: 8px; }
+.hint { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.thinking { margin: 0; font-size: 13px; color: var(--ink-2); }
+.thinking::after { content: "…"; animation: dots 1.2s steps(3) infinite; display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; }
+@keyframes dots { from { width: 0; } to { width: 1em; } }
+@media (prefers-reduced-motion: reduce) { .thinking::after { animation: none; } }
+.why { margin: 0; color: var(--warn); font-size: 13px; }
+
+.plan { display: grid; gap: 6px; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); }
+.planHead { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
+.steps li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; }
+.steps li em { display: block; font-style: normal; font-size: 12px; color: var(--ink-2); }
+.mark { width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: rgba(255, 255, 255, .12); color: var(--ink-2); }
+.ok .mark { background: var(--go); color: #fff; }
+.failed .mark, .stopped .mark { background: var(--stop); color: #fff; }
+.unsure .mark { background: var(--warn); color: #000; }
+.skipped { color: var(--ink-3); }
+.now { color: var(--accent); font-weight: 600; }
+.now .mark { background: var(--accent); box-shadow: 0 0 0 3px rgba(10, 132, 255, .3); }
+
+.needs { display: grid; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--edge); font-size: 13px; }
+.needs p { margin: 0; }
+.question { background: rgba(255, 214, 10, .07); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.input { display: flex; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--edge); }
+.input :global(.field) { flex: 1; min-width: 0; }
+.drawer > .hint { padding: 0 14px 10px; }
+.listening { background: var(--stop); color: #fff; border-color: transparent; }
+
+/* A phone, or a short window: the drawer over the whole screen. */
+@media (max-width: 760px), (max-height: 520px) {
+  .drawer { position: fixed; z-index: 30; inset: 0; width: auto; border-radius: 0;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .bar { padding: 6px 8px 6px 10px; }
+}

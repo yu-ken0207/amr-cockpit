@@ -928,7 +928,8 @@ class AssistantStep(Model):
     y: float | None = None
     yaw: float | None = None
     status: StepStatus = "todo"
-    note: str = Field("", max_length=300)  # how it went, in a line
+    reason: str = Field("", max_length=40)  # failed, stopped: the report's reason code, shown in words
+    note: str = Field("", max_length=300)  # what it found, in the person's language (a look's answer, a person's)
 
 
 class StepReport(Model):

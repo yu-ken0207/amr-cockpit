@@ -206,7 +206,7 @@ class Assistant:
         self._planned_s = _estimate(steps)
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
-            "goal": goal, "steps": [s.model_copy(update={"status": "todo", "note": ""}) for s in steps], "at": 0,
+            "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
             "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task,
             "asks": live.asks if live.state == "proposed" else 0})
         self._prune_photos()
@@ -260,12 +260,13 @@ class Assistant:
             if time.monotonic() - t0 > self.limits.max_minutes * 60:
                 return self._end("failed", "max_minutes")
             step = live.steps[live.at]
-            self._mark(live.at, "running", "")
+            self._mark(live.at, "running")
             rep = self.do(page, step, self._held, live.task)
             done += 1
             reports.append((step, rep))
             status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
-            self._mark(live.at, status, rep.note)
+            self._mark(live.at, status, rep.reason if rep.result in ("failed", "stopped") else "",
+                       rep.note if step.do in ("look", "ask") else "")
             if step.do in ("look", "look_around") and rep.note:
                 self._say(rep.found.split("\n")[0] if step.do == "look" else rep.found,
                           photo=f"{live.task}/{rep.photo}" if rep.photo else None)
@@ -391,12 +392,12 @@ class Assistant:
         self._wake.set()
         return None
 
-    def _mark(self, i: int, status: str, note: str) -> None:
+    def _mark(self, i: int, status: str, reason: str = "", note: str = "") -> None:
         with self._lock:
             live = self.live
             if live is not None and i < len(live.steps):
                 steps = list(live.steps)
-                steps[i] = steps[i].model_copy(update={"status": status, "note": note[:300]})
+                steps[i] = steps[i].model_copy(update={"status": status, "reason": reason[:40], "note": note[:300]})
                 self.live = live.model_copy(update={"steps": steps})
 
     def _end(self, state: str, why: str) -> None:
@@ -414,7 +415,7 @@ class Assistant:
         """What the decision model is told: the task, the plan so far, how the steps went, what is new."""
         lines = [f"The person asked: {live.goal}", "The plan so far:"]
         for i, s in enumerate(live.steps):
-            lines.append(f"{i + 1}. [{s.status}] {_step_json(s)}" + (f" ({s.note})" if s.note else ""))
+            lines.append(f"{i + 1}. [{s.status}] {_step_json(s)}" + (f" ({s.reason or s.note})" if s.reason or s.note else ""))
         early, recent = reports[:-REPORTS_IN_FULL], reports[-REPORTS_IN_FULL:]
         if early:
             lines.append("Earlier steps: " + "; ".join(f"{s.do} {r.result}" for s, r in early))
@@ -460,7 +461,7 @@ def _estimate(steps: list[P.AssistantStep]) -> float:
 
 
 def _step_json(s: P.AssistantStep) -> str:
-    return json.dumps(s.model_dump(exclude={"status", "note", "name", "x", "y", "yaw"}, exclude_defaults=True),
+    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "x", "y", "yaw"}, exclude_defaults=True),
                       ensure_ascii=False)
 
 
@@ -483,7 +484,7 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
     for item in raw[:max_steps]:
         try:
             step = P.AssistantStep.model_validate({k: v for k, v in item.items()
-                                                   if k in P.AssistantStep.model_fields and k not in ("status", "note")})
+                                                   if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note")})
         except (ValidationError, AttributeError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{e}: {item!r}"[:300])
         if step.do == "point" or (dos and step.do not in dos):

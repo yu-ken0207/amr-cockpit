@@ -3,7 +3,7 @@ import type { FleetAlign, FleetGoal, FleetState, FleetTask, FleetTaskNew, MapInf
 import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
 import { useToast } from "../../ui/Toast";
-import { whyText } from "../assistant/why";
+import { whyText } from "../assistant/steps";
 import { SignIn } from "../auth/SignIn";
 import { FleetMap, STATE_COLOR } from "./FleetMap";
 import { alignToRef, apply, invert, mul } from "./geom";

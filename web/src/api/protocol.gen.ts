@@ -48,7 +48,9 @@ export interface Protocol {
     | SentryMsg
     | GuardStartMsg
     | GuardStopMsg
-    | AssistantRunMsg
+    | AssistantSayMsg
+    | AssistantStartMsg
+    | AssistantAnswerMsg
     | AssistantStopMsg
     | FramesSeenMsg
     | StateSeenMsg;
@@ -114,9 +116,11 @@ export interface Protocol {
   accounts_doc: AccountsDoc;
   phone_links: PhoneLinks;
   phone_scan: PhoneScan;
-  assistant_ask: AssistantAsk;
   assistant_plan: AssistantPlan;
   assistant_heard: AssistantHeard;
+  step_report: StepReport;
+  assistant_models: AssistantModels;
+  place_notes: PlaceNotes;
   fleet_state: FleetState;
   fleet_task_new: FleetTaskNew;
   fleet_align: FleetAlign;
@@ -932,32 +936,96 @@ export interface DriveLive {
   frames: number;
 }
 /**
+ * The assistant now: the conversation, and the plan proposed or running.
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AssistantLive".
  */
 export interface AssistantLive {
+  goal: string;
   steps: AssistantStep[];
   at: number;
-  state: "running" | "done" | "stopped" | "failed";
+  state: "idle" | "planning" | "proposed" | "running" | "done" | "stopped" | "failed";
+  phase: "step" | "thinking" | "asking" | "waiting_start";
   why: string;
   by: string;
+  turns: AssistantTurn[];
+  question: AssistantQuestion | null;
+  change: string;
+  task: string;
+  asks: number;
 }
 /**
- * One step of a plan a local model made of a sentence, from what the cockpit can already do.
+ * One step of a plan (docs/assistant.md), and once run, how it went.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AssistantStep".
  */
 export interface AssistantStep {
-  do: "goto" | "home" | "photo" | "speak" | "wait" | "patrol" | "point";
+  do:
+    | "goto"
+    | "point"
+    | "home"
+    | "wait"
+    | "turn"
+    | "look_around"
+    | "status"
+    | "ask"
+    | "notify"
+    | "photo"
+    | "look"
+    | "speak"
+    | "lights"
+    | "move_shelf"
+    | "return_shelf"
+    | "patrol"
+    | "robot";
   place: string | null;
   route: string | null;
   text: string | null;
   seconds: number | null;
+  question: string | null;
+  degrees: number | null;
+  options: string[];
+  default: string;
+  shelf: string | null;
+  light: ("front" | "back") | null;
+  on: boolean | null;
+  action: string | null;
+  args: {
+    [k: string]: unknown;
+  };
   name: string;
   x: number | null;
   y: number | null;
   yaw: number | null;
+  status: "todo" | "running" | "ok" | "failed" | "stopped" | "unsure" | "skipped";
+  reason: string;
+  note: string;
+}
+/**
+ * A line of the conversation in the drawer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantTurn".
+ */
+export interface AssistantTurn {
+  at: number;
+  who: "person" | "assistant";
+  by: string;
+  text: string;
+  photo: string | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantQuestion".
+ */
+export interface AssistantQuestion {
+  id: string;
+  text: string;
+  options: string[];
+  default: string;
+  until: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1004,7 +1072,9 @@ export interface ResultMsg {
     | "sentry_quiet"
     | "guard_start"
     | "guard_stop"
-    | "assistant_run"
+    | "assistant_say"
+    | "assistant_start"
+    | "assistant_answer"
     | "assistant_stop";
   ok: boolean;
   error: CommandError | null;
@@ -1629,12 +1699,33 @@ export interface GuardStopMsg {
   t: "guard_stop";
 }
 /**
+ * A sentence to the assistant: a new task, or while one runs, something it should hear (docs/assistant.md).
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "AssistantRunMsg".
+ * via the `definition` "AssistantSayMsg".
  */
-export interface AssistantRunMsg {
-  t: "assistant_run";
-  steps: AssistantStep[];
+export interface AssistantSayMsg {
+  t: "assistant_say";
+  text: string;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * Start the plan proposed, or the big change it waits for.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantStartMsg".
+ */
+export interface AssistantStartMsg {
+  t: "assistant_start";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantAnswerMsg".
+ */
+export interface AssistantAnswerMsg {
+  t: "assistant_answer";
+  id: string;
+  choice: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3270,14 +3361,8 @@ export interface PhoneScan {
   code: string;
 }
 /**
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "AssistantAsk".
- */
-export interface AssistantAsk {
-  text: string;
-  lang: "en" | "zh-TW" | "ja";
-}
-/**
+ * What the planning model made of a sentence.
+ *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AssistantPlan".
  */
@@ -3293,6 +3378,89 @@ export interface AssistantPlan {
  */
 export interface AssistantHeard {
   text: string;
+}
+/**
+ * What a step gives back, in one form for every action (docs/assistant.md, What each step reports).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StepReport".
+ */
+export interface StepReport {
+  result: "ok" | "failed" | "stopped" | "unsure";
+  reason: string;
+  retry: boolean;
+  note: string;
+  found: string;
+  photo: string | null;
+  new: boolean;
+  robot: string;
+  seconds: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantModels".
+ */
+export interface AssistantModels {
+  planner: "model" | "claude";
+  claude_here: boolean;
+  plan: AssistantModel;
+  decide: AssistantModel1;
+  look: AssistantModel2;
+}
+/**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ */
+export interface AssistantModel {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
+}
+/**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ */
+export interface AssistantModel1 {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
+}
+/**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ */
+export interface AssistantModel2 {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PlaceNotes".
+ */
+export interface PlaceNotes {
+  places: PlaceNote[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PlaceNote".
+ */
+export interface PlaceNote {
+  id: string;
+  name: string;
+  note: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3688,6 +3856,22 @@ export interface DriveFrame {
  */
 export interface DriveKeep {
   keep: boolean;
+}
+/**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantModel".
+ */
+export interface AssistantModel3 {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
 }
 /**
  * When a plan starts by itself (server local time).

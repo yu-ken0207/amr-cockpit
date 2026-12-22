@@ -1034,6 +1034,12 @@
           "title": "Status",
           "type": "string"
         },
+        "reason": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Reason",
+          "type": "string"
+        },
         "note": {
           "default": "",
           "maxLength": 300,
@@ -1061,6 +1067,7 @@
         "y",
         "yaw",
         "status",
+        "reason",
         "note"
       ],
       "title": "AssistantStep",

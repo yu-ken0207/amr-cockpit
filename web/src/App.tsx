@@ -35,7 +35,8 @@ import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
 import { TopBar, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
-import { CommandPanel } from "./features/assistant/CommandPanel";
+import { AssistantBar } from "./features/assistant/AssistantBar";
+import { AssistantDrawer } from "./features/assistant/AssistantDrawer";
 import { download } from "./features/reports/Reports";
 import { IncidentsModal } from "./features/incidents/IncidentsModal";
 import { TofCard } from "./features/tof/TofCard";
@@ -201,13 +202,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
       <div className={styles.leftStack}>
+        <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />
         {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
           : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
         <DryRunBanner />
         <Alerts openIncidents={() => setIncidentsAt({ focus: null })} />
       </div>
       {panel === "talk" && <TalkPanel />}
-      {panel === "command" && <CommandPanel />}
+      {panel === "assistant" && <AssistantDrawer onClose={() => setPanel(null)} />}
       {panel === "shelf" && <ShelfPanel />}
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}

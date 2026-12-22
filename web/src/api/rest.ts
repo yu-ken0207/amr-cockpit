@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantPlan, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceNotes, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -53,7 +53,10 @@ export const api = {
   phoneLinks: () => request<PhoneLinks>("api/phone", { method: "POST" }),
   loginPhone: (code: string) => saved<{ ok: boolean }>("api/login/phone", json("POST", { code })),
   signOutPhones: () => saved<AccountsDoc>("api/accounts/phones/sign-out", { method: "POST" }),
-  assistantPlan: (text: string, lang: string) => request<AssistantPlan>("api/assistant/plan", json("POST", { text, lang })),
+  assistantModels: () => request<AssistantModels>("api/assistant/models"),
+  saveAssistantModels: (m: AssistantModels) => saved<AssistantModels>("api/assistant/models", json("PUT", m)),
+  placeNotes: () => request<PlaceNotes>("api/places/notes"),
+  savePlaceNotes: (n: PlaceNotes) => saved<PlaceNotes>("api/places/notes", json("PUT", n)),
   assistantHear: (audio: Blob, lang: string) => saved<AssistantHeard>(`api/assistant/hear?lang=${encodeURIComponent(lang)}`,
     { method: "POST", headers: { "Content-Type": audio.type || "application/octet-stream" }, body: audio }),
   map: () => request<MapInfo>("api/map"),

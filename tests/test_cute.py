@@ -69,7 +69,9 @@ def started(tmp_path, caller, **settings):
         time.sleep(0.1)
     assert ck.teleop.take("me")
     ck.handle("me", P.DepartMsg(t="depart"))
-    assert wait(lambda: robot.get("status")[1]["power"] == "discharging" and not robot.get("status")[1]["command"], 10)
+    # The map can be there before the first status (seen on a slow runner): wait for both.
+    assert wait(lambda: (s := robot.get("status")[1]) is not None and s["power"] == "discharging"
+                and not s["command"], 10)
     ck.teleop.drop("me")
     s = P.CuteSettings(enabled=True, speak=False, hold_s=0.5, cooldown_s=60, linger_s=0.5, **settings)
     ck.cute_store.put(s)

@@ -49,7 +49,7 @@ A task is a place to go and what to do once there: stay, take a photo, or come b
 - **The nearest robot that is free** goes, unless a robot is named. Nearest means the shortest way along its own map, not a straight line, so a robot behind a wall loses to one in the same room. A robot that has no way there is never chosen.
 - A robot is **free** when it is online, not on a task or in another mode (patrol, sentry, guard, follow...), not driven by anybody, not stopped by the emergency stop, and has more battery than `[autohome] battery`.
 - When no robot is free, or the one named is busy, the task **waits**. The queue is served oldest first as robots become free.
-- A task runs on the robot as a plan ([One-sentence commands](assistant.md)): its own page shows the steps, and the same things stop it. Somebody driving it by hand, the emergency stop, its own **Stop** or **Cancel**, and going home on low battery all end the task, and the page says why.
+- A task runs on the robot as a plan ([The assistant](assistant.md)): its own page shows the steps, and the same things stop it. Somebody driving it by hand, the emergency stop, its own **Stop** or **Cancel**, and going home on low battery all end the task, and the page says why.
 - **Cancel** on the fleet page takes a waiting task off the queue, or stops a running one where the robot stands.
 
 Operators and admins give and cancel tasks; viewers watch ([Accounts and roles](accounts.md)).

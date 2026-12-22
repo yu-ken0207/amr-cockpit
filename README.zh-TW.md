@@ -130,7 +130,7 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # 從這些網段連進來不用�
 token = ""                                     # 其他人用這個權杖登入；空白就不能用權杖登入
 ```
 
-想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。不用 VPN 從外面連（Cloudflare 通道，以及影像用的 STUN/TURN），見[從外面連](docs/remote.md)。想用一句話（打字或用說的）交代機器人做事、由自己網路裡的語言模型排步驟，見[一句話指令](docs/assistant.md)。一個駕駛台管多台機器人、把任務派給最近的空閒機器人，見[多台機器人](docs/fleet.md)。想讓 Kachaka 連不到駕駛台時離線自主（接著巡檢或哨兵，不然回充電座），見[離線自主](docs/onboard.md)（英文）。
+想讓每個人用自己的帳號，並分成只能看、可操作和管理員，見[帳號與角色](docs/accounts.md)。不用 VPN 從外面連（Cloudflare 通道，以及影像用的 STUN/TURN），見[從外面連](docs/remote.md)。想用一句話（打字或用說的）交代機器人做事，由助理照步驟做、遇到狀況才問自己網路裡的語言模型，見[助理](docs/assistant.md)（英文）。一個駕駛台管多台機器人、把任務派給最近的空閒機器人，見[多台機器人](docs/fleet.md)。想讓 Kachaka 連不到駕駛台時離線自主（接著巡檢或哨兵，不然回充電座），見[離線自主](docs/onboard.md)（英文）。
 
 權杖也可以用環境變數 `AMR_COCKPIT_TOKEN` 設定。禁行區、照片和巡檢紀錄存在 `data_dir` 底下（沒設的話存在 `~/.local/share/amr-cockpit`，或環境變數 `AMR_COCKPIT_DATA` 指定的地方）。
 

@@ -38,17 +38,21 @@ Answer with JSON only: {{"answer": "<a short answer in {language}>", "sure": tru
 in "answer" and what would help. Never guess."""
 
 # reason codes, and what the decision model is told about each group
+# How each of look_around's four looks is labelled, in the language of the page.
+AROUND = {"zh-TW": "左轉 {}°：", "ja": "左に {}°：", "en": "{}° to the left: "}
+
 REASONS = {
     "blocked": "way", "unreachable": "way", "stuck": "way",
     "keep_out": "safety", "battery_low": "safety", "estop": "safety", "on_dock": "safety",
     "taken_over": "person", "cancelled": "person",
     "no_camera": "robot", "robot_error": "robot", "no_answer": "robot",
-    "not_supported": "cannot",
+    "not_supported": "cannot", "no_channel": "cannot",
     "timeout": "time",
     "interrupted": "said",
 }
 ADVICE = {
-    "way": "wait, try again or go another way; after two failures at the same place, report it",
+    "way": ("something may be in the way and may move: put a wait of 20 to 30 s before trying the same place again, "
+            "never try again at once; after two failures at the same place, tell the person and go on with the rest or end"),
     "safety": "never try the same way again",
     "person": "a person took over: the plan has ended",
     "robot": "try once more, then report",
@@ -59,7 +63,7 @@ ADVICE = {
 NOTE_REASON = {  # the cockpit's own note codes, as reasons
     "route_blocked": "blocked", "obstacle_stop": "blocked", "spin_blocked": "blocked", "follow_blocked": "blocked",
     "no_route": "unreachable", "place_missing": "unreachable", "unknown_place": "unreachable",
-    "route_stuck": "stuck", "route_failed": "stuck",
+    "route_stuck": "stuck", "route_failed": "unreachable",  # a leg the robot would not take: no way it could plan
     "goal_in_zone": "keep_out", "nav_zone_stop": "keep_out", "zone_stop": "keep_out", "zone_inside": "keep_out",
     "goal_after_hours": "keep_out",
     "battery_low": "battery_low", "estop_active": "estop", "spin_estop": "estop", "on_dock": "on_dock",
@@ -80,8 +84,8 @@ class Action:
     big: bool = False  # adding one is a big change (it waits for Start again)
 
 
-def catalog(r: RobotAdapter, can_look: bool) -> list[Action]:
-    """The actions robot `r` is offered; looking needs a vision model (`can_look`)."""
+def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True) -> list[Action]:
+    """The actions robot `r` is offered; looking needs a vision model (`can_look`), notifying a channel set up."""
     f = r.features
     out: list[Action] = []
     nav = "navigation" in f
@@ -95,9 +99,10 @@ def catalog(r: RobotAdapter, can_look: bool) -> list[Action]:
         Action("status", '{"do": "status"}: read where it is, its battery and what it is doing', "common"),
         Action("ask", '{"do": "ask", "question": "<to the person>", "options": ["<answer>", ...], "default": "<what '
                'it does if nobody answers>"}: ask whoever watches and wait for the answer (2 minutes at most)', "common"),
-        Action("notify", '{"do": "notify", "text": "<message>"}: send a message to the notification channels, with '
-               "the latest photo", "common"),
     ]
+    if can_notify:
+        out.append(Action("notify", '{"do": "notify", "text": "<message>"}: send a message to the notification channels, '
+                          "with the latest photo", "common"))
     if r.cameras:
         out.append(Action("photo", '{"do": "photo"}: take a photo with the front camera and keep it', "feature"))
         if can_look:
@@ -152,9 +157,9 @@ def describe(r: RobotAdapter, name: str = "") -> str:
 
 
 def context(r: RobotAdapter, name: str, can_look: bool, places: list, routes: list, shelves: list, notes: dict,
-            now: str) -> dict:
+            now: str, can_notify: bool = True) -> dict:
     """What the assistant's models are told about robot `r` (assistant.py)."""
-    acts = catalog(r, can_look)
+    acts = catalog(r, can_look, can_notify)
     return {"robot": describe(r, name), "now": now, "time": datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
             "actions": [a.line for a in acts], "dos": [a.do for a in acts],
             "robot_actions": [a["name"] for a in robot_actions(r)],
@@ -184,7 +189,7 @@ class Doer:
     def __call__(self, page: str, step: P.AssistantStep, stopped: Callable[[], bool], task: str) -> P.StepReport:
         t0 = time.monotonic()
         ck = self.ck
-        if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look())} | {"point"}:
+        if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready())} | {"point"}:
             return report("failed", "not_supported", f"this robot cannot {step.do}", started=t0, robot=self.robot_now())
         if step.do not in ("status", "ask", "notify", "wait") and not ck.teleop.take(page):
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
@@ -382,7 +387,7 @@ class Doer:
     def _notify(self, page, step, stopped, task):
         ck = self.ck
         if not ck.alerts.channels.ready():
-            return report("failed", "not_supported", "no notification channel is set up")
+            return report("failed", "no_channel", "no notification channel is set up")
         d = self.photos / task
         last = sorted(d.glob("*.jpg"))[-1] if task and d.exists() and any(d.glob("*.jpg")) else None
         ck.alerts.channels.post(False, {"title": (step.text or "")[:250]}, last.read_bytes() if last else None)
@@ -399,7 +404,8 @@ class Doer:
         return self._look_at(task, step.question or "What do you see?")
 
     def _look_around(self, page, step, stopped, task):
-        lines, photo, unsure = [], None, False
+        lines, photo, sure = [], None, False
+        turned = AROUND.get(self.lang(), AROUND["en"])
         for k in range(4):
             if k and (r := self._spin(math.pi / 2, stopped)) is not None:
                 return r
@@ -407,10 +413,11 @@ class Doer:
             r = self._look_at(task, step.question or "What do you see?")
             if r.result == "failed":
                 return r
-            unsure |= r.result == "unsure"
+            if r.result == "ok" and not sure:  # the photo that answers it is the one shown
+                sure, photo = True, r.photo
             photo = photo or r.photo
-            lines.append(f"{k * 90}° to the left: {r.note}")
-        return report("unsure" if unsure else "ok", note="looked around", found="\n".join(lines), photo=photo, new=True)
+            lines.append(turned.format(k * 90) + r.note)
+        return report("ok" if sure else "unsure", note="looked around", found="\n".join(lines), photo=photo, new=True)
 
     def _speak(self, page, step, stopped, task):
         if why := self._failed(self.ck.handle(page, P.SpeakMsg(t="speak", text=(step.text or "")[:200]))):

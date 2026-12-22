@@ -52,6 +52,7 @@ def test_the_actions_come_from_the_robots_features_and_its_own():
     assert {"goto", "wait", "turn", "status", "ask", "notify", "photo", "home", "speak", "lights", "patrol", "robot"} <= set(dos)
     assert "look" not in dos and "look_around" not in dos  # no vision model
     assert {"look", "look_around"} <= {a.do for a in actions.catalog(r, can_look=True)}
+    assert "notify" in dos and "notify" not in {a.do for a in actions.catalog(r, False, can_notify=False)}  # no channel
     r.features = frozenset(r.features - {"speech", "docking", "lights_front", "lights_back"})
     dos = [a.do for a in actions.catalog(r, can_look=False)]
     assert "speak" not in dos and "home" not in dos and "lights" not in dos
@@ -405,3 +406,17 @@ def test_models_and_place_notes_are_for_admins_and_photos_are_served(tmp_path, m
     assert op.get("/api/assistant/photos/20261222-101010/01.jpg").content == b"\xff\xd8jpg"
     assert op.get("/api/assistant/photos/..%2Fx/01.jpg").status_code in (400, 404)
     ck.close()
+
+
+def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypatch):
+    d = actions.Doer.__new__(actions.Doer)
+    d.lang = lambda: "zh-TW"
+    looks = iter([("unsure", "看不到門", "01.jpg"), ("ok", "門開著", "02.jpg"), ("unsure", "牆", "03.jpg"), ("unsure", "牆", "04.jpg")])
+    monkeypatch.setattr(actions, "SETTLE_S", 0)
+    monkeypatch.setattr(d, "_spin", lambda angle, stopped: None, raising=False)
+    monkeypatch.setattr(d, "_look_at", lambda task, q: (lambda r: actions.report(r[0], note=r[1], photo=r[2]))(next(looks)),
+                        raising=False)
+    rep = d._look_around(None, P.AssistantStep(do="look_around", question="門有沒有關？"), lambda: False, "t")
+    assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
+    assert rep.found.split("\n")[1] == "左轉 90°：門開著"
+    assert actions.reason_of("route_failed") == "unreachable" and actions.REASONS["no_channel"] == "cannot"

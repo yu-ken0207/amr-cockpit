@@ -877,7 +877,7 @@ class Cockpit:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
         return actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
-                                   self.assistant.do.robot_now() or "unknown")
+                                   self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready())
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""

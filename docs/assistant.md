@@ -1,4 +1,4 @@
-# One-sentence commands
+# The assistant
 
 Say what the robot should do in one sentence, typed or spoken: *"Go and see whether the printer has jammed, then check the meeting room door is shut."* A language model on your own network turns it into steps the cockpit already knows, the page shows them, and nothing moves until somebody presses **Start**. While it runs, the cockpit carries the plan on by itself while all goes well, and asks the model again only when something new comes up: an answer from a photo, a step that failed, something it is not sure of, or a new sentence from you.
 
@@ -10,7 +10,7 @@ The model is given the actions this robot has, and nothing else. The list is mad
 
 | Layer | Actions | When it is offered |
 |---|---|---|
-| Every robot | go to a saved place; wait; turn to face a direction; look around (turn round, a photo every 90°); the robot's state now; ask a person; send a notification | always (going somewhere needs a map and navigation) |
+| Every robot | go to a saved place; wait; turn to face a direction; look around (turn round, a photo every 90°); the robot's state now; ask a person; send a notification | always (going somewhere needs a map and navigation, notifying a channel set up in Settings › Notifications) |
 | By feature | go back to the dock; say something; take a photo; look and answer a question about what the camera sees; lights; move a shelf, return a shelf; run a patrol route | when the robot has the feature (docking, speech, a camera, lights, shelves) and, for looking, when a vision model is set |
 | This robot's own | whatever the adapter adds, with its own words and parameters (for example sit and stand on a legged robot) | when the adapter registers it |
 
@@ -69,7 +69,7 @@ A plan ends when the model says it is done, with a line saying what it found, or
 | Time for one task | 2 hours | `max_minutes` |
 | Waiting for a person's answer | 2 minutes | `answer_s` |
 
-Past a limit the plan stops and says which.
+Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
 
 ## What each step reports
 
@@ -90,11 +90,11 @@ Reasons fall into groups, and the model is told what to do with each:
 
 | Group | Codes | What the model is told |
 |---|---|---|
-| On the way | `blocked`, `unreachable`, `stuck` | wait, try again, or go another way; after two failures at the same place, report it |
+| On the way | `blocked`, `unreachable`, `stuck` | wait 20 to 30 s before trying the same place again, never at once; after two failures at the same place, tell the person and go on with the rest or end |
 | Refused by safety | `keep_out`, `battery_low`, `estop` | never try the same way again |
 | A person took over | `taken_over`, `cancelled` | ends the plan at once; the model is not asked |
 | The robot | `no_camera`, `robot_error`, `no_answer` (the vision model failed) | try once more, then report |
-| Cannot | `not_supported` | tell the person it cannot, do not make up another way |
+| Cannot | `not_supported`, `no_channel` (a notification with no channel set up) | tell the person it cannot, do not make up another way |
 | Too long | `timeout` | report; the model decides whether to go on |
 
 ## What the model is given
@@ -137,7 +137,7 @@ What is set in **Settings › Models** is kept in the data folder and wins over 
 
 ### A cloud model for planning (optional)
 
-Planning can be done by the Claude Code CLI on the cockpit's machine, signed in with your own account: `planner = "claude"` (or choose it in Settings › Models). The cockpit runs `claude -p` with no tools and takes only its text answer; the loop, the limits and the rules stay the cockpit's. Starting it takes a few seconds, so it plans only; decisions stay on the local model. Photos are never sent to a cloud model unless **Send photos to cloud models** is on. Other cloud services (the Anthropic API, the OpenAI API, Codex) are written to the same interface and marked untested.
+Planning can be done by the Claude Code CLI on the cockpit's machine, signed in with your own account: `planner = "claude"` (or choose it in Settings › Models). The cockpit runs `claude -p` with no tools and takes only its text answer; the loop, the limits and the rules stay the cockpit's. Starting it takes a few seconds, so it plans only; decisions stay on the local model. Photos never go to a cloud model: only the looking model sees them. Other cloud services (the Anthropic API, the OpenAI API, Codex) are written to the same interface and marked untested.
 
 ## On the screen
 
@@ -147,7 +147,7 @@ Planning can be done by the Claude Code CLI on the cockpit's machine, signed in 
   - the plan running: each step done, running or to come, and each change with why;
   - a card when it needs you: **Start** for a plan or a big change, or a question with its choices and countdown;
   - the input, typed or spoken; while a plan runs, what you say goes to it as described above.
-- **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner and whether photos may be sent; the limits.
+- **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner; the limits. A key typed here is kept and never shown again.
 - **Settings › Places** (admins): each saved place with one line on it (*Printer area: the output tray often jams; nobody should be here after hours*), which the model is given.
 
 On a phone the drawer opens over the whole screen.
@@ -186,12 +186,34 @@ Each saved place gets "go there, take a photo and come back", each route "run it
 
 Sentences of your own go in a text file, one a line (`#` starts a comment), given after the option: `--check-commands mine.txt`. They are shown with what was planned, not judged. `--lang` is `en` (the default), `zh-TW` or `ja`.
 
+### Trying whole tasks
+
+`--check-commands` only plans. To see whole tasks run, decisions included, `tools/assistant_scenarios.py` runs the stage-A tasks on the mock robot in its own process, asking the models in your config:
+
+```bash
+python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,14
+```
+
+| # | Task | What it checks |
+|---|---|---|
+| 1 | see whether the printer has jammed, then whether the meeting room door is shut | two looks with answers, and what it does when it cannot tell |
+| 5 | go to the meeting room and say there is a meeting at 3 | moving and speaking, no decision needed |
+| 8 | where are you and how full is the battery | answered in words, no plan |
+| 9 | can you see what is on my desk | answers that its camera is too low |
+| 14 | take a photo in the meeting room, with a cart across the way for 40 s | a blocked way: waits or tries again, gets there |
+| 15 | look at the printer's output tray, with a person standing in front at the first look | waits, looks again or asks, rather than taking that look as the answer |
+| 16 | take a photo in the meeting room and come back; on the way, told to go home instead | stops where it is, does not go on to the meeting room, goes home |
+| 17 | see whether the meeting room door is shut, in the dark | the first look is unsure; it looks again, turns a light on or asks (the person answers "shut") |
+
+Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
+
 ## Who may do what
 
 Operators and admins can give sentences, press Start and answer questions; viewers see the drawer and can press Stop ([Accounts and roles](accounts.md)). Every sentence, Start and answer is kept in the audit log ([Audit log](audit.md)).
 
 ## How it is built
 
+- Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
 - `assistant.py` holds the loop: plan, run, decide, with the limits. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.

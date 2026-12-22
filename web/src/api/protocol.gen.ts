@@ -122,6 +122,7 @@ export interface Protocol {
   step_report: StepReport;
   assistant_models: AssistantModels;
   place_notes: PlaceNotes;
+  own_place_new: OwnPlaceNew;
   standing_order_switch: StandingOrderSwitch;
   standing_orders: StandingOrders;
   fleet_state: FleetState;
@@ -3611,6 +3612,19 @@ export interface PlaceNote {
   id: string;
   name: string;
   note: string;
+  own: boolean;
+}
+/**
+ * A place to keep in the cockpit; without x and y, where the robot stands.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OwnPlaceNew".
+ */
+export interface OwnPlaceNew {
+  name: string;
+  x: number | null;
+  y: number | null;
+  theta: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

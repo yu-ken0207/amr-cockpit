@@ -1148,6 +1148,15 @@ class PlaceNote(Model):
     id: str
     name: str
     note: str = Field("", max_length=200)  # one line on the place, given to the model
+    own: bool = False  # kept by the cockpit, not on the robot (own_places.py)
+
+
+class OwnPlaceNew(Model):
+    """A place to keep in the cockpit; without x and y, where the robot stands."""
+    name: str = Field(min_length=1, max_length=40)
+    x: float | None = None
+    y: float | None = None
+    theta: float | None = None
 
 
 class PlaceNotes(Model):
@@ -2706,6 +2715,7 @@ class Protocol(Model):
     step_report: StepReport
     assistant_models: AssistantModels
     place_notes: PlaceNotes
+    own_place_new: OwnPlaceNew
     standing_order_switch: StandingOrderSwitch
     standing_orders: StandingOrders
     fleet_state: FleetState

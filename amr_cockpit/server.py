@@ -38,6 +38,7 @@ from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
 from . import orders as orders_mod
+from .own_places import OwnPlaces, is_own
 from . import hearing
 from .asks import Asks, WithLooker
 from .actions import DOCK, Doer
@@ -329,6 +330,7 @@ class Cockpit:
                              decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner,
                              limits=cfg.assistant_limits)
         self.place_notes = PlaceNotes(cfg.data_dir)
+        self.own_places = OwnPlaces(cfg.data_dir)
         self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended)
@@ -463,7 +465,7 @@ class Cockpit:
             self.map_archive.keep(m)  # for lining it up with the next map made on the robot
             self.map_archive.mark_current(m.map_id)  # for the schedule while the robot cannot be asked
         self.planner.set_map(m)
-        self.places = self.robot.locations() if "navigation" in self.robot.features else []
+        self.places = self.read_places(m.map_id if m is not None else None) if "navigation" in self.robot.features else []
         if m is not None:
             self.places_loaded(m.map_id)
         if "shelves" in self.robot.features:  # their sizes, for the footprint while one is on board
@@ -488,7 +490,7 @@ class Cockpit:
             return
         key = f"{old.map_id}.v{old.version or int(time.time())}"
         self.map_archive.keep(old, as_id=key, again=True)
-        self.map_archive.keep_places(key, self.map_archive.places(old.map_id) or self.places)
+        self.map_archive.keep_places(key, self.map_archive.places(old.map_id) or [p for p in self.places if not is_own(p.id)])
         for r in self.patrol_store.routes():
             if r.map_id == old.map_id:
                 self.patrol_store.save_route(r.model_copy(update={"map_id": key}))
@@ -530,24 +532,40 @@ class Cockpit:
         version = self.robot.places_version()
         if version is not None and version != self.places_version:
             if self.places_version is not None:
-                self.places = self.robot.locations()
+                self.places = self.read_places(self.map_id)
                 self.places_loaded(self.map_id)
                 self.places_rev += 1
                 _log("the robot's saved places changed; reloaded")
             self.places_version = version
+
+    def read_places(self, map_id: str | None) -> list:
+        """The places saved on the robot, and the cockpit's own on this map (own_places.py)."""
+        return [*self.robot.locations(), *self.own_places.get(map_id)]
+
+    def clear_at(self, x: float, y: float, room: float = 0.35) -> bool:
+        """Whether the map is free floor for `room` m round a point: somewhere the robot can stand."""
+        m = self.map
+        row, col = m.occupancy.shape[0] - 1 - int((y - m.origin_y) / m.resolution), int((x - m.origin_x) / m.resolution)
+        n = math.ceil(room / m.resolution)
+        if row - n < 0 or col - n < 0 or row + n >= m.occupancy.shape[0] or col + n >= m.occupancy.shape[1]:
+            return False
+        rows, cols = np.ogrid[-n:n + 1, -n:n + 1]
+        near = m.occupancy[row - n:row + n + 1, col - n:col + n + 1][rows ** 2 + cols ** 2 <= n * n]
+        return bool((near == 0).all())
 
     def places_loaded(self, map_id: str | None) -> None:
         """The robot's saved places, just read: kept with the map they stand on, and checked against the map last
         brought over onto it (places_left: the ones the robot's app still has to move)."""
         if map_id is None:
             return
-        self.map_archive.keep_places(map_id, self.places)
+        robots = [p for p in self.places if not is_own(p.id)]
+        self.map_archive.keep_places(map_id, robots)
         last = self.map_archive.last_move_to(map_id)
         old = self.map_archive.places(last[0]) if last else None
         self.places_left = [
             P.PlaceLeftBehind(id=p.id, name=p.name, at=(round(p.x, 3), round(p.y, 3)), to=(round(x, 3), round(y, 3)),
                               theta=round(t, 4))
-            for p, (x, y, t) in (map_ops.left_behind(old, self.places, last[1]) if last and old else [])]
+            for p, (x, y, t) in (map_ops.left_behind(old, robots, last[1]) if last and old else [])]
 
     # ---------- descriptions ----------
     def robot_info(self) -> P.RobotInfo:
@@ -1014,7 +1032,7 @@ class Cockpit:
     def _place(self, place_id: str):
         place = next((p for p in self.places if p.id == place_id), None)
         if place is None and "navigation" in self.robot.features:
-            self.places = self.robot.locations()  # added on the robot since the map was loaded
+            self.places = self.read_places(self.map_id)  # added on the robot since the map was loaded
             place = next((p for p in self.places if p.id == place_id), None)
         return place
 
@@ -1025,6 +1043,8 @@ class Cockpit:
         `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin). `via`: points to
         pass on the way, in order, each a corner the robot drives to (a dry run passes the way the real robot's
         cockpit planned on its own map, dry_run.py)."""
+        if finish.kind == "place" and is_own(finish.place):  # the robot does not know it: sent to the point
+            finish = Finish(kind="point", yaw=next((p.theta for p in self.places if p.id == finish.place), None))
         if self.map is None:
             if finish.kind == "home":
                 return self.robot.return_home()
@@ -1053,6 +1073,8 @@ class Cockpit:
         """Carry a shelf to a saved place, or home when `place_id` is None, around keep-out zones (see
         shelf_mover.py). Without a map the robot's own command does it all. `keep`: it stays on board at the place
         (a delivery), which needs the map."""
+        if place_id is not None and is_own(place_id):
+            return CommandResult(ok=False, detail="not_supported")  # the robot sets shelves down at its own places only
         self.shelves = {s.id: s for s in self.robot.shelves()}  # shelves move: where they are now
         shelf = self.shelves.get(shelf_id)
         if shelf is None:
@@ -1511,7 +1533,7 @@ class Cockpit:
         if status and status["shelf"]:
             return CommandResult(ok=False, detail="carrying_shelf")
         if any(s.place for s in route.stops) and "navigation" in self.robot.features:
-            self.places = self.robot.locations()  # saved places as the robot keeps them now
+            self.places = self.read_places(self.map_id)  # saved places as the robot keeps them now
         where = {p.id: p for p in self.places}
         stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
                  for s in route.stops]
@@ -1583,7 +1605,7 @@ class Cockpit:
         stops = []
         if route is not None and not points:
             if any(s.place for s in route.stops) and "navigation" in self.robot.features:
-                self.places = self.robot.locations()
+                self.places = self.read_places(self.map_id)
             where = {p.id: p for p in self.places}
             stops = [s.model_copy(update={"x": where[s.place].x, "y": where[s.place].y}) if s.place in where else s
                      for s in route.stops]
@@ -2388,13 +2410,37 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def place_notes() -> P.PlaceNotes:
         """Settings › Places: a line on each saved place, which the assistant's models are given."""
         notes = ck.place_notes.all()
-        return P.PlaceNotes(places=[P.PlaceNote(id=p.id, name=p.name, note=notes.get(p.id, ""))
+        return P.PlaceNotes(places=[P.PlaceNote(id=p.id, name=p.name, note=notes.get(p.id, ""), own=is_own(p.id))
                                     for p in ck.places if p.id != DOCK])
 
     @app.put("/api/places/notes")
     async def place_notes_save(body: P.PlaceNotes) -> P.PlaceNotes:
         known = {p.id for p in ck.places}
         await asyncio.to_thread(ck.place_notes.save, {n.id: n.note for n in body.places if n.id in known})
+        return await place_notes()
+
+    @app.post("/api/places/own")
+    async def own_place_add(body: P.OwnPlaceNew):
+        """A place of the cockpit's own (own_places.py): a point on the map, or where the robot stands."""
+        name = body.name.strip()
+        _, pose = ck.robot.get("pose")
+        x, y, theta = (body.x, body.y, body.theta) if body.x is not None and body.y is not None else pose or (None, None, None)
+        why = ("no_map" if ck.map_id is None or x is None else "name_taken" if not name or any(
+            p.name.casefold() == name.casefold() for p in ck.places) else "in_wall" if not ck.clear_at(x, y) else None)
+        if why:
+            return JSONResponse({"detail": why}, status_code=409)
+        await asyncio.to_thread(ck.own_places.add, ck.map_id, name, x, y, theta or 0.0)
+        return await own_places_changed()
+
+    @app.delete("/api/places/own/{pid}")
+    async def own_place_remove(pid: str):
+        if ck.map_id is None or not await asyncio.to_thread(ck.own_places.remove, ck.map_id, pid):
+            return JSONResponse({"detail": "gone"}, status_code=404)
+        return await own_places_changed()
+
+    async def own_places_changed() -> P.PlaceNotes:
+        ck.places = await asyncio.to_thread(ck.read_places, ck.map_id)
+        ck.places_rev += 1  # the pages read them again
         return await place_notes()
 
     @app.get("/api/orders")
@@ -2557,7 +2603,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.get("/api/locations")
     async def locations() -> list[P.Location]:
-        places = await asyncio.to_thread(robot.locations)
+        places = await asyncio.to_thread(ck.read_places, ck.map_id)
         ck.places = places
         await asyncio.to_thread(ck.places_loaded, ck.map_id)
         return [P.Location(id=p.id, name=p.name, x=p.x, y=p.y, theta=p.theta) for p in places]

@@ -148,6 +148,10 @@ A sentence can also be about later: *"Every day at 9 in the morning, go and see 
 
 At most 50 are kept, in `assistant/orders.json` in the data folder. An agent's plan cannot make or end one.
 
+## Places of the cockpit's own
+
+The assistant goes to the places saved on the robot. Some robots let only their own app save one (a Kachaka's API only reads them), so the cockpit can keep places too: **Settings › Places › Save where the robot stands** (admins), or `POST /api/places/own` with `name`, and `x`, `y`, `theta` for a point on the map. They are offered everywhere a saved place is, by map, in `places/` in the data folder; the robot is sent to the point, around keep-out zones. A name is used once, and a spot closer than 35 cm to a wall is refused. A shelf cannot be brought to one, as the robot sets shelves down at its own places only.
+
 ## What each step reports
 
 Each step comes back in one form, which the drawer shows and the decision model reads:

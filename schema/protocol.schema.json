@@ -9457,6 +9457,62 @@
       "title": "OrderWhen",
       "type": "object"
     },
+    "OwnPlaceNew": {
+      "additionalProperties": false,
+      "description": "A place to keep in the cockpit; without x and y, where the robot stands.",
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "theta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Theta"
+        }
+      },
+      "required": [
+        "name",
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "OwnPlaceNew",
+      "type": "object"
+    },
     "PasswordChange": {
       "additionalProperties": false,
       "description": "One's own.",
@@ -11896,12 +11952,18 @@
           "maxLength": 200,
           "title": "Note",
           "type": "string"
+        },
+        "own": {
+          "default": false,
+          "title": "Own",
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "name",
-        "note"
+        "note",
+        "own"
       ],
       "title": "PlaceNote",
       "type": "object"
@@ -16188,6 +16250,9 @@
     "place_notes": {
       "$ref": "#/$defs/PlaceNotes"
     },
+    "own_place_new": {
+      "$ref": "#/$defs/OwnPlaceNew"
+    },
     "standing_order_switch": {
       "$ref": "#/$defs/StandingOrderSwitch"
     },
@@ -16332,6 +16397,7 @@
     "step_report",
     "assistant_models",
     "place_notes",
+    "own_place_new",
     "standing_order_switch",
     "standing_orders",
     "fleet_state",

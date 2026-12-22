@@ -14,7 +14,9 @@ function clean(node, keepTitle = false) {
   const out = {};
   for (const [key, value] of Object.entries(node)) {
     if (key === "title" && !keepTitle) continue;
-    if (key === "$defs") {
+    if (key === "properties") { // field names, not keywords: a field may be called "title"
+      out.properties = Object.fromEntries(Object.entries(value).map(([name, def]) => [name, clean(def)]));
+    } else if (key === "$defs") {
       out.$defs = Object.fromEntries(Object.entries(value).map(([name, def]) => [name, clean(def, true)]));
     } else if ((key === "maxItems" || key === "minItems") && !node.prefixItems) {
       continue;

@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The assistant looking in the dark turns the robot's front light on for the photo, waits until the camera has settled and puts it back; still too dark, it says so and does not guess (`[assistant] dark`). A photo without what was asked about in it is no answer either.
 - A scheduled patrol no longer sets off, nor the sentry walks on, while the assistant looks, waits or asks in the middle of a plan.
 - `npm run gen:protocol` no longer drops a field called `title` from the page's types.
 

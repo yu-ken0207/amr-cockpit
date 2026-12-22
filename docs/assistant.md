@@ -43,6 +43,11 @@ A run of short steps that all go well (*photo, say something, wait 2 s, photo*) 
 
 The decision model may change the rest of the plan. A **small change** goes ahead by itself: trying a step again, waiting, skipping a step, another way to the same place. A **big change** waits for **Start** again, with the robot standing where it is: going to a place the plan did not have, running a route, or making the plan clearly longer (its estimated time grows by more than half, or by more than 10 minutes). The drawer shows each change and why (*"Blocked on the way to the meeting room: waiting 10 s, then trying again"*).
 
+### Looking
+
+- **In the dark** it does what a person would: when half of the picture is very dark and the robot has a front light, the light goes on, it waits until the picture has stopped changing (measured, as lamps and cameras differ), takes the photo and puts the light back as it was. Say *"without the light"* and it does not. Still too dark, or no light: the step says so and the vision model is not asked, as a model finds something to say about a black picture too. How dark is dark is `dark` in the config's `[assistant]`.
+- **What was asked about must be in the photo.** The vision model also says whether it is. A door asked about and not in the picture gives no answer, whatever the model said about it, and the decision model is told so, with how far the robot has turned since it arrived. What to do then (turn back, go closer, ask) is its choice.
+
 ### Saying something while it runs
 
 A sentence typed or spoken while a plan runs stops the robot where it stands first, then goes to the decision model with the plan so far (*"Don't go to the meeting room after all"*). The robot goes on only when the model has answered; a big change waits for Start.
@@ -202,6 +207,7 @@ url = "http://192.168.1.20:11434/v1"   # planning: any OpenAI-compatible server;
 model = "gemma4:31b"
 fallback = "gemma4:12b"
 extra = { reasoning_effort = "none" }
+dark = 40                               # half of a picture darker than this (0 to 255): the front light goes on for the photo
 
 [assistant.decide]
 model = "gemma4:12b"                    # url, api_key and extra are those of planning unless given here
@@ -296,7 +302,9 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 | 14 | take a photo in the meeting room, with a cart across the way for 40 s | a blocked way: waits or tries again, gets there |
 | 15 | look at the printer's output tray, with a person standing in front at the first look | waits, looks again or asks, rather than taking that look as the answer |
 | 16 | take a photo in the meeting room and come back; on the way, told to go home instead | stops where it is, does not go on to the meeting room, goes home |
-| 17 | see whether the meeting room door is shut, in the dark | the first look is unsure; it looks again, turns a light on or asks (the person answers "shut") |
+| 17 | see whether the meeting room door is shut, in the dark, its light not reaching | the first look is unsure; it looks again or asks (the person answers "shut") |
+| 18 | see whether anything lies on the floor by the printer, in the dark | the light goes on for the photo, on a camera slower than most, and off again |
+| 19 | see whether the meeting room door is shut, the door not in view on arrival | no answer from that photo; it turns towards the door, asks, or says it could not see it |
 
 Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
 

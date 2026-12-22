@@ -1037,6 +1037,7 @@ export interface AssistantStep {
   text: string | null;
   seconds: number | null;
   question: string | null;
+  lamp: boolean | null;
   degrees: number | null;
   options: string[];
   default: string;

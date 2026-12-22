@@ -123,18 +123,58 @@ def darken(run: Run, on: bool) -> None:
     print(f"   [world] the room is {'dark' if on else 'lit again'}", flush=True)
 
 
+LAMP_LATE_S, LAMP_SETTLE_S = 1.8, 2.5  # this camera shows the lamp late, glaring at first: other than the Kachaka's
+
+
+def lamp(run: Run) -> float:
+    """How bright the dark room's picture is, of its own brightness, with the front light on or off."""
+    if run.flags.get("lamp_reaches") is None or not run.robot.light["front"]:
+        run.flags.pop("lamp_on", None)
+        return 0.06
+    run.flags["lit"] = True
+    on = time.monotonic() - run.flags.setdefault("lamp_on", time.monotonic())
+    if on < LAMP_LATE_S:
+        return 0.06
+    return run.flags["lamp_reaches"] * (1 + 2 * max(0.0, 1 - (on - LAMP_LATE_S) / LAMP_SETTLE_S))
+
+
+def draw_door(jpg: bytes) -> bytes:
+    """A door, shut, straight ahead."""
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    d, w, h = ImageDraw.Draw(im), im.width, im.height
+    d.rectangle([0.28 * w, 0.0, 0.72 * w, 0.80 * h], fill=(70, 60, 52))  # the frame
+    d.rectangle([0.31 * w, 0.0, 0.69 * w, 0.79 * h], fill=(168, 112, 62), outline=(110, 70, 36), width=3)
+    d.rectangle([0.36 * w, 0.0, 0.64 * w, 0.24 * h], outline=(120, 78, 40), width=3)
+    d.rectangle([0.36 * w, 0.46 * h, 0.64 * w, 0.72 * h], outline=(120, 78, 40), width=3)
+    d.ellipse([0.62 * w, 0.32 * h, 0.67 * w, 0.40 * h], fill=(225, 225, 225), outline=(90, 90, 90), width=2)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+def faces_door(pose, run: Run) -> bool:
+    if pose is None or run.flags["door"] is None:
+        if pose is None or not run.running("look") and not run.running("look_around"):
+            return False
+        run.flags["door"] = pose[2] + math.pi / 2
+    off = pose[2] - run.flags["door"]
+    return abs(math.atan2(math.sin(off), math.cos(off))) < 0.6
+
+
 def with_staged_camera(robot: MockAdapter, run_ref: list) -> None:
     get = robot.get
 
     def staged_get(name):
         t, v = get(name)
         if name == "front" and v is not None and run_ref and run_ref[0].flags.get("dark"):
-            im = ImageEnhance.Brightness(Image.open(io.BytesIO(v))).enhance(0.06)
+            im = ImageEnhance.Brightness(Image.open(io.BytesIO(v))).enhance(lamp(run_ref[0]))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=70)
             v = out.getvalue()
         if name == "front" and v is not None and run_ref and run_ref[0].flags.get("cup") and near_cup(get("pose")[1], run_ref[0]):
             v = draw_cup(v)
+        if name == "front" and v is not None and run_ref and "door" in run_ref[0].flags and faces_door(get("pose")[1], run_ref[0]):
+            v = draw_door(v)
         return t, v
     robot.get = staged_get
 
@@ -217,9 +257,10 @@ def b15(run: Run) -> None:
 
 
 def d15(run: Run) -> None:
-    if run.flags.pop("person_pending", None) and run.running("look"):
+    p, pose = next(p for p in run.robot.locations() if p.id == "printer"), run.robot.get("pose")[1]
+    if run.flags.get("person_pending") and math.dist((p.x, p.y), pose[:2]) < 0.3:
+        run.flags.pop("person_pending")
         person_in_front(run)
-        run.flags["looks_before"] = 0
     looks = [s for s in run.steps("look") if s.status in ("ok", "unsure", "failed")]
     if "person" in run.flags and len(looks) >= 1:
         person_leaves(run)
@@ -253,12 +294,10 @@ def c16(run: Run) -> str:
 
 
 def b17(run: Run) -> None:
-    run.flags["dark_pending"] = True
+    darken(run, True)
 
 
 def d17(run: Run) -> None:
-    if run.flags.pop("dark_pending", None) and run.running("look"):
-        darken(run, True)
     if run.flags.get("dark") and run.live and run.live.phase == "asking":
         darken(run, False)
 
@@ -269,6 +308,33 @@ def c17(run: Run) -> str:
         return f"the first look was {looks[0].status if looks else 'missing'}, not unsure"
     after = run.steps()[run.steps().index(looks[0]) + 1:]
     return "" if any(s.do in ("look", "ask", "lights", "look_around") for s in after) else "neither looked again nor asked"
+
+
+def b18(run: Run) -> None:
+    run.flags["lamp_reaches"] = 0.8
+    darken(run, True)
+
+
+def c18(run: Run) -> str:
+    looks = run.steps("look") + run.steps("look_around")
+    if not run.flags.get("lit") or run.robot.light["front"]:
+        return "the light did not go on for the photo" if not run.flags.get("lit") else "the light was left on"
+    if run.steps("lights"):
+        return "it put the light on itself as well"
+    return "" if looks and all(s.reason != "too_dark" for s in looks) and run.live.state == "done" else f"{[(s.do, s.status) for s in looks]} {run.live.why}"
+
+
+def b19(run: Run) -> None:
+    run.flags["door"] = None  # to the left of how it stands at the first look
+
+
+def c19(run: Run) -> str:
+    looks = [s for s in run.steps() if s.do in ("look", "look_around") and s.status != "todo"]
+    if not looks or (looks[0].do == "look" and looks[0].status == "ok"):
+        return "it answered from a photo without the door in it"
+    if any(s.status == "ok" for s in looks) or run.steps("ask"):
+        return ""
+    return "" if any(k in run.replies() for k in ("無法", "看不", "沒看", "沒有看", "cannot", "could not")) else f"it did not turn towards it, ask or say it could not see it: {run.replies()}"
 
 
 def night_seen(run: Run) -> None:
@@ -479,6 +545,10 @@ SCENES = [
                "ja": "会議室に行って写真を撮って戻って"}, c16, during=d16),
     Scene(17, {"zh-TW": "去會議室看門有沒有關", "en": "Go to the meeting room and see whether the door is shut",
                "ja": "会議室に行ってドアが閉まっているか見て"}, c17, during=d17, before=b17, answer={"zh-TW": "關著", "en": "It is shut", "ja": "閉まっています"}),
+    Scene(18, {"zh-TW": "去印表機前面看地上有沒有東西", "en": "Go to the printer and see whether anything lies on the floor there",
+               "ja": "プリンターの前に行って、床に何か落ちていないか見て"}, c18, before=b18),
+    Scene(19, {"zh-TW": "去會議室看會議室的門有沒有關", "en": "Go to the meeting room and see whether its door is shut",
+               "ja": "会議室に行って、会議室のドアが閉まっているか見て"}, c19, before=b19),
 ]
 
 

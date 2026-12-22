@@ -7,14 +7,19 @@ all hold, and comes back as one StepReport with a fixed reason code.
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
+
+import numpy as np
+from PIL import Image
 
 from . import modes, privacy, records
 from . import protocol as P
@@ -32,12 +37,18 @@ POLL_S = 0.5
 TURN_W = 0.6  # rad/s, as find turns
 SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
 FRAME_OLD_S = 1.5
+# Dark: half of the picture is under [assistant] dark (0 to 255). The middle value and not the mean, which a lamp's glare
+# on the floor in front of the robot lifts while everything further off stays black.
+SEEN_SHARE = 0.15  # less of the picture than this at 3/4 of that or more: too dark to tell anything from
+STEADY_S, STEADY, LIGHT_MAX_S = 1.5, 0.06, 8.0  # after a light: the brightness within this share for this long, at most so long
+LIGHT_SHOWS_S = 3.0  # a light that has not changed the picture by now does not reach what is in it
 LOOK_SYSTEM = """You look at a photo from a mobile robot's camera and answer a question about it.
 The robot is indoors{where}. The camera is {height} cm above the floor and looks straight ahead, so tall things are
 cut off and seen from below. Say only what the photo shows: do not guess what kind of place it is or who people are
 (a customer, staff, a counter); say "a person", "a desk", "a partition".
-Answer with JSON only: {{"answer": "<a short answer in {language}>", "sure": true or false}}.
-"sure" is false when the photo does not show enough to tell (too dark, blocked, too far, the wrong side): say so
+Answer with JSON only: {{"seen": true or false, "answer": "<a short answer in {language}>", "sure": true or false}}.
+"seen" is whether the very thing asked about can be made out in this photo: asked whether a door is shut, the door
+itself; asked what is there, or whether anybody is, the part of the room in question. "sure" is false when the photo does not show enough to tell (too dark, blocked, too far, the wrong side): say so
 in "answer" and what would help. Never guess."""
 
 # reason codes, and what the decision model is told about each group
@@ -52,6 +63,7 @@ REASONS = {
     "not_supported": "cannot", "no_channel": "cannot",
     "timeout": "time",
     "interrupted": "said",
+    "too_dark": "view", "not_in_view": "view",
     "busy": "busy", "lost": "guided", "nobody": "guided",
 }
 ADVICE = {
@@ -63,6 +75,9 @@ ADVICE = {
     "cannot": "tell the person it cannot be done; do not make up another way",
     "time": "report; decide whether going on is worth it",
     "busy": "another job has the robot: tell the person, and never stop that job yourself",
+    "view": ("the photo does not show what was asked about, so there is no answer yet: choose what would show it (turn back to "
+             "how it stood on arrival, turn towards it, go closer, a light), ask the person, or end saying it could not be "
+             "seen. too_dark: the light was tried already where there is one, so the same photo again changes nothing"),
     "guided": "the person to be shown the way was not there or fell behind: tell whoever asked, or wait and try once more",
     "said": "the person said something while it ran: do what they said",
 }
@@ -90,6 +105,7 @@ HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assist
 HANDS_OFF = READS | {"ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
 
 
+TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "太暗，看不清楚。", "ja": "暗くて判断できません。"}
 FIND_SAY = {  # what came of a search, for the person: not found, found
     "en": ("Did not find: {what}", "{what} (seen from {where})"),
     "zh-TW": ("沒有找到：{what}", "{what}（在{where}看到）"),
@@ -161,7 +177,9 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
         if can_look:
             out += [
                 Action("look", '{"do": "look", "question": "<about what the camera sees>"}: take a photo and answer '
-                       "the question from it (open questions too); says when it cannot tell", "feature"),
+                       "the question from it (open questions too); says when it cannot tell. Name the thing in full in the "
+                       "question (\"the meeting room's door\", not \"the door\"). In the dark it turns the front light on by itself, "
+                       "waits for the camera and puts it back: no lights step for it; add \"lamp\": false when they want no light", "feature"),
                 Action("look_around", '{"do": "look_around", "question": "<optional>"}: turn round on the spot, a '
                        "photo every 90 degrees, answering the question for each", "feature"),
             ]
@@ -235,6 +253,22 @@ def reason_of(code: str) -> str:
     return code if code in REASONS else NOTE_REASON.get(code, "robot_error" if code else "")
 
 
+def _grey(jpg: bytes) -> np.ndarray:
+    return np.asarray(Image.open(io.BytesIO(jpg)).convert("L").resize((64, 36)), dtype=float)
+
+
+def brightness(jpg: bytes) -> float:
+    return float(_grey(jpg).mean())
+
+
+def is_dark(jpg: bytes, dark: float) -> bool:
+    return float(np.median(_grey(jpg))) < dark
+
+
+def too_dark(jpg: bytes, dark: float) -> bool:
+    return float((_grey(jpg) >= 0.75 * dark).mean()) < SEEN_SHARE
+
+
 def report(result: str, reason: str = "", note: str = "", found: str = "", photo: str | None = None,
            new: bool = False, started: float = 0.0, robot: str = "") -> P.StepReport:
     reason = reason_of(reason) if result in ("failed", "stopped") else reason
@@ -248,6 +282,7 @@ class Doer:
 
     def __init__(self, ck: Cockpit, photos: Path, lang: Callable[[], str]):
         self.ck, self.photos, self.lang = ck, photos, lang
+        self.stood: tuple | None = None  # (x, y, yaw) where it last arrived
         self.paused: str | None = None  # the route of a patrol paused because the person said something
 
     def __call__(self, page: str, step: P.AssistantStep, stopped: Callable[[], bool], task: str) -> P.StepReport:
@@ -262,6 +297,8 @@ class Doer:
             self.let_go("patrol_ended")  # something else instead of the patrol: it ends where the robot is
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
+            if step.do in ("goto", "point", "home"):
+                self.stood = ck.robot.get("pose")[1]
         except Exception as e:  # noqa: BLE001  one action's bug ends that step, not the cockpit
             rep = report("failed", "robot_error", f"{type(e).__name__}: {e}")
         if rep.result != "stopped" and stopped():
@@ -355,6 +392,51 @@ class Doer:
             return None
         return jpg, tuple(pose) if pose is not None else ()
 
+    def _steady(self, stopped, before: float | None = None) -> None:
+        """Wait until the camera has settled: its brightness stays the same for STEADY_S. `before`: how bright it was
+        before a light went on, which takes a moment to be seen (cameras and lights differ, so it is measured)."""
+        t0, seen = time.monotonic(), []
+        while (now := time.monotonic()) - t0 < LIGHT_MAX_S and not stopped():
+            got = self._frame()
+            if got is not None:
+                seen.append((now, brightness(got[0])))
+                last = [b for t, b in seen if t >= now - STEADY_S]
+                changed = before is None or abs(last[-1] - before) > 0.25 * max(before, 8.0) or now - t0 > LIGHT_SHOWS_S
+                if changed and seen[0][0] <= now - STEADY_S and max(last) - min(last) <= max(STEADY * max(last), 2.0):
+                    return
+            time.sleep(0.15)
+
+    @contextmanager
+    def _lit(self, step: P.AssistantStep, stopped):
+        """With the front light on while the picture is dark, where the robot has one and nobody said not to; put back
+        after. Set also when it is said to be on already: some robots turn it off by themselves."""
+        got, before = self._frame(), None
+        if (got is not None and step.lamp is not False and "lights_front" in self.ck.robot.features
+                and is_dark(got[0], self.ck.cfg.assistant_dark)):
+            try:
+                before = self.ck._light("front", 255)
+            except Exception as e:  # noqa: BLE001  without its light it looks as it is
+                print(f"{time.strftime('%H:%M:%S')} assistant: the light did not go on: {type(e).__name__}", flush=True)
+            else:
+                self._steady(stopped, brightness(got[0]))
+        try:
+            yield before is not None
+        finally:
+            if before is not None:
+                try:
+                    self.ck._light("front", before)
+                except Exception as e:  # noqa: BLE001
+                    print(f"{time.strftime('%H:%M:%S')} assistant: the light was not put back: {type(e).__name__}", flush=True)
+
+    def _turned(self) -> str:
+        """How the robot stands against how it stood when it got here: a model that turned it may forget."""
+        _, pose = self.ck.robot.get("pose")
+        if pose is None or self.stood is None or math.hypot(pose[0] - self.stood[0], pose[1] - self.stood[1]) > 0.7:
+            return ""
+        off = round(math.degrees(math.atan2(math.sin(pose[2] - self.stood[2]), math.cos(pose[2] - self.stood[2]))))
+        return (f"It now faces {abs(off)} degrees to the {'left' if off > 0 else 'right'} of how it stood when it arrived."
+                if abs(off) >= 20 else "")
+
     def _keep(self, task: str, jpg: bytes) -> str:
         """Keep a photo for the drawer, people masked as patrol photos are."""
         boxes = self._people(jpg)
@@ -399,12 +481,16 @@ class Doer:
             return report("stopped" if result == "spin_cancelled" else "failed", result, result.replace("_", " "))
         return None
 
-    def _look_at(self, task: str, question: str) -> P.StepReport:
+    def _look_at(self, task: str, question: str, lit: bool = False) -> P.StepReport:
         got = self._frame()
         if got is None:
             return report("failed", "no_camera", "the camera gave no picture")
         jpg, _ = got
         name = self._keep(task, jpg)
+        facts = " ".join(x for x in ("The front light was on for this photo." if lit else "", self._turned()) if x)
+        if too_dark(jpg, self.ck.cfg.assistant_dark):  # a model finds something to say about black
+            said = TOO_DARK.get(self.lang(), TOO_DARK["en"])
+            return report("unsure", "too_dark", said, found=f"{question} {said}\n{facts}".strip(), photo=name, new=True)
         cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
         from .assistant import LANGUAGES  # noqa: PLC0415
         system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"),
@@ -412,11 +498,15 @@ class Doer:
         try:
             doc = json.loads(self.ck.assistant.models.ask("look", system, question, [jpg]))
             answer, sure = str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False
+            seen = doc.get("seen", True) is not False
         except Exception as e:  # noqa: BLE001
             return report("failed", "no_answer", f"the vision model gave no answer ({type(e).__name__})", photo=name)
         if not answer:
             return report("failed", "no_answer", "the vision model gave no answer", photo=name)
-        return report("ok" if sure else "unsure", note=answer, found=f"{question} {answer}", photo=name, new=True)
+        if not seen:  # whatever it answered: what it was asked about is not in the picture
+            facts = f"What was asked about is not in this photo. {facts}"
+        return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer,
+                      found=f"{question} {answer}\n{facts}".strip(), photo=name, new=True)
 
     # ---------- the actions ----------
     def _goto(self, page, step, stopped, task):
@@ -496,23 +586,31 @@ class Doer:
         return report("ok", note="message sent")
 
     def _photo(self, page, step, stopped, task):
-        if why := self._failed(self.ck.handle(page, P.PhotoMsg(t="photo"))):
-            return report("failed", "no_camera", "the camera gave no photo")
-        got = self._frame()
+        with self._lit(step, stopped):
+            if why := self._failed(self.ck.handle(page, P.PhotoMsg(t="photo"))):
+                return report("failed", "no_camera", "the camera gave no photo")
+            got = self._frame()
         name = self._keep(task, got[0]) if got else None
         return report("ok", note="took a photo", photo=name)
 
     def _look(self, page, step, stopped, task):
-        return self._look_at(task, step.question or "What do you see?")
+        with self._lit(step, stopped) as lit:
+            return self._look_at(task, step.question or "What do you see?", lit)
 
     def _look_around(self, page, step, stopped, task):
+        with self._lit(step, stopped) as lit:
+            return self._around(step, stopped, task, lit)
+
+    def _around(self, step, stopped, task, lit: bool) -> P.StepReport:
         lines, photo, sure = [], None, False
         turned = AROUND.get(self.lang(), AROUND["en"])
         for k in range(4):
             if k and (r := self._spin(math.pi / 2, stopped)) is not None:
                 return r
             time.sleep(SETTLE_S)
-            r = self._look_at(task, step.question or "What do you see?")
+            if lit and k:
+                self._steady(stopped)
+            r = self._look_at(task, step.question or "What do you see?", lit)
             if r.result == "failed":
                 return r
             if r.result == "ok" and not sure:  # the photo that answers it is the one shown

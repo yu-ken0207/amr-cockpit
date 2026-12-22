@@ -75,7 +75,9 @@ Answer with JSON only: {{"reply": "<a short line to the person: what you found o
 "steps": [<the steps from now on>], "done": true or false}}.
 "steps" replaces the rest of the plan: keep the steps still to do that still make sense, add or drop as needed. To
 try a step that failed again, put it again (one marked ok is done: never put it again); to wait first, put a wait before it. When the task is over (done, or it cannot be
-done), give "done": true, no steps, and in "reply" what was found or why it ended. When you cannot tell and it
+done), give "done": true, no steps, and in "reply" what was found or why it ended. A look that went "unsure"
+is no answer: never tell the person what it guessed as if it had been seen, not after a later look at something else either.
+When you cannot tell and it
 matters, look again (closer, from another side) or ask the person. Only a step does something: what
 they ask for that holds from now on or under a condition ("if", "when the battery") is an "order" step, first in
 "steps"; saying in "reply" that it is set, without that step, sets nothing. What "records" found is the whole answer to a

@@ -1001,6 +1001,7 @@ class AssistantStep(Model):
     text: str | None = Field(None, max_length=300)  # speak: what the robot says; notify: the message
     seconds: float | None = Field(None, ge=1, le=600)  # wait
     question: str | None = Field(None, max_length=300)  # look, look_around: about the photo; ask: to a person
+    lamp: bool | None = None  # look, look_around, photo: false for no light in the dark
     degrees: float | None = Field(None, ge=-360, le=360)  # turn: this far, positive to the left
     options: list[str] = Field(default_factory=list, max_length=4)  # ask: the answers to choose from
     default: str = Field("", max_length=200)  # ask: what it does when nobody answers

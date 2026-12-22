@@ -80,6 +80,7 @@ class Config:
     assistant_planner: str = "model"  # "claude": the Claude Code CLI on this machine plans
     assistant_decide: dict = field(default_factory=dict)  # [assistant.decide]: url, model, api_key, extra, fallback
     assistant_look: dict = field(default_factory=dict)  # [assistant.look]: the vision model
+    assistant_dark: float = 40.0  # [assistant] dark: half of a picture darker than this (0 to 255): the front light goes on
     assistant_limits: dict = field(default_factory=dict)  # [assistant.limits]: max_steps, max_asks, max_minutes, answer_s
     people_log: bool = False  # [server] people_log: when and where people are about is kept (docs/people-log.md)
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
@@ -177,6 +178,7 @@ def load(path: Path | None) -> Config:
             raise ValueError('[assistant] planner is "model" or "claude"')
         cfg.assistant_decide = dict(helper.get("decide", {}))
         cfg.assistant_look = dict(helper.get("look", {}))
+        cfg.assistant_dark = float(helper.get("dark", cfg.assistant_dark))
         cfg.assistant_limits = dict(helper.get("limits", {}))
         unknown = set(cfg.assistant_limits) - {"max_steps", "max_asks", "max_minutes", "answer_s"}
         if unknown:

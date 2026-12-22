@@ -953,6 +953,18 @@
           "default": null,
           "title": "Question"
         },
+        "lamp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lamp"
+        },
         "degrees": {
           "anyOf": [
             {
@@ -1282,6 +1294,7 @@
         "text",
         "seconds",
         "question",
+        "lamp",
         "degrees",
         "options",
         "default",

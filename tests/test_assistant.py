@@ -1,14 +1,18 @@
 """The assistant (assistant.py, actions.py, models.py; docs/assistant.md): what a model may plan, how a plan runs,
 when it asks a model again, and the models it asks."""
+import io
 import json
 import os
 import stat
 import threading
 import time
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
+from PIL import Image
 from fastapi.testclient import TestClient
 
 from amr_cockpit import actions
@@ -60,6 +64,12 @@ def test_the_actions_come_from_the_robots_features_and_its_own():
     assert "chime" in next(a.line for a in actions.catalog(r, False) if a.do == "robot")
     said = actions.describe(r, "Bravo")
     assert said.startswith("Bravo (mock)") and "cm above the floor" in said and "no speaker" in said
+
+
+def jpeg(level: float) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (int(level),) * 3).save(out, "JPEG")
+    return out.getvalue()
 
 
 class Scripted:
@@ -445,7 +455,8 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     looks = iter([("unsure", "看不到門", "01.jpg"), ("ok", "門開著", "02.jpg"), ("unsure", "牆", "03.jpg"), ("unsure", "牆", "04.jpg")])
     monkeypatch.setattr(actions, "SETTLE_S", 0)
     monkeypatch.setattr(d, "_spin", lambda angle, stopped: None, raising=False)
-    monkeypatch.setattr(d, "_look_at", lambda task, q: (lambda r: actions.report(r[0], note=r[1], photo=r[2]))(next(looks)),
+    monkeypatch.setattr(d, "_lit", lambda step, stopped: nullcontext(False), raising=False)
+    monkeypatch.setattr(d, "_look_at", lambda task, q, lit=False: (lambda r: actions.report(r[0], note=r[1], photo=r[2]))(next(looks)),
                         raising=False)
     rep = d._look_around(None, P.AssistantStep(do="look_around", question="門有沒有關？"), lambda: False, "t")
     assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
@@ -472,9 +483,74 @@ def test_the_vision_model_is_told_where_it_is_and_not_to_guess_the_place(tmp_pat
     ck = SimpleNamespace(robot=SimpleNamespace(get=lambda key: (0.0, (2.3, 1.1, 0.0)) if key == "pose" else (0.0, None),
                                                cameras=[SimpleNamespace(role="front", z=0.07)]),
                          places=[printer], place_notes=SimpleNamespace(all=lambda: {"L03": "beside the desks"}),
-                         assistant=SimpleNamespace(models=models), people=None)
+                         assistant=SimpleNamespace(models=models), people=None, cfg=SimpleNamespace(assistant_dark=40.0))
     d = actions.Doer(ck, tmp_path, lambda: "en")
-    monkeypatch.setattr(d, "_frame", lambda: (b"\xff\xd8jpg", 0.0), raising=False)
+    monkeypatch.setattr(d, "_frame", lambda: (jpeg(120), 0.0), raising=False)
     assert d._look_at("t", "Anyone there?").note == "a person"
     assert "near the place called Printer (beside the desks)" in told["system"] and "7 cm" in told["system"]
     assert "do not guess what kind of place it is" in told["system"]
+
+
+class DarkRoom:
+    """A camera in the dark whose light is seen `late` s after it goes on, far too bright until the camera has settled."""
+
+    def __init__(self, tmp_path, answer, late=0.6, settle=1.5, lights=True, reach=80.0, day=15.0):
+        self.late, self.settle, self.reach, self.day, self.level, self.at = late, settle, reach, day, 0, 0.0
+        self.set, self.asked, self.yaw = [], [], 0.0
+        models = SimpleNamespace(ask=lambda job, system, q, images: self.asked.append(actions.brightness(images[0])) or answer)
+        robot = SimpleNamespace(get=self.get, features={"lights_front"} if lights else set(), cameras=[SimpleNamespace(role="front", z=0.3)])
+        self.ck = SimpleNamespace(robot=robot, places=[], place_notes=SimpleNamespace(all=dict), assistant=SimpleNamespace(models=models),
+                                  people=None, cfg=SimpleNamespace(assistant_dark=40.0), _light=self.light)
+        self.d = actions.Doer(self.ck, tmp_path, lambda: "en")
+
+    def light(self, which, level):
+        before, self.level, self.at = self.level, level, time.monotonic()
+        self.set.append(level)
+        return before
+
+    def get(self, name):
+        on = time.monotonic() - self.at if self.level else -1
+        level = self.day if on < self.late else self.reach + (100 * (1 - (on - self.late) / self.settle) if on < self.late + self.settle else 0)
+        return time.time(), jpeg(min(level, 255)) if name == "front" else (0.0, 0.0, self.yaw) if name == "pose" else None
+
+    def look(self, **kw):
+        return self.d._look(None, P.AssistantStep(do="look", question="Is the door shut?", **kw), lambda: False, "t")
+
+
+SHUT = '{"seen": true, "answer": "It is shut", "sure": true}'
+
+
+@pytest.mark.parametrize(("late", "settle"), [(0.0, 0.0), (0.6, 1.5), (1.8, 2.5)])
+def test_in_the_dark_the_light_goes_on_and_the_photo_waits_for_the_camera(tmp_path, late, settle):
+    room = DarkRoom(tmp_path, SHUT, late, settle)
+    rep = room.look()
+    assert rep.result == "ok" and room.set == [255, 0]  # and off again
+    assert 75 < room.asked[0] < 90, room.asked  # neither the dark picture nor the glaring one
+
+
+def test_too_dark_is_never_an_answer_and_no_light_is_no_failure(tmp_path):
+    for room in (DarkRoom(tmp_path, SHUT, lights=False), DarkRoom(tmp_path, SHUT, reach=16.0)):  # none; one that does not reach
+        rep = room.look()
+        assert (rep.result, rep.reason, rep.note) == ("unsure", "too_dark", "Too dark to tell.") and room.asked == []
+    room = DarkRoom(tmp_path, SHUT)
+    assert room.look(lamp=False).reason == "too_dark" and room.set == []  # told not to
+    room = DarkRoom(tmp_path, SHUT, day=120.0)
+    assert room.look().result == "ok" and room.set == []  # bright enough
+
+
+def test_what_is_not_in_the_photo_is_no_answer_and_the_model_hears_that_it_turned(tmp_path):
+    room = DarkRoom(tmp_path, '{"seen": false, "answer": "It is shut", "sure": true}', day=120.0)
+    room.d.stood, room.yaw = (0.0, 0.0, 0.0), 1.57
+    rep = room.look()
+    assert (rep.result, rep.reason) == ("unsure", "not_in_view") and rep.found.startswith("Is the door shut? It is shut\n")
+    assert "not in this photo" in rep.found and "90 degrees to the left of how it stood when it arrived" in rep.found
+    assert "turn back" in actions.ADVICE[actions.REASONS[rep.reason]]
+
+
+def test_glare_on_the_floor_does_not_make_a_dark_picture_bright():
+    a = np.full((48, 64, 3), 12, np.uint8)
+    a[40:] = 255
+    out = io.BytesIO()
+    Image.fromarray(a).save(out, "JPEG")
+    assert actions.brightness(out.getvalue()) > 45 and actions.is_dark(out.getvalue(), 40.0)
+    assert actions.too_dark(jpeg(14), 40.0) and not actions.too_dark(jpeg(35), 40.0)

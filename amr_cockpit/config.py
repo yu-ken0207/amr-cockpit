@@ -72,10 +72,15 @@ class Config:
     tunnel_token: str | None = None  # a tunnel made in the Cloudflare dashboard; without it, a quick one
     tunnel_url: str | None = None  # that tunnel's address
     ice_servers: list[dict] = field(default_factory=list)  # [webrtc] ice_servers: STUN/TURN, for video across routers
-    assistant_url: str = ""  # [assistant] url: an OpenAI-compatible model for commands in a sentence (assistant.py)
+    assistant_url: str = ""  # [assistant] url: the planning model's OpenAI-compatible server (models.py)
     assistant_model: str = ""
     assistant_key: str = ""
     assistant_extra: dict = field(default_factory=dict)  # added to each request, e.g. {reasoning_effort = "none"}
+    assistant_fallback: str = ""  # another model, tried when the first fails
+    assistant_planner: str = "model"  # "claude": the Claude Code CLI on this machine plans
+    assistant_decide: dict = field(default_factory=dict)  # [assistant.decide]: url, model, api_key, extra, fallback
+    assistant_look: dict = field(default_factory=dict)  # [assistant.look]: the vision model
+    assistant_limits: dict = field(default_factory=dict)  # [assistant.limits]: max_steps, max_asks, max_minutes, answer_s
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
     whisper_model: str = "medium"
     robots: list[RobotEntry] = field(default_factory=list)  # [[robots]]: several robots in one cockpit (fleet.py)
@@ -164,6 +169,16 @@ def load(path: Path | None) -> Config:
         cfg.assistant_model = str(helper.get("model", ""))
         cfg.assistant_key = str(helper.get("api_key", ""))
         cfg.assistant_extra = dict(helper.get("extra", {}))
+        cfg.assistant_fallback = str(helper.get("fallback", ""))
+        cfg.assistant_planner = str(helper.get("planner", "model"))
+        if cfg.assistant_planner not in ("model", "claude"):
+            raise ValueError('[assistant] planner is "model" or "claude"')
+        cfg.assistant_decide = dict(helper.get("decide", {}))
+        cfg.assistant_look = dict(helper.get("look", {}))
+        cfg.assistant_limits = dict(helper.get("limits", {}))
+        unknown = set(cfg.assistant_limits) - {"max_steps", "max_asks", "max_minutes", "answer_s"}
+        if unknown:
+            raise ValueError(f"[assistant.limits] does not know {', '.join(sorted(unknown))}")
         cfg.voice = bool(helper.get("voice", True))
         cfg.whisper_model = str(helper.get("whisper_model", cfg.whisper_model))
         if bool(cfg.assistant_url) != bool(cfg.assistant_model):

@@ -1,146 +1,472 @@
-"""Commands in a sentence (docs/assistant.md): "go to the meeting room, take a photo and come back".
+"""The assistant (docs/assistant.md): a sentence becomes a plan, and the plan runs, asking a model again only when
+something new comes up.
 
-A local model behind an OpenAI-compatible address ([assistant] url and model: Ollama, vLLM, llama.cpp) turns the
-sentence into steps from what the cockpit can already do: go to a saved place, go home, take a photo, say something,
-wait, run a patrol route. It is told the robot's places, routes and state, and answers questions about them in a
-line. Nothing moves until someone presses Start on the plan; the steps then run here one after another, as if that
-page had sent each, so its role, keep-out zones and the safety stop all hold, and a closed page does not stop it.
-Stop, the emergency stop, or a drive key from whoever drives ends it.
-
-Said instead of typed: hearing.py turns the voice into text on this machine first.
+The planning model turns the sentence into steps from the actions this robot has (actions.py); nothing moves until
+someone presses Start. The steps then run here one after another as if the page that started them had sent each, so
+its role, keep-out zones and the safety stop all hold, and a closed page does not stop it. After each step: if it
+went well and brought nothing new, the next one runs; if it brought something new, failed or was unsure, the
+decision model sees the plan so far and may change the rest. A small change goes on by itself, a big one waits for
+Start. A sentence said while it runs stops the robot where it stands first. A person stopping it (Stop, the
+emergency stop, taking the controls) ends it at once, and it never takes the robot back. Limits on steps, model
+calls and time end it too, as does a model that fails: the robot then stands where it is.
 """
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import time
-import urllib.error
-import urllib.request
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from pydantic import ValidationError
 
 from . import protocol as P
+from .models import ModelFailed, Models
 
-ASK_S = 90.0  # a model that takes longer than this has failed
-GO_S = 900.0  # a move that has not ended in this long has failed
-PATROL_S = 4 * 3600.0
-POLL_S = 0.5
 LANGUAGES = {"en": "English", "zh-TW": "Traditional Chinese (Taiwan)", "ja": "Japanese"}
+TURNS_KEPT = 40  # lines of conversation kept
+REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
+PHOTOS_KEEP_DAYS = 30
+BIG = {"goto", "patrol", "move_shelf"}  # a new one of these in a changed plan waits for Start
+ESTIMATE = {"goto": 60.0, "home": 60.0, "point": 60.0, "patrol": 900.0, "move_shelf": 180.0, "return_shelf": 180.0,
+            "look_around": 40.0, "look": 10.0, "ask": 120.0, "turn": 8.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
+            "lights": 1.0, "robot": 5.0}
 
-INSTRUCTIONS = """You turn what a user asks a mobile robot into steps, or answer their question about it.
-The steps the robot can do, and nothing else:
-- {{"do": "goto", "place": "<place id>"}}: drive to a saved place (it leaves its dock by itself first)
-- {{"do": "home"}}: go back to the dock and charge
-- {{"do": "photo"}}: take a photo with the front camera
-- {{"do": "speak", "text": "<what to say>"}}: say something out loud
-- {{"do": "wait", "seconds": <1 to 600>}}: wait where it is
-- {{"do": "patrol", "route": "<route id>"}}: run a saved patrol route from start to end
-Saved places (id: name): {places}
+PLAN = """You are the assistant of a mobile robot. You turn what a person asks into steps, or answer their question.
+The robot: {robot}
+Now: {time}. The robot now: {now}.
+The actions it has, and nothing else:
+{actions}
+Saved places (id: name, and a note on each where there is one): {places}
 Patrol routes (id: name): {routes}
-The robot now: {now}
-Answer with JSON only: {{"reply": "<one or two short sentences to the user>", "steps": [...]}}.
-Use only the places and routes above, and only one whose name means what they said: never put another in for a place
-or route they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
-are, with no steps. If they ask something that is not a task, answer it in "reply" with no steps.
-If the task cannot be done with these steps, say why in "reply" with no steps. At most 12 steps.
+Shelves (id: name): {shelves}
+Answer with JSON only: {{"reply": "<one or two short sentences to the person>", "steps": [...]}}.
+Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
+a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
+are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
+with no steps, from what is written above. If the actions above cannot do the task, say so in "reply" with no steps;
+never put another action in its place. To find something out from the camera use "look"; when the answer decides
+what comes next, plan up to the look only. At most {max_steps} steps.
 "reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
-Write "reply" and any "text" to speak in {language}."""
+Write "reply" and any text to say, ask or send in {language}."""
+
+DECIDE = """You run a mobile robot's plan. Something came up and you decide what the robot does now.
+The robot: {robot}
+Now: {time}.
+The actions it has, and nothing else:
+{actions}
+Saved places (id: name, note): {places}
+Patrol routes (id: name): {routes}
+Shelves (id: name): {shelves}
+What a step's reason means:
+{advice}
+Answer with JSON only: {{"reply": "<a short line to the person: what you found or what you do now and why>",
+"steps": [<the steps from now on>], "done": true or false}}.
+"steps" replaces the rest of the plan: keep the steps still to do that still make sense, add or drop as needed. To
+try a step again, put it again; to wait first, put a wait before it. When the task is over (done, or it cannot be
+done), give "done": true, no steps, and in "reply" what was found or why it ended. When you cannot tell and it
+matters, look again (closer, from another side) or ask the person; with "ask", always say in "default" what the
+robot will do if nobody answers. Never send it to a place or route not listed. Write "reply" and any text in
+{language}."""
 
 
 @dataclass
-class Setup:
-    url: str  # OpenAI-compatible, up to /v1
-    model: str
-    api_key: str = ""
-    extra: dict = field(default_factory=dict)  # added to each request, e.g. {"reasoning_effort": "none"}
+class Limits:
+    max_steps: int = 30
+    max_asks: int = 50
+    max_minutes: float = 120.0
+    answer_s: float = 120.0
 
 
 class Assistant:
-    """Plans made of sentences, and the one running now."""
+    """The conversation, the plan proposed or running, and the loop that runs it."""
 
-    def __init__(self, setup: Setup | None, run_step: Callable[[str, P.AssistantStep, Callable[[], bool]], str],
-                 context: Callable[[], tuple[list, list, str]], ended: Callable[[str], None] = lambda page: None):
-        """`run_step(page, step, stopped)`: does a step as page `page`, waiting until it is over; "" when it went
-        well, else why not. `context()`: the places and routes as (id, name) pairs, and a line on the robot now.
-        `ended(page)`: the plan is over, however it ended (to let go of the controls if that page has gone)."""
-        self.setup, self.run_step, self.context, self.ended = setup, run_step, context, ended
+    def __init__(self, models: Models, do: Callable[[str, P.AssistantStep, Callable[[], bool], str], P.StepReport],
+                 context: Callable[[], dict], data_dir: Path, limits: Limits | None = None,
+                 ended: Callable[[str], None] = lambda page: None):
+        """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
+        `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
+        (to let go of the controls if that page has gone; the fleet's tasks)."""
+        self.models, self.do, self.context, self.ended = models, do, context, ended
+        self.limits = limits or Limits()
+        self.photos = Path(data_dir) / "assistant" / "photos"
         self.live: P.AssistantLive | None = None
+        self.lang = "en"
+        self._lock = threading.Lock()
         self._stop = threading.Event()
         self._stop_why = ""
-        self._lock = threading.Lock()
+        self._said: list[tuple[str, str]] = []  # sentences said while it ran, not yet heard: (who, text)
+        self._wake = threading.Event()  # an answer, Start or something said
+        self._answer: tuple[str, str] | None = None
+        self._approved = False
+        self._approved_keys: set = set()
+        self._planned_s = 0.0
 
-    # ---------- making a plan ----------
-    def plan(self, text: str, lang: str) -> P.AssistantPlan:
-        if self.setup is None:
-            return P.AssistantPlan(reply="", steps=[], problem="no_model")
-        places, routes, now = self.context()
-        system = INSTRUCTIONS.format(
-            places=", ".join(f"{i}: {n}" for i, n in places) or "none", now=now,
-            routes=", ".join(f"{i}: {n}" for i, n in routes) or "none", language=LANGUAGES.get(lang, "English"))
-        try:
-            answer = self._ask(system, text)
-        except (OSError, ValueError, KeyError, IndexError) as e:
-            return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
-        return checked(answer, places, routes)
-
-    def _ask(self, system: str, text: str) -> str:
-        s = self.setup
-        assert s is not None
-        body = {"model": s.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
-                "response_format": {"type": "json_object"}, "temperature": 0, **s.extra}
-        req = urllib.request.Request(s.url.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json",
-                                              **({"Authorization": f"Bearer {s.api_key}"} if s.api_key else {})})
-        with urllib.request.urlopen(req, timeout=ASK_S) as resp:  # noqa: S310  the address is the operator's own
-            return json.loads(resp.read())["choices"][0]["message"]["content"]
-
-    # ---------- running one ----------
-    def run(self, page: str, steps: list[P.AssistantStep], by: str) -> bool:
-        """Start running `steps` as page `page`. False while another plan runs."""
+    # ---------- the conversation ----------
+    def say(self, page: str, by: str, text: str, lang: str) -> str | None:
+        """A sentence from someone: a new task, or something the running plan should hear. None when taken, else
+        the note code of why not."""
+        if not self.models.ready:
+            return "no_model"
+        text = text.strip()[:500]
         with self._lock:
-            if self.live is not None and self.live.state == "running":
-                return False
-            self._stop.clear()
-            self._stop_why = ""
-            self.live = P.AssistantLive(steps=steps, at=0, state="running", by=by)
-        threading.Thread(target=self._run, args=(page, steps), daemon=True, name="assistant").start()
-        return True
+            live = self.live
+            self.lang = lang
+            if live is not None and live.state == "planning":
+                return "command_running"
+            self._turn("person", text, by=by)
+            if live is not None and live.state == "running":
+                self._said.append((by, text))
+                self._wake.set()
+                return None
+        threading.Thread(target=self._plan, args=(text, by), daemon=True, name="assistant-plan").start()
+        return None
 
-    def stop(self, why: str = "cancelled") -> None:
-        """End the plan running, if any, after the step it is on lets go."""
-        if self.live is not None and self.live.state == "running" and not self._stop.is_set():
-            self._stop_why = why
-            self._stop.set()
-
-    def _run(self, page: str, steps: list[P.AssistantStep]) -> None:
-        try:
-            self._steps(page, steps)
-        finally:
-            self.ended(page)
-
-    def _steps(self, page: str, steps: list[P.AssistantStep]) -> None:
-        for i, step in enumerate(steps):
-            self._set(at=i)
-            why = "" if self._stop.is_set() else self.run_step(page, step, self._stop.is_set)
-            if self._stop.is_set():
-                self._set(state="stopped", why=self._stop_why)
-                return
-            if why:
-                self._set(state="failed", why=why)
-                return
-        self._set(at=len(steps), state="done")
+    def _turn(self, who: str, text: str, by: str = "", photo: str | None = None) -> None:
+        """Add a line to the conversation (with the lock held)."""
+        live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
+        turns = [*live.turns, P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo)][-TURNS_KEPT:]
+        self.live = live.model_copy(update={"turns": turns})
 
     def _set(self, **change) -> None:
         with self._lock:
             if self.live is not None:
                 self.live = self.live.model_copy(update=change)
 
+    def _say(self, text: str, photo: str | None = None) -> None:
+        if text:
+            with self._lock:
+                self._turn("assistant", text, photo=photo)
 
-def checked(answer: str, places: list, routes: list) -> P.AssistantPlan:
-    """The model's answer as a plan: only steps the cockpit can do, with places and routes it has. Turned down, it
-    keeps no reply: the reply told of the steps thrown away ("going to the meeting room")."""
+    # ---------- planning ----------
+    def _plan(self, text: str, by: str) -> None:
+        task = time.strftime("%Y%m%d-%H%M%S")
+        self._set(state="planning", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
+                  asks=1, phase="step")
+        plan = self.plan(text, self.lang)
+        if plan.problem:  # the page says why: the model failed, its answer made no sense, a place not saved
+            self._set(state="failed", why=plan.problem, steps=[])
+            return
+        if not plan.steps:  # a question, or something it cannot do: the answer is the reply
+            self._say(plan.reply)
+            self._set(state="idle", steps=[])
+            return
+        self._say(plan.reply)
+        self._set(state="proposed", steps=plan.steps)
+
+    def plan(self, text: str, lang: str) -> P.AssistantPlan:
+        """The planning model's plan for `text` (also --check-commands): nothing runs."""
+        if not self.models.ready:
+            return P.AssistantPlan(reply="", steps=[], problem="no_model")
+        ctx = self.context()
+        system = PLAN.format(language=LANGUAGES.get(lang, "English"), max_steps=self.limits.max_steps, **_lines(ctx))
+        try:
+            answer = self.models.ask("plan", system, text)
+        except (ModelFailed, OSError, ValueError) as e:
+            return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
+        return checked(answer, ctx, self.limits.max_steps)
+
+    # ---------- running ----------
+    def start(self, page: str, by: str) -> str | None:
+        """Start the plan proposed, or the big change the running one waits for. None when started."""
+        with self._lock:
+            live = self.live
+            if live is not None and live.state == "running" and live.phase == "waiting_start":
+                self._approved = True
+                self._wake.set()
+                return None
+            if live is None or live.state != "proposed" or not live.steps:
+                return "unknown_plan"
+            self._begin(live.goal, live.steps, by, live.task)
+        threading.Thread(target=self._run, args=(page, True), daemon=True, name="assistant").start()
+        return None
+
+    def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "") -> bool:
+        """Run `steps` now, as page `page`, without asking a model (an agent's or the fleet's plan): a step that
+        fails ends it. False while another plan runs."""
+        with self._lock:
+            if self.live is not None and self.live.state in ("running", "planning"):
+                return False
+            self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
+        threading.Thread(target=self._run, args=(page, False), daemon=True, name="assistant").start()
+        return True
+
+    def _begin(self, goal: str, steps: list[P.AssistantStep], by: str, task: str) -> None:
+        """With the lock held."""
+        self._stop.clear()
+        self._stop_why = ""
+        self._said.clear()
+        self._wake.clear()
+        self._approved = False
+        self._approved_keys = {_key(s) for s in steps}
+        self._planned_s = _estimate(steps)
+        live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
+        self.live = live.model_copy(update={
+            "goal": goal, "steps": [s.model_copy(update={"status": "todo", "note": ""}) for s in steps], "at": 0,
+            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task,
+            "asks": live.asks if live.state == "proposed" else 0})
+        self._prune_photos()
+
+    def stop(self, why: str = "cancelled") -> None:
+        """End the plan running, or drop the one proposed."""
+        with self._lock:
+            live = self.live
+            if live is None:
+                return
+            if live.state == "proposed":
+                self.live = live.model_copy(update={"state": "idle", "steps": []})
+                return
+        if live.state == "running" and not self._stop.is_set():
+            self._stop_why = why
+            self._stop.set()
+            self._wake.set()
+
+    def _stopped(self) -> bool:
+        return self._stop.is_set()
+
+    def _held(self) -> bool:
+        """Stop the step running: somebody stopped the plan, or said something."""
+        return self._stop.is_set() or bool(self._said)
+
+    def _run(self, page: str, decide: bool) -> None:
+        try:
+            self._loop(page, decide)
+        except Exception as e:  # noqa: BLE001  never leave a plan "running" with nothing running it
+            self._end("failed", f"error: {type(e).__name__}")
+            raise
+        finally:
+            self.ended(page)
+
+    def _loop(self, page: str, decide: bool) -> None:
+        t0, done = time.monotonic(), 0
+        reports: list[tuple[P.AssistantStep, P.StepReport]] = []
+        while True:
+            if self._stopped():
+                return self._end("stopped", self._stop_why)
+            live = self.live
+            assert live is not None
+            if self._said and decide:
+                if not self._decide(page, reports, said=True):
+                    return
+                continue
+            if live.at >= len(live.steps):
+                return self._end("done", "")
+            if done >= self.limits.max_steps:
+                return self._end("failed", "max_steps")
+            if time.monotonic() - t0 > self.limits.max_minutes * 60:
+                return self._end("failed", "max_minutes")
+            step = live.steps[live.at]
+            self._mark(live.at, "running", "")
+            rep = self.do(page, step, self._held, live.task)
+            done += 1
+            reports.append((step, rep))
+            status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
+            self._mark(live.at, status, rep.note)
+            if step.do in ("look", "look_around") and rep.note:
+                self._say(rep.found.split("\n")[0] if step.do == "look" else rep.found,
+                          photo=f"{live.task}/{rep.photo}" if rep.photo else None)
+            if self._stopped():
+                return self._end("stopped", self._stop_why)
+            if rep.reason in ("taken_over", "cancelled") and rep.result == "stopped":
+                return self._end("stopped", rep.reason)  # a person took over: never asked about, never taken back
+            if rep.reason == "interrupted" and self._said and decide:
+                continue  # heard at the top
+            if not decide:
+                if rep.result in ("failed", "stopped"):
+                    return self._end("failed", rep.reason or "robot_error")
+                self._set(at=live.at + 1)
+                continue
+            if rep.result in ("failed", "unsure") or rep.new:
+                if not self._decide(page, reports):
+                    return
+                continue
+            self._set(at=live.at + 1)
+
+    def _decide(self, page: str, reports: list, said: bool = False) -> bool:
+        """Ask the decision model what now, and change the plan; False when the plan has ended."""
+        live = self.live
+        assert live is not None
+        if live.asks >= self.limits.max_asks:
+            self._end("failed", "max_asks")
+            return False
+        heard = []
+        with self._lock:
+            heard, self._said = list(self._said), []
+        self._set(phase="thinking", asks=live.asks + 1)
+        ctx = self.context()
+        system = DECIDE.format(language=LANGUAGES.get(self.lang, "English"),
+                               advice="\n".join(f"- {g}: {a}" for g, a in _advice()), **_lines(ctx))
+        try:
+            answer = self.models.ask("decide", system, self._situation(live, reports, heard, ctx))
+        except (ModelFailed, OSError, ValueError):
+            self._end("failed", "model_failed")
+            return False
+        if self._stopped():
+            self._end("stopped", self._stop_why)
+            return False
+        plan = checked(answer, ctx, self.limits.max_steps)
+        try:
+            finished = bool(json.loads(answer).get("done"))
+        except (ValueError, AttributeError):
+            finished = False
+        if plan.problem == "model_failed" or plan.problem == "bad_answer":
+            self._end("failed", "bad_answer")
+            return False
+        self._say(plan.reply)
+        live = self.live
+        assert live is not None
+        # the step just run (or interrupted) stays as it went; what follows is the model's
+        cut = live.at + 1 if live.at < len(live.steps) and live.steps[live.at].status != "todo" else live.at
+        if finished or not plan.steps:
+            self._set(steps=live.steps[:cut], at=cut, phase="step")
+            self._end("done", "")
+            return False
+        new = plan.steps
+        self._set(steps=[*live.steps[:cut], *new], at=cut, phase="step")
+        if self._big(new):
+            return self._wait_start(plan.reply)
+        return True
+
+    def _big(self, new: list[P.AssistantStep]) -> bool:
+        """A place, route or shelf move the plan did not have, or steps it did not have that make it clearly longer
+        (more than 10 minutes, or more than half the time planned); trying a step again or waiting is not."""
+        added = [s for s in new if _key(s) not in self._approved_keys]
+        if any(s.do in BIG for s in added):
+            return True
+        extra = _estimate(added)
+        return extra > 600 or (extra > 60 and extra > 0.5 * self._planned_s)
+
+    def _wait_start(self, why: str) -> bool:
+        self._set(phase="waiting_start", change=why or "the plan changed")
+        while not self._stopped():
+            self._wake.wait(1.0)
+            self._wake.clear()
+            if self._approved:
+                self._approved = False
+                live = self.live
+                assert live is not None
+                self._approved_keys |= {_key(s) for s in live.steps}
+                self._planned_s = _estimate(live.steps)
+                self._set(phase="step", change="")
+                return True
+            if self._said:  # something said instead of Start: think again with it
+                self._set(phase="step", change="")
+                return True
+        self._end("stopped", self._stop_why)
+        return False
+
+    def ask_person(self, step: P.AssistantStep, stopped: Callable[[], bool]) -> tuple[str, str, bool] | None:
+        """Ask whoever watches (an "ask" step): (choice, who, timed out), or None when the plan was stopped or
+        something else was said instead."""
+        q = P.AssistantQuestion(id=uuid.uuid4().hex[:8], text=step.question or "", options=step.options[:4],
+                                default=step.default, until=time.time() + self.limits.answer_s)
+        with self._lock:
+            self._answer = None
+        self._set(phase="asking", question=q)
+        try:
+            while time.time() < q.until:
+                if stopped():
+                    return None
+                self._wake.wait(0.5)
+                self._wake.clear()
+                with self._lock:
+                    got, self._answer = self._answer, None
+                if got is not None:
+                    return got[0], got[1], False
+            return step.default, "", True
+        finally:
+            self._set(phase="step", question=None)
+
+    def answer(self, qid: str, choice: str, by: str) -> str | None:
+        with self._lock:
+            live = self.live
+            if live is None or live.question is None or live.question.id != qid:
+                return "unknown_plan"
+            self._answer = (choice[:200], by)
+            self._turn("person", choice[:200], by=by)
+        self._wake.set()
+        return None
+
+    def _mark(self, i: int, status: str, note: str) -> None:
+        with self._lock:
+            live = self.live
+            if live is not None and i < len(live.steps):
+                steps = list(live.steps)
+                steps[i] = steps[i].model_copy(update={"status": status, "note": note[:300]})
+                self.live = live.model_copy(update={"steps": steps})
+
+    def _end(self, state: str, why: str) -> None:
+        with self._lock:
+            live = self.live
+            if live is None:
+                return
+            steps = [s.model_copy(update={"status": "skipped"}) if s.status == "todo" and state != "done" else s
+                     for s in live.steps]
+            self.live = live.model_copy(update={"state": state, "why": why, "phase": "step", "question": None,
+                                                "change": "", "steps": steps,
+                                                "at": len(steps) if state == "done" else live.at})
+
+    def _situation(self, live: P.AssistantLive, reports: list, heard: list, ctx: dict) -> str:
+        """What the decision model is told: the task, the plan so far, how the steps went, what is new."""
+        lines = [f"The person asked: {live.goal}", "The plan so far:"]
+        for i, s in enumerate(live.steps):
+            lines.append(f"{i + 1}. [{s.status}] {_step_json(s)}" + (f" ({s.note})" if s.note else ""))
+        early, recent = reports[:-REPORTS_IN_FULL], reports[-REPORTS_IN_FULL:]
+        if early:
+            lines.append("Earlier steps: " + "; ".join(f"{s.do} {r.result}" for s, r in early))
+        lines.append("How the latest steps went:")
+        for s, r in recent:
+            lines.append(json.dumps({"step": s.do, **r.model_dump(exclude={"photo", "robot"}, exclude_defaults=True)},
+                                    ensure_ascii=False))
+        lines.append(f"The robot now: {ctx.get('now', '')}")
+        for who, text in heard:
+            lines.append(f"While it ran, {who or 'the person'} said: {text}")
+        return "\n".join(lines)
+
+    def _prune_photos(self) -> None:
+        if not self.photos.exists():
+            return
+        cut = time.time() - PHOTOS_KEEP_DAYS * 86400
+        for d in self.photos.iterdir():
+            if d.is_dir() and d.stat().st_mtime < cut:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def _advice():
+    from .actions import ADVICE  # noqa: PLC0415  actions imports this module's LANGUAGES
+    return ADVICE.items()
+
+
+def _lines(ctx: dict) -> dict:
+    places = ", ".join(f"{i}: {n}" + (f" ({note})" if note else "") for i, n, note in ctx.get("places", [])) or "none"
+    return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
+            "now": ctx.get("now", "unknown"), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
+            "places": places, "routes": ", ".join(f"{i}: {n}" for i, n in ctx.get("routes", [])) or "none",
+            "shelves": ", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none"}
+
+
+def _key(s: P.AssistantStep) -> tuple:
+    """Steps the same for a big change: a wait is never new, a step again is the same step."""
+    return ("wait", "") if s.do == "wait" and (s.seconds or 0) <= 120 else (s.do, s.place or s.route or s.shelf or "")
+
+
+def _estimate(steps: list[P.AssistantStep]) -> float:
+    return sum((s.seconds or 5.0) if s.do == "wait" else (1.0 + len(s.text or "") / 6) if s.do == "speak"
+               else ESTIMATE.get(s.do, 5.0) for s in steps)
+
+
+def _step_json(s: P.AssistantStep) -> str:
+    return json.dumps(s.model_dump(exclude={"status", "note", "name", "x", "y", "yaw"}, exclude_defaults=True),
+                      ensure_ascii=False)
+
+
+def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
+    """A model's answer as a plan: only actions this robot has, with places, routes and shelves it has. Turned down,
+    it keeps no reply: the reply told of the steps thrown away ("going to the meeting room")."""
     try:
         doc = json.loads(answer)
         reply = str(doc.get("reply", ""))[:500]
@@ -149,35 +475,51 @@ def checked(answer: str, places: list, routes: list) -> P.AssistantPlan:
             raise ValueError("steps is not a list")
     except (ValueError, AttributeError) as e:
         return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{e}: {answer[:200]}")
-    names = {"place": dict(places), "route": dict(routes)}
+    dos = set(ctx.get("dos", ()))
+    names = {"place": {i: n for i, n, _ in ctx.get("places", [])}, "route": dict(ctx.get("routes", [])),
+             "shelf": dict(ctx.get("shelves", []))}
+    own = set(ctx.get("robot_actions", ()))
     steps: list[P.AssistantStep] = []
-    for item in raw[:12]:
+    for item in raw[:max_steps]:
         try:
-            step = P.AssistantStep.model_validate({k: v for k, v in item.items() if k in P.AssistantStep.model_fields})
+            step = P.AssistantStep.model_validate({k: v for k, v in item.items()
+                                                   if k in P.AssistantStep.model_fields and k not in ("status", "note")})
         except (ValidationError, AttributeError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{e}: {item!r}"[:300])
-        if step.do == "point":  # only the fleet sends the robot to a point
-            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="point")
-        key = "place" if step.do == "goto" else "route" if step.do == "patrol" else None
-        if key is not None:
-            given = getattr(step, key) or ""
+        if step.do == "point" or (dos and step.do not in dos):
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no action {step.do}")
+        for key in ("place", "route", "shelf"):
+            given = getattr(step, key)
+            if given is None:
+                continue
             found = given if given in names[key] else next(  # a model may give the name for the id
                 (i for i, n in names[key].items() if n.casefold() == given.casefold()), None)
             if found is None:
                 return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no {key} {given!r}")
-            step = step.model_copy(update={key: found, "name": names[key][found]})
-        if step.do == "speak" and not step.text:
-            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="speak without text")
+            step = step.model_copy(update={key: found, "name": step.name or names[key][found]})
+        need = {"goto": "place", "patrol": "route", "move_shelf": "shelf", "return_shelf": "shelf"}.get(step.do)
+        if need and getattr(step, need) is None or (step.do == "move_shelf" and not step.place):
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
+        if step.do in ("speak", "notify") and not step.text or step.do in ("look", "ask") and not step.question:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
+        if step.do == "turn" and step.degrees is None and not step.place:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="turn without degrees")
+        if step.do == "robot" and step.action not in own:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no robot action {step.action}")
+        if step.do == "robot":
+            step = step.model_copy(update={"name": step.action or ""})
         if step.do == "wait" and step.seconds is None:
             step = step.model_copy(update={"seconds": 5.0})
+        if step.do == "ask" and not step.default:
+            step = step.model_copy(update={"default": "go on with the plan"})
         steps.append(step)
     return P.AssistantPlan(reply=reply, steps=steps)
 
 
-def vetted(steps: list[P.AssistantStep], places: list, routes: list) -> list[P.AssistantStep] | str:
+def vetted(steps: list[P.AssistantStep], ctx: dict) -> list[P.AssistantStep] | str:
     """Steps an agent sent (AgentPlan), with each place's and route's name, or why they cannot run. Unlike a model's
     plan, a point on the map is allowed: an agent can know where to go without a saved place."""
-    names = {"place": dict(places), "route": dict(routes)}
+    names = {"place": {i: n for i, n, _ in ctx.get("places", [])}, "route": dict(ctx.get("routes", []))}
     out = []
     for step in steps:
         key = "place" if step.do == "goto" else "route" if step.do == "patrol" else None
@@ -196,11 +538,23 @@ def vetted(steps: list[P.AssistantStep], places: list, routes: list) -> list[P.A
     return out
 
 
-def wait_while(cond: Callable[[], bool], stopped: Callable[[], bool], timeout: float) -> bool:
-    """Wait while `cond()` holds; False when it still held after `timeout`, or someone stopped it."""
-    end = time.monotonic() + timeout
-    while cond():
-        if stopped() or time.monotonic() > end:
-            return False
-        time.sleep(POLL_S)
-    return True
+class PlaceNotes:
+    """A line on each saved place (Settings › Places), given to the models: data/assistant/places.json."""
+
+    def __init__(self, data_dir: Path):
+        self.path = Path(data_dir) / "assistant" / "places.json"
+        self.lock = threading.Lock()
+
+    def all(self) -> dict[str, str]:
+        try:
+            return {str(k): str(v) for k, v in json.loads(self.path.read_text()).items()}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def save(self, notes: dict[str, str]) -> None:
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({k: v.strip()[:200] for k, v in notes.items() if v.strip()}, ensure_ascii=False,
+                                      indent=1))
+            tmp.replace(self.path)

@@ -12,7 +12,7 @@ import uvicorn
 from . import __version__, adapters, command_check, connect, fleet, look, people, service
 from .config import load
 from .patrol import PatrolStore
-from .server import DOCK, Cockpit, Shared, create_app
+from .server import Cockpit, Shared, create_app
 
 
 def main() -> None:
@@ -119,9 +119,8 @@ def _check_commands(cfg, args) -> int:
     worst = 0
     for c in [fleet.robot_config(cfg, r) for r in cfg.robots] or [cfg]:
         robot = _robot(c)
-        places = [(p.id, p.name) for p in robot.locations() if p.id != DOCK] if "navigation" in robot.features else []
-        routes = [(r.id, r.name) for r in PatrolStore(c.data_dir).routes()]
-        worst = max(worst, command_check.check(c, places, routes, args.lang, own))
+        places = robot.locations() if "navigation" in robot.features else []
+        worst = max(worst, command_check.check(c, robot, places, PatrolStore(c.data_dir).routes(), args.lang, own))
     return worst
 
 

@@ -301,3 +301,13 @@ class RobotAdapter(ABC):
     def error_texts(self, code: int) -> dict[str, str]:
         """Human-readable text for a robot error code, by language."""
         return {}
+
+    def actions(self) -> list[dict]:
+        """This robot's own actions for the assistant (docs/assistant.md, What it can do), beyond what every robot
+        and its features give: each {"name": "sit", "line": "sit down where it is", "params": {<JSON Schema
+        properties>}}. Done with `do_action`."""
+        return []
+
+    def do_action(self, name: str, args: dict) -> CommandResult:
+        """Do one of `actions()`, waiting until it is over."""
+        raise NotSupported(name)

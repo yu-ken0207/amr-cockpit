@@ -250,7 +250,7 @@ class HelloMsg(Model):
     robot: RobotInfo
     webrtc: bool = False  # cameras can also come over WebRTC (POST /api/webrtc/{camera})
     ice_servers: list[IceServer] = []  # for the page's side of WebRTC, the same as the server's
-    assistant: bool = False  # commands in a sentence: a local model is set up ([assistant])
+    assistant: bool = False  # the assistant: a model can plan ([assistant] or Settings › Models)
     voice: bool = False  # ...and they can be said: faster-whisper is installed
     fleet: bool = False  # one of several robots in this cockpit: the page links back to all of them (fleet.py)
     configured: bool = True  # started from a config file; without one the page offers to connect a robot
@@ -525,7 +525,7 @@ CommandKind = Literal[
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
     "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "guard_start", "guard_stop",
-    "assistant_run", "assistant_stop",
+    "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
 ]
 
 
@@ -901,28 +901,52 @@ class CuteStopMsg(Model):
 
 # ---------- commands in a sentence (assistant.py) ----------
 
-AssistantDo = Literal["goto", "home", "photo", "speak", "wait", "patrol", "point"]  # point: sent by the fleet, never planned
+# what a plan is made of (actions.py: which a robot is offered); point is sent by the fleet and agents, never planned
+AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "status", "ask", "notify", "photo", "look",
+                      "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot"]
+StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
 class AssistantStep(Model):
-    """One step of a plan a local model made of a sentence, from what the cockpit can already do."""
+    """One step of a plan (docs/assistant.md), and once run, how it went."""
     do: AssistantDo
-    place: str | None = Field(None, max_length=200)  # goto: a saved place's id
+    place: str | None = Field(None, max_length=200)  # goto, turn (to face it), move_shelf (where to)
     route: str | None = Field(None, max_length=200)  # patrol: a route's id
-    text: str | None = Field(None, max_length=200)  # speak: what the robot says
+    text: str | None = Field(None, max_length=300)  # speak: what the robot says; notify: the message
     seconds: float | None = Field(None, ge=1, le=600)  # wait
-    name: str = Field("", max_length=200)  # the place's or route's name, to show
-    x: float | None = None  # point: where on this robot's map (a task the fleet gave it; fleet.py)
+    question: str | None = Field(None, max_length=300)  # look, look_around: about the photo; ask: to a person
+    degrees: float | None = Field(None, ge=-360, le=360)  # turn: this far, positive to the left
+    options: list[str] = Field(default_factory=list, max_length=4)  # ask: the answers to choose from
+    default: str = Field("", max_length=200)  # ask: what it does when nobody answers
+    shelf: str | None = Field(None, max_length=200)  # move_shelf, return_shelf
+    light: Literal["front", "back"] | None = None  # lights
+    on: bool | None = None  # lights
+    action: str | None = Field(None, max_length=60)  # robot: one of the adapter's own actions
+    args: dict = Field(default_factory=dict)  # robot: its parameters
+    name: str = Field("", max_length=200)  # the place's, route's or action's name, to show
+    x: float | None = None  # point: where on this robot's map
     y: float | None = None
     yaw: float | None = None
+    status: StepStatus = "todo"
+    note: str = Field("", max_length=300)  # how it went, in a line
 
 
-class AssistantAsk(Model):
-    text: str = Field(min_length=1, max_length=500)
-    lang: Literal["en", "zh-TW", "ja"] = "en"
+class StepReport(Model):
+    """What a step gives back, in one form for every action (docs/assistant.md, What each step reports)."""
+    result: Literal["ok", "failed", "stopped", "unsure"]
+    reason: str = ""  # a fixed code: blocked, unreachable, stuck, keep_out, battery_low, estop, taken_over, cancelled,
+    #                   interrupted, no_camera, robot_error, no_answer, not_supported, timeout
+    retry: bool = False
+    note: str = ""  # a line a person can read
+    found: str = ""  # what it brought back, in words
+    photo: str | None = None  # a photo it kept (its name in the task's folder)
+    new: bool = False  # found holds something new: the decision model is asked
+    robot: str = ""  # where it is, battery...
+    seconds: float = 0.0
 
 
 class AssistantPlan(Model):
+    """What the planning model made of a sentence."""
     reply: str  # the model's answer to a question, or a line on what it will do
     steps: list[AssistantStep]  # nothing runs until someone presses Start
     problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place"] | None = None  # unknown_place: one the robot has not saved
@@ -933,12 +957,65 @@ class AssistantHeard(Model):
     text: str  # what was said, as text; empty: nothing was heard
 
 
+class AssistantTurn(Model):
+    """A line of the conversation in the drawer."""
+    at: float
+    who: Literal["person", "assistant"]
+    by: str = ""  # the person's account
+    text: str
+    photo: str | None = None  # a photo the assistant looked at: /api/assistant/photos/<task>/<name>
+
+
+class AssistantQuestion(Model):
+    id: str
+    text: str
+    options: list[str]
+    default: str  # what it does when nobody answers
+    until: float  # when it stops waiting
+
+
 class AssistantLive(Model):
+    """The assistant now: the conversation, and the plan proposed or running."""
+    goal: str = ""  # the sentence the plan is for
     steps: list[AssistantStep]
     at: int  # the step running (0-based); len(steps) once done
-    state: Literal["running", "done", "stopped", "failed"]
-    why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", or the note of what failed
+    state: Literal["idle", "planning", "proposed", "running", "done", "stopped", "failed"]
+    phase: Literal["step", "thinking", "asking", "waiting_start"] = "step"  # while running
+    why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", a limit, or the reason of what failed
     by: str = ""  # who started it (an account's name; empty for none)
+    turns: list[AssistantTurn] = Field(default_factory=list)
+    question: AssistantQuestion | None = None
+    change: str = ""  # waiting_start: the big change it waits for Start for
+    task: str = ""  # the task's id (its photos)
+    asks: int = 0  # times a model was asked in this task
+
+
+class AssistantModel(Model):
+    """One job's model in Settings › Models. The key is never sent back: key_set says there is one."""
+    url: str = Field("", max_length=300)
+    model: str = Field("", max_length=200)
+    api_key: str = Field("", max_length=300)
+    key_set: bool = False
+    extra: dict = Field(default_factory=dict)
+    fallback: str = Field("", max_length=200)
+
+
+class AssistantModels(Model):
+    planner: Literal["model", "claude"] = "model"  # claude: the Claude Code CLI on the cockpit's machine plans
+    claude_here: bool = False  # the claude command is installed here (shown, not saved)
+    plan: AssistantModel = AssistantModel()
+    decide: AssistantModel = AssistantModel()
+    look: AssistantModel = AssistantModel()
+
+
+class PlaceNote(Model):
+    id: str
+    name: str
+    note: str = Field("", max_length=200)  # one line on the place, given to the model
+
+
+class PlaceNotes(Model):
+    places: list[PlaceNote]
 
 
 class FleetRobot(Model):
@@ -1011,9 +1088,22 @@ class FleetState(Model):
     places: list[FleetPlace]  # the reference robot's saved places
 
 
-class AssistantRunMsg(Model):
-    t: Literal["assistant_run"]
-    steps: list[AssistantStep] = Field(min_length=1, max_length=12)
+class AssistantSayMsg(Model):
+    """A sentence to the assistant: a new task, or while one runs, something it should hear (docs/assistant.md)."""
+    t: Literal["assistant_say"]
+    text: str = Field(min_length=1, max_length=500)
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
+class AssistantStartMsg(Model):
+    """Start the plan proposed, or the big change it waits for."""
+    t: Literal["assistant_start"]
+
+
+class AssistantAnswerMsg(Model):
+    t: Literal["assistant_answer"]
+    id: str = Field(max_length=40)
+    choice: str = Field(min_length=1, max_length=200)
 
 
 class AssistantStopMsg(Model):
@@ -1040,7 +1130,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantRunMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -1779,7 +1869,7 @@ class PatrolLook(Model):
 class AgentPlan(Model):
     """Steps an agent sends for the cockpit to run (stage C, docs/patrol.md#agent-api), as a sentence's plan runs:
     go to a saved place or a point on the map, home, photo, speak, wait, a patrol route."""
-    steps: list[AssistantStep] = Field(min_length=1, max_length=12)
+    steps: list[AssistantStep] = Field(min_length=1, max_length=30)
     by: str = Field("agent", min_length=1, max_length=40)
 
 
@@ -2472,9 +2562,11 @@ class Protocol(Model):
     accounts_doc: AccountsDoc
     phone_links: PhoneLinks
     phone_scan: PhoneScan
-    assistant_ask: AssistantAsk
     assistant_plan: AssistantPlan
     assistant_heard: AssistantHeard
+    step_report: StepReport
+    assistant_models: AssistantModels
+    place_notes: PlaceNotes
     fleet_state: FleetState
     fleet_task_new: FleetTaskNew
     fleet_align: FleetAlign

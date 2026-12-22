@@ -19,7 +19,7 @@ import numpy as np
 
 from ..geometry import rect_perimeter, to_world, wrap
 from ..safety import Body, DockSpec, LidarSpec
-from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
+from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, NotSupported, Place, RobotAdapter, ShelfInfo
 from .mock_world import ORIGIN, PERSON_R, RES, WALL_H, Person, World, map_png
 
 HZ = 50
@@ -454,6 +454,18 @@ class MockAdapter(RobotAdapter):
 
     def speak(self, text: str) -> CommandResult:
         print(f"{time.strftime('%H:%M:%S')} [mock] says: {text}", flush=True)
+        return CommandResult(ok=True)
+
+    def actions(self) -> list[dict]:
+        return [{"name": "chime", "line": "play a chime n times (1 to 3), to be noticed",
+                 "params": {"n": {"type": "integer", "minimum": 1, "maximum": 3}}}]
+
+    def do_action(self, name: str, args: dict) -> CommandResult:
+        if name != "chime":
+            raise NotSupported(name)
+        n = max(1, min(3, int(args.get("n", 1))))
+        print(f"{time.strftime('%H:%M:%S')} [mock] chimes {n} times", flush=True)
+        time.sleep(0.3 * n)
         return CommandResult(ok=True)
 
     def volume(self) -> int:

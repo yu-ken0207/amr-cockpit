@@ -36,10 +36,13 @@ from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
-from . import assistant as assistant_mod
+from . import actions as actions_mod
 from . import hearing
 from .asks import Asks
-from .assistant import Assistant, Setup
+from .actions import DOCK, Doer
+from .assistant import Assistant, Limits, PlaceNotes, vetted
+from .models import Model as ModelSpec
+from .models import Models
 from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
@@ -79,7 +82,8 @@ from .twin_sync import TwinSync
 from .teleop import Teleop
 from .zones import ZoneStore
 
-MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_run",
+TASK_ID = re.compile(r"\d{8}-\d{6}")  # an assistant task (its photos)
+MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_start",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # what else waits while the guard stands (docs/guard.md): it has the robot and its light
 GUARD_HOLDS = {"cancel", "lights", "sentry_start", "cute_try"}
@@ -94,7 +98,6 @@ FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", 
 DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other", "shelf_astray"}
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
-DOCK = "home"  # the place id of the dock
 AGENT = "agent:"  # how an agent's plan holds the controls: "agent:<its name>"
 OWN_HOME_SHOWS_S = 3.0  # the robot's own return home, just started, shows as its running command within this
 PERSIST_M = 0.5  # a change counts as still there when the last compared run had one of its kind this close
@@ -151,8 +154,7 @@ class Shared:
         self.look_model, self.looks_line = look.load(cfg.data_dir)
         self.channels = ChannelStore(cfg.data_dir)
         self.tunnel = tunnel.Tunnel(cfg.port, cfg.tunnel_token, cfg.tunnel_url) if cfg.tunnel else None
-        self.ears = (hearing.Ears(cfg.data_dir, cfg.whisper_model)
-                     if cfg.assistant_url and cfg.assistant_model and cfg.voice and hearing.available() else None)
+        self.ears = hearing.Ears(cfg.data_dir, cfg.whisper_model) if cfg.voice and hearing.available() else None
 
 
 class Cockpit:
@@ -315,11 +317,16 @@ class Cockpit:
         self.drive_store = DriveStore(cfg.data_dir)
         self.drives = DriveRecorder(robot, self.teleop, self.drive_store, names=lambda c: self.names.get(c, ""),
                                     map_id=lambda: self.map_id, mask=self._mask_frame)
-        self.assistant = Assistant(Setup(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key, cfg.assistant_extra)
-                                   if cfg.assistant_url and cfg.assistant_model else None,
-                                   self._assistant_step, self._assistant_context,
+        self.models = Models(cfg.data_dir, ModelSpec(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key,
+                                                     cfg.assistant_extra, cfg.assistant_fallback)
+                             if cfg.assistant_url and cfg.assistant_model else None,
+                             decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner)
+        self.place_notes = PlaceNotes(cfg.data_dir)
+        self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
+                                   self._assistant_context, cfg.data_dir,
+                                   Limits(**{k: type(getattr(Limits(), k))(v) for k, v in cfg.assistant_limits.items()}),
                                    ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
-        self.ears = shared.ears if self.assistant.setup else None
+        self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
         self.places_version: str | None = None
@@ -358,6 +365,7 @@ class Cockpit:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
         self.incidents.start()
+        self.models.start()
         self.audit.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
@@ -368,7 +376,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit,
+        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models,
                      self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -865,70 +873,11 @@ class Cockpit:
         return "shelf" if status and status.get("shelf") else None
 
     # ---------- commands in a sentence (assistant.py) ----------
-    def _assistant_context(self) -> tuple[list, list, str]:
-        _, status = self.robot.get("status")
-        now = []
-        if status is not None:
-            if status.get("battery") is not None:
-                now.append(f"battery {status['battery']}%")
-            now.append({"charging": "on its dock, charging", "full": "on its dock, charged"}.get(status["power"], "off its dock"))
-        if (p := self.route.progress) is not None:
-            now.append(f"driving to {p.name or p.kind}")
-        if (busy := self.busy_with()) is not None:
-            now.append(busy.replace("_", " "))
-        return ([(p.id, p.name) for p in self.places if p.id != DOCK], [(r.id, r.name) for r in self.patrol_store.routes()],
-                ", ".join(now) or "unknown")
-
-    def _assistant_step(self, page: str, step: P.AssistantStep, stopped) -> str:
-        """Do one step of a plan as page `page`, until it is over: "" when it went well, else why not. The plan keeps
-        the controls while it runs, also once that page is closed; somebody else who took them has taken over."""
-        if not self.teleop.take(page):
-            return "taken_over"
-
-        def failed(res: P.ResultMsg | None) -> str:
-            if res is None or res.ok:
-                return ""
-            e = res.error
-            return (e.note.code if e and e.note else "") or (e.detail if e else "") or "command_failed"
-
-        if step.do in ("goto", "point", "home"):
-            if step.do != "home" and self._on_dock():
-                self.teleop.depart(None)
-                if not assistant_mod.wait_while(self._on_dock, stopped, 30.0):
-                    return "" if stopped() else "dock_failed"
-                time.sleep(2.0)  # it has left the dock: let it settle before it is sent on
-            msg = (P.GotoMsg(t="goto", id=step.place or "") if step.do == "goto" else P.HomeMsg(t="home") if step.do == "home"
-                   else P.GotoPoseMsg(t="goto_pose", x=step.x or 0.0, y=step.y or 0.0, yaw=step.yaw, name=step.name))
-            if why := failed(self.handle(page, msg)):
-                return why
-            if self.own_home == self.route.run_id:  # the robot's own way home: no route to watch
-                return "" if self._route_end(assistant_mod.GO_S)[0] == "arrived" else "dock_failed"
-            run, end = self.route.run_id, time.monotonic() + assistant_mod.GO_S
-            while True:
-                outcome, note = self.route.wait(run, assistant_mod.POLL_S)
-                if outcome == "arrived":
-                    return ""
-                if outcome != "running":
-                    return outcome if outcome == "cancelled" else (note.code if note else "route_failed")
-                if stopped():
-                    return ""
-                if time.monotonic() > end:
-                    self.route.cancel()
-                    return "route_stuck"
-        if step.do == "photo":
-            return failed(self.handle(page, P.PhotoMsg(t="photo"))) and "no_camera"
-        if step.do == "speak":
-            if why := failed(self.handle(page, P.SpeakMsg(t="speak", text=step.text or ""))):
-                return why
-            assistant_mod.wait_while(lambda: True, stopped, min(12.0, 1.0 + len(step.text or "") / 6))  # while it says it
-            return ""
-        if step.do == "wait":
-            assistant_mod.wait_while(lambda: True, stopped, step.seconds or 5.0)
-            return ""
-        if why := failed(self.handle(page, P.PatrolStartMsg(t="patrol_start", route=step.route or ""))):
-            return why
-        assistant_mod.wait_while(lambda: self.patrol.live is not None, stopped, assistant_mod.PATROL_S)
-        return ""
+    def _assistant_context(self) -> dict:
+        """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
+        return actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
+                                   self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
+                                   self.assistant.do.robot_now() or "unknown")
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""
@@ -1338,8 +1287,7 @@ class Cockpit:
             return JSONResponse({"detail": "someone has the controls"}, status_code=409)
         if (busy := self.busy_with()) is not None:
             return JSONResponse({"detail": busy}, status_code=409)
-        places, routes, _ = self._assistant_context()
-        steps = assistant_mod.vetted(plan.steps, places, routes)
+        steps = vetted(plan.steps, self._assistant_context())
         if isinstance(steps, str):
             return JSONResponse({"detail": steps}, status_code=422)
         page = AGENT + plan.by
@@ -1829,6 +1777,14 @@ class Cockpit:
                     self.patrol.end()
                 self.route.cancel()
                 r.cancel()
+        elif kind == "assistant_say":  # a new task, or heard by the one running: needs no controls
+            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang):
+                return self._fail(kind, note=why)
+            return P.ResultMsg(what=kind, ok=True)
+        elif kind == "assistant_answer":
+            if why := self.assistant.answer(msg.id, msg.choice, self.names.get(me, "")):
+                return self._fail(kind, note=why)
+            return P.ResultMsg(what=kind, ok=True)
         elif kind == "stay":  # anyone's, like the stop button
             self.autohome.stay(msg.on)
         elif kind == "take":
@@ -2108,11 +2064,11 @@ class Cockpit:
             else:
                 self.patrol.end()
             return None
-        if kind == "assistant_run":
+        if kind == "assistant_start":
             if self.guard.live is not None:
                 return self._fail(kind, note="guard_running")
-            if not self.assistant.run(me, msg.steps, self.names.get(me, "")):
-                return self._fail(kind, note="command_running")
+            if why := self.assistant.start(me, self.names.get(me, "")):
+                return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True)
         if kind == "patrol_start":
             self.shelf_mover.cancel()
@@ -2354,13 +2310,35 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         state = "off" if t is None else "up" if t.url else (t.problem or "starting")
         return P.PhoneLinks(links=links, valid_s=int(QR_S), local_only=local_only and not outside, tunnel=state)
 
-    @app.post("/api/assistant/plan")
-    async def assistant_plan(body: P.AssistantAsk) -> P.AssistantPlan:
-        """A sentence turned into a plan, or the answer to a question (Commands; assistant.py). Nothing runs yet."""
-        plan = await asyncio.to_thread(ck.assistant.plan, body.text, body.lang)
-        if plan.problem:
-            _log(f"assistant: {plan.problem} {plan.detail}")
-        return plan
+    @app.get("/api/assistant/photos/{task}/{name}")
+    async def assistant_photo(task: str, name: str):
+        """A photo the assistant looked at (people masked), as the drawer shows it."""
+        if not TASK_ID.fullmatch(task) or not actions_mod.PHOTO_NAME.fullmatch(name):
+            return JSONResponse({"detail": "bad name"}, status_code=400)
+        f = ck.assistant.photos / task / name
+        return FileResponse(f, media_type="image/jpeg") if f.exists() else JSONResponse({"detail": "gone"}, status_code=404)
+
+    @app.get("/api/assistant/models")
+    async def assistant_models() -> P.AssistantModels:
+        """Settings › Models (admins): the three jobs; keys are never sent back."""
+        return ck.models.settings()
+
+    @app.put("/api/assistant/models")
+    async def assistant_models_save(body: P.AssistantModels) -> P.AssistantModels:
+        return await asyncio.to_thread(ck.models.save, body)
+
+    @app.get("/api/places/notes")
+    async def place_notes() -> P.PlaceNotes:
+        """Settings › Places: a line on each saved place, which the assistant's models are given."""
+        notes = ck.place_notes.all()
+        return P.PlaceNotes(places=[P.PlaceNote(id=p.id, name=p.name, note=notes.get(p.id, ""))
+                                    for p in ck.places if p.id != DOCK])
+
+    @app.put("/api/places/notes")
+    async def place_notes_save(body: P.PlaceNotes) -> P.PlaceNotes:
+        known = {p.id for p in ck.places}
+        await asyncio.to_thread(ck.place_notes.save, {n.id: n.note for n in body.places if n.id in known})
+        return await place_notes()
 
     @app.post("/api/assistant/hear")
     async def assistant_hear(request: Request, lang: str = "en"):
@@ -3354,7 +3332,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         await sock.send_text(P.HelloMsg(protocol=P.PROTOCOL_VERSION, you=me, user=user(asks), robot=ck.robot_info(),
                                         webrtc=ck.webrtc is not None,
                                         ice_servers=[P.IceServer(**i) for i in ck.cfg.ice_servers],
-                                        assistant=ck.assistant.setup is not None, voice=ck.ears is not None,
+                                        assistant=ck.models.ready, voice=ck.ears is not None and ck.models.ready,
                                         configured=ck.cfg.source is not None, fleet=ck.in_fleet).model_dump_json())
 
         states = pacing.StatePace()  # a slow link gets the newest state, not a queue of old ones (pacing.py)

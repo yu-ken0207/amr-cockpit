@@ -405,31 +405,32 @@
       "title": "AskMsg",
       "type": "object"
     },
-    "AssistantAsk": {
+    "AssistantAnswerMsg": {
       "additionalProperties": false,
       "properties": {
-        "text": {
-          "maxLength": 500,
-          "minLength": 1,
-          "title": "Text",
+        "t": {
+          "const": "assistant_answer",
+          "title": "T",
           "type": "string"
         },
-        "lang": {
-          "default": "en",
-          "enum": [
-            "en",
-            "zh-TW",
-            "ja"
-          ],
-          "title": "Lang",
+        "id": {
+          "maxLength": 40,
+          "title": "Id",
+          "type": "string"
+        },
+        "choice": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Choice",
           "type": "string"
         }
       },
       "required": [
-        "text",
-        "lang"
+        "t",
+        "id",
+        "choice"
       ],
-      "title": "AssistantAsk",
+      "title": "AssistantAnswerMsg",
       "type": "object"
     },
     "AssistantHeard": {
@@ -448,7 +449,13 @@
     },
     "AssistantLive": {
       "additionalProperties": false,
+      "description": "The assistant now: the conversation, and the plan proposed or running.",
       "properties": {
+        "goal": {
+          "default": "",
+          "title": "Goal",
+          "type": "string"
+        },
         "steps": {
           "items": {
             "$ref": "#/$defs/AssistantStep"
@@ -462,12 +469,26 @@
         },
         "state": {
           "enum": [
+            "idle",
+            "planning",
+            "proposed",
             "running",
             "done",
             "stopped",
             "failed"
           ],
           "title": "State",
+          "type": "string"
+        },
+        "phase": {
+          "default": "step",
+          "enum": [
+            "step",
+            "thinking",
+            "asking",
+            "waiting_start"
+          ],
+          "title": "Phase",
           "type": "string"
         },
         "why": {
@@ -479,20 +500,172 @@
           "default": "",
           "title": "By",
           "type": "string"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/AssistantTurn"
+          },
+          "title": "Turns",
+          "type": "array"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "change": {
+          "default": "",
+          "title": "Change",
+          "type": "string"
+        },
+        "task": {
+          "default": "",
+          "title": "Task",
+          "type": "string"
+        },
+        "asks": {
+          "default": 0,
+          "title": "Asks",
+          "type": "integer"
         }
       },
       "required": [
+        "goal",
         "steps",
         "at",
         "state",
+        "phase",
         "why",
-        "by"
+        "by",
+        "turns",
+        "question",
+        "change",
+        "task",
+        "asks"
       ],
       "title": "AssistantLive",
       "type": "object"
     },
+    "AssistantModel": {
+      "additionalProperties": false,
+      "description": "One job's model in Settings › Models. The key is never sent back: key_set says there is one.",
+      "properties": {
+        "url": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Url",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Model",
+          "type": "string"
+        },
+        "api_key": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Api Key",
+          "type": "string"
+        },
+        "key_set": {
+          "default": false,
+          "title": "Key Set",
+          "type": "boolean"
+        },
+        "extra": {
+          "additionalProperties": true,
+          "title": "Extra",
+          "type": "object"
+        },
+        "fallback": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Fallback",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "model",
+        "api_key",
+        "key_set",
+        "extra",
+        "fallback"
+      ],
+      "title": "AssistantModel",
+      "type": "object"
+    },
+    "AssistantModels": {
+      "additionalProperties": false,
+      "properties": {
+        "planner": {
+          "default": "model",
+          "enum": [
+            "model",
+            "claude"
+          ],
+          "title": "Planner",
+          "type": "string"
+        },
+        "claude_here": {
+          "default": false,
+          "title": "Claude Here",
+          "type": "boolean"
+        },
+        "plan": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        },
+        "decide": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        },
+        "look": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        }
+      },
+      "required": [
+        "planner",
+        "claude_here",
+        "plan",
+        "decide",
+        "look"
+      ],
+      "title": "AssistantModels",
+      "type": "object"
+    },
     "AssistantPlan": {
       "additionalProperties": false,
+      "description": "What the planning model made of a sentence.",
       "properties": {
         "reply": {
           "title": "Reply",
@@ -538,44 +711,116 @@
       "title": "AssistantPlan",
       "type": "object"
     },
-    "AssistantRunMsg": {
+    "AssistantQuestion": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "default": {
+          "type": "string",
+          "title": "Default"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "options",
+        "default",
+        "until"
+      ],
+      "title": "AssistantQuestion",
+      "type": "object"
+    },
+    "AssistantSayMsg": {
+      "additionalProperties": false,
+      "description": "A sentence to the assistant: a new task, or while one runs, something it should hear (docs/assistant.md).",
+      "properties": {
         "t": {
-          "const": "assistant_run",
+          "const": "assistant_say",
           "title": "T",
           "type": "string"
         },
-        "steps": {
-          "items": {
-            "$ref": "#/$defs/AssistantStep"
-          },
-          "maxItems": 12,
-          "minItems": 1,
-          "title": "Steps",
-          "type": "array"
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
         }
       },
       "required": [
         "t",
-        "steps"
+        "text",
+        "lang"
       ],
-      "title": "AssistantRunMsg",
+      "title": "AssistantSayMsg",
+      "type": "object"
+    },
+    "AssistantStartMsg": {
+      "additionalProperties": false,
+      "description": "Start the plan proposed, or the big change it waits for.",
+      "properties": {
+        "t": {
+          "const": "assistant_start",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "AssistantStartMsg",
       "type": "object"
     },
     "AssistantStep": {
       "additionalProperties": false,
-      "description": "One step of a plan a local model made of a sentence, from what the cockpit can already do.",
+      "description": "One step of a plan (docs/assistant.md), and once run, how it went.",
       "properties": {
         "do": {
           "enum": [
             "goto",
+            "point",
             "home",
-            "photo",
-            "speak",
             "wait",
+            "turn",
+            "look_around",
+            "status",
+            "ask",
+            "notify",
+            "photo",
+            "look",
+            "speak",
+            "lights",
+            "move_shelf",
+            "return_shelf",
             "patrol",
-            "point"
+            "robot"
           ],
           "title": "Do",
           "type": "string"
@@ -609,7 +854,7 @@
         "text": {
           "anyOf": [
             {
-              "maxLength": 200,
+              "maxLength": 300,
               "type": "string"
             },
             {
@@ -632,6 +877,106 @@
           ],
           "default": null,
           "title": "Seconds"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Question"
+        },
+        "degrees": {
+          "anyOf": [
+            {
+              "maximum": 360,
+              "minimum": -360,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Degrees"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Options",
+          "type": "array"
+        },
+        "default": {
+          "type": "string",
+          "maxLength": 200,
+          "default": "",
+          "title": "Default"
+        },
+        "shelf": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shelf"
+        },
+        "light": {
+          "anyOf": [
+            {
+              "enum": [
+                "front",
+                "back"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Light"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On"
+        },
+        "action": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action"
+        },
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
         },
         "name": {
           "default": "",
@@ -674,6 +1019,26 @@
           ],
           "default": null,
           "title": "Yaw"
+        },
+        "status": {
+          "default": "todo",
+          "enum": [
+            "todo",
+            "running",
+            "ok",
+            "failed",
+            "stopped",
+            "unsure",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
         }
       },
       "required": [
@@ -682,10 +1047,21 @@
         "route",
         "text",
         "seconds",
+        "question",
+        "degrees",
+        "options",
+        "default",
+        "shelf",
+        "light",
+        "on",
+        "action",
+        "args",
         "name",
         "x",
         "y",
-        "yaw"
+        "yaw",
+        "status",
+        "note"
       ],
       "title": "AssistantStep",
       "type": "object"
@@ -703,6 +1079,54 @@
         "t"
       ],
       "title": "AssistantStopMsg",
+      "type": "object"
+    },
+    "AssistantTurn": {
+      "additionalProperties": false,
+      "description": "A line of the conversation in the drawer.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "who": {
+          "enum": [
+            "person",
+            "assistant"
+          ],
+          "title": "Who",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        }
+      },
+      "required": [
+        "at",
+        "who",
+        "by",
+        "text",
+        "photo"
+      ],
+      "title": "AssistantTurn",
       "type": "object"
     },
     "AuditEntry": {
@@ -10885,6 +11309,49 @@
       "title": "PlaceLeftBehind",
       "type": "object"
     },
+    "PlaceNote": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "note"
+      ],
+      "title": "PlaceNote",
+      "type": "object"
+    },
+    "PlaceNotes": {
+      "additionalProperties": false,
+      "properties": {
+        "places": {
+          "items": {
+            "$ref": "#/$defs/PlaceNote"
+          },
+          "title": "Places",
+          "type": "array"
+        }
+      },
+      "required": [
+        "places"
+      ],
+      "title": "PlaceNotes",
+      "type": "object"
+    },
     "PongMsg": {
       "additionalProperties": false,
       "properties": {
@@ -10955,7 +11422,9 @@
             "sentry_quiet",
             "guard_start",
             "guard_stop",
-            "assistant_run",
+            "assistant_say",
+            "assistant_start",
+            "assistant_answer",
             "assistant_stop"
           ],
           "title": "What",
@@ -13741,6 +14210,82 @@
       "title": "StayMsg",
       "type": "object"
     },
+    "StepReport": {
+      "additionalProperties": false,
+      "description": "What a step gives back, in one form for every action (docs/assistant.md, What each step reports).",
+      "properties": {
+        "result": {
+          "enum": [
+            "ok",
+            "failed",
+            "stopped",
+            "unsure"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "retry": {
+          "default": false,
+          "title": "Retry",
+          "type": "boolean"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "found": {
+          "default": "",
+          "title": "Found",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "new": {
+          "default": false,
+          "title": "New",
+          "type": "boolean"
+        },
+        "robot": {
+          "default": "",
+          "title": "Robot",
+          "type": "string"
+        },
+        "seconds": {
+          "default": 0.0,
+          "title": "Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "result",
+        "reason",
+        "retry",
+        "note",
+        "found",
+        "photo",
+        "new",
+        "robot",
+        "seconds"
+      ],
+      "title": "StepReport",
+      "type": "object"
+    },
     "TakeMsg": {
       "additionalProperties": false,
       "properties": {
@@ -14293,7 +14838,9 @@
     "client": {
       "discriminator": {
         "mapping": {
-          "assistant_run": "#/$defs/AssistantRunMsg",
+          "assistant_answer": "#/$defs/AssistantAnswerMsg",
+          "assistant_say": "#/$defs/AssistantSayMsg",
+          "assistant_start": "#/$defs/AssistantStartMsg",
           "assistant_stop": "#/$defs/AssistantStopMsg",
           "cancel": "#/$defs/CancelMsg",
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
@@ -14473,7 +15020,13 @@
           "$ref": "#/$defs/GuardStopMsg"
         },
         {
-          "$ref": "#/$defs/AssistantRunMsg"
+          "$ref": "#/$defs/AssistantSayMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantStartMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantAnswerMsg"
         },
         {
           "$ref": "#/$defs/AssistantStopMsg"
@@ -14673,14 +15226,20 @@
     "phone_scan": {
       "$ref": "#/$defs/PhoneScan"
     },
-    "assistant_ask": {
-      "$ref": "#/$defs/AssistantAsk"
-    },
     "assistant_plan": {
       "$ref": "#/$defs/AssistantPlan"
     },
     "assistant_heard": {
       "$ref": "#/$defs/AssistantHeard"
+    },
+    "step_report": {
+      "$ref": "#/$defs/StepReport"
+    },
+    "assistant_models": {
+      "$ref": "#/$defs/AssistantModels"
+    },
+    "place_notes": {
+      "$ref": "#/$defs/PlaceNotes"
     },
     "fleet_state": {
       "$ref": "#/$defs/FleetState"
@@ -14815,9 +15374,11 @@
     "accounts_doc",
     "phone_links",
     "phone_scan",
-    "assistant_ask",
     "assistant_plan",
     "assistant_heard",
+    "step_report",
+    "assistant_models",
+    "place_notes",
     "fleet_state",
     "fleet_task_new",
     "fleet_align",

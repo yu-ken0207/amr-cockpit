@@ -30,17 +30,21 @@ def test_sentences_for_each_place_and_route_with_the_steps_they_should_get(tmp_p
     todo = C.cases(PLACES, ROUTES, "en", C.own_sentences(own))
     assert [c.text for c in todo] == ["Go to Printer, take a photo and come back", "Go to Shelf home, take a photo and come back",
                                       "Run Office round once", "Go back and charge", "Go to the rooftop helipad",
-                                      "How much battery is left?", "Go to the meeting room"]
-    assert todo[0].want == [("goto", "L03"), ("photo", ""), ("home", "")] and todo[4].want == [] and todo[6].want is None
+                                      "Pick up the cup on the desk", "How much battery is left?", "Go to the meeting room"]
+    assert todo[0].want == [("goto", "L03"), ("photo", ""), ("home", "")] and todo[4].want == [] and todo[7].want is None
+    assert todo[5].want == []  # no action picks things up: it must say it cannot
     said = []
     results = C.run(Planner(), todo, "en", said.append)
-    assert [r.ok for r in results] == [True, False, True, True, True, True, None]
+    assert [r.ok for r in results] == [True, False, True, True, True, True, True, None]
     assert said[1].startswith("WRONG") and "wanted: goto S01_home, photo, home" in said[1]
-    assert said[6].startswith("-") and "steps: goto S01_home" in said[6]  # shown, not judged
+    assert said[7].startswith("-") and "steps: goto S01_home" in said[7]  # shown, not judged
     assert "[unknown_place]" in said[4]
+    no_dock = C.cases(PLACES, ROUTES, "en", dos={"goto", "photo", "patrol", "wait"})
+    assert no_dock[0].want == [("goto", "L03"), ("photo", "")] and "Go back and charge" not in [c.text for c in no_dock]
 
 
-def test_without_a_model_there_is_nothing_to_check():
+def test_without_a_model_there_is_nothing_to_check(tmp_path):
     said = []
-    cfg = SimpleNamespace(assistant_url="", assistant_model="", assistant_key="", assistant_extra={})
-    assert C.check(cfg, PLACES, ROUTES, "en", None, said.append) == 2 and "[assistant]" in said[0]
+    cfg = SimpleNamespace(assistant_url="", assistant_model="", assistant_key="", assistant_extra={}, assistant_fallback="",
+                          assistant_decide={}, assistant_look={}, assistant_planner="model", data_dir=tmp_path)
+    assert C.check(cfg, None, [], [], "en", None, said.append) == 2 and "[assistant]" in said[0]

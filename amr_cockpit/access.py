@@ -12,7 +12,7 @@ PUBLIC = {"/api/session", "/api/login", "/api/login/phone", "/api/logout",
           "/api/onboard/lease", "/api/onboard/records"}  # the robot's agent: its own token (docs/onboard.md)
 
 # What is read with GET is for everyone, but for these.
-ADMIN_READS = re.compile(r"/api/(setup|channels|accounts|audit)(/.*)?")
+ADMIN_READS = re.compile(r"/api/(setup|channels|accounts|audit|assistant/models)(/.*)?")
 
 # Everything else changes something, and is for admins unless it is listed here: a new one is closed until it is.
 VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone signed in as them
@@ -20,10 +20,11 @@ VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone
                            r"|webrtc/[^/]+"  # the cameras, another way
                            r"|patrol/runs/[^/]+/(annotations|looks)|asks/[^/]+/answer"  # agents': by network ([agent])
                            r"|incidents/[^/]+/(take|close))")  # whoever is on duty, not only who drives
-OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(plan|hear)|agent/plan|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
+OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/hear|agent/plan|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
                              r"|sentry/.+|(follow|guide|cute)/settings|drives/[^/]+/keep|onboard/take-back)")
 ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"
+                          r"|assistant/models|places/notes"  # the assistant's models, a line on each place
                           r"|drives/[^/]+)")  # deleting a recorded drive
 
 VIEWER_MESSAGES = {"ping", "tof", "estop", "delivery_received", "assistant_stop"}  # over the WebSocket; the rest drives the robot

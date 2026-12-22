@@ -1,5 +1,8 @@
-"""Commands in a sentence (assistant.py): what the model may plan, and how a plan runs."""
+"""The assistant (assistant.py, actions.py, models.py; docs/assistant.md): what a model may plan, how a plan runs,
+when it asks a model again, and the models it asks."""
 import json
+import os
+import stat
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -7,46 +10,256 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
+from amr_cockpit import actions
 from amr_cockpit import assistant as A
+from amr_cockpit import models as M
 from amr_cockpit import protocol as P
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.server import Cockpit, create_app
 
-PLACES = [("meeting", "Meeting room"), ("desk", "Desk area")]
-ROUTES = [("night", "Night round")]
+CTX = {"places": [("meeting", "Meeting room", "door shut after hours"), ("desk", "Desk area", "")],
+       "routes": [("night", "Night round")], "shelves": [("S1", "Snack shelf")],
+       "dos": ["goto", "home", "wait", "turn", "status", "ask", "notify", "photo", "look", "speak", "patrol",
+               "move_shelf", "robot"], "robot_actions": ["chime"], "actions": [], "robot": "a test robot", "now": "on its dock"}
 
 
-def test_only_steps_the_cockpit_can_do_with_places_it_has():
-    plan = A.checked(json.dumps({"reply": "OK", "steps": [
-        {"do": "goto", "place": "Meeting Room"}, {"do": "photo"}, {"do": "wait"}, {"do": "home", "extra": 1}]}),
-        PLACES, ROUTES)
-    assert plan.problem is None and [s.do for s in plan.steps] == ["goto", "photo", "wait", "home"]
-    assert plan.steps[0].place == "meeting" and plan.steps[0].name == "Meeting room"  # the name, given for the id
-    assert plan.steps[2].seconds == 5.0
-    assert A.checked('{"reply": "Battery is 80%.", "steps": []}', PLACES, ROUTES) == P.AssistantPlan(
-        reply="Battery is 80%.", steps=[])  # a question: an answer and nothing to run
-    for unknown in ('{"reply": "Going to the kitchen.", "steps": [{"do": "goto", "place": "kitchen"}]}',
-                    '{"reply": "x", "steps": [{"do": "patrol", "route": "meeting"}]}'):  # a place given as a route
-        assert A.checked(unknown, PLACES, ROUTES) == P.AssistantPlan(
-            reply="", steps=[], problem="unknown_place", detail=A.checked(unknown, PLACES, ROUTES).detail), unknown
-    for wrong in ('{"reply": "x", "steps": [{"do": "fly"}]}', '{"reply": "x", "steps": [{"do": "speak"}]}',
-                  '{"reply": "x", "steps": [{"do": "wait", "seconds": 9999}]}', "not json", '{"steps": 3}'):
-        assert A.checked(wrong, PLACES, ROUTES).problem == "bad_answer" and not A.checked(wrong, PLACES, ROUTES).reply, wrong
+def plan(steps, reply="OK"):
+    return json.dumps({"reply": reply, "steps": steps})
+
+
+def test_only_actions_the_robot_has_with_places_it_has():
+    got = A.checked(plan([{"do": "goto", "place": "Meeting Room"}, {"do": "look", "question": "Door shut?"},
+                          {"do": "wait"}, {"do": "ask", "question": "Go on?", "options": ["yes", "no"]},
+                          {"do": "robot", "action": "chime", "args": {"n": 2}}, {"do": "home", "extra": 1}]), CTX)
+    assert got.problem is None and [s.do for s in got.steps] == ["goto", "look", "wait", "ask", "robot", "home"]
+    assert got.steps[0].place == "meeting" and got.steps[0].name == "Meeting room"  # the name, given for the id
+    assert got.steps[2].seconds == 5.0 and got.steps[3].default  # nobody answers: it says what it will do
+    assert got.steps[4].args == {"n": 2} and got.steps[4].name == "chime"
+    assert A.checked('{"reply": "Battery is 80%.", "steps": []}', CTX) == P.AssistantPlan(reply="Battery is 80%.", steps=[])
+    assert A.checked(plan([{"do": "goto", "place": "kitchen"}], "Going to the kitchen."), CTX).problem == "unknown_place"
+    assert A.checked(plan([{"do": "goto", "place": "kitchen"}], "Going to the kitchen."), CTX).reply == ""
+    for wrong in ([{"do": "fly"}], [{"do": "speak"}], [{"do": "look"}], [{"do": "turn"}], [{"do": "wait", "seconds": 9999}],
+                  [{"do": "robot", "action": "sit"}], [{"do": "lights", "light": "front", "on": True}],  # no lights here
+                  [{"do": "point", "x": 1, "y": 2}]):
+        assert A.checked(plan(wrong), CTX).problem == "bad_answer", wrong
+    assert A.checked("not json", CTX).problem == "bad_answer" and A.checked('{"steps": 3}', CTX).problem == "bad_answer"
+
+
+def test_the_actions_come_from_the_robots_features_and_its_own():
+    r = MockAdapter()
+    dos = [a.do for a in actions.catalog(r, can_look=False)]
+    assert {"goto", "wait", "turn", "status", "ask", "notify", "photo", "home", "speak", "lights", "patrol", "robot"} <= set(dos)
+    assert "look" not in dos and "look_around" not in dos  # no vision model
+    assert {"look", "look_around"} <= {a.do for a in actions.catalog(r, can_look=True)}
+    r.features = frozenset(r.features - {"speech", "docking", "lights_front", "lights_back"})
+    dos = [a.do for a in actions.catalog(r, can_look=False)]
+    assert "speak" not in dos and "home" not in dos and "lights" not in dos
+    assert "chime" in next(a.line for a in actions.catalog(r, False) if a.do == "robot")
+    said = actions.describe(r, "Bravo")
+    assert said.startswith("Bravo (mock)") and "cm above the floor" in said and "no speaker" in said
+
+
+class Scripted:
+    """Models that answer from a script, by job, and keep what they were asked."""
+
+    def __init__(self, plan_answers=(), decide_answers=(), look_answers=()):
+        self.script = {"plan": list(plan_answers), "decide": list(decide_answers), "look": list(look_answers)}
+        self.asked: list = []
+        self.ready = True
+
+    def can_look(self):
+        return True
+
+    def ask(self, job, system, user, images=None):
+        self.asked.append((job, system, user))
+        if not self.script[job]:
+            raise M.ModelFailed("nothing more")
+        got = self.script[job].pop(0)
+        return got() if callable(got) else got
+
+
+class Robot:
+    """Steps that go as the test says: ok unless told otherwise."""
+
+    def __init__(self, outcomes=None, slow=()):
+        self.outcomes, self.slow, self.done = outcomes or {}, set(slow), []
+
+    def __call__(self, page, step, stopped, task):
+        self.done.append(step.do)
+        if step.do in self.slow:
+            actions.wait_while(lambda: True, stopped, 30)
+            if stopped():
+                return P.StepReport(result="stopped", reason="interrupted")
+        out = self.outcomes.get((step.do, self.done.count(step.do))) or self.outcomes.get(step.do)
+        return out if out is not None else P.StepReport(result="ok", note=f"{step.do} done")
+
+
+def make(models, robot, tmp_path, **limits):
+    return A.Assistant(models, robot, lambda: CTX, tmp_path, A.Limits(**limits))
+
+
+def until(f, s=10.0):
+    end = time.monotonic() + s
+    while not f() and time.monotonic() < end:
+        time.sleep(0.02)
+    return f()
+
+
+def proposed(a, text="do it"):
+    assert a.say("p1", "ann", text, "en") is None
+    assert until(lambda: a.live.state in ("proposed", "idle", "failed")), a.live
+    return a.live
+
+
+def test_steps_that_go_well_run_on_without_asking_a_model(tmp_path):
+    models = Scripted([plan([{"do": "speak", "text": "hi"}, {"do": "wait", "seconds": 1}, {"do": "photo"}])])
+    robot = Robot()
+    a = make(models, robot, tmp_path)
+    live = proposed(a)
+    assert live.state == "proposed" and [t.text for t in live.turns] == ["do it", "OK"] and robot.done == []
+    assert a.start("p1", "ann") is None
+    assert until(lambda: a.live.state == "done") and robot.done == ["speak", "wait", "photo"]
+    assert [j for j, *_ in models.asked] == ["plan"]  # never asked again
+    assert [s.status for s in a.live.steps] == ["ok", "ok", "ok"] and a.live.at == 3
+
+
+def test_something_new_or_a_failure_goes_to_the_decision_model(tmp_path):
+    jam = P.StepReport(result="ok", note="Paper is jammed", found="Is it jammed? Paper is jammed", new=True, photo="01.jpg")
+    models = Scripted([plan([{"do": "goto", "place": "desk"}, {"do": "look", "question": "Is it jammed?"},
+                             {"do": "home"}])],
+                      [json.dumps({"reply": "Jammed: telling everyone.", "steps": [
+                          {"do": "notify", "text": "Printer jammed"}, {"do": "home"}], "done": False}),
+                       json.dumps({"reply": "Could not get home.", "steps": [], "done": True})])
+    robot = Robot({"look": jam, "home": P.StepReport(result="failed", reason="blocked", note="blocked")})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "look", "notify", "home"]
+    assert [j for j, *_ in models.asked] == ["plan", "decide", "decide"]
+    told = models.asked[1][2]
+    assert "Is it jammed? Paper is jammed" in told and "[ok]" in told and "Is it jammed" in told
+    assert "blocked" in models.asked[2][2] and "never try the same way again" in models.asked[1][1]
+    texts = [t.text for t in a.live.turns]
+    assert "Is it jammed? Paper is jammed" in texts and "Jammed: telling everyone." in texts and texts[-1] == "Could not get home."
+    assert next(t for t in a.live.turns if t.photo).photo.endswith("/01.jpg")
+    assert [s.status for s in a.live.steps] == ["ok", "ok", "ok", "failed"]
+
+
+def test_a_person_taking_over_ends_it_at_once(tmp_path):
+    models = Scripted([plan([{"do": "goto", "place": "desk"}, {"do": "home"}])])
+    a = make(models, Robot({"goto": P.StepReport(result="stopped", reason="taken_over")}), tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "stopped") and a.live.why == "taken_over"
+    assert [j for j, *_ in models.asked] == ["plan"] and [s.status for s in a.live.steps] == ["stopped", "skipped"]
+
+
+def test_a_big_change_waits_for_start_and_a_small_one_does_not(tmp_path):
+    models = Scripted([plan([{"do": "goto", "place": "desk"}, {"do": "photo"}])],
+                      [json.dumps({"reply": "Blocked: waiting, then again.", "steps": [
+                          {"do": "wait", "seconds": 1}, {"do": "goto", "place": "desk"}, {"do": "photo"}]}),
+                       json.dumps({"reply": "Also the meeting room.", "steps": [
+                          {"do": "goto", "place": "meeting"}, {"do": "photo"}]})])
+    robot = Robot({("goto", 1): P.StepReport(result="failed", reason="blocked"),
+                   ("photo", 1): P.StepReport(result="ok", found="a box", new=True)})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.phase == "waiting_start")  # the meeting room was not in the plan
+    assert robot.done == ["goto", "wait", "goto", "photo"] and a.live.change == "Also the meeting room."
+    time.sleep(0.3)
+    assert robot.done == ["goto", "wait", "goto", "photo"]  # it stands until Start
+    assert a.start("p1", "ann") is None
+    assert until(lambda: a.live.state == "done") and robot.done[-2:] == ["goto", "photo"]
+
+
+def test_saying_something_stops_it_where_it_is_then_the_model_hears_it(tmp_path):
+    models = Scripted([plan([{"do": "goto", "place": "meeting"}, {"do": "photo"}, {"do": "home"}])],
+                      [json.dumps({"reply": "Not going there: going home.", "steps": [{"do": "home"}]})])
+    robot = Robot(slow={"goto"})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: robot.done == ["goto"])
+    assert a.say("p2", "bob", "Don't go to the meeting room after all", "en") is None
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "home"] and "bob said: Don't go to the meeting room" in models.asked[1][2]
+    assert [s.status for s in a.live.steps] == ["stopped", "ok"]
+
+
+def test_asking_a_person_waits_for_the_answer_or_does_what_it_said(tmp_path):
+    ask = {"do": "ask", "question": "Too dark: is the door shut?", "options": ["shut", "open"], "default": "report it as unknown"}
+    models = Scripted([plan([ask]), plan([ask])],
+                      [json.dumps({"reply": "Shut, then.", "steps": [], "done": True}),
+                       json.dumps({"reply": "Reported as unknown.", "steps": [], "done": True})])
+    def asking(page, step, stopped, task):  # what the ask action does, without a robot
+        choice, by, timed_out = a.ask_person(step, stopped)
+        return P.StepReport(result="ok", found="Nobody answered" if timed_out else f"The person answered: {choice}",
+                            new=True)
+    a = A.Assistant(models, asking, lambda: CTX, tmp_path, A.Limits(answer_s=30))
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.phase == "asking")
+    q = a.live.question
+    assert q.options == ["shut", "open"] and q.default == "report it as unknown" and q.until > time.time() + 20
+    assert a.answer("nope", "shut", "bob") == "unknown_plan"
+    assert a.answer(q.id, "shut", "bob") is None
+    assert until(lambda: a.live.state == "done") and "The person answered: shut" in models.asked[1][2]
+    a.limits.answer_s = 0.3
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done") and "Nobody answered" in models.asked[3][2]
+
+
+def test_the_limits_and_a_failing_model_end_it(tmp_path):
+    loop = json.dumps({"reply": "again", "steps": [{"do": "photo"}]})
+    news = P.StepReport(result="ok", found="x", new=True)
+    a = make(Scripted([plan([{"do": "photo"}])], [loop] * 10), Robot({"photo": news}), tmp_path, max_asks=3)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "failed") and a.live.why == "max_asks"
+    more = json.dumps({"reply": "more", "steps": [{"do": "photo"}] * 3})
+    a = make(Scripted([plan([{"do": "photo"}])], [more]), Robot({("photo", 1): news}), tmp_path, max_steps=3)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "failed") and a.live.why == "max_steps"
+    a = make(Scripted([plan([{"do": "photo"}])]), Robot({"photo": news}), tmp_path)  # no decision answer
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "failed") and a.live.why == "model_failed"
+    a = make(Scripted([]), Robot(), tmp_path)
+    assert proposed(a).state == "failed" and a.live.why == "model_failed"
+
+
+def test_an_agents_plan_runs_as_given_and_a_failure_ends_it(tmp_path):
+    robot = Robot({"photo": P.StepReport(result="failed", reason="no_camera")})
+    ended = []
+    a = A.Assistant(Scripted(), robot, lambda: CTX, tmp_path, ended=ended.append)
+    assert a.run("agent:x", [P.AssistantStep(do="speak", text="hi"), P.AssistantStep(do="home")], "x")
+    assert until(lambda: a.live.state == "done") and robot.done == ["speak", "home"] and ended == ["agent:x"]
+    a.run("agent:x", [P.AssistantStep(do="photo"), P.AssistantStep(do="home")], "x")
+    assert until(lambda: a.live.state == "failed") and a.live.why == "no_camera"
 
 
 class FakeModel(BaseHTTPRequestHandler):
-    """An OpenAI-compatible model that answers with what the test set, and keeps what it was asked."""
-    answer = ""
+    """An OpenAI-compatible server: models named "broken" fail; the rest answer with `answer`."""
+    answer = '{"reply": "hi", "steps": []}'
     asked: list = []
 
     def do_POST(self):
-        FakeModel.asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-        body = json.dumps({"choices": [{"message": {"role": "assistant", "content": FakeModel.answer}}]}).encode()
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeModel.asked.append(body)
+        if body["model"] == "broken":
+            self.send_response(500)
+            self.end_headers()
+            return
+        out = json.dumps({"choices": [{"message": {"role": "assistant", "content": FakeModel.answer}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(out)
 
     def log_message(self, *_):
         pass
@@ -61,49 +274,44 @@ def model():
     server.shutdown()
 
 
-def test_the_model_is_told_the_places_routes_and_language(model):
-    FakeModel.answer = '{"reply": "好的", "steps": [{"do": "goto", "place": "desk"}, {"do": "home"}]}'
-    a = A.Assistant(A.Setup(model, "some-model", extra={"reasoning_effort": "none"}), lambda *_: "",
-                    lambda: (PLACES, ROUTES, "battery 80%, on its dock, charging"))
-    plan = a.plan("去辦公桌再回來", "zh-TW")
-    assert plan.reply == "好的" and [s.do for s in plan.steps] == ["goto", "home"]
-    asked = FakeModel.asked[0]
-    assert asked["model"] == "some-model" and asked["reasoning_effort"] == "none"
-    system = asked["messages"][0]["content"]
-    assert "meeting: Meeting room" in system and "night: Night round" in system and "Traditional Chinese" in system
-    assert asked["messages"][1]["content"] == "去辦公桌再回來"
-    assert A.Assistant(None, lambda *_: "", lambda: ([], [], "")).plan("hi", "en").problem == "no_model"
-    gone = A.Assistant(A.Setup("http://127.0.0.1:9/v1", "m"), lambda *_: "", lambda: ([], [], ""))
-    assert gone.plan("hi", "en").problem == "model_failed"
+def test_three_jobs_with_fallbacks_and_keys_never_sent_back(tmp_path, model):
+    ms = M.Models(tmp_path, M.Model(model, "broken", api_key="k1", extra={"reasoning_effort": "none"}, fallback="small"),
+                  decide={"model": "quick"})
+    assert ms.ready and not ms.can_look() and ms.job("look") is None
+    assert ms.ask("plan", "sys", "hello") == FakeModel.answer
+    assert [b["model"] for b in FakeModel.asked] == ["broken", "small"]  # the fallback, when the first fails
+    assert FakeModel.asked[1]["reasoning_effort"] == "none" and FakeModel.asked[1]["messages"][1]["content"] == "hello"
+    d = ms.job("decide")
+    assert (d.url, d.model, d.api_key, d.fallback) == (model, "quick", "k1", "")  # planning's server and key
+    shown = ms.settings()
+    assert shown.plan.api_key == "" and shown.plan.key_set and shown.decide.model == "quick"
+    shown.look = P.AssistantModel(model="eyes")
+    ms.save(shown)
+    again = M.Models(tmp_path, M.Model(model, "broken", api_key="k1", fallback="small"))
+    assert again.job("plan").api_key == "k1" and again.can_look() and again.job("look").model == "eyes"
+    FakeModel.asked = []
+    again.ask("look", "sys", "what?", [b"\xff\xd8jpg"])
+    content = FakeModel.asked[0]["messages"][1]["content"]
+    assert content[0]["text"] == "what?" and content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    with pytest.raises(M.ModelFailed):
+        M.chat(M.Model(model, "broken"), "s", "u")
 
 
-def test_a_plan_runs_its_steps_in_order_and_stops_when_asked():
-    done = []
-
-    def step(page, s, stopped):
-        done.append((page, s.do))
-        if s.do == "wait":
-            A.wait_while(lambda: True, stopped, s.seconds or 0)
-        return "no_camera" if s.do == "photo" else ""
-    ended = []
-    a = A.Assistant(None, step, lambda: ([], [], ""), ended=ended.append)
-    steps = [P.AssistantStep(do="speak", text="hi"), P.AssistantStep(do="home")]
-    assert a.run("p1", steps, "ann")
-    assert until(lambda: a.live.state == "done") and a.live.at == 2 and done == [("p1", "speak"), ("p1", "home")]
-    assert ended == ["p1"]
-    a.run("p1", [P.AssistantStep(do="photo"), P.AssistantStep(do="home")], "")
-    assert until(lambda: a.live.state == "failed") and a.live.why == "no_camera" and a.live.at == 0
-    a.run("p1", [P.AssistantStep(do="wait", seconds=30), P.AssistantStep(do="home")], "")
-    assert not a.run("p2", steps, "")  # one at a time
-    a.stop("taken_over")
-    assert until(lambda: a.live.state == "stopped") and a.live.why == "taken_over" and done[-1] == ("p1", "wait")
-
-
-def until(f, s=10.0):
-    end = time.monotonic() + s
-    while not f() and time.monotonic() < end:
-        time.sleep(0.02)
-    return f()
+def test_claude_can_plan(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "claude"
+    exe.write_text('#!/bin/sh\ncat > /dev/null\necho "$@" > "$(dirname "$0")/args"\n'
+                   "echo 'Here it is:'\necho '{\"reply\": \"ok\", \"steps\": []}'\n")
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    ms = M.Models(tmp_path, None, planner="claude")
+    assert ms.ready and ms.settings().claude_here
+    assert json.loads(ms.ask("plan", "sys", "hi")) == {"reply": "ok", "steps": []}
+    args = (bin_dir / "args").read_text()
+    assert "-p" in args and "--tools" in args and "--no-session-persistence" in args
+    with pytest.raises(M.ModelFailed):
+        ms.ask("decide", "sys", "hi")  # decisions are never the CLI's
 
 
 def receive(ws, pred):
@@ -113,42 +321,81 @@ def receive(ws, pred):
             return m
 
 
-def test_a_plan_needs_the_controls_and_anyones_stop_ends_it(tmp_path, model):
+def test_on_the_cockpit_a_sentence_becomes_a_plan_that_runs_and_anyone_stops(tmp_path, model):
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", allow_networks=["127.0.0.0/8"],
                  assistant_url=model, assistant_model="m", voice=False)
     ck = Cockpit(cfg, MockAdapter())
     app = create_app(ck)
+    FakeModel.answer = plan([{"do": "speak", "text": "hello"}, {"do": "wait", "seconds": 60}], "Saying hello, then waiting.")
     with TestClient(app, client=("127.0.0.1", 5000)).websocket_connect("/ws") as owner, \
             TestClient(app, client=("127.0.0.1", 5001)).websocket_connect("/ws") as other:
         hello = json.loads(owner.receive_text())
         assert hello["assistant"] and not hello["voice"]
         other.receive_text()
-        wait = [{"do": "speak", "text": "hello"}, {"do": "wait", "seconds": 60}]
+        owner.send_text(json.dumps({"t": "assistant_say", "text": "say hello and wait", "lang": "en"}))
+        assert receive(owner, lambda m: m["t"] == "result")["ok"]
+        live = receive(owner, lambda m: m["t"] == "state" and (m["assistant"] or {}).get("state") == "proposed")["assistant"]
+        assert [s["do"] for s in live["steps"]] == ["speak", "wait"] and live["turns"][-1]["text"] == "Saying hello, then waiting."
+        system = FakeModel.asked[-1]["messages"][0]["content"]
+        assert '"do": "speak"' in system and '"do": "robot", "action": "chime"' in system and "cm above the floor" in system
         other.send_text(json.dumps({"t": "take"}))
-        assert until(lambda: ck.teleop.owner is not None)  # two pages: the server takes each one's messages in turn
-        owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
-        res = receive(owner, lambda m: m["t"] == "result")
+        assert until(lambda: ck.teleop.owner is not None)
+        owner.send_text(json.dumps({"t": "assistant_start"}))
+        res = receive(owner, lambda m: m["t"] == "result" and m["what"] == "assistant_start")
         assert not res["ok"] and res["error"]["note"]["code"] == "not_owner"
         other.send_text(json.dumps({"t": "drop"}))
         assert until(lambda: ck.teleop.owner is None)
         owner.send_text(json.dumps({"t": "take"}))
-        owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
-        assert receive(owner, lambda m: m["t"] == "result")["ok"]
+        owner.send_text(json.dumps({"t": "assistant_start"}))
         live = receive(owner, lambda m: m["t"] == "state" and (m["assistant"] or {}).get("at") == 1)["assistant"]
-        assert live["state"] == "running" and live["steps"][0]["text"] == "hello"
+        assert live["state"] == "running" and live["steps"][0]["status"] == "ok"
         other.send_text(json.dumps({"t": "assistant_stop"}))  # not the driver's, like the stop button
         live = receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] != "running")["assistant"]
         assert live["state"] == "stopped" and live["why"] == "cancelled"
-        owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
+        owner.send_text(json.dumps({"t": "assistant_say", "text": "again", "lang": "en"}))
+        receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] == "proposed")
+        owner.send_text(json.dumps({"t": "assistant_start"}))
         receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] == "running")
         other.send_text(json.dumps({"t": "estop"}))
         live = receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] != "running")["assistant"]
         assert live["why"] == "estop"
         other.send_text(json.dumps({"t": "estop_release"}))
         assert until(lambda: ck.teleop.estop is None)
-        owner.send_text(json.dumps({"t": "assistant_run", "steps": wait}))
+        owner.send_text(json.dumps({"t": "assistant_say", "text": "again", "lang": "en"}))
+        receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] == "proposed")
+        owner.send_text(json.dumps({"t": "assistant_start"}))
         receive(owner, lambda m: m["t"] == "state" and m["assistant"]["state"] == "running")
         ck._autohome_go()  # low battery: home, and the plan does not send it away again
-        assert until(lambda: ck.assistant.live.state != "running", 5)  # (no page asked: nothing pushes the state)
+        assert until(lambda: ck.assistant.live.state != "running", 5)
         assert ck.assistant.live.why == "low_battery"
+    ck.close()
+
+
+def test_models_and_place_notes_are_for_admins_and_photos_are_served(tmp_path, model):
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", assistant_url=model, assistant_model="m", voice=False)
+    ck = Cockpit(cfg, MockAdapter())
+    ck.refresh_map()
+    ck.accounts.add("op", "operator", "pw-for-tests-1")
+    ck.accounts.add("ad", "admin", "pw-for-tests-2")
+    app = create_app(ck)
+    op, ad = TestClient(app), TestClient(app)
+    op.post("/api/login", json={"name": "op", "password": "pw-for-tests-1"})
+    ad.post("/api/login", json={"name": "ad", "password": "pw-for-tests-2"})
+    assert op.get("/api/assistant/models").status_code == 403
+    assert op.put("/api/places/notes", json={"places": []}).status_code == 403
+    got = ad.get("/api/assistant/models").json()
+    assert got["plan"]["model"] == "m" and got["plan"]["api_key"] == ""
+    got["decide"]["model"] = "quick"
+    assert ad.put("/api/assistant/models", json=got).json()["decide"]["model"] == "quick"
+    notes = ad.get("/api/places/notes").json()["places"]
+    first = notes[0]["id"]
+    saved = ad.put("/api/places/notes", json={"places": [{"id": first, "name": "x", "note": "the printer jams"},
+                                                         {"id": "nowhere", "name": "y", "note": "z"}]}).json()["places"]
+    assert next(n for n in saved if n["id"] == first)["note"] == "the printer jams"
+    assert "the printer jams" in str(ck._assistant_context()["places"])
+    d = ck.assistant.photos / "20261222-101010"
+    d.mkdir(parents=True)
+    (d / "01.jpg").write_bytes(b"\xff\xd8jpg")
+    assert op.get("/api/assistant/photos/20261222-101010/01.jpg").content == b"\xff\xd8jpg"
+    assert op.get("/api/assistant/photos/..%2Fx/01.jpg").status_code in (400, 404)
     ck.close()

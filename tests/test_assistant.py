@@ -433,3 +433,18 @@ def test_photos_mask_the_people_the_robot_saw_and_those_the_cockpit_finds_in_til
     robot = SimpleNamespace(get=lambda key: (0.0, [{"label": "person", "camera": "front", "x": 150, "y": 140, "w": 160, "h": 280}]))
     d = actions.Doer(SimpleNamespace(robot=robot, people=detector), tmp_path, lambda: "en")
     assert d._people(b"jpg") == [(150, 140, 160, 280), (900, 290, 25, 30)] and asked == [True]
+
+
+def test_the_vision_model_is_told_where_it_is_and_not_to_guess_the_place(tmp_path, monkeypatch):
+    printer = SimpleNamespace(id="L03", name="Printer", x=2.0, y=1.0)
+    told = {}
+    models = SimpleNamespace(ask=lambda job, system, q, images: told.update(system=system) or '{"answer": "a person", "sure": true}')
+    ck = SimpleNamespace(robot=SimpleNamespace(get=lambda key: (0.0, (2.3, 1.1, 0.0)) if key == "pose" else (0.0, None),
+                                               cameras=[SimpleNamespace(role="front", z=0.07)]),
+                         places=[printer], place_notes=SimpleNamespace(all=lambda: {"L03": "beside the desks"}),
+                         assistant=SimpleNamespace(models=models), people=None)
+    d = actions.Doer(ck, tmp_path, lambda: "en")
+    monkeypatch.setattr(d, "_frame", lambda: (b"\xff\xd8jpg", 0.0), raising=False)
+    assert d._look_at("t", "Anyone there?").note == "a person"
+    assert "near the place called Printer (beside the desks)" in told["system"] and "7 cm" in told["system"]
+    assert "do not guess what kind of place it is" in told["system"]

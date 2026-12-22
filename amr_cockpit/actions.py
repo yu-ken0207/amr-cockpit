@@ -32,7 +32,9 @@ TURN_W = 0.6  # rad/s, as find turns
 SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
 FRAME_OLD_S = 1.5
 LOOK_SYSTEM = """You look at a photo from a mobile robot's camera and answer a question about it.
-The camera is {height} cm above the floor and looks straight ahead, so tall things are cut off and seen from below.
+The robot is indoors{where}. The camera is {height} cm above the floor and looks straight ahead, so tall things are
+cut off and seen from below. Say only what the photo shows: do not guess what kind of place it is or who people are
+(a customer, staff, a counter); say "a person", "a desk", "a partition".
 Answer with JSON only: {{"answer": "<a short answer in {language}>", "sure": true or false}}.
 "sure" is false when the photo does not show enough to tell (too dark, blocked, too far, the wrong side): say so
 in "answer" and what would help. Never guess."""
@@ -221,6 +223,16 @@ class Doer:
             bits.append(busy.replace("_", " "))
         return ", ".join(bits)
 
+    def _where(self) -> str:
+        """For the vision model: the saved place the robot is near, with its line from Settings › Places."""
+        _, pose = self.ck.robot.get("pose")
+        near = self.nearest(pose[0], pose[1]) if pose is not None else ""
+        if not near:
+            return ""
+        best = min(self.ck.places, key=lambda p: math.hypot(p.x - pose[0], p.y - pose[1]))
+        note = self.ck.place_notes.all().get(best.id, "")
+        return f", near the place called {near}" + (f" ({note})" if note else "")
+
     def nearest(self, x: float, y: float) -> str:
         best = min(self.ck.places, key=lambda p: math.hypot(p.x - x, p.y - y), default=None)
         if best is None:
@@ -323,7 +335,8 @@ class Doer:
         name = self._keep(task, jpg)
         cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
         from .assistant import LANGUAGES  # noqa: PLC0415
-        system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"))
+        system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"),
+                                    where=self._where())
         try:
             doc = json.loads(self.ck.assistant.models.ask("look", system, question, [jpg]))
             answer, sure = str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False

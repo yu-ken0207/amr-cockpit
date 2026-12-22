@@ -99,7 +99,7 @@ Reasons fall into groups, and the model is told what to do with each:
 
 ## What the model is given
 
-Each time, kept short: the sentence; the plan and which step it is on; each step's report (a long task is summed up); the robot now (where, battery, on the dock, a shelf, a mode running); anything new (a sentence said while it runs, an alert); the time and day. The photos go only to the vision model.
+Each time, kept short: the sentence; the plan and which step it is on; each step's report (a long task is summed up); the robot now (where, battery, on the dock, a shelf, a mode running); anything new (a sentence said while it runs, an alert); the time and day. The photos go only to the vision model, which is told how high the camera is and the saved place the robot is near, with its line from Settings › Places, and to say only what it sees: asked whether anyone was by the printer, it had called an office of desks a shop with customers at a counter.
 
 ## Models
 

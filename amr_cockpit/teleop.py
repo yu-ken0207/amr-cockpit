@@ -519,7 +519,8 @@ class Teleop:
         """The pose now and where the robot will be within NAV_LOOKAHEAD_S at its current speed and turn rate,
         then NAV_MARGIN_M straight on (what it takes to stop). The look-ahead stops where the current command
         ends, so a route corner next to a zone (the robot slows down and turns there) is not taken for driving
-        into it."""
+        into it; and a turn towards that end stops once it faces it, so turning onto the next leg of a route is
+        not taken for a circle that swings into a zone beside the corner."""
         poses = [tuple(pose)]
         if motion is None:
             return poses
@@ -532,7 +533,12 @@ class Teleop:
             travelled += abs(v) * NAV_STEP_S
             if travelled > limit:
                 return poses
-            x, y, th = safety.advance(x, y, th, v, w, NAV_STEP_S)
+            turn = w
+            if goal is not None:
+                off = wrap(math.atan2(goal[1] - y, goal[0] - x) - th)
+                if off * w > 0:  # turning towards the end: no further than facing it
+                    turn = math.copysign(min(abs(w), abs(off) / NAV_STEP_S), w)
+            x, y, th = safety.advance(x, y, th, v, turn, NAV_STEP_S)
             poses.append((x, y, th))
         if abs(v) > NAV_MOVING:
             sign = 1.0 if v > 0 else -1.0

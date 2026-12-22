@@ -374,6 +374,23 @@ def test_look_ahead_stops_where_the_command_ends(fake):
     assert r.cancelled == 0
 
 
+def test_turning_onto_the_next_leg_beside_a_zone_is_not_cancelled(fake):
+    # A shelf move cancelled now and then at a route corner 0.65 m from a zone: turning at 0.9 rad/s onto the next
+    # leg, the look-ahead went on turning past the leg's heading and swung the body into the zone.
+    low = Zone(id="low", x1=3.5, y1=0.0, x2=4.5, y2=2.0)
+    for goal, cancelled in (((5.65, 2.05), 0), (None, 1)):  # without the leg's end, the full turn is assumed
+        r = fake(command="move_to_pose_command", pose=(3.6, 2.51, 0.09))
+        r.data["odom"].update(v=0.3, w=-0.9)
+        t = teleop.Teleop(r, zones=lambda: [low], nav_goal=lambda: goal)
+        t._tick()
+        assert r.cancelled == cancelled, goal
+    r = fake(command="move_to_pose_command", pose=(3.6, 2.51, 0.09))  # turning away from the leg's end: no cap
+    r.data["odom"].update(v=0.3, w=-0.9)
+    t = teleop.Teleop(r, zones=lambda: [low], nav_goal=lambda: (5.0, 4.0))
+    t._tick()
+    assert r.cancelled == 1
+
+
 def test_can_drive_away_after_being_stopped_next_to_a_zone(fake):
     # 2026-11-08: stopped 1 cm from a zone, every later command was cancelled at once: turning to leave swings a
     # corner over the edge. Grazing is allowed now; driving in is not.

@@ -63,6 +63,7 @@ from .maps import MapArchive, Move
 from .onboard.gate import Gated
 from .onboard.link import RECORD_UPLOAD_MAX, OnboardLink
 from .notify import Channels, ChannelError, ChannelStore, telegram_chats
+from .people_log import PeopleLog
 from .patrol import LOOK_MAX_PER_RUN, PatrolRunner, PatrolStore, geometry
 from .recording import look_plan
 from .reshoot import AutoReshoot, SeriesStore
@@ -192,6 +193,7 @@ class Cockpit:
                              nav_goal=lambda: self.route.leg_target,
                              shelf_body=lambda sid: self._carrying(self.shelves[sid]) if sid in self.shelves else None)
         self.planner = Planner(safety.half_width(robot.body))
+        self.people_log = PeopleLog(cfg.data_dir, robot, lambda: self.map_id) if cfg.people_log else None
         self.audit = audit.AuditLog(cfg.data_dir, pose=lambda: robot.get("pose")[1], owner=lambda: self.teleop.owner)
         self.shelf_mover = ShelfMover(robot, self.route, self.go,
                                       carried=lambda shelf: safety.half_width(self._carrying(shelf)))
@@ -367,6 +369,8 @@ class Cockpit:
         self.incidents.start()
         self.models.start()
         self.audit.start()
+        if self.people_log is not None:
+            self.people_log.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
         if self.onboard is not None:
@@ -377,7 +381,7 @@ class Cockpit:
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
         for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models,
-                     self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
+                     *([self.people_log] if self.people_log else []), self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
     async def small_frame(self, cam: str, t: float, jpg: bytes) -> bytes:

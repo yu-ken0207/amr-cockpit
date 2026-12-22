@@ -81,6 +81,7 @@ class Config:
     assistant_decide: dict = field(default_factory=dict)  # [assistant.decide]: url, model, api_key, extra, fallback
     assistant_look: dict = field(default_factory=dict)  # [assistant.look]: the vision model
     assistant_limits: dict = field(default_factory=dict)  # [assistant.limits]: max_steps, max_asks, max_minutes, answer_s
+    people_log: bool = False  # [server] people_log: when and where people are about is kept (docs/people-log.md)
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
     whisper_model: str = "medium"
     robots: list[RobotEntry] = field(default_factory=list)  # [[robots]]: several robots in one cockpit (fleet.py)
@@ -133,6 +134,7 @@ def load(path: Path | None) -> Config:
         server, auth, agent, robot, autohome, s2r, capture, tun, webrtc, helper, onboard = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
+        cfg.people_log = bool(server.get("people_log", False))
         if "data_dir" in server:
             cfg.data_dir = (Path(path).parent / server["data_dir"]).resolve()
         cfg.token = auth.get("token") or None

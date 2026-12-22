@@ -118,7 +118,8 @@ MODE_LINES = {
     "guide": '{"do": "guide", "place": "<place id>", "change": {...}}: show the person standing in front of the robot the '
              "way to a place, waiting when they fall behind (a visitor, say)",
     "sentry": '{"do": "sentry", "start": "HH:MM", "until": "HH:MM", "change": {...}}: walk about by itself after hours and tell '
-              "when it sees somebody, smoke or somebody lying down; once, from `start` (left out: now) until `until`. "
+              "when it sees somebody, smoke or somebody lying down; once, from `start` (left out: now) until `until`. Tonight's is "
+              "this step with its `start`, never an order: it waits for its time by itself. "
               "Already on, it goes on with the change. The last step of a plan when it starts now",
     "guard": '{"do": "guard", "place": "<place id>" (left out: on its dock), "until": "HH:MM", "change": {...}}: stand still at '
              "one place and tell when somebody comes. The last step of a plan",

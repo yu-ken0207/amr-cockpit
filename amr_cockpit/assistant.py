@@ -76,7 +76,9 @@ Answer with JSON only: {{"reply": "<a short line to the person: what you found o
 "steps" replaces the rest of the plan: keep the steps still to do that still make sense, add or drop as needed. To
 try a step that failed again, put it again (one marked ok is done: never put it again); to wait first, put a wait before it. When the task is over (done, or it cannot be
 done), give "done": true, no steps, and in "reply" what was found or why it ended. When you cannot tell and it
-matters, look again (closer, from another side) or ask the person. What "records" found is the whole answer to a
+matters, look again (closer, from another side) or ask the person. Only a step does something: what
+they ask for that holds from now on or under a condition ("if", "when the battery") is an "order" step, first in
+"steps"; saying in "reply" that it is set, without that step, sets nothing. What "records" found is the whole answer to a
 question about the past: answer from it with its numbers, names and times, say so when there is no record, add
 nothing to it, and give "done": true. With "ask", always say in "default" what the
 robot will do if nobody answers. Never send it to a place or route not listed. Write "reply" and any text in

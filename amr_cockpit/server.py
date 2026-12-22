@@ -823,7 +823,7 @@ class Cockpit:
 
     def _place_near(self, x: float, y: float) -> str | None:
         """The saved place within 3 m of a spot, the nearest, by name."""
-        near = [(math.hypot(p.x - x, p.y - y), p.name) for p in self.places if p.name]
+        near = [(math.hypot(p.x - x, p.y - y), actions_mod.place_name(p, self.report_lang())) for p in self.places if p.name]
         d, name = min(near, default=(math.inf, None))
         return name if d <= 3.0 else None
 
@@ -845,8 +845,9 @@ class Cockpit:
         return self.map_archive.places(map_id) or []
 
     def report_where(self, map_id: str | None) -> reports.Where:
-        return reports.Where(reports.landmarks(self._report_places(map_id), self.patrol_store.routes(), map_id),
-                             reports.text(self.report_lang()))
+        lang = self.report_lang()
+        return reports.Where(reports.landmarks(self._report_places(map_id), self.patrol_store.routes(), map_id,
+                                               ALERT_TEXT.get(lang, ALERT_TEXT["en"])["dock"]), reports.text(lang))
 
     def report_context(self):
         from . import report_pdf

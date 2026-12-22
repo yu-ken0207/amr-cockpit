@@ -624,3 +624,17 @@ def test_a_plan_that_moves_nothing_starts_without_the_controls_and_the_sentry_go
     assert until(lambda: ck.assistant.live.state == "stopped") and robot.done == ["notify"]
     proposed(ck.assistant)
     assert not ck.assistant.live.hands_off and not ck.handle(page, P.AssistantStartMsg(t="assistant_start")).ok
+
+
+def test_the_dock_is_named_as_the_page_does_whatever_the_robot_calls_it(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
+    ck.places = [SimpleNamespace(id="home", name="Ladestation", x=0.0, y=0.0), SimpleNamespace(id="a", name="Ladestation 2", x=9.0, y=0.0)]
+    ck.report_lang = lambda: "zh-TW"
+    ck.assistant.lang = "zh-TW"
+    assert ck._place_near(0.5, 0.0) == ck.assistant.do.nearest(0.5, 0.0) == "充電座"
+    assert ck._place_near(9.0, 0.5) == "Ladestation 2"
+    assert [n for n, _, _ in ck.report_where(None).landmarks] == ["充電座", "Ladestation 2"]
+    models = Scripted([plan([{"do": "photo"}])])
+    a = make(models, Robot(), tmp_path)
+    a.plan("take a photo", "zh-TW")
+    assert "長期指令" in models.asked[0][1] and "never their id" in models.asked[0][1]

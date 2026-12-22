@@ -287,7 +287,7 @@ class Orders:
             if now - self.told.get(o.id, 0.0) < QUIET_S or (o.when.hours == "after_hours" and not ck.patrol_settings.after_hours(now)):
                 continue
             self.told[o.id] = now
-            self._at_once(o, "person", {"where": ck.assistant.do.nearest(*ck.robot.get("pose")[1][:2]) or "-"})
+            self._at_once(o, "person", {"where": ck._place_near(*ck.robot.get("pose")[1][:2]) or "-"})
 
     def _battery(self, orders: list[P.StandingOrder], now: float) -> None:
         ck = self.ck

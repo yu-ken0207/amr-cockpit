@@ -30,6 +30,11 @@ from .models import ModelFailed, Models
 Limits = P.AssistantLimits
 
 LANGUAGES = {"en": "English", "zh-TW": "Traditional Chinese (Taiwan)", "ja": "Japanese"}
+# What the page calls things: a model left to itself has its own words for them, a new one each time.
+TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "sentry", "guard"',
+         "zh-TW": "a standing order is 長期指令 (never 訂單 or 命令), the Start button 「開始」, the dock 充電座, a patrol 巡檢, the "
+                  "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
+         "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
 TURNS_KEPT = 40  # lines of conversation kept
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30
@@ -58,7 +63,8 @@ what comes next, plan up to the look only. "change" of a mode holds for this tim
 keep-out zones, masking people, alerts, the battery it goes home at), and anything to be different from now on, you cannot
 change: say in "reply" that an administrator changes it in Settings, with no steps. At most {max_steps} steps.
 "reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
-Write "reply" and any text to say, ask or send in {language}."""
+Write "reply" and any text to say, ask or send in {language}, places by their name, never their id. The page's words, to be
+used for these things: {terms}."""
 
 DECIDE = """You run a mobile robot's plan. Something came up and you decide what the robot does now.
 The robot: {robot}
@@ -84,7 +90,8 @@ they ask for that holds from now on or under a condition ("if", "when the batter
 question about the past: answer from it with its numbers, names and times, say so when there is no record, add
 nothing to it, and give "done": true. With "ask", always say in "default" what the
 robot will do if nobody answers. Never send it to a place or route not listed. Write "reply" and any text in
-{language}, with the names of places, routes and shelves exactly as they are above, never translated."""
+{language}, with the names of places, routes and shelves exactly as they are above, never translated and never their id. The page's
+words, to be used for these things: {terms}."""
 
 
 class Assistant:
@@ -176,7 +183,7 @@ class Assistant:
         if not self.models.ready:
             return P.AssistantPlan(reply="", steps=[], problem="no_model")
         ctx = self.context()
-        system = PLAN.format(language=LANGUAGES.get(lang, "English"), max_steps=self.limits.max_steps, **_lines(ctx))
+        system = PLAN.format(language=LANGUAGES.get(lang, "English"), terms=TERMS.get(lang, TERMS["en"]), max_steps=self.limits.max_steps, **_lines(ctx))
         try:
             answer = self.models.ask("plan", system, text)
         except (ModelFailed, OSError, ValueError) as e:
@@ -338,7 +345,7 @@ class Assistant:
             heard, self._said = list(self._said), []
         self._set(phase="thinking", asks=live.asks + 1)
         ctx = self.context()
-        system = DECIDE.format(language=LANGUAGES.get(self.lang, "English"),
+        system = DECIDE.format(language=LANGUAGES.get(self.lang, "English"), terms=TERMS.get(self.lang, TERMS["en"]),
                                advice="\n".join(f"- {g}: {a}" for g, a in _advice()), **_lines(ctx))
         try:
             answer = self.models.ask("decide", system, self._situation(live, reports, heard, ctx))

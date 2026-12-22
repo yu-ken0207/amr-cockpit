@@ -302,8 +302,8 @@ class Where:
         return self.t["away"].format(name=name, way=way, d=d)
 
 
-def landmarks(places: list, routes: list[P.PatrolRoute], map_id: str | None) -> list[tuple[str, float, float]]:
-    """The stops of the routes on this map, then the saved places not named as one."""
+def landmarks(places: list, routes: list[P.PatrolRoute], map_id: str | None, dock: str = "") -> list[tuple[str, float, float]]:
+    """The stops of the routes on this map, then the saved places not named as one; the dock called `dock` if given."""
     out: list[tuple[str, float, float]] = []
     for r in routes:
         if map_id and r.map_id and r.map_id != map_id:
@@ -312,8 +312,9 @@ def landmarks(places: list, routes: list[P.PatrolRoute], map_id: str | None) -> 
             if s.name and all(s.name != o[0] for o in out):
                 out.append((s.name, s.x, s.y))
     for p in places:
-        if getattr(p, "name", "") and all(p.name != o[0] for o in out):
-            out.append((p.name, p.x, p.y))
+        name = getattr(p, "name", "") and (dock if dock and p.id == "home" else p.name)
+        if name and all(name != o[0] for o in out):
+            out.append((name, p.x, p.y))
     return out
 
 

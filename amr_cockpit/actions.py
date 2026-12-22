@@ -23,6 +23,7 @@ from PIL import Image
 
 from . import modes, privacy, records
 from . import protocol as P
+from .alerts import TEXT as ALERT_TEXT
 from .sentry import hours_end
 
 if TYPE_CHECKING:
@@ -269,6 +270,12 @@ def too_dark(jpg: bytes, dark: float) -> bool:
     return float((_grey(jpg) >= 0.75 * dark).mean()) < SEEN_SHARE
 
 
+def place_name(place, lang: str) -> str:
+    """A place's name as people read it. The dock's is the page's word for it: the robot's own name for it is in the
+    language its maker set."""
+    return ALERT_TEXT.get(lang, ALERT_TEXT["en"])["dock"] if place.id == DOCK else place.name
+
+
 def report(result: str, reason: str = "", note: str = "", found: str = "", photo: str | None = None,
            new: bool = False, started: float = 0.0, robot: str = "") -> P.StepReport:
     reason = reason_of(reason) if result in ("failed", "stopped") else reason
@@ -343,8 +350,8 @@ class Doer:
         best = min(self.ck.places, key=lambda p: math.hypot(p.x - x, p.y - y), default=None)
         if best is None:
             return ""
-        dist = math.hypot(best.x - x, best.y - y)
-        return best.name if dist < 1.5 else f"{best.name} ({dist:.0f} m away)"
+        dist, name = math.hypot(best.x - x, best.y - y), place_name(best, self.lang())
+        return name if dist < 1.5 else f"{name} ({dist:.0f} m away)"
 
     def _failed(self, res: P.ResultMsg | None) -> str:
         if res is None or res.ok:

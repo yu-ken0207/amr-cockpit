@@ -219,6 +219,18 @@ class SentryStore:
                 break
         return out
 
+    def sessions_since(self, since: float) -> list[P.SentrySession]:
+        """Every stretch started at `since` or later (ids are the start time), oldest first."""
+        if not self.dir.exists():
+            return []
+        first = time.strftime("%Y%m%d-%H%M%S", time.localtime(since))
+        out = []
+        for sid in sorted(p.name for p in self.dir.iterdir() if SAFE.match(p.name) and p.name >= first):
+            s = self.session(sid)
+            if s is not None:
+                out.append(s)
+        return out
+
     def _standing(self) -> list[dict]:
         try:
             return json.loads((self.dir / "standing.json").read_text(encoding="utf-8"))
@@ -1057,6 +1069,14 @@ class Sentry:
                 for i in idx:
                     if near[i]:
                         self.worst[a.id] = max(self.worst.get(a.id, 0.0), now - max(self.seen[i], start))
+            before = np.where(near & (self.seen >= start), now - self.seen, 0.0)
+            if before.size and before.max() > 0:
+                i = int(np.argmax(before))
+                with self.lock:
+                    s = self.session
+                    if s is not None and (s.unseen_s or 0.0) < before[i]:
+                        s.unseen_s = round(float(before[i]), 1)
+                        s.unseen_at = (round(float(self.pts[i, 0]), 2), round(float(self.pts[i, 1]), 2))
             self.seen[near] = now
         self._check_areas(now)
         with self.lock:

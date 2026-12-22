@@ -152,6 +152,7 @@ def test_it_walks_turns_round_rests_and_stops_on_stop(tmp_path, quick):
         wait_for(lambda: ck.sentry.state() is None, 60, "the stretch to end")
         done = ck.sentry_store.sessions()[0]
         assert done.outcome == "stopped" and len(done.walks) >= 2
+        assert done.unseen_s and done.unseen_s > 0 and done.unseen_at is not None  # a point passed on both walks
         wait_for(lambda: docked(robot), 60, "home after Stop")
         assert told.kinds()[0] == "sentry_started" and told.kinds()[-1] == "sentry_summary"
         assert "sentry_no_agent" in told.kinds()  # nobody answers questions here

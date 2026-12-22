@@ -4,6 +4,7 @@ import type { PatrolAnnotation, PatrolChange, PatrolLook, PatrolCoverageCells, P
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
+import { PeriodReport, ReportButtons } from "../reports/Reports";
 import { useMapState } from "../map/mapState";
 import type { PaintCover, PaintLeg, PaintLook, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
@@ -238,6 +239,7 @@ export function RecordsPage() {
   return (
     <div className={styles.body}>
       <div className={styles.left}>
+        <PeriodReport />
         {dayKeys.map((key) => (
           <div key={key}>
             <div className={styles.group}>{dayLabel(key)}</div>
@@ -343,6 +345,7 @@ export function RecordsPage() {
                   dur: run.ended ? mss(run.ended - run.started) : "…", m: run.distance.toFixed(1),
                 })}
               </div>
+              {run.outcome !== "running" && <ReportButtons path={`run/${run.id}`} label={t("report.run")} />}
               {run.trial && run.outcome === "completed" && run.docked && <div className={styles.hint} style={{ color: "var(--go)", marginTop: 6 }}>{t("patrol.records.trialPassed")}</div>}
               {run.trial && run.outcome !== "completed" && run.outcome !== "running" && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.trialFailed")}</div>}
               {run.baseline && <div className={styles.hint} style={{ marginTop: 6 }}>{t("patrol.baselineRecorded")}</div>}

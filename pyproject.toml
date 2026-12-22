@@ -39,6 +39,7 @@ ros2 = ["pyyaml>=6"]  # rclpy itself comes from your ROS 2 install (see adapters
 webrtc = ["aiortc>=1.14"]  # cameras over WebRTC as well as MJPEG (see webrtc.py)
 voice = ["faster-whisper>=1.1"]  # commands said instead of typed, turned into text on this machine (see hearing.py)
 onboard = ["cryptography>=41"]  # the agent on the robot, and sealing the channels for it (see docs/onboard.md)
+report = ["fpdf2>=2.8"]  # reports as PDF (see docs/reports.md); CSV needs nothing
 dev = ["pytest>=8", "httpx2>=2.15"]
 
 [project.urls]
@@ -54,7 +55,7 @@ include = ["amr_cockpit*"]
 
 # The built page goes into the wheel (`cd web && npm run build:package` first), so installing needs no Node.js.
 [tool.setuptools.package-data]
-amr_cockpit = ["web/index.html", "web/assets/*", "adapters/office/*", "adapters/office/textures/*"]
+amr_cockpit = ["web/index.html", "web/assets/*", "adapters/office/*", "adapters/office/textures/*", "fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

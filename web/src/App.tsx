@@ -36,6 +36,7 @@ import { EStopBanner } from "./features/status/EStopBanner";
 import { TopBar, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { CommandPanel } from "./features/assistant/CommandPanel";
+import { download } from "./features/reports/Reports";
 import { TofCard } from "./features/tof/TofCard";
 import { useI18n } from "./i18n";
 import { useCaps, useLink, useRobot } from "./state/robot";
@@ -97,6 +98,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     setPanel("sentry");
     history.replaceState(null, "", location.pathname);
   }, []);
+
+  useEffect(() => { // a summary message's link: ?report=night/<date> or run/<id> saves that report as a PDF
+    const q = new URLSearchParams(location.search);
+    const report = q.get("report");
+    if (!report || !caps || !/^(night|run)\/[\w.-]+$/.test(report)) return;
+    history.replaceState(null, "", location.pathname);
+    void download(`${report}.pdf`, (m) => toast(m, true), t);
+  }, [caps, toast, t]);
 
   useEffect(() => link.onResult((m) => {
     if (m.what === "photo" && m.ok) {

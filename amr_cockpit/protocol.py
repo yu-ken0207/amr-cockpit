@@ -1324,6 +1324,8 @@ class SentrySession(Model):
     pauses: list[SentryPause] = []
     areas: list[SentryAreaReport] = []
     summed_at: float | None = None  # the last summary went out (once a day in a stretch over days off)
+    unseen_s: float | None = None  # the longest a point went between two passes in this stretch (s)...
+    unseen_at: Vec2 | None = None  # ...and that point
 
 
 class SentryLive(Model):

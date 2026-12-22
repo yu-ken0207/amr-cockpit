@@ -26,7 +26,7 @@ COPY pyproject.toml LICENSE ./
 COPY docs/pypi.md docs/pypi.md
 COPY amr_cockpit/ amr_cockpit/
 COPY --from=web /src/amr_cockpit/web/ amr_cockpit/web/
-RUN pip install --no-cache-dir ".[kachaka,people,webrtc]" && rm -rf /src \
+RUN pip install --no-cache-dir ".[kachaka,people,webrtc,report]" && rm -rf /src \
     && useradd --create-home --uid 1000 cockpit && mkdir /data && chown cockpit /data
 
 USER cockpit

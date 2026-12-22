@@ -39,7 +39,7 @@ TEXT = {
         "looked": "Closer look taken: {event}, {where}", "open": "Open the cockpit",
         "outcome": {"completed": "completed", "incomplete": "incomplete", "aborted": "ended early"},
         "summary": "{name}: {outcome}", "stats": "{reached}/{stops} stops, {m:.0f} m, {start} to {end}",
-        "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
+        "report": "Report (PDF): {url}", "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
         "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
         "held_first": "Seen for the first time, told if still there on the next run: {n} ({where})",
@@ -171,7 +171,7 @@ TEXT = {
         "looked": "補拍完成：{event}，{where}", "open": "開啟駕駛台",
         "outcome": {"completed": "完成", "incomplete": "有站點未到達", "aborted": "提早結束"},
         "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 站、{m:.0f} 公尺、{start} 至 {end}",
-        "nothing": "未發現異常。", "found": "發現：", "obstacle": "光達偵測到走道出現新物品",
+        "report": "報告（PDF）：{url}", "nothing": "未發現異常。", "found": "發現：", "obstacle": "光達偵測到走道出現新物品",
         "person": "途中遇到人員", "test": "AMR Cockpit 測試通知：巡檢通知會傳送到此處。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
         "held_first": "首次出現，下一趟仍在才通知：{n} 處（{where}）",
@@ -271,7 +271,7 @@ TEXT = {
             "area_name": "重點區 {n}",
             "events": "已通知：{list}", "nothing": "未發現異常。",
             "count": {"person": "偵測到人員 {n} 次", "person_down": "有人倒地 {n} 次", "person_down_unsure": "疑似有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
-            "unreachable": "無法到達的點 {n} 個：{list}", "pauses": "暫停 {n} 次",
+            "unreachable": "未抵達的位置 {n} 個：{list}", "pauses": "暫停 {n} 次",
             "home_failed": "回充電座失敗 {n} 次（已自動重試）",
             "low": "哨兵：無法回充電座，電量剩 {b}%", "low_body": "機器人無法回充電座，正在自動重試。請將機器人放回充電座。",
             "outcome": {"done": "", "stopped": "已手動停止。", "failed": "程式出錯停止了，請看伺服器紀錄。", "running": ""},
@@ -286,7 +286,7 @@ TEXT = {
         "looked": "撮り直し完了：{event}、{where}", "open": "コックピットを開く",
         "outcome": {"completed": "完了", "incomplete": "未到達の地点あり", "aborted": "途中で終了"},
         "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 地点、{m:.0f} m、{start}〜{end}",
-        "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
+        "report": "レポート（PDF）：{url}", "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
         "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
         "held_first": "初めて見つかったもの、次の巡回でもあれば通知：{n} か所（{where}）",
@@ -426,6 +426,7 @@ class Alerts(PatrolHooks):
         `held(run, change)`: why a change is only recorded, not told: "quiet" (in a record-only area), "first" (the
         route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any.
         `jumped()`: the robot came back from being out of reach somewhere else than it stood (health.py), or None."""
+        self.where: Callable[[float, float], str] | None = None  # a spot in words (reports.Where), set by the server
         self.settings, self.channels, self.photo, self.near = settings, channels, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
@@ -568,6 +569,9 @@ class Alerts(PatrolHooks):
         worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity), default=None)
         # a photo the channel has not seen yet: live alerts already came with theirs
         image = next((self.photo(run.id, p) for _, _, _, p, live, _ in items if p and not live), None)
+        link = self.settings.get().messages.link
+        if link:
+            lines.append(t["report"].format(url=f"{link}/?report=run/{run.id}"))
         title = t["summary"].format(name=run.name, outcome=t["outcome"].get(run.outcome, run.outcome))
         color = COLOR[worst.severity] if worst else COLOR["ok"]
         self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
@@ -852,7 +856,7 @@ class Alerts(PatrolHooks):
         else:
             lines.append(st["nothing"])
         if s.unreachable:
-            spots = t["sep"].join(t["map"].format(x=x, y=y) for x, y in s.unreachable[:5])
+            spots = t["sep"].join(self.where(x, y) if self.where else t["map"].format(x=x, y=y) for x, y in s.unreachable[:5])
             lines.append(st["unreachable"].format(n=len(s.unreachable), list=spots))
         home_failed = [at for at in s.home_failed if at >= since]
         if home_failed:
@@ -862,6 +866,10 @@ class Alerts(PatrolHooks):
             lines.append(st["pauses"].format(n=len(pauses)))
         if final and st["outcome"].get(s.outcome):
             lines.append(st["outcome"][s.outcome])
+        link = self.settings.get().messages.link
+        if final and link:
+            night = time.strftime("%Y-%m-%d", time.localtime(s.started - 12 * 3600))  # noon to noon, as reports.night_of
+            lines.append(t["report"].format(url=f"{link}/?report=night/{night}"))
         title = (st["summary"].format(start=_when(s.started), end=_hhmm(end)) if final
                  else st["daily"].format(start=_when(since)))
         self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000],

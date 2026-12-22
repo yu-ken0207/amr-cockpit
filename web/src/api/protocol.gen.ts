@@ -2331,6 +2331,8 @@ export interface SentrySession {
   pauses: SentryPause[];
   areas: SentryAreaReport[];
   summed_at: number | null;
+  unseen_s: number | null;
+  unseen_at: [number, number] | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

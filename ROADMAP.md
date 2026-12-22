@@ -5,15 +5,15 @@ What comes next, roughly in order. Each item is something people operating robot
 Next, in this order unless an issue asks louder:
 
 1. **Several floors, lifts and doors.** One robot covers a building: a map for each floor, the cockpit switches between them, and the robot takes the lift and passes doors through an adapter for the building's own systems (a lift's dispatch API, a door's access control). Patrols, the sentry and tasks plan across floors. Today a robot stays on one map.
-2. **Reports to hand on.** A patrol, a sentry night or a time range as a PDF and a CSV: the stops and their photos, what was abnormal or changed, what was skipped and why. Sent with the summary message, or fetched by date. Findings can open a work order in a maintenance system through a webhook made for it. Today the records are read on the page.
-3. **Gauges and heat.** Readings at a stop, not only photos: an analogue gauge or a display read from the photo, kept over time with limits that alert, and a thermal camera where the robot carries one, with hot and cold spots flagged. For plant rooms and factory floors rather than offices.
-4. **Standard interfaces.** Speak the robot fleet standards an operator's other systems use (VDA 5050, and ISO 21423 when it is published), so the cockpit can take orders from a fleet manager or hand its robots to one, alongside robots of other makes.
-5. **Incidents from first alert to closed.** Each alert becomes an incident with who took it, what was done and when it was closed, with reminders while nobody has, handing on to an on-call service, and the time to close over a month.
-6. **Audit log.** Who signed in, drove, started or stopped what, and changed which setting, when and from where, kept and searchable by an admin, for a security review.
-7. **On its own when the link drops, on ROS 2 robots too.** A Kachaka carries on by itself when it cannot reach the cockpit (see below); a ROS 2 robot could run the same agent beside Nav2.
+2. **Gauges and heat.** Readings at a stop, not only photos: an analogue gauge or a display read from the photo, kept over time with limits that alert, and a thermal camera where the robot carries one, with hot and cold spots flagged. For plant rooms and factory floors rather than offices.
+3. **Standard interfaces.** Speak the robot fleet standards an operator's other systems use (VDA 5050, and ISO 21423 when it is published), so the cockpit can take orders from a fleet manager or hand its robots to one, alongside robots of other makes.
+4. **Incidents from first alert to closed.** Each alert becomes an incident with who took it, what was done and when it was closed, with reminders while nobody has, handing on to an on-call service, and the time to close over a month.
+5. **Audit log.** Who signed in, drove, started or stopped what, and changed which setting, when and from where, kept and searchable by an admin, for a security review.
+6. **On its own when the link drops, on ROS 2 robots too.** A Kachaka carries on by itself when it cannot reach the cockpit (see below); a ROS 2 robot could run the same agent beside Nav2.
 
 Done since the first version:
 
+- Reports to hand on: a sentry night, a patrol run or a span of days as PDF and CSV, with the map, charts and photos, linked from the summary message, and the numbers defined. See [docs/reports.md](docs/reports.md). A webhook that opens a work order is left for incidents (item 4).
 - On its own when the link drops (Kachaka): an agent on the robot carries on with the patrol or sentry, or goes home, keeps the schedule, and hands the robot and its records back when the link returns; the channels are kept on the robot sealed. See [docs/onboard.md](docs/onboard.md).
 
 - Scheduled patrols: routes of stops with what to check at each, a trial run, schedules, records with what was met on the way and a map replay, people masked in stored photos, and an agent API to review runs. See [docs/patrol.md](docs/patrol.md).

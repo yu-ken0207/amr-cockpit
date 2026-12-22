@@ -16,24 +16,25 @@ import threading
 import time
 import traceback
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
 import segno
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, look, pacing, people, photos, privacy, safety, service, tunnel
+from . import access, connect, look, pacing, people, photos, privacy, reports, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
 from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
+from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import assistant as assistant_mod
 from . import hearing
@@ -45,7 +46,7 @@ from . import capture_plans as cplans
 from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
 from .config import Config
 from .corridor import BaselineStore
-from .health import HEALTH_DAYS, STALE_S, HealthLog
+from .health import HEALTH_DAYS, STALE_S, HealthLog, summarize
 from .lights import ReversingLight
 from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
@@ -286,6 +287,7 @@ class Cockpit:
         self.sentry_areas = ZoneStore(cfg.data_dir / "patrol", folder="sentry_areas", model=P.SentryArea)
         self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
         self.sentry_store = SentryStore(cfg.data_dir)
+        self.alerts.where = lambda x, y: self.report_where(self.map_id)(x, y)
         self.sentry_layout: tuple | None = None  # (map, zones revision, spacing) -> the turning points
         self.sentry = Sentry(robot, self.teleop, self.sentry_store,
                              settings=lambda: (self.patrol_settings.sentry(), self.patrol_settings.hours()),
@@ -762,6 +764,44 @@ class Cockpit:
         near = [(math.hypot(p.x - x, p.y - y), p.name) for p in self.places if p.name]
         d, name = min(near, default=(math.inf, None))
         return name if d <= 3.0 else None
+
+    # ---------- reports (reports.py, report_pdf.py, docs/reports.md) ----------
+    def report_lang(self) -> str:
+        return self.patrol_settings.get().messages.language
+
+    def report_sources(self, since: float) -> reports.Sources:
+        return reports.Sources(
+            sessions=self.sentry_store.sessions_since(since - 86400), runs=self.patrol_store.runs_since(since - 86400),
+            health_rows=self.health.rows, errors=lambda rows, a, b: summarize(rows, a, b).errors,
+            sentry=self.patrol_settings.sentry(), restarts=self.cfg.robot_restarts, places=self.places,
+            routes=self.patrol_store.routes(), lang=self.report_lang())
+
+    def _report_places(self, map_id: str | None) -> list:
+        if map_id is None or map_id == self.map_id:
+            return self.places
+        return self.map_archive.places(map_id) or []
+
+    def report_where(self, map_id: str | None) -> reports.Where:
+        return reports.Where(reports.landmarks(self._report_places(map_id), self.patrol_store.routes(), map_id),
+                             reports.text(self.report_lang()))
+
+    def report_context(self):
+        from . import report_pdf
+
+        def map_of(map_id):
+            return self.map if self.map is not None and map_id == self.map_id else self.map_archive.load(map_id)
+
+        def stops_of(map_id):
+            return [(s.name, s.x, s.y) for r in self.patrol_store.routes() if not r.map_id or r.map_id == map_id
+                    for s in r.stops if s.name]
+
+        def dock_of(map_id):
+            home = next((p for p in self._report_places(map_id) if p.id == "home"), None)
+            return (home.x, home.y) if home is not None else None
+
+        why = ALERT_TEXT.get(self.report_lang(), ALERT_TEXT["en"])["why"]
+        return report_pdf.Context(map_of, stops_of, dock_of, self.sentry_store.photo, self.patrol_store.photo,
+                                  self.cfg.data_dir / "cache" / "fonts", self.report_where, lambda c: why.get(c, c))
 
     def _sentry_control(self, kind: str) -> P.ResultMsg | None:
         if kind == "sentry_stop":
@@ -2998,6 +3038,72 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if path is None:
             return JSONResponse({"detail": "no photo"}, status_code=404)
         return FileResponse(path, media_type="image/jpeg")
+
+    def _report_response(name: str, kind: str, make):
+        """A report as a download: `make` returns its bytes; the PDF needs the [report] extra."""
+        from . import report_pdf
+        try:
+            body = make()
+        except report_pdf.Unavailable:
+            return JSONResponse({"detail": "report_extra", "install": "pip install 'amr-cockpit[report]'"}, status_code=501)
+        media = "application/pdf" if kind == "pdf" else "text/csv; charset=utf-8"
+        return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"'})
+
+    @app.get("/api/reports/night/{day}.{kind}")
+    async def report_night(day: str, kind: typing.Literal["pdf", "csv"]):
+        """One sentry night (docs/reports.md): from the sentry's start on `day` (YYYY-MM-DD) to its end."""
+        try:
+            d = date.fromisoformat(day)
+        except ValueError:
+            return JSONResponse({"detail": "bad date"}, status_code=400)
+
+        def make():
+            from . import report_pdf
+            a, _ = reports.night_bounds(d, ck.patrol_settings.sentry())
+            n = reports.night(ck.report_sources(a), d)
+            lang = ck.report_lang()
+            map_id = next((s.map_id for s in n.sessions if s.map_id), None)
+            if kind == "csv":
+                return reports.night_csv(n, ck.report_where(map_id), reports.text(lang))
+            return report_pdf.night_pdf(n, ck.report_context(), lang)
+        return await asyncio.to_thread(_report_response, f"sentry-{day}", kind, make)
+
+    @app.get("/api/reports/period.{kind}")
+    async def report_period(kind: typing.Literal["pdf", "csv"], since: str = Query(alias="from"), until: str = Query(alias="to")):
+        """A span of days, both included (docs/reports.md); at most HEALTH_DAYS, as far back as health is kept."""
+        try:
+            first, last = date.fromisoformat(since), date.fromisoformat(until)
+        except ValueError:
+            return JSONResponse({"detail": "bad date"}, status_code=400)
+        if last < first or (last - first).days >= HEALTH_DAYS:
+            return JSONResponse({"detail": f"from 1 to {HEALTH_DAYS} days"}, status_code=400)
+
+        def make():
+            from . import report_pdf
+            a = datetime.combine(first, datetime.min.time()).timestamp()
+            src = ck.report_sources(a)
+            lang = ck.report_lang()
+            map_id = next((s.map_id for s in reversed(src.sessions) if s.map_id), None)
+            p = reports.period(src, first, last, ck.report_where(map_id))
+            if kind == "csv":
+                return reports.period_csv(p, ck.cfg.robot_restarts, reports.text(lang))
+            return report_pdf.period_pdf(p, ck.report_context(), lang, ck.cfg.robot_restarts)
+        return await asyncio.to_thread(_report_response, f"report-{first}-{last}", kind, make)
+
+    @app.get("/api/reports/run/{rid}.{kind}")
+    async def report_run(rid: str, kind: typing.Literal["pdf", "csv"]):
+        """One patrol run (docs/reports.md)."""
+        run = await asyncio.to_thread(ck.patrol_store.run, rid)
+        if run is None:
+            return JSONResponse({"detail": "unknown run"}, status_code=404)
+
+        def make():
+            from . import report_pdf
+            lang = ck.report_lang()
+            if kind == "csv":
+                return reports.run_csv(run, ck.report_where(run.map_id), reports.text(lang))
+            return report_pdf.run_pdf(run, ck.report_context(), lang)
+        return await asyncio.to_thread(_report_response, f"patrol-{rid}", kind, make)
 
     @app.post("/api/webrtc/{camera_id}")
     async def webrtc_offer(camera_id: str, body: P.WebRTCOffer):

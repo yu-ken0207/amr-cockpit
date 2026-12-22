@@ -7,6 +7,7 @@ import type { PaintLeg, PaintStop } from "../map/paint";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import styles from "../patrol/patrol.module.css";
+import { ReportButtons, nightOf } from "../reports/Reports";
 import { StandingButton, useEventName } from "./Standing";
 
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
@@ -65,6 +66,7 @@ export function SentryRecord({ session: s }: { session: SentrySession }) {
           {s.unreachable.length > 0 && <>{t("sentry.record.unreachable", { n: s.unreachable.length })}<br /></>}
           {s.pauses.length > 0 && t("sentry.record.pauses", { n: s.pauses.length })}
         </p>
+        <ReportButtons path={`night/${nightOf(s.started)}`} label={t("report.night")} />
         <div className={styles.group}>{t("sentry.record.events")}</div>
         {!events.length && <p className={styles.empty}>{t("sentry.record.none")}</p>}
         {events.map((e, i) => (

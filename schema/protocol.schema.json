@@ -11894,6 +11894,40 @@
           ],
           "default": null,
           "title": "Summed At"
+        },
+        "unseen_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unseen S"
+        },
+        "unseen_at": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unseen At"
         }
       },
       "required": [
@@ -11913,7 +11947,9 @@
         "events",
         "pauses",
         "areas",
-        "summed_at"
+        "summed_at",
+        "unseen_s",
+        "unseen_at"
       ],
       "title": "SentrySession",
       "type": "object"

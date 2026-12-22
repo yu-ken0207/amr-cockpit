@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Reports: a sentry night, a patrol run or a span of days as a PDF (with the `report` extra) and a CSV, from Patrol › Records, from a link in the summary message, or over `/api/reports/…`. The first page has the numbers (availability, patrols completed, stops reached, coverage, events), then the map with the paths walked, charts a day, the places not reached with a piece of the map each, and the photos; how each number is worked out ends every report. See docs/reports.md. The sentry now records the longest a point went unseen, and places in its summary are told by the nearest patrol stop or saved place instead of coordinates.
 - `tools/update_live.py` moves a cockpit run from a git clone as a service to a newer commit: it waits until the robot rests on its dock with nothing running, builds the page, restarts the service and goes back when it does not come up, and installs the agent on the robot again when its code changed. `tools/idle_check.py --sentry-rest S` lets a sentry resting on its dock count as idle.
 - The full map has **Dock** too: on a phone the map card has no room for it, so there was no way to send the robot home.
 - `tools/send.py` sends a running cockpit one message from the command line and prints its answer, taking the controls for it when asked: send the robot home or pause the sentry without a page (README, Start at boot).

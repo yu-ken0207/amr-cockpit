@@ -7,11 +7,11 @@ Next, in this order unless an issue asks louder:
 1. **Several floors, lifts and doors.** One robot covers a building: a map for each floor, the cockpit switches between them, and the robot takes the lift and passes doors through an adapter for the building's own systems (a lift's dispatch API, a door's access control). Patrols, the sentry and tasks plan across floors. Today a robot stays on one map.
 2. **Gauges and heat.** Readings at a stop, not only photos: an analogue gauge or a display read from the photo, kept over time with limits that alert, and a thermal camera where the robot carries one, with hot and cold spots flagged. For plant rooms and factory floors rather than offices.
 3. **Standard interfaces.** Speak the robot fleet standards an operator's other systems use (VDA 5050, and ISO 21423 when it is published), so the cockpit can take orders from a fleet manager or hand its robots to one, alongside robots of other makes.
-4. **Audit log.** Who signed in, drove, started or stopped what, and changed which setting, when and from where, kept and searchable by an admin, for a security review.
-5. **On its own when the link drops, on ROS 2 robots too.** A Kachaka carries on by itself when it cannot reach the cockpit (see below); a ROS 2 robot could run the same agent beside Nav2.
+4. **On its own when the link drops, on ROS 2 robots too.** A Kachaka carries on by itself when it cannot reach the cockpit (see below); a ROS 2 robot could run the same agent beside Nav2.
 
 Done since the first version:
 
+- Audit log: who signed in, drove, started or stopped what and changed which setting, when and from which address and device, kept for a year, read and saved as CSV by an admin. See [docs/audit.md](docs/audit.md).
 - Incidents from first alert to closed: taken and closed with what it was, told again while nobody has and then to another channel, counted in the reports. See [docs/incidents.md](docs/incidents.md). Handing on to an on-call service goes through the webhook channel.
 - Reports to hand on: a sentry night, a patrol run or a span of days as PDF and CSV, with the map, charts and photos, linked from the summary message, and the numbers defined. See [docs/reports.md](docs/reports.md). A webhook that opens a work order is not done.
 - On its own when the link drops (Kachaka): an agent on the robot carries on with the patrol or sentry, or goes home, keeps the schedule, and hands the robot and its records back when the link returns; the channels are kept on the robot sealed. See [docs/onboard.md](docs/onboard.md).

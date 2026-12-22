@@ -1593,6 +1593,21 @@ class MessageSettings(Model):
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
 
 
+class AuditEntry(Model):
+    """Something somebody did (docs/audit.md)."""
+    at: float
+    who: str  # the account's name; "" for the token and for a network that needs no login
+    role: str
+    ip: str
+    device: str = ""  # the kind of device and browser
+    # login, login_failed, logout; request: a change over HTTP ("PUT /api/patrol/settings"); command: a message from the
+    # page ("patrol_start"); drive: driving by hand, from taking the controls to letting go
+    action: Literal["login", "login_failed", "logout", "request", "command", "drive"]
+    what: str = ""
+    detail: str = ""  # JSON: a command's fields, a drive's from, to and metres; never a request's body
+    ok: bool = True
+
+
 class IncidentSettings(Model):
     """Which alerts become incidents somebody takes and closes, and the reminders while nobody has (incidents.py)."""
     # event ids (PatrolEventType.id: person_down, smoke_fire, after_hours, new_object, check_failed, custom ones) and
@@ -2427,6 +2442,7 @@ class Protocol(Model):
     guard_session: GuardSession
     incident: Incident
     incident_close: IncidentClose
+    audit_entry: AuditEntry
     evidence_photos: EvidencePhotos
     sentry_areas_doc: SentryAreasDoc
     sentry_areas_update: SentryAreasUpdate

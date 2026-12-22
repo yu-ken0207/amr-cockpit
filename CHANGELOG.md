@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - Incidents: an alert of the kinds set in **Settings › Incidents** (by default somebody lying on the floor and smoke) links to its incident, which anyone signed in, viewers too, takes (**I'm on it**, the channels told who) and closes as real (with what was done), a false alarm or a fixed thing (not told again there). While nobody has taken it, it is told again every 5 minutes, at most 3 times, then once to another channel, also one switched off for other messages. Closing it can send the sentry guarding it on or home. **Menu › Incidents**, a line on the home screen while any are open, `/api/incidents`. The span report counts them: the time until taken and closed, those nobody took in time, and the false alarm rate now over the incidents closed. See docs/incidents.md.
+- Audit log: sign-ins (and wrong passwords), every request that changes something, the commands sent from the page and each drive (from when to when, how far) are kept with the account, role, address and device, and whether it was refused, for a year in `audit/` in the data folder. Admins read it in **Settings › Audit log** by day, person and kind and save it as CSV; `/api/audit`, `/api/audit/csv`. Nothing typed into a request is kept. See docs/audit.md.
 
 ### Fixed
 

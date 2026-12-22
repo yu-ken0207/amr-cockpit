@@ -97,3 +97,16 @@
 .address { width: 170px; }
 .group { margin: 18px 4px 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .cmd { display: block; width: 100%; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .3); font-size: 12px; word-break: break-all; user-select: all; }
+
+/* Settings › Audit log: the filters in a row that wraps, and one line an entry. */
+.auditFilters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 12px 14px; }
+.auditFilters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+.auditFilters :global(.field) { min-height: 40px; }
+.auditFilters :global(.btn) { min-height: 40px; }
+.auditList { list-style: none; display: flex; flex-direction: column; }
+.auditList li { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; padding: 9px 14px; border-bottom: 1px solid var(--edge); font-size: 13.5px; }
+.auditList li:last-child { border-bottom: none; }
+.auditList li > :last-child { grid-column: 2; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auditWhat { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
+.auditWhat em { font-style: normal; color: var(--stop); font-weight: 600; }
+.auditRefused { background: rgba(255, 69, 58, .06); }

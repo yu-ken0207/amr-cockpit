@@ -12,7 +12,7 @@ PUBLIC = {"/api/session", "/api/login", "/api/login/phone", "/api/logout",
           "/api/onboard/lease", "/api/onboard/records"}  # the robot's agent: its own token (docs/onboard.md)
 
 # What is read with GET is for everyone, but for these.
-ADMIN_READS = re.compile(r"/api/(setup|channels|accounts)(/.*)?")
+ADMIN_READS = re.compile(r"/api/(setup|channels|accounts|audit)(/.*)?")
 
 # Everything else changes something, and is for admins unless it is listed here: a new one is closed until it is.
 VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone signed in as them

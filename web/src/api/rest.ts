@@ -2,7 +2,7 @@ import type {
   KeepOut, KeepOutDoc,
   AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantPlan, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
-  Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
+  AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
 /** Says "denied" when the server refuses something to this page's role, wherever it was asked from. */
@@ -78,6 +78,7 @@ export const api = {
   saveSentryRange: (zones: Zone[]) => request<ZonesDoc>("api/sentry/range", json("PUT", { zones })),
   sentrySessions: () => request<SentrySession[]>("api/sentry/sessions"),
   incidents: () => request<Incident[]>("api/incidents"),
+  audit: (query: string) => request<AuditEntry[]>(`api/audit?${query}`),
   incidentTake: (id: string) => saved<Incident>(`api/incidents/${encodeURIComponent(id)}/take`, { method: "POST" }),
   incidentClose: (id: string, body: IncidentClose) => saved<Incident>(`api/incidents/${encodeURIComponent(id)}/close`, json("POST", body)),
   guardSessions: () => request<GuardSession[]>("api/guard/sessions"),

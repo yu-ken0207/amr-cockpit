@@ -29,7 +29,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
+from . import access, audit, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -190,6 +190,7 @@ class Cockpit:
                              nav_goal=lambda: self.route.leg_target,
                              shelf_body=lambda sid: self._carrying(self.shelves[sid]) if sid in self.shelves else None)
         self.planner = Planner(safety.half_width(robot.body))
+        self.audit = audit.AuditLog(cfg.data_dir, pose=lambda: robot.get("pose")[1], owner=lambda: self.teleop.owner)
         self.shelf_mover = ShelfMover(robot, self.route, self.go,
                                       carried=lambda shelf: safety.half_width(self._carrying(shelf)))
         self.lights = P.Lights()
@@ -357,6 +358,7 @@ class Cockpit:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
         self.incidents.start()
+        self.audit.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
             self.tunnel.start()
         if self.onboard is not None:
@@ -366,7 +368,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents,
+        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit,
                      self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -2173,23 +2175,38 @@ def route_path(conn: HTTPConnection) -> str:
     return path[len(root):] or "/" if root and path.startswith(root) else path
 
 
-def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = False) -> None:
+def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = False,
+                     log: audit.AuditLog | None = None) -> None:
     """What every app of the cockpit has: the page, the role each request needs, and signing in (one robot's app,
-    and with several the fleet's, which share one sign-in)."""
+    and with several the fleet's, which share one sign-in). With `log`, sign-ins and changes are kept (audit.py)."""
 
     def who(conn: HTTPConnection) -> Who | None:
         return auth.who(address(conn), conn.cookies.get(COOKIE))
 
+    def kept(conn: HTTPConnection, w: Who | None, action: str, what: str = "", ok: bool = True, name: str | None = None):
+        if log is not None:
+            log.record(w.name if w else (name or ""), w.role if w else "", address(conn),
+                       audit.device(conn.headers.get("user-agent", "")), action, what, ok=ok)
+
     @app.middleware("http")
     async def check_access(request: Request, call_next):
-        role = access.needed(request.method, route_path(request))
+        path = route_path(request)
+        role = access.needed(request.method, path)
+        asks = who(request) if role is not None or path == "/api/logout" else None
         if role is not None:
-            asks = who(request)
             if asks is None:
                 return JSONResponse({"detail": "login required"}, status_code=401)
             if not asks.may(role):
+                kept(request, asks, "request", f"{request.method} {path}", ok=False)
                 return JSONResponse({"detail": "not_allowed"}, status_code=403)
-        return await call_next(request)
+        resp = await call_next(request)
+        if log is not None and request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith("/api/") \
+                and not audit.QUIET_PATHS.fullmatch(path):
+            if path == "/api/logout":
+                kept(request, asks, "logout")
+            elif path not in access.PUBLIC:
+                kept(request, asks, "request", f"{request.method} {path}", ok=resp.status_code < 400)
+        return resp
 
     @app.get("/")
     async def index():
@@ -2225,8 +2242,10 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
         cookie = await asyncio.to_thread(auth.login, body.name.strip(), body.password)
         if cookie is None:
             auth.got_wrong(host)
+            kept(request, None, "login_failed", "password", ok=False, name=body.name.strip()[:40])
             await asyncio.sleep(1.0)  # slow down guessing
             return JSONResponse({"detail": "wrong"}, status_code=401)
+        kept(request, auth.who(host, cookie), "login", "password")
         return signed_in(cookie, request)
 
     @app.post("/api/login/phone")
@@ -2237,8 +2256,23 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
         cookie = await asyncio.to_thread(auth.scan, body.code)
         if cookie is None:
             auth.got_wrong(host)
+            kept(request, None, "login_failed", "phone", ok=False)
             return JSONResponse({"detail": "wrong"}, status_code=401)
+        kept(request, auth.who(host, cookie), "login", "phone")
         return signed_in(cookie, request)
+
+
+def audit_span(first: str | None, last: str | None) -> tuple[float, float] | None:
+    """The days asked for as times, `to` included; the last 7 days by default. None when a date is not one."""
+    try:
+        b = date.fromisoformat(last) if last else date.today()
+        a = date.fromisoformat(first) if first else b - timedelta(days=6)
+    except ValueError:
+        return None
+    if a > b:
+        return None
+    return (datetime.combine(a, datetime.min.time()).timestamp(),
+            datetime.combine(b + timedelta(days=1), datetime.min.time()).timestamp())
 
 
 def create_app(cockpit: Cockpit) -> FastAPI:
@@ -2253,7 +2287,27 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         w = who(conn)
         return w.name if w is not None else ""
 
-    page_and_sign_in(app, auth, web)
+    page_and_sign_in(app, auth, web, log=ck.audit)
+
+    @app.get("/api/audit")
+    async def audit_list(request: Request, who_: str | None = Query(None, alias="who"), action: str | None = None,
+                         first: str | None = Query(None, alias="from"), last: str | None = Query(None, alias="to")):
+        """Newest first, at most 5000 (docs/audit.md); admins only. `from` and `to` are days, both included."""
+        span = audit_span(first, last)
+        if span is None:
+            return JSONResponse({"detail": "bad dates"}, status_code=400)
+        return await asyncio.to_thread(ck.audit.entries, span[0], span[1], who_, action)
+
+    @app.get("/api/audit/csv")
+    async def audit_csv(who_: str | None = Query(None, alias="who"), action: str | None = None,
+                        first: str | None = Query(None, alias="from"), last: str | None = Query(None, alias="to")):
+        span = audit_span(first, last)
+        if span is None:
+            return JSONResponse({"detail": "bad dates"}, status_code=400)
+        rows = await asyncio.to_thread(ck.audit.entries, span[0], span[1], who_, action, 1_000_000)
+        name = f"audit-{first or 'week'}-{last or 'today'}.csv"
+        return Response(audit.to_csv(rows), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/incidents")
     async def incidents_list() -> list[P.Incident]:
@@ -3293,6 +3347,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if asks.name:
             ck.names[me] = asks.name
             _log(f"{me} is {asks.name} ({asks.role})")  # what they do is logged under the first
+        ck.audit.page(me, asks.name, asks.role, address(sock), audit.device(sock.headers.get("user-agent", "")))
         agent = not page and address(sock) in ck.agents
         if agent:
             ck.asks.agents(+1)  # it may answer questions (asks.py)
@@ -3368,6 +3423,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                         if _what(msg.t) in typing.get_args(P.CommandKind) else None
                 if msg.t != "drop":
                     ck.drives.event(me, msg.t, reply)
+                ck.audit.message(me, msg.t, msg.model_dump(exclude={"t"}), getattr(reply, "ok", True))
                 if reply is not None:
                     await sock.send_text(reply.model_dump_json())
         except WebSocketDisconnect:
@@ -3383,6 +3439,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             if tof["on"]:
                 robot.store.watch("tof", -1)
             await asyncio.to_thread(ck.teleop.drop, me)
+            await asyncio.to_thread(ck.audit.page_gone, me)
 
     # Behind a proxy on this machine (tailscale serve, for HTTPS), who is asking is the address it forwards for, not
     # the proxy's own: trusted networks, signing in and the agent calls all go by that. Added last, so it runs first.

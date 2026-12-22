@@ -705,6 +705,73 @@
       "title": "AssistantStopMsg",
       "type": "object"
     },
+    "AuditEntry": {
+      "additionalProperties": false,
+      "description": "Something somebody did (docs/audit.md).",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "who": {
+          "title": "Who",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "ip": {
+          "title": "Ip",
+          "type": "string"
+        },
+        "device": {
+          "default": "",
+          "title": "Device",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "login",
+            "login_failed",
+            "logout",
+            "request",
+            "command",
+            "drive"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "what": {
+          "default": "",
+          "title": "What",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "ok": {
+          "default": true,
+          "title": "Ok",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "at",
+        "who",
+        "role",
+        "ip",
+        "device",
+        "action",
+        "what",
+        "detail",
+        "ok"
+      ],
+      "title": "AuditEntry",
+      "type": "object"
+    },
     "AutoHome": {
       "additionalProperties": false,
       "properties": {
@@ -14516,6 +14583,9 @@
     "incident_close": {
       "$ref": "#/$defs/IncidentClose"
     },
+    "audit_entry": {
+      "$ref": "#/$defs/AuditEntry"
+    },
     "evidence_photos": {
       "$ref": "#/$defs/EvidencePhotos"
     },
@@ -14715,6 +14785,7 @@
     "guard_session",
     "incident",
     "incident_close",
+    "audit_entry",
     "evidence_photos",
     "sentry_areas_doc",
     "sentry_areas_update",

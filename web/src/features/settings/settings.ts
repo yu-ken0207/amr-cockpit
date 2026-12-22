@@ -1,7 +1,7 @@
 import type { PatrolSettings, Role, PatrolSettingsUpdate } from "../../api/protocol";
 import type { Lang } from "../../i18n";
 
-export const SECTIONS = ["robot", "notify", "incidents", "hours", "sentry", "guard", "events", "compare", "phone", "accounts", "display"] as const;
+export const SECTIONS = ["robot", "notify", "incidents", "hours", "sentry", "guard", "events", "compare", "phone", "accounts", "audit", "display"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The sections a role sees: what only an admin may change is not shown to the others. */

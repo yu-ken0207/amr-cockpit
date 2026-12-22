@@ -84,6 +84,7 @@ export interface Protocol {
   guard_session: GuardSession;
   incident: Incident;
   incident_close: IncidentClose;
+  audit_entry: AuditEntry;
   evidence_photos: EvidencePhotos;
   sentry_areas_doc: SentryAreasDoc;
   sentry_areas_update: SentryAreasUpdate;
@@ -2458,6 +2459,23 @@ export interface IncidentClose {
   outcome: "real" | "false_alarm" | "fixed_thing";
   note: string;
   then: ("continue" | "home") | null;
+}
+/**
+ * Something somebody did (docs/audit.md).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AuditEntry".
+ */
+export interface AuditEntry {
+  at: number;
+  who: string;
+  role: string;
+  ip: string;
+  device: string;
+  action: "login" | "login_failed" | "logout" | "request" | "command" | "drive";
+  what: string;
+  detail: string;
+  ok: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

@@ -169,7 +169,7 @@ class Assistant:
                 self._unstarted, self._page = True, page
             self._run(True)
             return
-        self._set(state="proposed", steps=plan.steps)
+        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps))
 
     def plan(self, text: str, lang: str) -> P.AssistantPlan:
         """The planning model's plan for `text` (also --check-commands): nothing runs."""
@@ -197,7 +197,7 @@ class Assistant:
             if live is None or live.state != "proposed" or not live.steps:
                 return "unknown_plan"
             self._begin(live.goal, live.steps, by, live.task)
-            self._page = page
+            self._page, self._unstarted = page, live.hands_off  # nothing moves with this Start: what does waits for its own
         threading.Thread(target=self._run, args=(True,), daemon=True, name="assistant").start()
         return None
 
@@ -225,7 +225,7 @@ class Assistant:
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
             "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
-            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task,
+            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False,
             "asks": live.asks if live.state in ("proposed", "planning") else 0})
         self._prune_photos()
 
@@ -390,14 +390,15 @@ class Assistant:
         """Wait for Start, as long as for an answer: the robot stands somewhere on the way meanwhile, and what is
         planned (a patrol, the sentry) waits for it."""
         until = time.time() + self.limits.answer_s
-        self._set(phase="waiting_start", change=why or "the plan changed", until=until)
+        self._set(phase="waiting_start", change=why or "the plan changed", until=until,
+                  hands_off=_hands_off(self.live.steps[self.live.at:]))
         while not self._stopped():
             self._wake.wait(min(1.0, max(until - time.time(), 0.05)))
             self._wake.clear()
             if self._approved:
-                self._approved = self._unstarted = False
                 live = self.live
                 assert live is not None
+                self._approved, self._unstarted = False, self._unstarted and live.hands_off
                 self._approved_keys |= {_key(s) for s in live.steps}
                 self._planned_s = _estimate(live.steps)
                 self._set(phase="step", change="", until=None)
@@ -496,6 +497,11 @@ def _advice():
 def _reads() -> set[str]:
     from .actions import READS  # noqa: PLC0415
     return READS
+
+
+def _hands_off(steps: list[P.AssistantStep]) -> bool:
+    from .actions import HANDS_OFF  # noqa: PLC0415
+    return all(s.do in HANDS_OFF for s in steps)
 
 
 def _modes() -> set[str]:

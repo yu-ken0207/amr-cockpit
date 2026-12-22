@@ -566,6 +566,11 @@
           "title": "Change",
           "type": "string"
         },
+        "hands_off": {
+          "default": false,
+          "title": "Hands Off",
+          "type": "boolean"
+        },
         "until": {
           "anyOf": [
             {
@@ -600,6 +605,7 @@
         "turns",
         "question",
         "change",
+        "hands_off",
         "until",
         "task",
         "asks"

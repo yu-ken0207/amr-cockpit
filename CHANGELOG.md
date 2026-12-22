@@ -24,6 +24,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - The assistant looking in the dark turns the robot's front light on for the photo, waits until the camera has settled and puts it back; still too dark, it says so and does not guess (`[assistant] dark`). A photo without what was asked about in it is no answer either.
 - The assistant asks its question at once instead of waiting for Start first, and a plan that waits for Start on the way ends after 2 minutes with the robot sent home, instead of standing there.
+- Starting a plan that only keeps an order, asks or sends a message no longer takes the controls or pauses the sentry.
 - A scheduled patrol no longer sets off, nor the sentry walks on, while the assistant looks, waits or asks in the middle of a plan.
 - `npm run gen:protocol` no longer drops a field called `title` from the page's types.
 

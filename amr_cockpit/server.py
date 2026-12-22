@@ -1858,6 +1858,8 @@ class Cockpit:
             if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True)
+        elif kind == "assistant_start" and (live := self.assistant.live) is not None and live.hands_off:
+            return self._start_assistant(me)  # keeping an order, a message: whoever drives, the sentry too, goes on
         elif kind == "assistant_answer":
             if why := self.assistant.answer(msg.id, msg.choice, self.names.get(me, "")):
                 return self._fail(kind, note=why)
@@ -2013,6 +2015,11 @@ class Cockpit:
             return self._fail(kind, note=result.detail)
         return self._result(kind, result)
 
+    def _start_assistant(self, me: str) -> P.ResultMsg:
+        if why := self.assistant.start(me, self.names.get(me, "")):
+            return self._fail("assistant_start", note=why)
+        return P.ResultMsg(what="assistant_start", ok=True)
+
     def _robot_command(self, me: str, msg) -> P.ResultMsg | None:
         r, t, kind = self.robot, self.teleop, msg.t
         if kind == "cancel":
@@ -2146,11 +2153,7 @@ class Cockpit:
                 self.patrol.end()
             return None
         if kind == "assistant_start":
-            if self.guard.live is not None:
-                return self._fail(kind, note="guard_running")
-            if why := self.assistant.start(me, self.names.get(me, "")):
-                return self._fail(kind, note=why)
-            return P.ResultMsg(what=kind, ok=True)
+            return self._start_assistant(me)
         if kind == "patrol_start":
             self.shelf_mover.cancel()
             self.route.cancel()

@@ -72,7 +72,10 @@ export function AssistantDrawer({ onClose }: { onClose: () => void }) {
     setBusy("listening");
   };
 
-  const start = () => { if (!link.act({ t: "assistant_start" })) toast(t("toast.someoneElse"), true); };
+  const start = () => {
+    if (live?.hands_off) link.send({ t: "assistant_start" }); // nothing moves: the controls stay where they are
+    else if (!link.act({ t: "assistant_start" })) toast(t("toast.someoneElse"), true);
+  };
   const stop = () => link.send({ t: "assistant_stop" });
 
   return (
@@ -96,7 +99,7 @@ export function AssistantDrawer({ onClose }: { onClose: () => void }) {
           <p className={styles.why}>{whyText(live.why, t, note)}</p>
         )}
       </div>
-      {live && <Needs live={live} mayRun={mayRun} canAct={canAct} start={start} stop={stop} />}
+      {live && <Needs live={live} mayRun={mayRun} canAct={canAct || (connected && !!live.hands_off)} start={start} stop={stop} />}
       {mayRun && (
         <div className={styles.input}>
           <input className="field" maxLength={500} value={text} disabled={!!busy || live?.state === "planning"}

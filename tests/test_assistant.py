@@ -604,3 +604,23 @@ def test_left_waiting_on_the_way_it_goes_home_unless_asked_to_stay(tmp_path):
     ck.assistant.live = ck.assistant.live.model_copy(update={"why": "cancelled"})
     ck._assistant_ended("p1")
     assert len(sent) == 1
+
+
+def test_a_plan_that_moves_nothing_starts_without_the_controls_and_the_sentry_goes_on(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
+    paused, page = [], "p1"
+    ck.sentry.pause = lambda why, **kw: paused.append(why)
+    models = Scripted([plan([{"do": "notify", "text": "hello"}]), plan([{"do": "goto", "place": "desk"}])],
+                      [json.dumps({"reply": "Going there.", "steps": [{"do": "notify", "text": "again"}, {"do": "turn", "degrees": 90}]})])
+    robot = Robot({"notify": P.StepReport(result="failed", reason="no_channel")})
+    ck.assistant = make(models, robot, tmp_path)
+    ck.teleop.take("p2")  # somebody else drives
+    proposed(ck.assistant)
+    assert ck.assistant.live.hands_off
+    assert ck.handle(page, P.AssistantStartMsg(t="assistant_start")).ok and paused == [] and ck.teleop.owner == "p2"
+    assert until(lambda: ck.assistant.live.phase == "waiting_start") and not ck.assistant.live.hands_off  # the turn waits
+    assert ck.handle(page, P.AssistantStartMsg(t="assistant_start")).error.note.code == "not_owner"
+    ck.assistant.stop()
+    assert until(lambda: ck.assistant.live.state == "stopped") and robot.done == ["notify"]
+    proposed(ck.assistant)
+    assert not ck.assistant.live.hands_off and not ck.handle(page, P.AssistantStartMsg(t="assistant_start")).ok

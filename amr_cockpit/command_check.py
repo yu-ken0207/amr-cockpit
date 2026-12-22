@@ -93,7 +93,8 @@ def check(cfg, robot, places: list, routes: list, lang: str, own: Path | None, s
     """0 when every judged sentence got its steps, 1 when one did not, 2 without a model to ask."""
     models = Models(cfg.data_dir, Model(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key, cfg.assistant_extra,
                                         cfg.assistant_fallback) if cfg.assistant_url and cfg.assistant_model else None,
-                    decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner)
+                    decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner,
+                    limits=getattr(cfg, "assistant_limits", {}))
     if not models.ready:
         say("No model to check: set url and model under [assistant] or in Settings › Models (docs/assistant.md).")
         return 2

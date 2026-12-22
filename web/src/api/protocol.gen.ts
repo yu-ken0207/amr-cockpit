@@ -3406,6 +3406,7 @@ export interface AssistantModels {
   plan: AssistantModel;
   decide: AssistantModel1;
   look: AssistantModel2;
+  limits: AssistantLimits;
 }
 /**
  * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
@@ -3445,6 +3446,15 @@ export interface AssistantModel2 {
     [k: string]: unknown;
   };
   fallback: string;
+}
+/**
+ * Where a task stops (docs/assistant.md, Limits).
+ */
+export interface AssistantLimits {
+  max_steps: number;
+  max_asks: number;
+  max_minutes: number;
+  answer_s: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3856,6 +3866,18 @@ export interface DriveFrame {
  */
 export interface DriveKeep {
   keep: boolean;
+}
+/**
+ * Where a task stops (docs/assistant.md, Limits).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantLimits".
+ */
+export interface AssistantLimits1 {
+  max_steps: number;
+  max_asks: number;
+  max_minutes: number;
+  answer_s: number;
 }
 /**
  * One job's model in Settings › Models. The key is never sent back: key_set says there is one.

@@ -1001,12 +1001,21 @@ class AssistantModel(Model):
     fallback: str = Field("", max_length=200)
 
 
+class AssistantLimits(Model):
+    """Where a task stops (docs/assistant.md, Limits)."""
+    max_steps: int = Field(30, ge=1, le=200)
+    max_asks: int = Field(50, ge=1, le=500)
+    max_minutes: float = Field(120, ge=1, le=1440)
+    answer_s: float = Field(120, ge=10, le=3600)  # how long a question to a person waits
+
+
 class AssistantModels(Model):
     planner: Literal["model", "claude"] = "model"  # claude: the Claude Code CLI on the cockpit's machine plans
     claude_here: bool = False  # the claude command is installed here (shown, not saved)
     plan: AssistantModel = AssistantModel()
     decide: AssistantModel = AssistantModel()
     look: AssistantModel = AssistantModel()
+    limits: AssistantLimits = AssistantLimits()
 
 
 class PlaceNote(Model):

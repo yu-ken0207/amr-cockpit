@@ -40,7 +40,7 @@ from . import actions as actions_mod
 from . import hearing
 from .asks import Asks
 from .actions import DOCK, Doer
-from .assistant import Assistant, Limits, PlaceNotes, vetted
+from .assistant import Assistant, PlaceNotes, vetted
 from .models import Model as ModelSpec
 from .models import Models
 from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
@@ -320,11 +320,11 @@ class Cockpit:
         self.models = Models(cfg.data_dir, ModelSpec(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key,
                                                      cfg.assistant_extra, cfg.assistant_fallback)
                              if cfg.assistant_url and cfg.assistant_model else None,
-                             decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner)
+                             decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner,
+                             limits=cfg.assistant_limits)
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
-                                   self._assistant_context, cfg.data_dir,
-                                   Limits(**{k: type(getattr(Limits(), k))(v) for k, v in cfg.assistant_limits.items()}),
+                                   self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
@@ -2325,7 +2325,9 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.put("/api/assistant/models")
     async def assistant_models_save(body: P.AssistantModels) -> P.AssistantModels:
-        return await asyncio.to_thread(ck.models.save, body)
+        saved = await asyncio.to_thread(ck.models.save, body)
+        ck.assistant.limits = saved.limits  # from the next task on
+        return saved
 
     @app.get("/api/places/notes")
     async def place_notes() -> P.PlaceNotes:

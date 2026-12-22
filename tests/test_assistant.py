@@ -385,8 +385,14 @@ def test_models_and_place_notes_are_for_admins_and_photos_are_served(tmp_path, m
     assert op.put("/api/places/notes", json={"places": []}).status_code == 403
     got = ad.get("/api/assistant/models").json()
     assert got["plan"]["model"] == "m" and got["plan"]["api_key"] == ""
+    assert got["limits"]["max_steps"] == 30
     got["decide"]["model"] = "quick"
-    assert ad.put("/api/assistant/models", json=got).json()["decide"]["model"] == "quick"
+    got["limits"]["answer_s"] = 60
+    back = ad.put("/api/assistant/models", json=got).json()
+    assert back["decide"]["model"] == "quick" and back["limits"]["answer_s"] == 60
+    assert ck.assistant.limits.answer_s == 60  # from the next task on
+    got["limits"]["max_steps"] = 0
+    assert ad.put("/api/assistant/models", json=got).status_code == 422
     notes = ad.get("/api/places/notes").json()["places"]
     first = notes[0]["id"]
     saved = ad.put("/api/places/notes", json={"places": [{"id": first, "name": "x", "note": "the printer jams"},

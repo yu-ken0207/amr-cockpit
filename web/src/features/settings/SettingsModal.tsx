@@ -9,6 +9,8 @@ import { setTransport, useTransport, type Transport } from "../cameras/transport
 import { newId } from "../patrol/patrolState";
 import { AccountsPage } from "./AccountsPage";
 import { AuditPage } from "./AuditPage";
+import { ModelsPage } from "./ModelsPage";
+import { PlacesPage } from "./PlacesPage";
 import { ChannelList } from "./ChannelList";
 import { NAMES } from "./channels";
 import { Card, Item, NumberField, Switch, TextField, Toggle } from "./parts";
@@ -91,7 +93,7 @@ export function SettingsModal({ onClose, start, signIn }: { onClose: () => void;
   const page = section && (
     <div className={s.page}>
       <h3 className={s.pageTitle}>{t(`settings.${section}` as UiKey)}</h3>
-      {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "audit" ? <AuditPage /> : section === "display" ? <Display /> : section === "phone" ? <PhonePage /> : !doc ? null
+      {section === "robot" ? <RobotSetup /> : section === "accounts" ? <AccountsPage signIn={signIn} /> : section === "audit" ? <AuditPage /> : section === "models" ? <ModelsPage /> : section === "places" ? <PlacesPage /> : section === "display" ? <Display /> : section === "phone" ? <PhonePage /> : !doc ? null
         : section === "notify" ? <Notify doc={doc} save={save} />
           : section === "incidents" ? <Incidents doc={doc} save={save} />
           : section === "hours" ? <Hours doc={doc} save={save} />

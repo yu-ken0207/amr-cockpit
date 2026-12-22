@@ -447,6 +447,48 @@
       "title": "AssistantHeard",
       "type": "object"
     },
+    "AssistantLimits": {
+      "additionalProperties": false,
+      "description": "Where a task stops (docs/assistant.md, Limits).",
+      "properties": {
+        "max_steps": {
+          "default": 30,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Max Steps",
+          "type": "integer"
+        },
+        "max_asks": {
+          "default": 50,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Max Asks",
+          "type": "integer"
+        },
+        "max_minutes": {
+          "default": 120,
+          "maximum": 1440,
+          "minimum": 1,
+          "title": "Max Minutes",
+          "type": "number"
+        },
+        "answer_s": {
+          "default": 120,
+          "maximum": 3600,
+          "minimum": 10,
+          "title": "Answer S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_steps",
+        "max_asks",
+        "max_minutes",
+        "answer_s"
+      ],
+      "title": "AssistantLimits",
+      "type": "object"
+    },
     "AssistantLive": {
       "additionalProperties": false,
       "description": "The assistant now: the conversation, and the plan proposed or running.",
@@ -651,6 +693,15 @@
             "extra": {},
             "fallback": ""
           }
+        },
+        "limits": {
+          "$ref": "#/$defs/AssistantLimits",
+          "default": {
+            "max_steps": 30,
+            "max_asks": 50,
+            "max_minutes": 120.0,
+            "answer_s": 120.0
+          }
         }
       },
       "required": [
@@ -658,7 +709,8 @@
         "claude_here",
         "plan",
         "decide",
-        "look"
+        "look",
+        "limits"
       ],
       "title": "AssistantModels",
       "type": "object"

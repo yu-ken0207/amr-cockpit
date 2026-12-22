@@ -17,7 +17,6 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -26,6 +25,8 @@ from pydantic import ValidationError
 
 from . import protocol as P
 from .models import ModelFailed, Models
+
+Limits = P.AssistantLimits
 
 LANGUAGES = {"en": "English", "zh-TW": "Traditional Chinese (Taiwan)", "ja": "Japanese"}
 TURNS_KEPT = 40  # lines of conversation kept
@@ -74,14 +75,6 @@ robot will do if nobody answers. Never send it to a place or route not listed. W
 {language}."""
 
 
-@dataclass
-class Limits:
-    max_steps: int = 30
-    max_asks: int = 50
-    max_minutes: float = 120.0
-    answer_s: float = 120.0
-
-
 class Assistant:
     """The conversation, the plan proposed or running, and the loop that runs it."""
 
@@ -92,7 +85,7 @@ class Assistant:
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks)."""
         self.models, self.do, self.context, self.ended = models, do, context, ended
-        self.limits = limits or Limits()
+        self.limits = limits or Limits()  # the server sets the saved ones (Settings › Models)
         self.photos = Path(data_dir) / "assistant" / "photos"
         self.live: P.AssistantLive | None = None
         self.lang = "en"

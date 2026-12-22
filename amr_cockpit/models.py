@@ -89,9 +89,10 @@ class Models:
     """The three jobs as set now: the config's, with what Settings › Models saved over them."""
 
     def __init__(self, data_dir: Path, plan: Model | None, decide: dict | None = None, look: dict | None = None,
-                 planner: str = "model"):
+                 planner: str = "model", limits: dict | None = None):
         self.path = Path(data_dir) / "assistant" / "models.json"
-        self.base = {"planner": planner, "plan": _dict(plan), "decide": decide or {}, "look": look or {}}
+        self.base = {"planner": planner, "plan": _dict(plan), "decide": decide or {}, "look": look or {},
+                     "limits": limits or {}}
         self.lock = threading.Lock()
         self.saved: dict = {}
         if self.path.exists():
@@ -106,19 +107,26 @@ class Models:
         with self.lock:
             s = {k: {**self.base.get(k, {}), **self.saved.get(k, {})} for k in JOBS}
             s["planner"] = self.saved.get("planner", self.base["planner"])
+            s["limits"] = {**self.base["limits"], **self.saved.get("limits", {})}
         return s
 
     def settings(self) -> P.AssistantModels:
         """As Settings › Models shows them: keys are never sent back, only whether there is one."""
         s = self._raw()
         return P.AssistantModels(planner=s["planner"] if s["planner"] in ("model", "claude") else "model",
-                                 claude_here=shutil.which("claude") is not None,
+                                 claude_here=shutil.which("claude") is not None, limits=self.limits(),
                                  **{k: _job(s[k]) for k in JOBS})
+
+    def limits(self) -> P.AssistantLimits:
+        try:
+            return P.AssistantLimits(**self._raw()["limits"])
+        except ValueError:
+            return P.AssistantLimits()
 
     def save(self, new: P.AssistantModels) -> P.AssistantModels:
         """Keep `new`; a key left empty keeps the one there was, unless the job no longer has a server."""
         old = self._raw()
-        doc: dict = {"planner": new.planner}
+        doc: dict = {"planner": new.planner, "limits": new.limits.model_dump()}
         for k in JOBS:
             j = getattr(new, k).model_dump(exclude={"key_set"})
             if not j["api_key"] and getattr(new, k).key_set and j["url"]:

@@ -110,3 +110,9 @@
 .auditWhat { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
 .auditWhat em { font-style: normal; color: var(--stop); font-weight: 600; }
 .auditRefused { background: rgba(255, 69, 58, .06); }
+
+/* a choice of two or three, as in the incidents page */
+.seg { display: flex; flex: none; background: rgba(255, 255, 255, .1); border-radius: 9px; padding: 3px; max-width: 100%; }
+.seg button { padding: 7px 12px; min-height: 36px; border-radius: 7px; border: none; background: none; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.seg button.segOn { background: rgba(255, 255, 255, .2); color: var(--ink); font-weight: 600; }
+.seg button:disabled { opacity: .4; cursor: default; }

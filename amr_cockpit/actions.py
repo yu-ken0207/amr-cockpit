@@ -284,13 +284,16 @@ class Doer:
         return name
 
     def _people(self, jpg: bytes) -> list:
+        """People to mask, as in patrol photos: those the robot saw, and always those the cockpit's own detector finds
+        in this frame and in each tile of it. On 2026-12-22 the robot saw only the person near it, and one seated in
+        a cubicle further off was kept unmasked; the tiles find people a few dozen pixels tall (50 ms a photo)."""
         _, det = self.ck.robot.get("detection")
         boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == "front"]
-        if not boxes and self.ck.people is not None:
+        if self.ck.people is not None:
             try:
-                boxes = list(self.ck.people(jpg))
-            except Exception:  # noqa: BLE001
-                boxes = []
+                boxes += list(self.ck.people(jpg, True))
+            except Exception:  # noqa: BLE001  the robot's own boxes still apply
+                pass
         return boxes
 
     def _spin(self, angle: float, stopped) -> P.StepReport | None:

@@ -6,6 +6,7 @@ import stat
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -420,3 +421,15 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
     assert rep.found.split("\n")[1] == "左轉 90°：門開著"
     assert actions.reason_of("route_failed") == "unreachable" and actions.REASONS["no_channel"] == "cannot"
+
+
+def test_photos_mask_the_people_the_robot_saw_and_those_the_cockpit_finds_in_tiles(tmp_path):
+    asked = []
+
+    def detector(jpg, tiles=False):
+        asked.append(tiles)
+        return [(900, 290, 25, 30)]  # seated, further off: the robot did not see them
+
+    robot = SimpleNamespace(get=lambda key: (0.0, [{"label": "person", "camera": "front", "x": 150, "y": 140, "w": 160, "h": 280}]))
+    d = actions.Doer(SimpleNamespace(robot=robot, people=detector), tmp_path, lambda: "en")
+    assert d._people(b"jpg") == [(150, 140, 160, 280), (900, 290, 25, 30)] and asked == [True]

@@ -20,7 +20,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import privacy, sighting
+from . import modes, privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
 from .sentry import PERSON_Q, SAY, too_dark
@@ -207,7 +207,8 @@ class Guard:
                  asks, map_id: Callable[[], str | None], people=None, say: Callable[[str], object] | None = None,
                  alerts=None, light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
                  estop: Callable[[], bool] = lambda: False):
-        self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
+        self.robot, self.teleop, self.store, self.kept_settings = robot, teleop, store, settings
+        self.change: P.GuardChange | None = None  # different for this guard only (modes.py)
         self.go, self.wait, self.go_home, self.halt, self.on_dock = go, wait, go_home, halt, on_dock
         self.reachable, self.asks, self.map_id, self.people = reachable, asks, map_id, people
         self.say, self.alerts, self.light, self.lang, self.estop = say, alerts, light, lang, estop
@@ -219,6 +220,10 @@ class Guard:
         self.thread: threading.Thread | None = None
         self.lit = False
         self.told_at: list[tuple[float, float, float]] = []  # where somebody was told about: x, y, when
+
+    def settings(self) -> tuple[P.GuardSettings, P.SentrySettings]:
+        s, sentry = self.kept_settings()
+        return modes.apply(s, self.change), sentry
 
     # ---------- from the page and the server ----------
     def state(self) -> P.GuardLive | None:
@@ -244,7 +249,8 @@ class Guard:
             self.session = P.GuardSession(id=time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), started=now,
                                           until=msg.until, where=msg.where, spot=spot, map_id=self.map_id())
             self.live = P.GuardLive(session=self.session.id, where=msg.where, spot=spot, phase="going", until=msg.until,
-                                    agent=bool(self.asks.answerable))
+                                    agent=bool(self.asks.answerable), changed=modes.changed(self.kept_settings()[0], msg.change))
+            self.change = msg.change
             self.stopping.clear()
             self.told_at = []
             session = self.session
@@ -585,7 +591,7 @@ class Guard:
             self._home()
         self.store.save(session)
         with self.lock:
-            self.session, self.live = None, None
+            self.session, self.live, self.change = None, None, None
         _log(f"ended: {outcome}")
         if self.alerts is not None and outcome == "failed":
             self.alerts.guard_failed(session)

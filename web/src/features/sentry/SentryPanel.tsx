@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SentryEvent, SentryLive } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
+import { ThisTime } from "../status/ThisTime";
 import { useLink, useRobot, useStatic } from "../../state/robot";
 import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
@@ -44,6 +45,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
   const eventName = useEventName();
   const { state, canAct } = useRobot();
   const s = state?.sentry ?? null;
+  const once = state?.sentry_once ?? null;
   const [linked, setLinked] = useState<{ session: string; ev: SentryEvent } | null>(null);
   useEffect(() => {
     if (!focus) return;
@@ -76,6 +78,14 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
                 t("sentry.seen", { seen: s.seen, points: s.points }), t("sentry.events", { n: s.events })]
                 .filter(Boolean).join(" · ")}
             </div>
+          )}
+          {s && <ThisTime changed={s.changed} areas={s.areas} className={styles.hint} />}
+          {!s && once && (
+            <>
+              <div className={styles.line}>{t("sentry.planned", { at: hhmm(once.at), until: hhmm(once.until) })}</div>
+              <ThisTime changed={once.changed} areas={once.areas} className={styles.hint} />
+              <div><button className="btn" onClick={() => send({ t: "sentry_once_cancel" })}>{t("sentry.cancelPlanned")}</button></div>
+            </>
           )}
           {s && !s.agent && <div className={styles.hint}>{t("sentry.noAgent")}</div>}
           {s?.quiet_people && <div className={styles.hint}>{t("sentry.quietOn")}</div>}

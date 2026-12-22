@@ -3,6 +3,7 @@ import type { GuideLive, GuideSettings } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useMapState } from "../map/mapState";
+import { ThisTime } from "../status/ThisTime";
 import { useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
@@ -62,8 +63,8 @@ export function GuidePane() {
   const start = () => {
     const pin = ms.pin;
     const msg = dest === PIN && pin
-      ? { t: "guide_start" as const, place: null, x: pin[0], y: pin[1], name: "", lang }
-      : { t: "guide_start" as const, place: dest, x: null, y: null, name: "", lang };
+      ? { t: "guide_start" as const, place: null, x: pin[0], y: pin[1], name: "", lang, change: null }
+      : { t: "guide_start" as const, place: dest, x: null, y: null, name: "", lang, change: null };
     if (!link.act(msg)) toast(t("toast.someoneElse"), true);
   };
 
@@ -119,6 +120,7 @@ export function GuidePane() {
             {live.left_m != null && ` · ${t("guide.left", { d: live.left_m.toFixed(1) })}`}
           </div>
         )}
+        {live && <ThisTime changed={live.changed} className={styles.hint} />}
         {!live && <div className={styles.hint}>{t("guide.howTo")}</div>}
       </div>
       <div className={styles.acts}>

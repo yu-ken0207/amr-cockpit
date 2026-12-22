@@ -38,7 +38,7 @@ from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
 from . import hearing
-from .asks import Asks
+from .asks import Asks, WithLooker
 from .actions import DOCK, Doer
 from .assistant import Assistant, PlaceNotes, vetted
 from .models import Model as ModelSpec
@@ -265,8 +265,9 @@ class Cockpit:
         self.find_store = FindStore(cfg.data_dir)
         self.finder = Finder(robot, self.teleop, self.find_store, self._find_places,
                              go=lambda x, y: self.go(x, y, Finish(kind="point", yaw=None), "", reach=True),
-                             wait=self._route_done, go_home=self.go_home, asks=self.asks, people=self.people,
-                             say=speak, halt=self._halt)
+                             wait=self._route_done, go_home=self.go_home, asks=WithLooker(self.asks, lambda: self.models,
+                                                                          lambda: self.assistant.lang),
+                             people=self.people, say=speak, halt=self._halt)
         self.delivery_store = DeliveryStore(cfg.data_dir)
         self.delivery = Delivery(robot, self.delivery_store, move_shelf=self.move_shelf, mover=self.shelf_mover,
                                  go_home=self.go_home, route_done=self._route_done, halt=self._halt, say=speak)
@@ -307,7 +308,7 @@ class Cockpit:
                              recorder=lambda save: Recorder(self.robot, save, self.walls), light=self._light,
                              lang=lambda: self.patrol_settings.get().messages.language,
                              restarts=cfg.robot_restarts, guard_on=lambda: self.guard.live is not None,
-                             held=self.on_own)
+                             held=self.on_own, place=self._place)
         self.guard = Guard(robot, self.teleop, self.guard_store,
                            settings=lambda: (self.patrol_settings.guard(), self.patrol_settings.sentry()),
                            go=lambda x, y, yaw: self.go(x, y, Finish(kind="point", yaw=yaw), "", reach=True),
@@ -327,7 +328,7 @@ class Cockpit:
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
-                                   ended=lambda page: None if page in self.open_pages else self.teleop.drop(page))
+                                   ended=self._assistant_ended)
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
@@ -602,6 +603,7 @@ class Cockpit:
             follow=follow, follow_end=follow_end, cute=self.cute.state(), find=self.finder.state(),
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(), guard=self.guard.state(),
+            sentry_once=self.sentry.planned_view(),
             drive=self.drives.live(), assistant=self.assistant.live,
         )
 
@@ -692,10 +694,25 @@ class Cockpit:
             if route is None:
                 return "unknown_route"
             return [(s.x, s.y) for s in route.stops]
+        if req.source == "places":
+            return self._places_in_order(req.places)
         if req.area is None:
             return "find_nowhere"
         lay = self.capture_layout(req.area)
         return [(t.x, t.y) for t in lay.turns if t.fits in ("full", "sector")] if isinstance(lay, P.CaptureLayout) else lay.code
+
+    def _places_in_order(self, ids: list[str]) -> list | str:
+        """Saved places to look from: those named, or every one but the dock, each the nearest from the one before."""
+        left = [p for p in self.places if (p.id in ids if ids else p.id != DOCK and not self._goal_in_zone(p.x, p.y))]
+        if ids and not left:
+            return "place_missing"
+        at, out = self._pose() or (0.0, 0.0), []
+        while left:
+            p = min(left, key=lambda q: math.hypot(q.x - at[0], q.y - at[1]))
+            left.remove(p)
+            at = (p.x, p.y)
+            out.append(at)
+        return out
 
     def _route_done(self, timeout: float = 180.0) -> str:
         return self._route_end(timeout)[0]
@@ -826,6 +843,9 @@ class Cockpit:
     def _sentry_control(self, kind: str) -> P.ResultMsg | None:
         if kind == "sentry_stop":
             self.sentry.stop()
+        elif kind == "sentry_once_cancel":
+            if not self.sentry.cancel_once():
+                return self._fail(kind, note="sentry_off")
         elif kind == "sentry_quiet":
             if not self.sentry.quiet_people():
                 return self._fail(kind, note="sentry_off")
@@ -881,7 +901,21 @@ class Cockpit:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
         return actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
-                                   self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready())
+                                   self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready(),
+                                   self.assistant_modes())
+
+    def assistant_modes(self) -> set[str]:
+        """The modes the assistant may start: those that could run here now."""
+        if self.map is None:
+            return set()
+        return ({"sentry", "guard"} | ({"find"} if self.finder.asks.answerable else set())
+                | ({"deliver"} if "shelves" in self.robot.features else set())
+                | ({"guide"} if self.guide.available else set()))
+
+    def _assistant_ended(self, page: str) -> None:
+        self.assistant.do.let_go()
+        if page not in self.open_pages:
+            self.teleop.drop(page)
 
     def busy_with(self) -> str | None:
         """The note code of the mode that has the robot now, holding off the others, or None."""
@@ -1808,7 +1842,8 @@ class Cockpit:
             self.cute.stop()
         elif kind == "find_stop":  # anyone's, like the stop button
             self.finder.stop()
-        elif kind in ("sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"):  # anyone's, like stop
+        elif kind in ("sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet",
+                      "sentry_once_cancel"):  # anyone's, like stop
             return self._sentry_control(kind)
         elif kind == "guard_stop":  # anyone's, like stop
             return None if self.guard.stop() else self._fail(kind, note="guard_off")
@@ -1934,7 +1969,7 @@ class Cockpit:
         self.shelf_mover.cancel()
         self.route.cancel()
         t.hand_over(me)
-        result = self.guide.start(goal, finish, name, msg.lang, depart=lambda: t.depart(me))
+        result = self.guide.start(goal, finish, name, msg.lang, depart=lambda: t.depart(me), change=msg.change)
         if result.detail in GUIDE_NOTES:
             return self._fail(kind, note=result.detail)
         return self._result(kind, result)
@@ -1961,6 +1996,9 @@ class Cockpit:
             return P.ResultMsg(what=kind, ok=True)
         if kind == "sentry_start":
             result = self.sentry.begin()
+            return P.ResultMsg(what=kind, ok=True) if result.ok else self._fail(kind, note=result.detail)
+        if kind == "sentry_once":
+            result = self.sentry.plan_once(msg.once)
             return P.ResultMsg(what=kind, ok=True) if result.ok else self._fail(kind, note=result.detail)
         if kind in MOTION or kind == "cancel":
             self.sentry.pause("someone")  # whoever commands the robot has it; the sentry waits till it is left alone

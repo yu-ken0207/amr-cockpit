@@ -36,7 +36,7 @@ export function FindPanel() {
     const req: FindRequest = {
       what: what.trim(), kind, question: t("find.question", { what: what.trim() }),
       source: src === "route" ? "route" : "plan", plan: src === "plan" ? id! : null, route: src === "route" ? id! : null,
-      area: null, first_only: firstOnly, stay, headings, lang,
+      area: null, places: [], first_only: firstOnly, stay, headings, lang,
     };
     if (!link.act({ t: "find_start", request: req })) toast(t("toast.someoneElse"), true);
   };

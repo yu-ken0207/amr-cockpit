@@ -22,9 +22,10 @@ from typing import Callable
 import numpy as np
 
 from . import follow_me as fm
+from . import modes
 from .adapters.base import CommandResult, RobotAdapter
 from .geometry import to_robot, to_world, wrap
-from .protocol import FollowTarget, GuideEnd, GuideLive, GuideSettings
+from .protocol import FollowTarget, GuideChange, GuideEnd, GuideLive, GuideSettings
 from .route_runner import Finish, RouteRunner
 
 TICK_S = 0.1
@@ -112,7 +113,8 @@ class Guide:
 
     # ---------- called by the server ----------
     def start(self, goal: tuple[float, float], finish: Finish, name: str, lang: str,
-              depart: Callable[[], CommandResult]) -> CommandResult:
+              depart: Callable[[], CommandResult], change: GuideChange | None = None) -> CommandResult:
+        """`change`: what is different this time only (modes.py)."""
         if not self.available:
             return CommandResult(ok=False, detail="guide_unavailable")
         _, status = self.robot.get("status")
@@ -121,11 +123,13 @@ class Guide:
         with self.lock:
             if self.live is not None:
                 return CommandResult(ok=False, detail="guide_running")
-            self.settings, self.lang, self.stop_reason = self.store.get(), lang, None
+            kept = self.store.get()
+            self.settings, self.lang, self.stop_reason = modes.apply(kept, change), lang, None
             self.track, self.last_look = None, None
             self.senses.reset()
             self.live = GuideLive(phase="leaving_dock" if on_dock else "looking", since=time.time(), to_name=name,
-                                  goal=(round(goal[0], 2), round(goal[1], 2)), target=None)
+                                  goal=(round(goal[0], 2), round(goal[1], 2)), target=None,
+                                  changed=modes.changed(kept, change))
         if on_dock:
             r = depart()
             if not r.ok:

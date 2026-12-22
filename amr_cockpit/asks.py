@@ -9,6 +9,7 @@ minimal agent that hands the questions to a vision language model.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
@@ -69,3 +70,34 @@ class Asks:
             item["answer"] = a
             item["done"].set()
             return True
+
+
+YES_NO = """You look at a photo from a robot's camera and answer whether something is in it. Lamps, shadows, pictures and
+screens showing the thing do not count. Answer with JSON only: {{"answer": "yes", "no" or "unsure", "note": "<a few words in {language} on
+what you see and where in the photo>"}}. "unsure" when the photo does not show enough to tell."""
+
+
+class WithLooker:
+    """Finding's questions: for the agents listening, or with none, for the assistant's looking model (models.py), so
+    that finding something needs no agent beside it. `models()`: they are made after the finder."""
+
+    def __init__(self, asks: Asks, models: Callable[[], object], lang: Callable[[], str] = lambda: "en"):
+        self.asks, self.models, self.lang = asks, models, lang
+
+    @property
+    def answerable(self) -> bool:
+        return self.asks.answerable or self.models().can_look()
+
+    def ask(self, kind: str, question: str, jpg: bytes, camera: str, pose=None, context: dict | None = None,
+            timeout: float = DEFAULT_TIMEOUT_S) -> P.AskAnswer | None:
+        if self.asks.answerable:
+            return self.asks.ask(kind, question, jpg, camera, pose, context, timeout)
+        if not self.models().can_look():
+            return None
+        from .assistant import LANGUAGES  # noqa: PLC0415
+        try:
+            system = YES_NO.format(language=LANGUAGES.get(self.lang(), "English"))
+            doc = json.loads(self.models().ask("look", system, question, [jpg]))
+            return P.AskAnswer(answer=doc.get("answer", "unsure"), note=str(doc.get("note", ""))[:200], by="look model")
+        except Exception:  # noqa: BLE001  no answer: this picture says nothing
+            return None

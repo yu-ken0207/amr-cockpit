@@ -317,6 +317,18 @@ def test_a_question_for_the_records_needs_no_start_but_anything_more_does(tmp_pa
     assert A.checked(plan([{"do": "records"}]), CTX).problem == "bad_answer"
 
 
+def test_a_whole_job_done_is_not_done_again_without_start(tmp_path):
+    went = P.StepReport(result="ok", note="ran it", found="one stop missed", new=True)
+    patrol = {"do": "patrol", "route": "night"}
+    models = Scripted([plan([patrol])], [json.dumps({"reply": "Once more.", "steps": [patrol]})])
+    robot = Robot({"patrol": went})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.phase == "waiting_start") and robot.done == ["patrol"]
+    a.stop()
+
+
 def test_claude_can_plan(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

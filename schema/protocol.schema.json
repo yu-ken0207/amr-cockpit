@@ -737,7 +737,8 @@
                 "no_model",
                 "model_failed",
                 "bad_answer",
-                "unknown_place"
+                "unknown_place",
+                "not_changeable"
               ],
               "type": "string"
             },
@@ -873,7 +874,12 @@
             "return_shelf",
             "patrol",
             "robot",
-            "records"
+            "records",
+            "find",
+            "deliver",
+            "guide",
+            "sentry",
+            "guard"
           ],
           "title": "Do",
           "type": "string"
@@ -1085,6 +1091,74 @@
           "default": null,
           "title": "Date"
         },
+        "what": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "What"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Person"
+        },
+        "everywhere": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Everywhere"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        },
+        "change": {
+          "additionalProperties": true,
+          "title": "Change",
+          "type": "object"
+        },
         "name": {
           "default": "",
           "maxLength": 200,
@@ -1172,6 +1246,12 @@
         "about",
         "span",
         "date",
+        "what",
+        "person",
+        "everywhere",
+        "start",
+        "until",
+        "change",
         "name",
         "x",
         "y",
@@ -3482,6 +3562,55 @@
       "title": "CaptureZigzag",
       "type": "object"
     },
+    "ChangedSetting": {
+      "additionalProperties": false,
+      "description": "A setting changed for one run of a mode, with what it is otherwise (modes.py).",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "now": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Now"
+        },
+        "was": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Was"
+        }
+      },
+      "required": [
+        "key",
+        "now",
+        "was"
+      ],
+      "title": "ChangedSetting",
+      "type": "object"
+    },
     "ChannelInfo": {
       "additionalProperties": false,
       "description": "Somewhere messages can go (notify.py), as the page sees it: what it needs to post never leaves the server.",
@@ -4067,6 +4196,14 @@
           ],
           "default": null,
           "title": "Until"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChangedSetting"
+          },
+          "title": "Changed",
+          "type": "array"
         }
       },
       "required": [
@@ -4075,7 +4212,8 @@
         "to_name",
         "phase",
         "since",
-        "until"
+        "until",
+        "changed"
       ],
       "title": "DeliveryLive",
       "type": "object"
@@ -5499,10 +5637,21 @@
           "enum": [
             "plan",
             "route",
-            "area"
+            "area",
+            "places"
           ],
           "title": "Source",
           "type": "string"
+        },
+        "places": {
+          "default": [],
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Places",
+          "type": "array"
         },
         "plan": {
           "anyOf": [
@@ -5574,6 +5723,7 @@
         "kind",
         "question",
         "source",
+        "places",
         "plan",
         "route",
         "area",
@@ -6519,6 +6669,55 @@
       "title": "GotoPoseMsg",
       "type": "object"
     },
+    "GuardChange": {
+      "additionalProperties": false,
+      "description": "What may be different for one guard.",
+      "properties": {
+        "follow": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Follow"
+        },
+        "lights": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lights"
+        },
+        "speak": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speak"
+        }
+      },
+      "required": [
+        "follow",
+        "lights",
+        "speak"
+      ],
+      "title": "GuardChange",
+      "type": "object"
+    },
     "GuardLive": {
       "additionalProperties": false,
       "properties": {
@@ -6632,6 +6831,14 @@
           },
           "title": "Marks",
           "type": "array"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChangedSetting"
+          },
+          "title": "Changed",
+          "type": "array"
         }
       },
       "required": [
@@ -6645,7 +6852,8 @@
         "target",
         "lit",
         "agent",
-        "marks"
+        "marks",
+        "changed"
       ],
       "title": "GuardLive",
       "type": "object"
@@ -7104,6 +7312,17 @@
           ],
           "default": null,
           "title": "Until"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardChange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -7112,7 +7331,8 @@
         "x",
         "y",
         "yaw",
-        "until"
+        "until",
+        "change"
       ],
       "title": "GuardStartMsg",
       "type": "object"
@@ -7130,6 +7350,77 @@
         "t"
       ],
       "title": "GuardStopMsg",
+      "type": "object"
+    },
+    "GuideChange": {
+      "additionalProperties": false,
+      "description": "What may be different for showing the way once.",
+      "properties": {
+        "lead_m": {
+          "anyOf": [
+            {
+              "maximum": 3.0,
+              "minimum": 0.8,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lead M"
+        },
+        "give_up_s": {
+          "anyOf": [
+            {
+              "maximum": 600.0,
+              "minimum": 10.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Give Up S"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "enum": [
+                "start",
+                "home",
+                "stay"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "speak": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speak"
+        }
+      },
+      "required": [
+        "lead_m",
+        "give_up_s",
+        "after",
+        "speak"
+      ],
+      "title": "GuideChange",
       "type": "object"
     },
     "GuideEnd": {
@@ -7233,6 +7524,14 @@
             }
           ],
           "default": null
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChangedSetting"
+          },
+          "title": "Changed",
+          "type": "array"
         }
       },
       "required": [
@@ -7242,7 +7541,8 @@
         "goal",
         "target",
         "left_m",
-        "note"
+        "note",
+        "changed"
       ],
       "title": "GuideLive",
       "type": "object"
@@ -7395,6 +7695,17 @@
           ],
           "title": "Lang",
           "type": "string"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuideChange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -7403,7 +7714,8 @@
         "x",
         "y",
         "name",
-        "lang"
+        "lang",
+        "change"
       ],
       "title": "GuideStartMsg",
       "type": "object"
@@ -8890,6 +9202,7 @@
             "sentry_guarding",
             "sentry_off",
             "sentry_nowhere",
+            "sentry_bad_until",
             "guard_running",
             "guard_off",
             "guard_no_map",
@@ -11537,6 +11850,8 @@
             "sentry_continue",
             "sentry_home",
             "sentry_quiet",
+            "sentry_once",
+            "sentry_once_cancel",
             "guard_start",
             "guard_stop",
             "assistant_say",
@@ -12177,6 +12492,36 @@
       "title": "SentryArea",
       "type": "object"
     },
+    "SentryAreaOnce": {
+      "additionalProperties": false,
+      "properties": {
+        "place": {
+          "maxLength": 200,
+          "title": "Place",
+          "type": "string"
+        },
+        "every_min": {
+          "default": 10,
+          "maximum": 240,
+          "minimum": 2,
+          "title": "Every Min",
+          "type": "integer"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "every_min",
+        "name"
+      ],
+      "title": "SentryAreaOnce",
+      "type": "object"
+    },
     "SentryAreaReport": {
       "additionalProperties": false,
       "properties": {
@@ -12263,6 +12608,83 @@
         "areas"
       ],
       "title": "SentryAreasUpdate",
+      "type": "object"
+    },
+    "SentryChange": {
+      "additionalProperties": false,
+      "description": "What may be different for one stretch of the sentry (modes.py): anything not here cannot be changed for one.",
+      "properties": {
+        "areas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryAreaOnce"
+          },
+          "maxItems": 10,
+          "title": "Areas",
+          "type": "array"
+        },
+        "walk_min": {
+          "anyOf": [
+            {
+              "maximum": 120,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Walk Min"
+        },
+        "rest_min": {
+          "anyOf": [
+            {
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rest Min"
+        },
+        "speak": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speak"
+        },
+        "say": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Say"
+        }
+      },
+      "required": [
+        "areas",
+        "walk_min",
+        "rest_min",
+        "speak",
+        "say"
+      ],
+      "title": "SentryChange",
       "type": "object"
     },
     "SentryEvent": {
@@ -12523,6 +12945,22 @@
           "default": false,
           "title": "Agent",
           "type": "boolean"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChangedSetting"
+          },
+          "title": "Changed",
+          "type": "array"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryAreaOnce"
+          },
+          "title": "Areas",
+          "type": "array"
         }
       },
       "required": [
@@ -12539,14 +12977,16 @@
         "event",
         "events",
         "quiet_people",
-        "agent"
+        "agent",
+        "changed",
+        "areas"
       ],
       "title": "SentryLive",
       "type": "object"
     },
     "SentryMsg": {
       "additionalProperties": false,
-      "description": "Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go\non from guarding something, go home from it, or tell no more people for the rest of the stretch.",
+      "description": "Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go\non from guarding something, go home from it, tell no more people for the rest of the stretch,\nor drop the stretch planned once.",
       "properties": {
         "t": {
           "enum": [
@@ -12554,7 +12994,8 @@
             "sentry_stop",
             "sentry_continue",
             "sentry_home",
-            "sentry_quiet"
+            "sentry_quiet",
+            "sentry_once_cancel"
           ],
           "title": "T",
           "type": "string"
@@ -12564,6 +13005,63 @@
         "t"
       ],
       "title": "SentryMsg",
+      "type": "object"
+    },
+    "SentryOnce": {
+      "additionalProperties": false,
+      "description": "The sentry once, from a time to a time (docs/assistant.md, A time to start).",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "change": {
+          "$ref": "#/$defs/SentryChange",
+          "default": {
+            "areas": [],
+            "walk_min": null,
+            "rest_min": null,
+            "speak": null,
+            "say": null
+          }
+        },
+        "by": {
+          "default": "",
+          "maxLength": 100,
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "until",
+        "change",
+        "by"
+      ],
+      "title": "SentryOnce",
+      "type": "object"
+    },
+    "SentryOnceMsg": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "sentry_once",
+          "title": "T",
+          "type": "string"
+        },
+        "once": {
+          "$ref": "#/$defs/SentryOnce"
+        }
+      },
+      "required": [
+        "t",
+        "once"
+      ],
+      "title": "SentryOnceMsg",
       "type": "object"
     },
     "SentryPause": {
@@ -12605,6 +13103,50 @@
         "why"
       ],
       "title": "SentryPause",
+      "type": "object"
+    },
+    "SentryPlanned": {
+      "additionalProperties": false,
+      "description": "The stretch planned once, for the page: what is different, with what it is otherwise.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChangedSetting"
+          },
+          "title": "Changed",
+          "type": "array"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SentryAreaOnce"
+          },
+          "title": "Areas",
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "until",
+        "by",
+        "changed",
+        "areas"
+      ],
+      "title": "SentryPlanned",
       "type": "object"
     },
     "SentryPoints": {
@@ -12751,6 +13293,7 @@
                 "sentry_guarding",
                 "sentry_off",
                 "sentry_nowhere",
+                "sentry_bad_until",
                 "guard_running",
                 "guard_off",
                 "guard_no_map",
@@ -14114,6 +14657,17 @@
           ],
           "default": null
         },
+        "sentry_once": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SentryPlanned"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "incidents": {
           "$ref": "#/$defs/IncidentsLive",
           "default": {
@@ -14194,6 +14748,7 @@
         "guide_end",
         "dry_run",
         "sentry",
+        "sentry_once",
         "incidents",
         "guard",
         "drive",
@@ -14999,6 +15554,8 @@
           "return_shelf": "#/$defs/ReturnShelfMsg",
           "sentry_continue": "#/$defs/SentryMsg",
           "sentry_home": "#/$defs/SentryMsg",
+          "sentry_once": "#/$defs/SentryOnceMsg",
+          "sentry_once_cancel": "#/$defs/SentryMsg",
           "sentry_quiet": "#/$defs/SentryMsg",
           "sentry_start": "#/$defs/SentryMsg",
           "sentry_stop": "#/$defs/SentryMsg",
@@ -15129,6 +15686,9 @@
         },
         {
           "$ref": "#/$defs/SentryMsg"
+        },
+        {
+          "$ref": "#/$defs/SentryOnceMsg"
         },
         {
           "$ref": "#/$defs/GuardStartMsg"

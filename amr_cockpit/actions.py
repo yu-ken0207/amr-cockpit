@@ -16,8 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from . import privacy, records
+from . import modes, privacy, records
 from . import protocol as P
+from .sentry import hours_end
 
 if TYPE_CHECKING:
     from .adapters.base import RobotAdapter
@@ -51,6 +52,7 @@ REASONS = {
     "not_supported": "cannot", "no_channel": "cannot",
     "timeout": "time",
     "interrupted": "said",
+    "busy": "busy", "lost": "guided", "nobody": "guided",
 }
 ADVICE = {
     "way": ("something may be in the way and may move: put a wait of 20 to 30 s before trying the same place again, "
@@ -60,6 +62,8 @@ ADVICE = {
     "robot": "try once more, then report",
     "cannot": "tell the person it cannot be done; do not make up another way",
     "time": "report; decide whether going on is worth it",
+    "busy": "another job has the robot: tell the person, and never stop that job yourself",
+    "guided": "the person to be shown the way was not there or fell behind: tell whoever asked, or wait and try once more",
     "said": "the person said something while it ran: do what they said",
 }
 NOTE_REASON = {  # the cockpit's own note codes, as reasons
@@ -74,10 +78,36 @@ NOTE_REASON = {  # the cockpit's own note codes, as reasons
     "no_frame": "no_camera", "no_camera": "no_camera",
     "not_supported": "not_supported",
     "route_timeout": "timeout",
+    "guard_unreachable": "unreachable", "find_nowhere": "unreachable", "no_agent": "not_supported",
+    "guide_unavailable": "not_supported", "sentry_bad_until": "not_supported", "guard_bad_until": "not_supported",
+    **dict.fromkeys(("patrol_running", "capture_running", "follow_me_running", "find_running", "delivery_running",
+                     "guide_running", "guard_running", "sentry_running", "robot_on_its_own", "carrying_shelf"), "busy"),
 }
-RETRY = {"way", "robot", "time"}
+RETRY = {"way", "robot", "time", "guided"}
 READS = {"records", "status"}  # only read something: they run without Start and without the controls
+MODES = {"find", "deliver", "guide", "sentry", "guard", "patrol"}  # whole jobs of the cockpit's: they keep their own time
+HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assistant does not stay on all night
 HANDS_OFF = READS | {"ask", "notify", "wait"}  # need no controls: the robot does not do anything
+
+
+MODE_LINES = {
+    "find": '{"do": "find", "what": "<what to look for>", "person": true if it is somebody, "place": "<place id>" or "route": '
+            '"<route id>" (where to look; neither: every saved place), "everywhere": true to list all of them}: drive round '
+            "looking for something or somebody; it stays by the first it finds, and goes home when there is none. Use it "
+            "to find things; do not build it from goto and look",
+    "deliver": '{"do": "deliver", "shelf": "<shelf id>", "place": "<place id>", "change": {...}}: bring a shelf to a place, '
+               "say so, wait there until somebody presses Received, then take the shelf back and go home. Use it when a "
+               "person is to take something from the shelf",
+    "guide": '{"do": "guide", "place": "<place id>", "change": {...}}: show the person standing in front of the robot the '
+             "way to a place, waiting when they fall behind (a visitor, say)",
+    "sentry": '{"do": "sentry", "start": "HH:MM", "until": "HH:MM", "change": {...}}: walk about by itself after hours and tell '
+              "when it sees somebody, smoke or somebody lying down; once, from `start` (left out: now) until `until`. "
+              "Already on, it goes on with the change. The last step of a plan when it starts now",
+    "guard": '{"do": "guard", "place": "<place id>" (left out: on its dock), "until": "HH:MM", "change": {...}}: stand still at '
+             "one place and tell when somebody comes. The last step of a plan",
+}
+MODE_LINES = {k: v + (f'. "change" is for this time only, leave out what stays; all it may have: {modes.LINES[k]}'
+                      if k in modes.LINES else "") for k, v in MODE_LINES.items()}
 
 
 @dataclass
@@ -88,8 +118,9 @@ class Action:
     big: bool = False  # adding one is a big change (it waits for Start again)
 
 
-def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True) -> list[Action]:
-    """The actions robot `r` is offered; looking needs a vision model (`can_look`), notifying a channel set up."""
+def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: set[str] = frozenset()) -> list[Action]:
+    """The actions robot `r` is offered; looking needs a vision model (`can_look`), notifying a channel set up, and
+    a mode what it needs (`can_run`, Cockpit.assistant_modes)."""
     f = r.features
     out: list[Action] = []
     nav = "navigation" in f
@@ -132,6 +163,7 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True) -> list[Ac
     if nav:
         out.append(Action("patrol", '{"do": "patrol", "route": "<route id>"}: run a saved patrol route from start to '
                           "end", "feature", big=True))
+    out += [Action(do, line, "feature", big=True) for do, line in MODE_LINES.items() if do in can_run]
     out.append(Action("records", '{"do": "records", "about": "sentry|patrols|health|incidents|finds|deliveries", "span": '
                       '"last_night|today|yesterday|this_week|last_week|last_7_days|last_30_days"} (or "date": "YYYY-MM-DD" '
                       "for one day): read what the cockpit has on record (what the sentry saw, patrols and the stops "
@@ -165,9 +197,9 @@ def describe(r: RobotAdapter, name: str = "") -> str:
 
 
 def context(r: RobotAdapter, name: str, can_look: bool, places: list, routes: list, shelves: list, notes: dict,
-            now: str, can_notify: bool = True) -> dict:
+            now: str, can_notify: bool = True, can_run: set[str] = frozenset()) -> dict:
     """What the assistant's models are told about robot `r` (assistant.py)."""
-    acts = catalog(r, can_look, can_notify)
+    acts = catalog(r, can_look, can_notify, can_run)
     return {"robot": describe(r, name), "now": now, "time": datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
             "actions": [a.line for a in acts], "dos": [a.do for a in acts],
             "robot_actions": [a["name"] for a in robot_actions(r)],
@@ -193,14 +225,18 @@ class Doer:
 
     def __init__(self, ck: Cockpit, photos: Path, lang: Callable[[], str]):
         self.ck, self.photos, self.lang = ck, photos, lang
+        self.paused: str | None = None  # the route of a patrol paused because the person said something
 
     def __call__(self, page: str, step: P.AssistantStep, stopped: Callable[[], bool], task: str) -> P.StepReport:
         t0 = time.monotonic()
         ck = self.ck
-        if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready())} | {"point"}:
+        if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready(),
+                                                  ck.assistant_modes())} | {"point"}:
             return report("failed", "not_supported", f"this robot cannot {step.do}", started=t0, robot=self.robot_now())
         if step.do not in HANDS_OFF and not ck.teleop.take(page):
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
+        if self.paused and step.do not in HANDS_OFF and not (step.do == "patrol" and step.route == self.paused):
+            self.let_go("patrol_ended")  # something else instead of the patrol: it ends where the robot is
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
         except Exception as e:  # noqa: BLE001  one action's bug ends that step, not the cockpit
@@ -227,6 +263,10 @@ class Doer:
                 bits.append(f"carrying shelf {status['shelf']}")
         if (busy := ck.busy_with()) is not None:
             bits.append(busy.replace("_", " "))
+        if (s := ck.sentry.state()) is not None:
+            bits.append(f"the sentry is on until {time.strftime('%m-%d %H:%M', time.localtime(s.until))}")
+        if (o := ck.sentry.planned()) is not None:
+            bits.append(f"the sentry is set to start at {time.strftime('%m-%d %H:%M', time.localtime(o.at))}")
         return ", ".join(bits)
 
     def _where(self) -> str:
@@ -294,11 +334,14 @@ class Doer:
 
     def _keep(self, task: str, jpg: bytes) -> str:
         """Keep a photo for the drawer, people masked as patrol photos are."""
+        boxes = self._people(jpg)
+        return self._save(task, privacy.mask(jpg, boxes) if boxes else jpg)
+
+    def _save(self, task: str, jpg: bytes) -> str:
         d = self.photos / task
         d.mkdir(parents=True, exist_ok=True)
         name = f"{len(list(d.glob('*.jpg'))) + 1:02d}.jpg"
-        boxes = self._people(jpg)
-        (d / name).write_bytes(privacy.mask(jpg, boxes) if boxes else jpg)
+        (d / name).write_bytes(jpg)
         return name
 
     def _people(self, jpg: bytes) -> list:
@@ -477,15 +520,154 @@ class Doer:
             return report("stopped", "interrupted") if stopped() else report("failed", "timeout", f"{note}: took too long")
         return report("ok", note=note)
 
+    # ---------- the cockpit's modes, a step each ----------
+    def let_go(self, why: str | None = None) -> None:
+        """End a patrol left paused: `why`, where the robot is; without one (the task is over) it goes home."""
+        if self.paused is None:
+            return
+        self.paused = None
+        ck = self.ck
+        if why is None:
+            ck.patrol.end()
+            return
+        ck.patrol.abort(why)
+        wait_while(lambda: ck.patrol.live is not None, lambda: False, 10.0)
+
+    def _run_mode(self, mode, stopped, limit_s: float) -> str | None:
+        """Wait until `mode` (its `live`, its `stop()`) is over; "interrupted" when the plan stopped it, "timeout"."""
+        if wait_while(lambda: mode.live is not None, stopped, limit_s):
+            return None
+        why = "interrupted" if stopped() else "timeout"
+        mode.stop()
+        wait_while(lambda: mode.live is not None, lambda: False, 10.0)
+        return why
+
+    def _cut_off(self) -> P.StepReport:
+        """A mode was ended by somebody else: a person, or the battery (then the robot is on its way home)."""
+        _, status = self.ck.robot.get("status")
+        battery = (status or {}).get("battery")
+        if battery is not None and battery <= self.ck.cfg.autohome_battery:
+            return report("failed", "battery_low", "its battery is low: it goes home")
+        return report("stopped", "cancelled", "somebody stopped it")
+
     def _patrol(self, page, step, stopped, task):
         ck = self.ck
-        if why := self._failed(ck.handle(page, P.PatrolStartMsg(t="patrol_start", route=step.route or ""))):
+        if self.paused == step.route and ck.patrol.live is not None:
+            ck.teleop.hand_over(page)
+            ck.patrol.resume()
+        elif why := self._failed(ck.handle(page, P.PatrolStartMsg(t="patrol_start", route=step.route or ""))):
             return report("failed", why, f"the route did not start: {why.replace('_', ' ')}")
-        wait_while(lambda: ck.patrol.live is not None, stopped, PATROL_S)
-        if stopped():
-            return report("stopped", "interrupted")
-        return report("ok", note=f"ran {step.name or step.route}", found=f"The patrol {step.name or step.route} ended; "
-                      "its records are in Patrol history.", new=False)
+        self.paused = None
+        if not wait_while(lambda: ck.patrol.live is not None, stopped, PATROL_S):
+            live = ck.patrol.live
+            if not stopped():
+                ck.patrol.end()
+                return report("failed", "timeout", "the patrol took too long")
+            if ck.assistant.stopping:
+                return report("stopped", "interrupted")
+            ck.patrol.pause("patrol_driver")
+            self.paused = step.route
+            # until it has stopped: resumed before that, its cut-off leg looks to it like somebody taking over
+            wait_while(lambda: ck.patrol.live is not None and ck.patrol.live.phase != "paused", lambda: False, 10.0)
+            return report("stopped", "interrupted", f"the patrol is paused at stop {live.index + 1 if live else '?'}: give the "
+                          "same patrol step again to go on with it from there, or something else to end it")
+        run = ck.patrol.run
+        name = step.name or step.route
+        if run is None or run.route != step.route:
+            return report("ok", note=f"ran {name}")
+        if run.outcome == "aborted":
+            return report("failed", run.reason.code, f"the patrol {name} was broken off") if run.reason else self._cut_off()
+        missed = [s.name for s in run.stops if s.state != "reached"]
+        said = f"The patrol {name} ended: {len(run.stops) - len(missed)} of {len(run.stops)} stops reached" + (
+            f"; not reached: {', '.join(missed)}" if missed else "") + ". Its records are in Patrol history."
+        return report("ok", note=f"ran {name}", found=said, new=bool(missed))
+
+    def _find(self, page, step, stopped, task):
+        ck = self.ck
+        lang = self.lang()
+        req = P.FindRequest(what=(step.what or "")[:100], kind="person" if step.person else "thing",
+                            source="route" if step.route else "places", route=step.route,
+                            places=[step.place] if step.place else [], first_only=not step.everywhere,
+                            lang=lang if lang in ("en", "zh-TW", "ja") else "en")
+        if why := self._failed(ck.handle(page, P.FindStartMsg(t="find_start", request=req))):
+            return report("failed", why, f"could not look for {req.what}: {why.replace('_', ' ')}")
+        if why := self._run_mode(ck.finder, stopped, PATROL_S):
+            return report("stopped" if why == "interrupted" else "failed", why)
+        run = ck.finder.run
+        if run.outcome == "stopped":
+            return self._cut_off()
+        if run.outcome == "failed":
+            return report("failed", "robot_error", "the search failed")
+        if not run.found:
+            return report("ok", note=f"did not find {req.what}", new=True,
+                          found=f"Looked at {run.places} places and did not find {req.what}. The robot went home.")
+        lines, photo = [], None
+        for h in run.found[:5]:
+            # from where it was seen: how far off it is comes from the lidar straight ahead, which a thing on the
+            # floor or a desk is not in, so a place named from that may be the wrong one
+            lines.append(f"{h.note or req.what}, seen from {self.nearest(h.from_x, h.from_y)}")
+            if photo is None and (path := ck.find_store.photo(run.id, h.photo)) is not None:
+                photo = self._save(task, path.read_bytes())
+        return report("ok", note=lines[0], found=f"Found {req.what}: " + "; ".join(lines) + (
+            "" if step.everywhere else ". The robot stands there now, facing it: do not send it there again"), photo=photo, new=True)
+
+    def _deliver(self, page, step, stopped, task):
+        ck = self.ck
+        req = P.DeliveryRequest(shelf=step.shelf or "", to=step.place or "", lang=self.lang(), **step.change)
+        if why := self._failed(ck.handle(page, P.DeliveryStartMsg(t="delivery_start", request=req))):
+            return report("failed", why, f"could not bring {step.shelf}: {why.replace('_', ' ')}")
+        if why := self._run_mode(ck.delivery, stopped, PATROL_S):
+            return report("stopped" if why == "interrupted" else "failed", why)
+        run = ck.delivery.run
+        if run.outcome == "stopped":
+            return self._cut_off()
+        if run.outcome == "failed":
+            return report("failed", run.why.code if run.why else "robot_error", "the delivery failed")
+        at = time.strftime("%H:%M", time.localtime(run.received or run.ended or time.time()))
+        said = (f"{run.shelf_name} was received at {run.to_name} at {at}; the shelf is back." if run.outcome == "received" else
+                f"Nobody pressed Received at {run.to_name} within {round(req.wait_s / 60, 1)} minutes; the shelf is back.")
+        return report("ok", note=said, found=said, new=run.outcome != "received")  # received: as asked, nothing to decide
+
+    def _guide(self, page, step, stopped, task):
+        ck = self.ck
+        msg = P.GuideStartMsg(t="guide_start", place=step.place, lang=self.lang(), change=P.GuideChange(**step.change))
+        if why := self._failed(ck.handle(page, msg)):
+            return report("failed", why, f"could not show the way: {why.replace('_', ' ')}")
+        if why := self._run_mode(ck.guide, stopped, PATROL_S):
+            return report("stopped" if why == "interrupted" else "failed", why)
+        reason = ck.guide.end.reason
+        name = step.name or step.place
+        if reason == "arrived":
+            time.sleep(1.0)  # it sets off back, when it is to
+            wait_while(lambda: ck.route.progress is not None, stopped, GO_S)
+            return report("ok", note=f"showed them the way to {name}", found=f"They arrived at {name}.")
+        if reason == "stopped":
+            return self._cut_off()
+        said = {"lost": "lost them on the way", "nobody": "nobody stood in front of the robot"}.get(reason, reason.replace("_", " "))
+        return report("stopped" if reason in ("taken_over", "estop") else "failed", reason, said)
+
+    def _sentry(self, page, step, stopped, task):
+        ck, now = self.ck, time.time()
+        s, h = ck.sentry.kept_settings()
+        at = modes.next_time(step.start, now) if step.start else now
+        until = modes.next_time(step.until, at) if step.until else hours_end(at, s, h)
+        change = P.SentryChange(**step.change)
+        once = P.SentryOnce(at=at, until=until, change=change, by=(ck.names.get(page) or "")[:100])
+        if why := self._failed(ck.handle(page, P.SentryOnceMsg(t="sentry_once", once=once))):
+            return report("failed", why, why.replace("_", " "))
+        when = "%m-%d %H:%M"
+        return report("ok", note=f"sentry from {time.strftime(when, time.localtime(at))} until "
+                      f"{time.strftime(when, time.localtime(until))}")
+
+    def _guard(self, page, step, stopped, task):
+        ck = self.ck
+        p = ck._place(step.place) if step.place else None
+        until = modes.next_time(step.until, time.time()) if step.until else None
+        msg = P.GuardStartMsg(t="guard_start", where="spot" if p else "dock", x=p.x if p else None, y=p.y if p else None,
+                              yaw=p.theta if p else None, until=until, change=P.GuardChange(**step.change))
+        if why := self._failed(ck.handle(page, msg)):
+            return report("failed", why, f"could not stand guard: {why.replace('_', ' ')}")
+        return report("ok", note=f"standing guard at {p.name if p else 'its dock'}")
 
     def _robot(self, page, step, stopped, task):
         names = {a["name"] for a in robot_actions(self.ck.robot)}

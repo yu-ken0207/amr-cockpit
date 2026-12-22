@@ -46,6 +46,7 @@ export interface Protocol {
     | GuideStartMsg
     | GuideStopMsg
     | SentryMsg
+    | SentryOnceMsg
     | GuardStartMsg
     | GuardStopMsg
     | AssistantSayMsg
@@ -298,6 +299,7 @@ export interface StateMsg {
   guide_end: GuideEnd | null;
   dry_run: DryRunLive | null;
   sentry: SentryLive | null;
+  sentry_once: SentryPlanned | null;
   incidents: IncidentsLive;
   guard: GuardLive | null;
   drive: DriveLive | null;
@@ -471,6 +473,7 @@ export interface Note {
     | "sentry_guarding"
     | "sentry_off"
     | "sentry_nowhere"
+    | "sentry_bad_until"
     | "guard_running"
     | "guard_off"
     | "guard_no_map"
@@ -762,6 +765,18 @@ export interface DeliveryLive {
   phase: "fetching" | "carrying" | "waiting" | "returning";
   since: number;
   until: number | null;
+  changed: ChangedSetting[];
+}
+/**
+ * A setting changed for one run of a mode, with what it is otherwise (modes.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChangedSetting".
+ */
+export interface ChangedSetting {
+  key: string;
+  now: boolean | number | string;
+  was: boolean | number | string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -779,6 +794,7 @@ export interface GuideLive {
   target: FollowTarget | null;
   left_m: number | null;
   note: Note | null;
+  changed: ChangedSetting[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -869,6 +885,8 @@ export interface SentryLive {
   events: number;
   quiet_people: boolean;
   agent: boolean;
+  changed: ChangedSetting[];
+  areas: SentryAreaOnce[];
 }
 /**
  * Something the sentry saw: somebody there, somebody lying on the floor, smoke or flames.
@@ -893,6 +911,28 @@ export interface SentryEvent {
   unsure: boolean;
   standing: boolean;
 }
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryAreaOnce".
+ */
+export interface SentryAreaOnce {
+  place: string;
+  every_min: number;
+  name: string;
+}
+/**
+ * The stretch planned once, for the page: what is different, with what it is otherwise.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryPlanned".
+ */
+export interface SentryPlanned {
+  at: number;
+  until: number;
+  by: string;
+  changed: ChangedSetting[];
+  areas: SentryAreaOnce[];
+}
 export interface IncidentsLive {
   open: number;
   waiting: number;
@@ -914,6 +954,7 @@ export interface GuardLive {
   lit: boolean;
   agent: boolean;
   marks: GuardMark[];
+  changed: ChangedSetting[];
 }
 /**
  * Where somebody (perhaps) was seen, for the map: x, y (map frame) and what the picture said.
@@ -980,7 +1021,12 @@ export interface AssistantStep {
     | "return_shelf"
     | "patrol"
     | "robot"
-    | "records";
+    | "records"
+    | "find"
+    | "deliver"
+    | "guide"
+    | "sentry"
+    | "guard";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -999,6 +1045,14 @@ export interface AssistantStep {
   about: ("sentry" | "patrols" | "health" | "incidents" | "finds" | "deliveries") | null;
   span: ("last_night" | "today" | "yesterday" | "this_week" | "last_week" | "last_7_days" | "last_30_days") | null;
   date: string | null;
+  what: string | null;
+  person: boolean | null;
+  everywhere: boolean | null;
+  start: string | null;
+  until: string | null;
+  change: {
+    [k: string]: unknown;
+  };
   name: string;
   x: number | null;
   y: number | null;
@@ -1074,6 +1128,8 @@ export interface ResultMsg {
     | "sentry_continue"
     | "sentry_home"
     | "sentry_quiet"
+    | "sentry_once"
+    | "sentry_once_cancel"
     | "guard_start"
     | "guard_stop"
     | "assistant_say"
@@ -1578,7 +1634,8 @@ export interface FindRequest {
   what: string;
   kind: "thing" | "person";
   question: string;
-  source: "plan" | "route" | "area";
+  source: "plan" | "route" | "area" | "places";
+  places: string[];
   plan: string | null;
   route: string | null;
   area: CaptureArea | null;
@@ -1663,6 +1720,19 @@ export interface GuideStartMsg {
   y: number | null;
   name: string;
   lang: "en" | "zh-TW" | "ja";
+  change: GuideChange | null;
+}
+/**
+ * What may be different for showing the way once.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuideChange".
+ */
+export interface GuideChange {
+  lead_m: number | null;
+  give_up_s: number | null;
+  after: ("start" | "home" | "stay") | null;
+  speak: boolean | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1673,13 +1743,44 @@ export interface GuideStopMsg {
 }
 /**
  * Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go
- * on from guarding something, go home from it, or tell no more people for the rest of the stretch.
+ * on from guarding something, go home from it, tell no more people for the rest of the stretch,
+ * or drop the stretch planned once.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "SentryMsg".
  */
 export interface SentryMsg {
-  t: "sentry_start" | "sentry_stop" | "sentry_continue" | "sentry_home" | "sentry_quiet";
+  t: "sentry_start" | "sentry_stop" | "sentry_continue" | "sentry_home" | "sentry_quiet" | "sentry_once_cancel";
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryOnceMsg".
+ */
+export interface SentryOnceMsg {
+  t: "sentry_once";
+  once: SentryOnce;
+}
+/**
+ * The sentry once, from a time to a time (docs/assistant.md, A time to start).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryOnce".
+ */
+export interface SentryOnce {
+  at: number;
+  until: number;
+  change: SentryChange;
+  by: string;
+}
+/**
+ * What may be different for one stretch of the sentry (modes.py): anything not here cannot be changed for one.
+ */
+export interface SentryChange {
+  areas: SentryAreaOnce[];
+  walk_min: number | null;
+  rest_min: number | null;
+  speak: boolean | null;
+  say: string | null;
 }
 /**
  * Stand guard on the dock, or at a spot (x, y, facing yaw; map frame), until a time (Unix s; None: until Stop).
@@ -1694,6 +1795,18 @@ export interface GuardStartMsg {
   y: number | null;
   yaw: number | null;
   until: number | null;
+  change: GuardChange | null;
+}
+/**
+ * What may be different for one guard.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "GuardChange".
+ */
+export interface GuardChange {
+  follow: boolean | null;
+  lights: boolean | null;
+  speak: boolean | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2754,6 +2867,7 @@ export interface SentryPoints {
         | "sentry_guarding"
         | "sentry_off"
         | "sentry_nowhere"
+        | "sentry_bad_until"
         | "guard_running"
         | "guard_off"
         | "guard_no_map"
@@ -3373,7 +3487,7 @@ export interface PhoneScan {
 export interface AssistantPlan {
   reply: string;
   steps: AssistantStep[];
-  problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place") | null;
+  problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place" | "not_changeable") | null;
   detail: string;
 }
 /**
@@ -3940,4 +4054,17 @@ export interface PatrolSchedule1 {
   times: string[];
   days: number[];
   skip: string[];
+}
+/**
+ * What may be different for one stretch of the sentry (modes.py): anything not here cannot be changed for one.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SentryChange".
+ */
+export interface SentryChange1 {
+  areas: SentryAreaOnce[];
+  walk_min: number | null;
+  rest_min: number | null;
+  speak: boolean | null;
+  say: string | null;
 }

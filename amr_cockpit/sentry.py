@@ -50,7 +50,7 @@ from typing import Callable
 import numpy as np
 from PIL import Image, ImageStat
 
-from . import privacy, sighting
+from . import modes, privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
 from .patrol_settings import work_day
@@ -111,6 +111,7 @@ HOME_RETRY_S = 5 * 60.0  # not on its dock after going home: it goes home again 
 FLAT_BATTERY = 15  # still off its dock at this: told, with the mention
 PATH_M = 0.3
 KEEP_DAYS = 30
+SPOT_M = 2.0  # round a place to be seen more often for one stretch
 LIGHT_ON = 255
 LAMP_TRIES, LAMP_WAIT_S = 3, 2.0  # a light the robot did not take is set again, this often, this far apart
 SAFE = re.compile(r"^\d{8}-\d{6}$")
@@ -205,6 +206,22 @@ class SentryStore:
             return P.SentrySession.model_validate_json(p.read_text(encoding="utf-8"))
         except ValueError:
             return None
+
+    def once(self) -> P.SentryOnce | None:
+        try:
+            return P.SentryOnce.model_validate_json((self.dir / "once.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def keep_once(self, once: P.SentryOnce | None) -> None:
+        with self.lock:
+            if once is None:
+                (self.dir / "once.json").unlink(missing_ok=True)
+                return
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.dir / "once.tmp"
+            tmp.write_text(once.model_dump_json(), encoding="utf-8")
+            tmp.replace(self.dir / "once.json")
 
     def sessions(self, limit: int = 30) -> list[P.SentrySession]:
         if not self.dir.exists():
@@ -377,10 +394,12 @@ class Sentry:
                  alerts=None, recorder: Callable[[Callable], object] | None = None,
                  light: Callable[[str, int], int] | None = None, lang: Callable[[], str] = lambda: "en",
                  minute_s: float = 60.0, restarts: tuple[str, str] | None = None,
-                 guard_on: Callable[[], bool] = lambda: False, held: Callable[[], bool] = lambda: False):
-        self.robot, self.teleop, self.store, self.settings = robot, teleop, store, settings
+                 guard_on: Callable[[], bool] = lambda: False, held: Callable[[], bool] = lambda: False,
+                 place: Callable[[str], object | None] = lambda pid: None):
+        self.robot, self.teleop, self.store, self.kept_settings = robot, teleop, store, settings
+        self.place = place
         self.restarts = restarts
-        self.points_of, self.areas_of, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
+        self.points_of, self.kept_areas, self.go, self.wait, self.go_home, self.halt = points, areas, go, wait, go_home, halt
         self.on_dock, self.idle, self.patrol_wanted, self.asks, self.map_id = on_dock, idle, patrol_wanted, asks, map_id
         self.people = people.twin() if people is not None and hasattr(people, "twin") else people
         self.say, self.alerts, self.recorder, self.light, self.lang = say, alerts, recorder, light, lang
@@ -401,6 +420,8 @@ class Sentry:
         self.live: P.SentryLive | None = None
         self.wanted_manual: float | None = None  # Start pressed: a stretch until then
         self.off_until = 0.0  # Stop pressed: no stretch of its own before then
+        self.once = store.once()  # a stretch planned once, kept over a restart until it is over
+        self.change: P.SentryChange | None = None  # different for this stretch only (modes.py)
         self.flags: set[str] = set()  # stop, continue, home
         self.paused: str | None = None
         self.pending: Sighting | None = None
@@ -444,6 +465,71 @@ class Sentry:
     def state(self) -> P.SentryLive | None:
         return self.live  # replaced whole, never changed in place
 
+    def settings(self) -> tuple[P.SentrySettings, P.WorkHours]:
+        s, h = self.kept_settings()
+        return modes.apply(s, self.change), h
+
+    def areas_of(self) -> list[P.SentryArea]:
+        """The priority areas, and round each place to be seen more often this stretch another."""
+        out = list(self.kept_areas())
+        for a in self.change.areas if self.change is not None else []:
+            if (p := self.place(a.place)) is not None:
+                out.append(P.SentryArea(id=f"once-{a.place}"[:64], x1=p.x - SPOT_M, y1=p.y - SPOT_M, x2=p.x + SPOT_M,
+                                        y2=p.y + SPOT_M, every_min=a.every_min, name=(a.name or p.name)[:40]))
+        return out
+
+    def plan_once(self, once: P.SentryOnce, now: float | None = None) -> CommandResult:
+        """A stretch from a time to a time, with what is different for it. While a stretch is on and this one is due,
+        it goes on with the change, until the later of the two ends."""
+        now = time.time() if now is None else now
+        if once.until <= max(now, once.at):
+            return CommandResult(ok=False, detail="sentry_bad_until")
+        with self.lock:
+            self.once, self.change = once, None
+            self.store.keep_once(once)
+            if once.at <= now:
+                self.off_until = 0.0
+        self._take_once(now)
+        self.wake.set()
+        _log(f"planned once from {time.strftime('%m-%d %H:%M', time.localtime(once.at))} until "
+             f"{time.strftime('%m-%d %H:%M', time.localtime(once.until))}")
+        return CommandResult(ok=True)
+
+    def cancel_once(self) -> bool:
+        """Drops the stretch planned (one that has begun is ended with Stop)."""
+        with self.lock:
+            if self.once is None or self.change is not None:
+                return False
+            self._drop_once()
+        return True
+
+    def planned(self) -> P.SentryOnce | None:
+        """The stretch planned, until it begins."""
+        return self.once if self.change is None else None
+
+    def planned_view(self) -> P.SentryPlanned | None:
+        o = self.planned()
+        return None if o is None else P.SentryPlanned(at=o.at, until=o.until, by=o.by, areas=o.change.areas,
+                                                      changed=modes.changed(self.kept_settings()[0], o.change))
+
+    def _drop_once(self) -> None:
+        self.once, self.change = None, None
+        self.store.keep_once(None)
+
+    def _take_once(self, now: float) -> None:
+        """The stretch on now is the one planned: with its change from here on."""
+        with self.lock:
+            once = self.once
+            if once is None or self.session is None or self.change is not None or now < once.at:
+                return
+            s, _ = self.kept_settings()
+            self.change = once.change
+            self.session.until = max(self.session.until, once.until)
+            if self.wanted_manual is not None:
+                self.wanted_manual = self.session.until
+            self._update(until=self.session.until, changed=modes.changed(s, once.change), areas=once.change.areas)
+        self._lay_out(now)
+
     def begin(self, now: float | None = None) -> CommandResult:
         """Start: a stretch from now until Stop or the end of the hours it is in or comes to."""
         now = time.time() if now is None else now
@@ -465,6 +551,8 @@ class Sentry:
             with self.lock:
                 now = time.time()
                 self.wanted_manual = None
+                if self.once is not None and now >= self.once.at:
+                    self._drop_once()
                 self.off_until = hours_end(now, s, h) if in_hours(now, s, h) else 0.0
                 if self.session is not None:
                     self.flags.add("stop")
@@ -559,6 +647,11 @@ class Sentry:
             return None
         s, h = self.settings()
         with self.lock:
+            if self.once is not None and now >= self.once.at:
+                if now < self.once.until:
+                    self.wanted_manual = max(self.wanted_manual or 0.0, self.once.until)
+                else:  # its time went by with no map, or the robot on its own
+                    self._drop_once()
             if self.wanted_manual is not None:
                 if now < self.wanted_manual:
                     return "manual", self.wanted_manual
@@ -582,6 +675,8 @@ class Sentry:
             outcome = "failed"
             with self.lock:
                 self.wanted_manual, self.off_until = None, time.time() + FAILED_S
+                if self.once is not None and self.change is not None:
+                    self.once = self.once.model_copy(update={"at": self.off_until})
         with self.lock:
             if self.session is not None:
                 self._close(outcome)
@@ -619,6 +714,7 @@ class Sentry:
             self.live = P.SentryLive(session=sid, trigger=trigger, phase="resting", until=until,
                                      next_walk=now + START_S, points=0, seen=0, agent=self.asks.answerable)
             self.rest_until = now + START_S
+        self._take_once(now)
         self._lay_out(now)
         with self.lock:
             session = self.session
@@ -640,6 +736,9 @@ class Sentry:
                                             "areas": self._area_reports(s)})
         done = self.session
         self.session, self.live, self.paused, self.walk = None, None, None, None
+        if self.once is not None and self.change is not None and outcome in ("done", "stopped") and not self.closed:
+            self._drop_once()  # over; a restart, a failure or the robot on its own is not its end
+        self.change = None
         self.flags.discard("stop")
         self.store.save(done)
         _log(f"ended: {outcome}")
@@ -651,6 +750,7 @@ class Sentry:
         if not self.on_dock() and not self._ending():
             self._home()
         while not self._ending():
+            self._take_once(time.time())
             self._daily_summary()
             if self.paused is not None:
                 self._paused()

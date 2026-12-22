@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import modes
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
 
@@ -93,12 +94,15 @@ class Delivery:
         now = time.time()
         run = P.DeliveryRun(id=time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), request=req, shelf_name=shelf_name,
                             to_name=to_name, started=now, outcome="running")
+        usual = P.DeliveryRequest(shelf=req.shelf, to=req.to, lang=req.lang)
+        changed = modes.changed(usual, P.DeliveryChange(message=req.message, wait_s=req.wait_s, remind_s=req.remind_s))
         _, status = self.robot.get("status")
         aboard = bool(status) and status["shelf"] == req.shelf
         with self.lock:
             self.stop_flag, self.received_by, self.run = False, None, run
             self.live = P.DeliveryLive(run=run.id, shelf_name=shelf_name, to_name=to_name,
-                                       phase="carrying" if aboard else "fetching", since=now)
+                                       phase="carrying" if aboard else "fetching", since=now,
+                                       changed=changed)
         self.store.save(run)
         threading.Thread(target=self._go, args=(job,), daemon=True, name="delivery").start()
         _log(f"{shelf_name} to {to_name}")

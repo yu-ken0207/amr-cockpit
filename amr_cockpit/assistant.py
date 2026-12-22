@@ -23,6 +23,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
+from . import modes
 from . import protocol as P
 from .models import ModelFailed, Models
 
@@ -32,9 +33,9 @@ LANGUAGES = {"en": "English", "zh-TW": "Traditional Chinese (Taiwan)", "ja": "Ja
 TURNS_KEPT = 40  # lines of conversation kept
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30
-BIG = {"goto", "patrol", "move_shelf"}  # a new one of these in a changed plan waits for Start
+BIG = {"goto", "patrol", "move_shelf", "find", "deliver", "guide", "sentry", "guard"}  # a new one of these in a changed plan waits for Start
 ESTIMATE = {"goto": 60.0, "home": 60.0, "point": 60.0, "patrol": 900.0, "move_shelf": 180.0, "return_shelf": 180.0,
-            "look_around": 40.0, "look": 10.0, "ask": 120.0, "turn": 8.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
+            "look_around": 40.0, "find": 300.0, "deliver": 480.0, "guide": 180.0, "look": 10.0, "ask": 120.0, "turn": 8.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
             "lights": 1.0, "robot": 5.0}
 
 PLAN = """You are the assistant of a mobile robot. You turn what a person asks into steps, or answer their question.
@@ -52,7 +53,9 @@ are, with no steps. A question that is not a task (where it is, its battery, wha
 with no steps, from what is written above. A question about what happened before (last night, this week) needs a
 "records" step and nothing else: say in "reply" that you look it up; you are asked again with what they say. If the actions above cannot do the task, say so in "reply" with no steps;
 never put another action in its place. To find something out from the camera use "look"; when the answer decides
-what comes next, plan up to the look only. At most {max_steps} steps.
+what comes next, plan up to the look only. "change" of a mode holds for this time only. What it does not list (the top speed,
+keep-out zones, masking people, alerts, the battery it goes home at), and anything to be different from now on, you cannot
+change: say in "reply" that an administrator changes it in Settings, with no steps. At most {max_steps} steps.
 "reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
 Write "reply" and any text to say, ask or send in {language}."""
 
@@ -69,13 +72,13 @@ What a step's reason means:
 Answer with JSON only: {{"reply": "<a short line to the person: what you found or what you do now and why>",
 "steps": [<the steps from now on>], "done": true or false}}.
 "steps" replaces the rest of the plan: keep the steps still to do that still make sense, add or drop as needed. To
-try a step again, put it again; to wait first, put a wait before it. When the task is over (done, or it cannot be
+try a step that failed again, put it again (one marked ok is done: never put it again); to wait first, put a wait before it. When the task is over (done, or it cannot be
 done), give "done": true, no steps, and in "reply" what was found or why it ended. When you cannot tell and it
 matters, look again (closer, from another side) or ask the person. What "records" found is the whole answer to a
 question about the past: answer from it with its numbers, names and times, say so when there is no record, add
 nothing to it, and give "done": true. With "ask", always say in "default" what the
 robot will do if nobody answers. Never send it to a place or route not listed. Write "reply" and any text in
-{language}."""
+{language}, with the names of places, routes and shelves exactly as they are above, never translated."""
 
 
 class Assistant:
@@ -233,6 +236,11 @@ class Assistant:
             self._stop.set()
             self._wake.set()
 
+    @property
+    def stopping(self) -> bool:
+        """Somebody stopped the plan (not only said something)."""
+        return self._stop.is_set()
+
     def _stopped(self) -> bool:
         return self._stop.is_set()
 
@@ -271,6 +279,10 @@ class Assistant:
             self._mark(live.at, "running")
             rep = self.do(self._page, step, self._held, live.task)
             done += 1
+            if step.do in _modes():
+                t0 += rep.seconds  # a whole job keeps its own time
+                if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)
+                    self._approved_keys.discard(_key(step))
             reports.append((step, rep))
             status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
             self._mark(live.at, status, rep.reason if rep.result in ("failed", "stopped") else "",
@@ -325,7 +337,8 @@ class Assistant:
         if plan.problem == "model_failed" or plan.problem == "bad_answer":
             self._end("failed", "bad_answer")
             return False
-        self._say(plan.reply)
+        step, rep = reports[-1] if reports else (None, None)  # a thing found is shown with what is said about it
+        self._say(plan.reply, photo=f"{live.task}/{rep.photo}" if step and step.do == "find" and rep.photo else None)
         live = self.live
         assert live is not None
         # the step just run (or interrupted) stays as it went; what follows is the model's
@@ -455,6 +468,11 @@ def _reads() -> set[str]:
     return READS
 
 
+def _modes() -> set[str]:
+    from .actions import MODES  # noqa: PLC0415
+    return MODES
+
+
 def _lines(ctx: dict) -> dict:
     places = ", ".join(f"{i}: {n}" + (f" ({note})" if note else "") for i, n, note in ctx.get("places", [])) or "none"
     return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
@@ -511,8 +529,9 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             if found is None:
                 return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no {key} {given!r}")
             step = step.model_copy(update={key: found, "name": step.name or names[key][found]})
-        need = {"goto": "place", "patrol": "route", "move_shelf": "shelf", "return_shelf": "shelf"}.get(step.do)
-        if need and getattr(step, need) is None or (step.do == "move_shelf" and not step.place):
+        need = {"goto": "place", "patrol": "route", "move_shelf": "shelf", "return_shelf": "shelf",
+                "deliver": "shelf", "guide": "place", "find": "what"}.get(step.do)
+        if need and getattr(step, need) is None or (step.do in ("move_shelf", "deliver") and not step.place):
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
         if step.do in ("speak", "notify") and not step.text or step.do in ("look", "ask") and not step.question:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
@@ -528,8 +547,37 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             step = step.model_copy(update={"seconds": 5.0})
         if step.do == "ask" and not step.default:
             step = step.model_copy(update={"default": "go on with the plan"})
+        if step.change:
+            fitted = _change(step, names["place"])
+            if isinstance(fitted, P.AssistantPlan):
+                return fitted
+            step = step.model_copy(update={"change": fitted})
         steps.append(step)
-    return P.AssistantPlan(reply=reply, steps=steps)
+    return P.AssistantPlan(reply=reply, steps=_handed_over_last(steps))
+
+
+def _change(step: P.AssistantStep, places: dict[str, str]) -> dict | P.AssistantPlan:
+    """What a step changes about its mode for this time (modes.py), its places by id; or why it may not."""
+    change, bad = modes.fit(step.do, step.change)
+    if bad:
+        return P.AssistantPlan(reply="", steps=[], problem="not_changeable", detail=f"{step.do}: {', '.join(map(str, bad))[:200]}")
+    for a in change.get("areas", []):
+        pid = a["place"] if a["place"] in places else next(
+            (i for i, n in places.items() if n.casefold() == a["place"].casefold()), None)
+        if pid is None:
+            return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no place {a['place']!r}")
+        a |= {"place": pid, "name": places[pid]}
+    return change
+
+
+def _handed_over_last(steps: list[P.AssistantStep]) -> list[P.AssistantStep]:
+    """A sentry or guard that starts now has the robot from then on: whatever else the plan does comes before it. Going
+    home after it is dropped: both go home by themselves."""
+    now = [s for s in steps if s.do == "guard" or (s.do == "sentry" and not s.start)]
+    if not now:
+        return steps
+    after = steps.index(now[0])
+    return [s for i, s in enumerate(steps) if s not in now and not (i > after and s.do == "home")] + now[-1:]
 
 
 def vetted(steps: list[P.AssistantStep], ctx: dict) -> list[P.AssistantStep] | str:

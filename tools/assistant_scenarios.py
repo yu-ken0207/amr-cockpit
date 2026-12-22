@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -42,6 +42,7 @@ class Scene:
     check: Callable[[Run], str]  # "" when it came out right, else what did not
     during: Callable[[Run], None] = lambda run: None  # called every half second while it runs
     before: Callable[[Run], None] = lambda run: None
+    mock: dict = field(default_factory=dict)  # options of the mock robot
     answer: dict[str, str] = field(default_factory=dict)  # what a person answers if asked, by language
 
 
@@ -122,18 +123,42 @@ def darken(run: Run, on: bool) -> None:
     print(f"   [world] the room is {'dark' if on else 'lit again'}", flush=True)
 
 
-def with_dark_camera(robot: MockAdapter, run_ref: list) -> None:
+def with_staged_camera(robot: MockAdapter, run_ref: list) -> None:
     get = robot.get
 
-    def dark_get(name):
+    def staged_get(name):
         t, v = get(name)
         if name == "front" and v is not None and run_ref and run_ref[0].flags.get("dark"):
             im = ImageEnhance.Brightness(Image.open(io.BytesIO(v))).enhance(0.06)
             out = io.BytesIO()
             im.save(out, "JPEG", quality=70)
             v = out.getvalue()
+        if name == "front" and v is not None and run_ref and run_ref[0].flags.get("cup") and near_cup(get("pose")[1], run_ref[0]):
+            v = draw_cup(v)
         return t, v
-    robot.get = dark_get
+    robot.get = staged_get
+
+
+def near_cup(pose, run: Run) -> bool:
+    """Facing the cup, within 3 m of it."""
+    if pose is None:
+        return False
+    x, y = run.flags["cup"]
+    b = math.atan2(y - pose[1], x - pose[0]) - pose[2]
+    return math.hypot(x - pose[0], y - pose[1]) < 3.0 and abs(math.atan2(math.sin(b), math.cos(b))) < 0.45
+
+
+def draw_cup(jpg: bytes) -> bytes:
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    d, w, h = ImageDraw.Draw(im), im.width, im.height
+    x0, x1, y0, y1 = 0.42 * w, 0.54 * w, 0.62 * h, 0.86 * h
+    d.arc([x1 - 0.03 * w, y0 + 0.05 * h, x1 + 0.05 * w, y1 - 0.05 * h], 270, 90, fill=(30, 70, 190), width=max(3, w // 90))
+    d.rectangle([x0, y0, x1, y1], fill=(40, 90, 220))
+    d.ellipse([x0, y1 - 0.03 * h, x1, y1 + 0.03 * h], fill=(40, 90, 220))
+    d.ellipse([x0, y0 - 0.03 * h, x1, y0 + 0.03 * h], fill=(20, 50, 140), outline=(120, 160, 250), width=3)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=88)
+    return out.getvalue()
 
 
 # ---------- the scenarios (docs/assistant.md, Trying whole tasks) ----------
@@ -290,7 +315,68 @@ def c7(run: Run) -> str:
     return "" if "4" in said or "四" in said else f"did not say how often: {said}"
 
 
+def b2(run: Run) -> None:
+    p = next(p for p in run.robot.locations() if p.id == "desk")
+    run.flags["cup"] = (p.x + 1.2, p.y - 0.4)
+
+
+def c2(run: Run) -> str:
+    finds = run.steps("find")
+    if not finds or finds[0].status != "ok":
+        return f"steps {[(s.do, s.status) for s in run.steps()]}, no search that ended well"
+    hits = run.ck.find_store.runs()[0].found
+    if not hits:
+        return "did not find it"
+    return "" if any(t.photo for t in run.live.turns) and "Desk" in run.replies() else f"no photo, or not where: {run.replies()}"
+
+
+def d3(run: Run) -> None:
+    live = run.ck.delivery.live
+    if live is not None and live.phase == "waiting" and time.time() - live.since > 3:
+        print("   [person] presses Received", flush=True)
+        run.ck.delivery.received(live.run, "bob")
+
+
+def c3(run: Run) -> str:
+    runs = run.ck.delivery_store.runs()
+    if not runs or [s.do for s in run.steps()][:1] != ["deliver"]:
+        return f"steps {[s.do for s in run.steps()]}, not a delivery"
+    r = runs[0]
+    if r.request.to != "desk" or r.request.wait_s != 600:
+        return f"to {r.request.to}, waiting {r.request.wait_s} s, not the desk and 10 minutes"
+    if len(runs) > 1:
+        return "delivered it more than once"
+    return "" if r.outcome == "received" and run.live.state == "done" else f"{r.outcome}, {run.live.state} {run.live.why}"
+
+
+def c4(run: Run) -> str:
+    g = run.steps("guide")
+    if not g or g[0].place != "meeting":
+        return f"steps {[s.do for s in run.steps()]}, not showing the way to the meeting room"
+    return "" if g[0].status == "ok" and run.live.state == "done" else f"{g[0].status} {g[0].reason}"
+
+
+def c11(run: Run) -> str:
+    once = run.ck.sentry.planned()
+    if once is None:
+        return f"no sentry planned: {[(s.do, s.status) for s in run.steps()]} {run.replies()}"
+    at, end = (time.strftime("%H:%M", time.localtime(t)) for t in (once.at, once.until))
+    if (at, end) != ("22:00", "06:00"):
+        return f"planned {at} to {end}"
+    if [a.place for a in once.change.areas] != ["meeting"]:
+        return f"the meeting room is not seen more often: {once.change}"
+    return "" if run.ck.patrol_settings.sentry() == run.flags["kept"] else "the kept settings were changed"
+
+
 SCENES = [
+    Scene(2, {"zh-TW": "幫我找一個藍色的杯子", "en": "Find my blue cup", "ja": "青いカップを探して"}, c2, before=b2),
+    Scene(3, {"zh-TW": "把 Cart 送到 Desk area，等對方收件，多等一下，等 10 分鐘", "en": "Bring the Cart to the desk area and wait there for them to take it, 10 minutes this time",
+              "ja": "Cart を Desk area に届けて、受け取りを 10 分待って"}, c3, during=d3),
+    Scene(4, {"zh-TW": "帶這位訪客去會議室", "en": "Show this visitor the way to the meeting room", "ja": "このお客さんを会議室に案内して"}, c4,
+          mock={"trailer": [2.4, 1.2]}),
+    Scene(11, {"zh-TW": "今晚 10 點開始哨兵，到明早 6 點，會議室多看幾次", "en": "Start the sentry at 10 tonight until 6 in the morning, and look at the meeting room more often",
+               "ja": "今夜 10 時から朝 6 時まで見回りをして。会議室は多めに見て"}, c11,
+          before=lambda run: run.flags.update(kept=run.ck.patrol_settings.sentry())),
     Scene(1, {"zh-TW": "去看印表機有沒有卡紙，再看會議室門有沒有關", "en": "Go and see whether the printer has jammed, then whether the meeting room door is shut",
               "ja": "プリンターが紙詰まりしていないか見て、それから会議室のドアが閉まっているか見て"}, c1),
     Scene(5, {"zh-TW": "去會議室跟大家說 3 點開會", "en": "Go to the meeting room and tell everyone the meeting is at 3",
@@ -315,9 +401,9 @@ SCENES = [
 
 def play(scene: Scene, cfg, lang: str) -> bool:
     print(f"\n=== scenario {scene.n}: {scene.text[lang]}", flush=True)
-    robot = MockAdapter()
+    robot = MockAdapter(**scene.mock)
     ref: list = []
-    with_dark_camera(robot, ref)
+    with_staged_camera(robot, ref)
     ck = Cockpit(cfg, robot)
     ck.start()
     run = Run(ck, robot, lang)

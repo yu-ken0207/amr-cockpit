@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { GuardLive, Pose } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
+import { ThisTime } from "../status/ThisTime";
 import { useLink, useRobot, useStatic } from "../../state/robot";
 import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
@@ -84,7 +85,7 @@ export function GuardPanel() {
   const start = () => {
     const at = where === "spot" && spot ? spot : null;
     const msg = { t: "guard_start" as const, where, x: at?.[0] ?? null, y: at?.[1] ?? null, yaw: at?.[2] ?? null,
-      until: untilOf(until, new Date()) };
+      until: untilOf(until, new Date()), change: null };
     if (!link.act(msg)) toast(t("toast.someoneElse"), true);
   };
 
@@ -98,6 +99,7 @@ export function GuardPanel() {
               {t(`guard.phase.${g.phase}` as UiKey)}
             </div>
             <div className={styles.line}>{line(g)}</div>
+            <ThisTime changed={g.changed} className={styles.hint} />
           </div>
         ) : (
           <>

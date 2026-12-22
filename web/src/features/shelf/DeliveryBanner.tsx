@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
+import { ThisTime } from "../status/ThisTime";
 import { useLink, useRobot } from "../../state/robot";
 import banner from "../patrol/patrol.module.css";
 import follow from "../follow/follow.module.css";
@@ -35,6 +36,7 @@ export function DeliveryStatus({ compact = false }: { compact?: boolean }) {
         {t(`delivery.phase.${d.phase}`, { name: d.shelf_name, place: d.to_name })}
         {waiting && d.until != null && <em> · {t("delivery.left", { t: left(Math.max(0, d.until - now)) })}</em>}
       </div>
+      <ThisTime changed={d.changed} className={compact ? banner.nowLine : styles.hint} />
       <div className={banner.acts}>
         {waiting && (
           <button className="btn primary" onClick={() => link.send({ t: "delivery_received", run: d.run })}>

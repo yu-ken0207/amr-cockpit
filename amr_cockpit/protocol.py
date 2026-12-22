@@ -27,6 +27,9 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
 
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
 # ---------- notes: short machine-readable explanations the UI translates ----------
 
 NoteCode = Literal[
@@ -56,7 +59,7 @@ NoteCode = Literal[
     "dry_run_running", "dry_run_cancelled", "dry_run_timeout", "dry_run_outside", "dry_run_failed",
     "dry_run_not_started", "dry_run_short", "dry_run_stops", "dry_run_twin_no_route", "unknown_place",
     "nothing_to_drive",
-    "sentry_running", "sentry_making_way", "sentry_guarding", "sentry_off", "sentry_nowhere",  # the sentry (sentry.py)
+    "sentry_running", "sentry_making_way", "sentry_guarding", "sentry_off", "sentry_nowhere", "sentry_bad_until",  # the sentry (sentry.py)
     "guard_running", "guard_off", "guard_no_map", "guard_unreachable", "guard_bad_spot", "guard_bad_until",  # guard.py
 ]
 
@@ -512,6 +515,7 @@ class StateMsg(Model):
     guide_end: GuideEnd | None = None  # how the last one ended, for a while after
     dry_run: DryRunLive | None = None  # a movement tried on the twin first (dry_run.py), until put away
     sentry: SentryLive | None = None  # the sentry (sentry.py), while a stretch of it is on
+    sentry_once: SentryPlanned | None = None  # a stretch planned once, until it begins
     incidents: IncidentsLive = IncidentsLive()  # alerts somebody has to see to (incidents.py)
     guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
     drive: DriveLive | None = None  # a manual drive being recorded (drives.py)
@@ -524,8 +528,8 @@ CommandKind = Literal[
     "patrol_start", "patrol_pause", "patrol_resume", "patrol_skip", "patrol_end",
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
-    "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "guard_start", "guard_stop",
-    "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
+    "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "sentry_once", "sentry_once_cancel",
+    "guard_start", "guard_stop", "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
 ]
 
 
@@ -742,7 +746,8 @@ class FindRequest(Model):
     what: str = Field(min_length=1, max_length=100)  # "a cardboard box", "someone in a red shirt"
     kind: Literal["thing", "person"] = "thing"  # a person: only pictures with someone in them are asked about
     question: str = Field("", max_length=300)  # what the agent is asked of each picture; empty: from `what`
-    source: Literal["plan", "route", "area"]  # where: a capture plan's turns, a patrol route's stops, or an area's
+    source: Literal["plan", "route", "area", "places"]  # where: a capture plan's turns, a route's stops, an area's, places
+    places: list[Annotated[str, Field(max_length=200)]] = Field([], max_length=50)  # saved places; none: every one, nearest first
     plan: str | None = Field(None, max_length=64)
     route: str | None = Field(None, max_length=64)
     area: CaptureArea | None = None
@@ -792,10 +797,77 @@ class FindStopMsg(Model):
     t: Literal["find_stop"]
 
 
+class ChangedSetting(Model):
+    """A setting changed for one run of a mode, with what it is otherwise (modes.py)."""
+    key: str
+    now: Union[bool, float, str]
+    was: Union[bool, float, str, None] = None
+
+
+class SentryAreaOnce(Model):
+    place: str = Field(max_length=200)  # a saved place: its points within SPOT_M are seen at least this often
+    every_min: int = Field(10, ge=2, le=240)
+    name: str = Field("", max_length=200)
+
+
+class SentryChange(Model):
+    """What may be different for one stretch of the sentry (modes.py): anything not here cannot be changed for one."""
+    areas: list[SentryAreaOnce] = Field([], max_length=10)
+    walk_min: int | None = Field(None, ge=1, le=120)
+    rest_min: int | None = Field(None, ge=1, le=240)
+    speak: bool | None = None
+    say: str | None = Field(None, max_length=200)
+
+
+class SentryOnce(Model):
+    """The sentry once, from a time to a time (docs/assistant.md, A time to start)."""
+    at: float
+    until: float
+    change: SentryChange = SentryChange()
+    by: str = Field("", max_length=100)
+
+
+class SentryPlanned(Model):
+    """The stretch planned once, for the page: what is different, with what it is otherwise."""
+    at: float
+    until: float
+    by: str = ""
+    changed: list[ChangedSetting] = []
+    areas: list[SentryAreaOnce] = []
+
+
+class SentryOnceMsg(Model):
+    t: Literal["sentry_once"]
+    once: SentryOnce
+
+
+class GuardChange(Model):
+    """What may be different for one guard."""
+    follow: bool | None = None
+    lights: bool | None = None
+    speak: bool | None = None
+
+
+class GuideChange(Model):
+    """What may be different for showing the way once."""
+    lead_m: float | None = Field(None, ge=0.8, le=3.0)
+    give_up_s: float | None = Field(None, ge=10.0, le=600.0)
+    after: Literal["start", "home", "stay"] | None = None
+    speak: bool | None = None
+
+
+class DeliveryChange(Model):
+    """What may be different for one delivery (fields of DeliveryRequest)."""
+    message: str | None = Field(None, max_length=200)
+    wait_s: float | None = Field(None, ge=10.0, le=3600.0)
+    remind_s: float | None = Field(None, ge=0.0, le=600.0)
+
+
 class SentryMsg(Model):
     """Start the sentry now (until Stop, or the end of its hours), stop it (until its hours come round again), go
-    on from guarding something, go home from it, or tell no more people for the rest of the stretch."""
-    t: Literal["sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet"]
+    on from guarding something, go home from it, tell no more people for the rest of the stretch,
+    or drop the stretch planned once."""
+    t: Literal["sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "sentry_once_cancel"]
 
 
 class GuardStartMsg(Model):
@@ -806,6 +878,7 @@ class GuardStartMsg(Model):
     y: float | None = None
     yaw: float | None = None
     until: float | None = None
+    change: GuardChange | None = None  # for this guard only
 
 
 class GuardStopMsg(Model):
@@ -845,6 +918,7 @@ class DeliveryLive(Model):
     phase: Literal["fetching", "carrying", "waiting", "returning"]  # fetching: going for the shelf
     since: float  # when this phase began
     until: float | None = None  # waiting: when it goes back without anyone pressing Received
+    changed: list[ChangedSetting] = []  # different this time (not what a delivery does by itself)
 
 
 class DeliveryStartMsg(Model):
@@ -884,6 +958,7 @@ class GuideStartMsg(Model):
     y: float | None = None
     name: str = Field("", max_length=100)  # a point's name, for what it says and shows
     lang: Literal["en", "zh-TW", "ja"] = "en"
+    change: GuideChange | None = None  # for this time only
 
 
 class GuideStopMsg(Model):
@@ -903,7 +978,8 @@ class CuteStopMsg(Model):
 
 # what a plan is made of (actions.py: which a robot is offered); point is sent by the fleet and agents, never planned
 AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "status", "ask", "notify", "photo", "look",
-                      "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot", "records"]
+                      "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot", "records",
+                      "find", "deliver", "guide", "sentry", "guard"]
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
@@ -926,6 +1002,12 @@ class AssistantStep(Model):
     about: Literal["sentry", "patrols", "health", "incidents", "finds", "deliveries"] | None = None  # records: which
     span: Literal["last_night", "today", "yesterday", "this_week", "last_week", "last_7_days", "last_30_days"] | None = None
     date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # records: one day (or the night it began), not a span
+    what: str | None = Field(None, max_length=100)  # find: what is sought
+    person: bool | None = None  # find: it is somebody
+    everywhere: bool | None = None  # find: look everywhere, not only until the first is found
+    start: str | None = Field(None, pattern=HHMM)  # sentry: from then, once; none: now
+    until: str | None = Field(None, pattern=HHMM)  # sentry, guard
+    change: dict = Field(default_factory=dict)  # sentry, guard, guide, deliver: different this time only (modes.py)
     name: str = Field("", max_length=200)  # the place's, route's or action's name, to show
     x: float | None = None  # point: where on this robot's map
     y: float | None = None
@@ -953,7 +1035,8 @@ class AssistantPlan(Model):
     """What the planning model made of a sentence."""
     reply: str  # the model's answer to a question, or a line on what it will do
     steps: list[AssistantStep]  # nothing runs until someone presses Start
-    problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place"] | None = None  # unknown_place: one the robot has not saved
+    problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place", "not_changeable"] | None = None
+    # unknown_place: one the robot has not saved; not_changeable: a setting that cannot be changed for one run
     detail: str = ""  # for the log
 
 
@@ -1143,7 +1226,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -1453,6 +1536,8 @@ class SentryLive(Model):
     events: int = 0
     quiet_people: bool = False  # nobody told about people for the rest of the stretch
     agent: bool = False  # an agent answers (smoke and somebody lying down need one)
+    changed: list[ChangedSetting] = []  # different for this stretch
+    areas: list[SentryAreaOnce] = []  # places seen more often this stretch
 
 
 # ---------- the guard (guard.py, docs/guard.md) ----------
@@ -1509,6 +1594,7 @@ class GuardLive(Model):
     lit: bool = False
     agent: bool = False  # an agent answers whether it is a person
     marks: list[GuardMark] = []  # this guard's sightings, for the map
+    changed: list[ChangedSetting] = []  # different for this guard
 
 
 class VolumeInfo(Model):
@@ -1771,7 +1857,6 @@ class CompareSettings(Model):
     # only recorded (the summary lists it). Someone lying down, smoke and people after hours are told at once
 
 
-HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
 class WorkHours(Model):
@@ -2159,6 +2244,7 @@ class GuideLive(Model):
     target: FollowTarget | None  # the person, when seen lately
     left_m: float | None = None  # how far the way still goes
     note: Note | None = None  # what holds the robot up
+    changed: list[ChangedSetting] = []  # different this time
 
 
 class GuideEnd(Model):

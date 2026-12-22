@@ -71,6 +71,56 @@ A plan ends when the model says it is done, with a line saying what it found, or
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
 
+## Running a mode (design, not built yet)
+
+The cockpit already has modes that do a whole job by themselves: finding something, a delivery, showing someone the way, the sentry, standing guard, a patrol. The assistant starts them as one step each instead of rebuilding them from small ones.
+
+| Step | What the model fills in | It has ended when | It reports |
+|---|---|---|---|
+| `find` | what; a person or a thing; where: a patrol route, a capture plan, or round a saved place; stop at the first or look everywhere | found, looked everywhere, stopped, failed | where it was seen, with the photo |
+| `deliver` | which shelf; to which place; what to say; how long to wait | received, nobody received it, stopped, failed | who received it and when |
+| `guide` | to which place; what to do afterwards | arrived, lost them, nobody came, stopped, failed | arrived, or where it lost them |
+| `sentry` | from when, until when; places to see more often | handed over at once (below) | that it is set, and for when |
+| `guard` | the dock or a saved place; until when | handed over at once | that it stands there, and until when |
+| `patrol` | which route | the run has ended | stops reached and missed |
+
+- **Offered only when it can run**: finding needs an agent to look, a delivery needs shelves, showing the way needs a person detector. What the robot cannot do is not in the list.
+- **Short modes are waited for** (`find`, `deliver`, `guide`, `patrol`): the plan goes on with the next step when the mode ends, and its result goes to the decision model like any other. The time a mode runs does not count towards the time limit of a task; the mode has its own.
+- **Long ones are handed over** (`sentry`, `guard`): the step sets it and the task is done. A task of the assistant does not stay open all night. What the sentry sees is told as always.
+- **Starting a mode is a big change**: in the plan you press Start on, it needs nothing more; put in while the plan runs, it waits for Start.
+- **Saying something while a mode runs** pauses it where the mode can pause (a patrol, the sentry) and otherwise stops the robot where it is; the model then hears the sentence and goes on, changes it or ends it. **Stop** ends the mode too.
+
+### A time to start
+
+`sentry` takes a time to start and one to end, once: *"start the sentry at 10 tonight, until 6"*. It is kept in the data folder, so a restart of the cockpit does not lose it, shown in the sentry panel and the assistant's drawer, and can be cancelled in both. Its own hours in Settings stay as they are. Things that repeat (*every morning at 9*) come with standing orders, later.
+
+### Only this time
+
+A mode's settings can be changed for one run: *"see the meeting room more often tonight"*, *"wait ten minutes for him"*.
+
+- The change belongs to the run and is gone when it ends, however it ends. The settings that are kept are never written.
+- The page shows it on the running mode, with what it was: *Waits 10 min (this time; otherwise 5 min)*.
+- What the model may change is a list per mode, each with its range:
+
+| Mode | What may be changed for one run |
+|---|---|
+| `sentry` | places seen more often and how often; minutes walking and resting; whether it speaks and what it says |
+| `guard` | whether it turns to follow, uses the light, speaks |
+| `guide` | how close they walk behind, how long it waits, whether it speaks, what it does afterwards |
+| `deliver` | what it says, how long it waits, how often it says it again |
+
+- **Never, not even for one run**: the top speed, keep-out zones, masking people, whether and to whom alerts are sent, the battery it goes home at. They are not in the list, so a model cannot ask for them; asked to, it says who can change it and where.
+- *"From now on"* is answered with where to change it in Settings. Letting the assistant offer *only this time / from now on / no* and write the setting after a yes comes later.
+
+### Tasks it has to get through on the mock robot
+
+| # | Task | What it checks |
+|---|---|---|
+| 2 | find my blue cup | finds it, says where, with the photo |
+| 3 | bring this shelf to a desk and wait for the person there | carries it, waits, takes it back when received |
+| 4 | show this visitor to the meeting room | goes ahead, waits for them, arrives |
+| 11 | start the sentry at 10 tonight until 6 in the morning, the meeting room more often | set for then, the meeting room added for this night only, the kept settings unchanged |
+
 ## What each step reports
 
 Each step comes back in one form, which the drawer shows and the decision model reads:

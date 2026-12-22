@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Updating from 0.3.0
+
+Nothing has to change: the configuration file and the protocol only gained fields. For PDF reports install the `report` extra (`pip install "amr-cockpit[report]"`; the Docker image has it); CSV reports need nothing more.
+
 ### Added
 
 - Reports: a sentry night, a patrol run or a span of days as a PDF (with the `report` extra) and a CSV, from Patrol › Records, from a link in the summary message, or over `/api/reports/…`. The first page has the numbers (availability, patrols completed, stops reached, coverage, events), then the map with the paths walked, charts a day, the places not reached with a piece of the map each, and the photos; how each number is worked out ends every report. See docs/reports.md. The sentry now records the longest a point went unseen, and places in its summary are told by the nearest patrol stop or saved place instead of coordinates.
@@ -14,6 +20,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - The Traditional Chinese wording of the page, the notifications and what the robot says follows one style: no "you", written rather than spoken words, one name for each thing (**回充電座**, **停止**, **離線自主**, **標記**, **實體機器人**), and settings read as names rather than questions. The renamed things have the same names in English and Japanese: **Dock**, **Running offline**, **Marker**, **Baseline**, **Mark as fixed**.
+
+### Fixed
+
+- A route corner next to a keep-out zone no longer cancels the robot now and then: turning onto the next leg, the look-ahead went on turning past the leg's heading and took the body for swinging into the zone. Seen on shelf moves.
 
 ## [0.3.0] - 2026-12-19
 
@@ -130,7 +140,8 @@ The first release: a browser console for driving and running mobile robots.
 - English, Japanese and Traditional Chinese.
 - Sign-in with a token, with trusted networks that need none.
 
-[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yu-ken0207/amr-cockpit/releases/tag/v0.1.0

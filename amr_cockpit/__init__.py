@@ -1,3 +1,3 @@
 """AMR Cockpit: drive an autonomous mobile robot from the browser."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

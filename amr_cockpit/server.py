@@ -37,6 +37,7 @@ from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, S
 from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
+from . import orders as orders_mod
 from . import hearing
 from .asks import Asks, WithLooker
 from .actions import DOCK, Doer
@@ -289,6 +290,8 @@ class Cockpit:
                                            if p.schedule.enabled],
                  start=lambda pid: self.start_capture(None, plan_id=pid, trigger="schedule"),
                  blocker=self.capture_blocker, record=self._capture_not_started),
+            Jobs("order", items=lambda: self.orders.timed(), start=lambda oid: self.orders.run(oid),
+                 blocker=lambda oid: self.departure_blocker(), record=lambda *a: self.orders.skipped(*a)),
         ], prune=[self.patrol_store.prune, self.capture_store.prune, self.guard_store.prune], held=self.on_own)
         self.sentry_areas = ZoneStore(cfg.data_dir / "patrol", folder="sentry_areas", model=P.SentryArea)
         self.sentry_range = ZoneStore(cfg.data_dir / "patrol", folder="sentry_range")  # at most one per map
@@ -329,6 +332,7 @@ class Cockpit:
         self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended)
+        self.orders = orders_mod.Orders(self, cfg.data_dir)
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
@@ -370,6 +374,8 @@ class Cockpit:
         self.incidents.start()
         self.models.start()
         self.audit.start()
+        if {"map", "navigation"} <= set(self.robot.features):
+            self.orders.start()
         if self.people_log is not None:
             self.people_log.start()
         if self.tunnel is not None and not self.in_fleet:  # the fleet starts the one they share
@@ -381,7 +387,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models,
+        for part in (self.scheduler, self.orders, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models,
                      *([self.people_log] if self.people_log else []), self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -786,7 +792,9 @@ class Cockpit:
         """Nobody drives or commands the robot, and no mode has it (the sentry, paused, waits for this)."""
         t = self.teleop
         _, status = self.robot.get("status")
-        return (self.busy_with() is None and not self.cute.playing and t.estop is None and self.route.progress is None
+        plan = self.assistant.live
+        return (self.busy_with() is None and not (plan is not None and plan.state == "running")
+                and not self.cute.playing and t.estop is None and self.route.progress is None
                 and self.shelf_mover.shelf is None and time.time() - t.drove_at >= QUIET_S and t.sent == (0.0, 0.0)
                 and not (status and status["command"]))
 
@@ -902,7 +910,7 @@ class Cockpit:
         return actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
                                    self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready(),
-                                   self.assistant_modes())
+                                   self.assistant_modes(), [(o.id, orders_mod.in_words(o)) for o in self.orders.store.all()])
 
     def assistant_modes(self) -> set[str]:
         """The modes the assistant may start: those that could run here now."""
@@ -914,6 +922,8 @@ class Cockpit:
 
     def _assistant_ended(self, page: str) -> None:
         self.assistant.do.let_go()
+        if page.startswith(orders_mod.PAGE):
+            self.orders.ended(page, self.assistant.live)
         if page not in self.open_pages:
             self.teleop.drop(page)
 
@@ -1536,6 +1546,9 @@ class Cockpit:
         why = self.busy_with()
         if why is not None:
             return why, False
+        plan = self.assistant.live
+        if plan is not None and plan.state in ("running", "planning"):  # a plan's looks and waits drive nothing
+            return "someone_driving", False
         if self.sentry.guarding():
             return "sentry_guarding", False
         if self.sentry.make_way():
@@ -2383,6 +2396,21 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         known = {p.id for p in ck.places}
         await asyncio.to_thread(ck.place_notes.save, {n.id: n.note for n in body.places if n.id in known})
         return await place_notes()
+
+    @app.get("/api/orders")
+    async def standing_orders() -> P.StandingOrders:
+        """Settings › Standing orders (docs/assistant.md); they are made by telling the assistant."""
+        return P.StandingOrders(orders=ck.orders.store.all())
+
+    @app.put("/api/orders/{oid}")
+    async def standing_order_switch(oid: str, body: P.StandingOrderSwitch):
+        got = await asyncio.to_thread(lambda: ck.orders.store.change(oid, on=body.on))
+        return got or JSONResponse({"detail": "gone"}, status_code=404)
+
+    @app.delete("/api/orders/{oid}")
+    async def standing_order_delete(oid: str):
+        gone = await asyncio.to_thread(ck.orders.store.remove, oid)
+        return {"ok": True} if gone else JSONResponse({"detail": "gone"}, status_code=404)
 
     @app.post("/api/assistant/hear")
     async def assistant_hear(request: Request, lang: str = "en"):

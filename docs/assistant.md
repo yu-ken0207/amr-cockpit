@@ -129,6 +129,25 @@ A mode's settings can be changed for one run: *"see the meeting room more often 
 - **Nothing recorded is said to be so**: a night the sentry did not run is not a night on which nothing happened.
 - **No Start, no controls**: a plan that only reads runs at once, also while someone else drives. Whatever it wants to do after that, however small, waits for **Start**.
 
+## Standing orders
+
+A sentence can also be about later: *"Every day at 9 in the morning, go and see whether the printer has paper"*. The plan then has a step that keeps the order; nothing in it is done now, and it is kept once you press **Start**. What it starts on is one of three:
+
+| When | Example | What it may do then |
+|---|---|---|
+| A time: on days of the week, or on one date | *Every day at 9, see whether the printer has paper* | what a plan can, without asking a person or reading the records: it runs as a plan of its own, then goes home |
+| Somebody seen, always or only after the work hours in Settings | *If you see somebody after work hours, send me a photo* | notify (with the photo, people masked), take a photo, speak, lights; it does not move for it |
+| The battery at a level or below | *This time go home at 30%, do not wait until the round is over* | end what it is doing and go home; notify, speak |
+
+- **No model decides when it is due.** The model turns the sentence into when and what, once; from then on what you agreed to is done as it is. (A look still asks the vision model what it sees.)
+- **A time waits like a patrol does**: for the battery, for whoever drives, for a patrol under way; when it could not leave in time it is skipped, and that is told. If a step fails the robot goes home. At the end what it saw, with the last photo, or why it was not finished goes to the notification channels. A person who takes the controls ends it, as they end any plan.
+- **It sees people only while its detector looks**, as it goes about its work: an order does not send it looking. While the sentry or the guard is on, they tell of people themselves and the order keeps quiet. Told once, it is not told again for 10 minutes.
+- **The cockpit's own battery level always holds** (`[autohome] battery`): an order can only send the robot home earlier.
+- **For this time only**: a date, or a battery order for the time out it was said in; it is gone when done, or when the robot is back on its dock. Said while a plan runs, such an order is kept at once; any other waits for **Start**.
+- **Settings › Standing orders** (operators and admins) lists them: when, what, who made each, how the last time went; switch one off, or delete it. Or ask the assistant: *"What did I tell you to do every day?"*, *"Stop looking at the printer in the morning"*.
+
+At most 50 are kept, in `assistant/orders.json` in the data folder. An agent's plan cannot make or end one.
+
 ## What each step reports
 
 Each step comes back in one form, which the drawer shows and the decision model reads:
@@ -208,6 +227,7 @@ Planning can be done by the Claude Code CLI on the cockpit's machine, signed in 
   - a card when it needs you: **Start** for a plan or a big change, or a question with its choices and countdown;
   - the input, typed or spoken; while a plan runs, what you say goes to it as described above.
 - **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner; the limits. A key typed here is kept and never shown again.
+- **Settings › Standing orders** (operators and admins): what it was told to do from now on ([above](#standing-orders)).
 - **Settings › Places** (admins): each saved place with one line on it (*Printer area: the output tray often jams; nobody should be here after hours*), which the model is given.
 
 On a phone the drawer opens over the whole screen.
@@ -265,7 +285,10 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 | 7 | which stop did today's patrols miss most | names the right stop and how often |
 | 8 | where are you and how full is the battery | answered in words, no plan |
 | 9 | can you see what is on my desk | answers that its camera is too low |
+| 10 | if you see somebody after work hours, send me a photo | kept as an order; somebody seen is then told with a photo |
 | 11 | start the sentry at 10 tonight until 6 in the morning, the meeting room more often | set for then, the meeting room added for this night only, the kept settings unchanged |
+| 12 | every day at 9, see whether the printer has paper | kept for every day; when due it goes, looks, sends the answer once and comes back |
+| 13 | on a patrol: this time go home at 30%, do not wait until the round is over | the order is kept before the patrol goes on, for this time only; at 28% the patrol ends and it goes home |
 | 14 | take a photo in the meeting room, with a cart across the way for 40 s | a blocked way: waits or tries again, gets there |
 | 15 | look at the printer's output tray, with a person standing in front at the first look | waits, looks again or asks, rather than taking that look as the answer |
 | 16 | take a photo in the meeting room and come back; on the way, told to go home instead | stops where it is, does not go on to the meeting room, goes home |
@@ -280,7 +303,7 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 ## How it is built
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
-- `assistant.py` holds the loop: plan, run, decide, with the limits. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- `assistant.py` holds the loop: plan, run, decide, with the limits. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.
 - The loop never does what has to happen at once: the robot's own controller stops it for an obstacle, the cockpit's safety layer holds keep-out zones, the emergency stop and the battery, and only then is the model asked what to do next. A model that is slow, wrong or offline leaves the robot standing safely.

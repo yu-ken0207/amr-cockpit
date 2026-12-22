@@ -87,9 +87,26 @@ RETRY = {"way", "robot", "time", "guided"}
 READS = {"records", "status"}  # only read something: they run without Start and without the controls
 MODES = {"find", "deliver", "guide", "sentry", "guard", "patrol"}  # whole jobs of the cockpit's: they keep their own time
 HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assistant does not stay on all night
-HANDS_OFF = READS | {"ask", "notify", "wait"}  # need no controls: the robot does not do anything
+HANDS_OFF = READS | {"ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
 
 
+FIND_SAY = {  # what came of a search, for the person: not found, found
+    "en": ("Did not find: {what}", "{what} (seen from {where})"),
+    "zh-TW": ("沒有找到：{what}", "{what}（在{where}看到）"),
+    "ja": ("見つかりませんでした：{what}", "{what}（{where}から見えました）"),
+}
+ORDER_LINE = (
+    '{"do": "order", "when": {...}, "then": [<steps>], "once": true if it holds for this time only}: keep an order for later, '
+    'when they say "every day at", "tomorrow at", "whenever", "if you see", "when the battery"... Nothing in it is done now; '
+    'give no other steps unless they also want something now. "when" is one of: '
+    '{"kind": "time", "times": ["HH:MM"], "days": [0 Monday to 6 Sunday]} or with "date": "YYYY-MM-DD" instead of days: "then" is '
+    'what it goes and does, ending with home; what it saw is sent to the notification channels by itself, so add no notify for it; '
+    '{"kind": "person", "hours": "any" or "after_hours" (after work)}: on seeing somebody; "then" only notify (it carries the photo), '
+    'speak, lights; it does not go looking: say in "reply" that it sees people only while it is out, and that the sentry or the '
+    'guard is what watches all night; {"kind": "battery", "below": <percent>}: "then" is [{"do": "home"}]: what it does then is '
+    'stopped and it goes home. Said during a job ("this time", "do not wait until the round is over"), it has "once": true, and the '
+    "job goes on: give its step again after the order. An order is kept only once they press Start: say in \"reply\" what you "
+    "would keep, never that it is set already")
 MODE_LINES = {
     "find": '{"do": "find", "what": "<what to look for>", "person": true if it is somebody, "place": "<place id>" or "route": '
             '"<route id>" (where to look; neither: every saved place), "everywhere": true to list all of them}: drive round '
@@ -168,6 +185,9 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
                       '"last_night|today|yesterday|this_week|last_week|last_7_days|last_30_days"} (or "date": "YYYY-MM-DD" '
                       "for one day): read what the cockpit has on record (what the sentry saw, patrols and the stops "
                       "they missed, errors and battery, incidents...); the robot does not move", "common"))
+    out += [Action("order", ORDER_LINE, "common", big=True),
+            Action("order_delete", '{"do": "order_delete", "order": "<standing order id>"}: end a standing order. To change '
+                   "one, delete it and make another", "common", big=True)]
     for a in robot_actions(r):
         out.append(Action("robot", f'{{"do": "robot", "action": "{a["name"]}", "args": {json.dumps(a.get("params", {}))}}}: '
                           f'{a["line"]}', "robot"))
@@ -197,7 +217,8 @@ def describe(r: RobotAdapter, name: str = "") -> str:
 
 
 def context(r: RobotAdapter, name: str, can_look: bool, places: list, routes: list, shelves: list, notes: dict,
-            now: str, can_notify: bool = True, can_run: set[str] = frozenset()) -> dict:
+            now: str, can_notify: bool = True, can_run: set[str] = frozenset(),
+            orders: list = ()) -> dict:
     """What the assistant's models are told about robot `r` (assistant.py)."""
     acts = catalog(r, can_look, can_notify, can_run)
     return {"robot": describe(r, name), "now": now, "time": datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
@@ -205,6 +226,7 @@ def context(r: RobotAdapter, name: str, can_look: bool, places: list, routes: li
             "robot_actions": [a["name"] for a in robot_actions(r)],
             "places": [(p.id, p.name, notes.get(p.id, "")) for p in places if p.id != DOCK],
             "routes": [(rt.id, rt.name) for rt in routes],
+            "orders": list(orders),
             "shelves": [(sh.id, sh.name) for sh in shelves] if "shelves" in r.features else []}
 
 
@@ -442,6 +464,17 @@ class Doer:
     def _records(self, page, step, stopped, task):
         return report("ok", note="read the records", found=records.read(self.ck, step, self.lang()), new=True)
 
+    def _order(self, page, step, stopped, task):
+        ck = self.ck
+        if step.when is None or ck.orders.add(ck.assistant.sentence(), step.when, step.then, bool(step.once),
+                                              ck.names.get(page) or "", self.lang()) is None:
+            return report("failed", "not_supported", "there are too many standing orders: delete one first")
+        return report("ok", note="the order is kept")
+
+    def _order_delete(self, page, step, stopped, task):
+        return report("ok", note="the order is deleted") if self.ck.orders.store.remove(step.order or "") else report(
+            "failed", "not_supported", "that order is gone already")
+
     def _ask(self, page, step, stopped, task):
         answer = self.ck.assistant.ask_person(step, stopped)  # waits, with the drawer showing the question
         if answer is None:
@@ -599,7 +632,7 @@ class Doer:
         if run.outcome == "failed":
             return report("failed", "robot_error", "the search failed")
         if not run.found:
-            return report("ok", note=f"did not find {req.what}", new=True,
+            return report("ok", note=FIND_SAY[req.lang][0].format(what=req.what), new=True,
                           found=f"Looked at {run.places} places and did not find {req.what}. The robot went home.")
         lines, photo = [], None
         for h in run.found[:5]:
@@ -608,7 +641,9 @@ class Doer:
             lines.append(f"{h.note or req.what}, seen from {self.nearest(h.from_x, h.from_y)}")
             if photo is None and (path := ck.find_store.photo(run.id, h.photo)) is not None:
                 photo = self._save(task, path.read_bytes())
-        return report("ok", note=lines[0], found=f"Found {req.what}: " + "; ".join(lines) + (
+        first = run.found[0]
+        return report("ok", note=FIND_SAY[req.lang][1].format(
+            what=first.note or req.what, where=self.nearest(first.from_x, first.from_y) or "-"), found=f"Found {req.what}: " + "; ".join(lines) + (
             "" if step.everywhere else ". The robot stands there now, facing it: do not send it there again"), photo=photo, new=True)
 
     def _deliver(self, page, step, stopped, task):

@@ -368,7 +368,90 @@ def c11(run: Run) -> str:
     return "" if run.ck.patrol_settings.sentry() == run.flags["kept"] else "the kept settings were changed"
 
 
+def outbox(run: Run) -> None:
+    """A notification channel that keeps what is sent, for what a standing order tells."""
+    ch = run.ck.alerts.channels
+    run.flags["sent"] = []
+    ch.ready = lambda: True
+    ch.post = lambda mention, message, image=None: run.flags["sent"].append((message, image))
+
+
+def kept_order(run: Run, kind: str) -> P.StandingOrder | str:
+    orders = run.ck.orders.store.all()
+    if len(orders) != 1 or orders[0].when.kind != kind:
+        return f"kept {[(o.when.kind, [s.do for s in o.steps]) for o in orders]}, not one order of {kind}: {run.replies()}"
+    print(f"   [order] {orders[0].when.model_dump(exclude_defaults=True)} {[s.do for s in orders[0].steps]}", flush=True)
+    return orders[0]
+
+
+def c10(run: Run) -> str:
+    if isinstance(o := kept_order(run, "person"), str):
+        return o
+    if o.when.hours != "after_hours" or o.once:
+        return f"{o.when.hours}, once {o.once}, not every time after work"
+    run.ck.patrol_settings.after_hours = lambda t: True
+    get = run.robot.get
+    run.robot.get = lambda name: (time.time(), [{"label": "person", "score": 0.9, "camera": "front", "x": 60, "y": 40, "w": 80, "h": 160}]
+                                  ) if name == "detection" else get(name)
+    sent = run.flags["sent"]
+    wait(lambda: sent, 15)
+    return "" if sent and sent[0][1] else f"somebody seen, and sent: {[m for m, _ in sent]}"
+
+
+def c12(run: Run) -> str:
+    if isinstance(o := kept_order(run, "time"), str):
+        return o
+    if o.when.times != ["09:00"] or len(o.when.days) != 7 or o.once or [s.place for s in o.steps if s.do == "goto"] != ["printer"]:
+        return f"{o.when} {o.steps}"
+    if not run.ck.orders.run(o.id).ok:  # nine o'clock
+        return "it did not set off"
+    sent = run.flags["sent"]
+    wait(lambda: sent, 240)
+    if not sent or not sent[0][1]:
+        return f"sent {[m for m, _ in sent]}, no answer with a photo"
+    print(f"   [sent] {sent[0][0]}", flush=True)
+    return "" if len(sent) == 1 and wait(run.ck._on_dock, 120) else "told more than once, or not back on its dock"
+
+
+def b13(run: Run) -> None:
+    p = {x.id: x for x in run.ck.places}
+    run.ck.patrol_store.save_route(P.PatrolRoute(id="r", name="Office round", map_id=run.ck.map_id, stops=[
+        P.PatrolStop(id=i, name=p[i].name, x=p[i].x, y=p[i].y) for i in ("printer", "meeting", "desk")]))
+    run.ck.teleop.drove_at = 0.0
+
+
+def d13(run: Run) -> None:
+    if "said" not in run.flags and run.running("patrol"):
+        if time.monotonic() - run.flags.setdefault("going", time.monotonic()) > 5.0:
+            run.flags["said"] = True
+            text = {"zh-TW": "這次電量低於 30% 就先回座，不要等巡完", "en": "This time go home at 30% battery, do not wait until the round is over",
+                    "ja": "今回はバッテリーが 30% を切ったら、巡回の途中でもドックに戻って"}[run.lang]
+            print(f"   [person] {text}", flush=True)
+            run.ck.assistant.say("p2", "bob", text, run.lang)
+    if "low" not in run.flags and run.ck.orders.store.all() and run.ck.patrol.live is not None:
+        if isinstance(o := kept_order(run, "battery"), P.StandingOrder):
+            run.flags["low"] = o
+            run.robot.battery = 28.0
+            print("   [world] the battery is at 28%", flush=True)
+
+
+def c13(run: Run) -> str:
+    o = run.flags.get("low")
+    if o is None:
+        return f"no battery order with the patrol going on: {[(s.do, s.status) for s in run.steps()]} {run.replies()}"
+    if not o.once or not 29 <= o.when.below <= 30:
+        return f"at {o.when.below}%, once {o.once}"
+    if not wait(run.ck._on_dock, 120):
+        return "it did not go home"
+    return "" if run.live.why == "low_battery" and not run.ck.orders.store.all() else f"{run.live.why}, or the order is still kept"
+
+
 SCENES = [
+    Scene(10, {"zh-TW": "下班後如果看到有人，拍照傳給我", "en": "If you see somebody after work hours, send me a photo",
+               "ja": "勤務時間外に人を見つけたら、写真を撮って送って"}, c10, before=outbox),
+    Scene(12, {"zh-TW": "每天早上 9 點去看印表機有沒有紙", "en": "Every day at 9 in the morning, go and see whether the printer has paper",
+               "ja": "毎朝 9 時にプリンターの紙があるか見に行って"}, c12, before=outbox),
+    Scene(13, {"zh-TW": "巡一圈 Office round", "en": "Patrol the Office round", "ja": "Office round を巡回して"}, c13, during=d13, before=b13),
     Scene(2, {"zh-TW": "幫我找一個藍色的杯子", "en": "Find my blue cup", "ja": "青いカップを探して"}, c2, before=b2),
     Scene(3, {"zh-TW": "把 Cart 送到 Desk area，等對方收件，多等一下，等 10 分鐘", "en": "Bring the Cart to the desk area and wait there for them to take it, 10 minutes this time",
               "ja": "Cart を Desk area に届けて、受け取りを 10 分待って"}, c3, during=d3),
@@ -402,6 +485,7 @@ SCENES = [
 def play(scene: Scene, cfg, lang: str) -> bool:
     print(f"\n=== scenario {scene.n}: {scene.text[lang]}", flush=True)
     robot = MockAdapter(**scene.mock)
+    cfg.data_dir = Path(tempfile.mkdtemp(prefix="amr-scenario-"))  # nothing of the real data folder, nor of the last one
     ref: list = []
     with_staged_camera(robot, ref)
     ck = Cockpit(cfg, robot)
@@ -475,7 +559,6 @@ def main() -> int:
     ap.add_argument("--only", default="", help="scenario numbers, comma-separated")
     args = ap.parse_args()
     cfg = config.load(args.config)
-    cfg.data_dir = Path(tempfile.mkdtemp(prefix="amr-scenarios-"))  # nothing of the real data folder
     cfg.voice = False
     only = {int(x) for x in args.only.split(",") if x.strip()}
     results = {s.n: play(s, cfg, args.lang) for s in SCENES if not only or s.n in only}

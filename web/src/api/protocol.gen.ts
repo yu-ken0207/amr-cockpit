@@ -122,6 +122,8 @@ export interface Protocol {
   step_report: StepReport;
   assistant_models: AssistantModels;
   place_notes: PlaceNotes;
+  standing_order_switch: StandingOrderSwitch;
+  standing_orders: StandingOrders;
   fleet_state: FleetState;
   fleet_task_new: FleetTaskNew;
   fleet_align: FleetAlign;
@@ -1026,7 +1028,9 @@ export interface AssistantStep {
     | "deliver"
     | "guide"
     | "sentry"
-    | "guard";
+    | "guard"
+    | "order"
+    | "order_delete";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -1050,6 +1054,10 @@ export interface AssistantStep {
   everywhere: boolean | null;
   start: string | null;
   until: string | null;
+  when: OrderWhen | null;
+  then: AssistantStep[];
+  once: boolean | null;
+  order: string | null;
   change: {
     [k: string]: unknown;
   };
@@ -1060,6 +1068,20 @@ export interface AssistantStep {
   status: "todo" | "running" | "ok" | "failed" | "stopped" | "unsure" | "skipped";
   reason: string;
   note: string;
+}
+/**
+ * When a standing order is carried out (orders.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OrderWhen".
+ */
+export interface OrderWhen {
+  kind: "time" | "person" | "battery";
+  times: string[];
+  days: number[];
+  date: string | null;
+  hours: "any" | "after_hours";
+  below: number | null;
 }
 /**
  * A line of the conversation in the drawer.
@@ -3487,7 +3509,7 @@ export interface PhoneScan {
 export interface AssistantPlan {
   reply: string;
   steps: AssistantStep[];
-  problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place" | "not_changeable") | null;
+  problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place" | "not_changeable" | "bad_order") | null;
   detail: string;
 }
 /**
@@ -3589,6 +3611,41 @@ export interface PlaceNote {
   id: string;
   name: string;
   note: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StandingOrderSwitch".
+ */
+export interface StandingOrderSwitch {
+  on: boolean;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StandingOrders".
+ */
+export interface StandingOrders {
+  orders: StandingOrder[];
+}
+/**
+ * Something to do each time it is due, kept until it is deleted (orders.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StandingOrder".
+ */
+export interface StandingOrder {
+  id: string;
+  text: string;
+  when: OrderWhen;
+  steps: AssistantStep[];
+  on: boolean;
+  once: boolean;
+  by: string;
+  lang: "en" | "zh-TW" | "ja";
+  made: number;
+  last: number | null;
+  last_why: string;
+  last_said: string;
+  done: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

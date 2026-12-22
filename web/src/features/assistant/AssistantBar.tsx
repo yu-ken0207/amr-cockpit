@@ -6,7 +6,7 @@ import { stepText } from "./steps";
 
 /** While the assistant has a plan, proposed or running: what it is doing, a tap opens the drawer, and Stop. */
 export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const link = useLink();
   const { state } = useRobot();
   const live = state?.assistant;
@@ -25,7 +25,7 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () =
       : live.phase === "thinking" ? t("assistant.thinking")
         : live.phase === "waiting_start" ? t("assistant.bar.waiting")
           : asking ? t("assistant.bar.asking", { left: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` })
-            : step ? t("assistant.bar.step", { n: live.at + 1, of: live.steps.length, what: stepText(step, t) }) : "";
+            : step ? t("assistant.bar.step", { n: live.at + 1, of: live.steps.length, what: stepText(step, t, lang) }) : "";
   const attention = live.state === "proposed" || live.phase === "waiting_start" || asking;
 
   return (

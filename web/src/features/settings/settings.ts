@@ -1,11 +1,12 @@
 import type { PatrolSettings, Role, PatrolSettingsUpdate } from "../../api/protocol";
 import type { Lang } from "../../i18n";
 
-export const SECTIONS = ["robot", "notify", "incidents", "hours", "sentry", "guard", "events", "compare", "models", "places", "phone", "accounts", "audit", "display"] as const;
+export const SECTIONS = ["robot", "notify", "incidents", "hours", "sentry", "guard", "events", "compare", "models", "places", "orders", "phone", "accounts", "audit", "display"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The sections a role sees: what only an admin may change is not shown to the others. */
-export const sectionsFor = (role: Role): readonly Section[] => (role === "admin" ? SECTIONS : ["phone", "accounts", "display"]);
+export const sectionsFor = (role: Role): readonly Section[] => (role === "admin" ? SECTIONS
+  : [...(role === "operator" ? ["orders"] as const : []), "phone", "accounts", "display"]);
 
 /** What the server is sent to store `doc`: the whole of it, messages in the page's language. */
 export function toUpdate(doc: PatrolSettings, language: Lang): PatrolSettingsUpdate {

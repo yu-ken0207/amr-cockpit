@@ -23,7 +23,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
-from . import modes
+from . import modes, orders
 from . import protocol as P
 from .models import ModelFailed, Models
 
@@ -46,6 +46,7 @@ The actions it has, and nothing else:
 Saved places (id: name, and a note on each where there is one): {places}
 Patrol routes (id: name): {routes}
 Shelves (id: name): {shelves}
+Standing orders (id: what [when]): {orders}
 Answer with JSON only: {{"reply": "<one or two short sentences to the person>", "steps": [...]}}.
 Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
 a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
@@ -67,6 +68,7 @@ The actions it has, and nothing else:
 Saved places (id: name, note): {places}
 Patrol routes (id: name): {routes}
 Shelves (id: name): {shelves}
+Standing orders (id: what [when]): {orders}
 What a step's reason means:
 {advice}
 Answer with JSON only: {{"reply": "<a short line to the person: what you found or what you do now and why>",
@@ -195,12 +197,13 @@ class Assistant:
         threading.Thread(target=self._run, args=(True,), daemon=True, name="assistant").start()
         return None
 
-    def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "") -> bool:
+    def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "", lang: str | None = None) -> bool:
         """Run `steps` now, as page `page`, without asking a model (an agent's or the fleet's plan): a step that
         fails ends it. False while another plan runs."""
         with self._lock:
             if self.live is not None and self.live.state in ("running", "planning"):
                 return False
+            self.lang = lang or self.lang
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
             self._page = page
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
@@ -235,6 +238,11 @@ class Assistant:
             self._stop_why = why
             self._stop.set()
             self._wake.set()
+
+    def sentence(self) -> str:
+        """What the person said last."""
+        live = self.live
+        return next((t.text for t in reversed(live.turns if live else []) if t.who == "person"), live.goal if live else "")
 
     @property
     def stopping(self) -> bool:
@@ -290,6 +298,8 @@ class Assistant:
             if step.do in ("look", "look_around") and rep.note:
                 self._say(rep.found.split("\n")[0] if step.do == "look" else rep.found,
                           photo=f"{live.task}/{rep.photo}" if rep.photo else None)
+            if step.do == "find" and rep.result == "ok" and not decide:  # no model to say what came of it
+                self._say(rep.note, photo=f"{live.task}/{rep.photo}" if rep.photo else None)
             if self._stopped():
                 return self._end("stopped", self._stop_why)
             if rep.reason in ("taken_over", "cancelled") and rep.result == "stopped":
@@ -357,7 +367,7 @@ class Assistant:
         """A place, route or shelf move the plan did not have, or steps it did not have that make it clearly longer
         (more than 10 minutes, or more than half the time planned); trying a step again or waiting is not."""
         added = [s for s in new if _key(s) not in self._approved_keys]
-        if any(s.do in BIG for s in added):
+        if any(s.do in BIG or s.do == "order_delete" or (s.do == "order" and not s.once) for s in added):
             return True
         extra = _estimate(added)
         return extra > 600 or (extra > 60 and extra > 0.5 * self._planned_s)
@@ -478,11 +488,14 @@ def _lines(ctx: dict) -> dict:
     return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
             "now": ctx.get("now", "unknown"), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
             "places": places, "routes": ", ".join(f"{i}: {n}" for i, n in ctx.get("routes", [])) or "none",
-            "shelves": ", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none"}
+            "shelves": ", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none",
+            "orders": "; ".join(f"{i}: {n}" for i, n in ctx.get("orders", [])) or "none"}
 
 
 def _key(s: P.AssistantStep) -> tuple:
     """Steps the same for a big change: a wait is never new, a step again is the same step."""
+    if s.do == "order" and s.when is not None:
+        return "order", s.when.model_dump_json()
     return ("wait", "") if s.do == "wait" and (s.seconds or 0) <= 120 else (s.do, s.place or s.route or s.shelf or "")
 
 
@@ -513,6 +526,12 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
     own = set(ctx.get("robot_actions", ()))
     steps: list[P.AssistantStep] = []
     for item in raw[:max_steps]:
+        if isinstance(item, dict) and item.get("do") == "order" and "order" in dos:
+            made = _order(item, ctx)
+            if isinstance(made, P.AssistantPlan):
+                return made
+            steps.append(made)
+            continue
         try:
             step = P.AssistantStep.model_validate({k: v for k, v in item.items()
                                                    if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note")})
@@ -535,6 +554,10 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
         if step.do in ("speak", "notify") and not step.text or step.do in ("look", "ask") and not step.question:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
+        if step.do == "order_delete" and step.order not in dict(ctx.get("orders", [])):
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no order {step.order}")
+        if step.do == "order_delete":
+            step = step.model_copy(update={"name": dict(ctx["orders"])[step.order].rsplit(" [", 1)[0][:200]})
         if step.do == "records" and step.about is None:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="records about nothing")
         if step.do == "turn" and step.degrees is None and not step.place:
@@ -553,7 +576,25 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
                 return fitted
             step = step.model_copy(update={"change": fitted})
         steps.append(step)
-    return P.AssistantPlan(reply=reply, steps=_handed_over_last(steps))
+    return P.AssistantPlan(reply=reply, steps=_orders_first(_handed_over_last(steps)))
+
+
+def _order(item: dict, ctx: dict) -> P.AssistantStep | P.AssistantPlan:
+    """A standing order a model made, its steps checked as a plan's are."""
+    given = item.get("then") or []
+    inner = checked(json.dumps({"reply": "", "steps": given}), ctx, 10)
+    if inner.problem:
+        return inner
+    then = inner.steps
+    try:
+        when = P.OrderWhen.model_validate({k: v for k, v in (item.get("when") or {}).items() if v is not None})
+    except (ValidationError, AttributeError) as e:
+        return P.AssistantPlan(reply="", steps=[], problem="bad_order", detail=f"{e}"[:300])
+    if when.kind == "time" and any(s.do in ("look", "look_around", "find") for s in then):
+        then = [s for s in then if s.do != "notify"]  # what it finds is told by itself, in words nobody can know now
+    if why := orders.fits(when, then):
+        return P.AssistantPlan(reply="", steps=[], problem="bad_order", detail=why)
+    return P.AssistantStep(do="order", when=when, then=then, once=bool(item.get("once")))
 
 
 def _change(step: P.AssistantStep, places: dict[str, str]) -> dict | P.AssistantPlan:
@@ -568,6 +609,14 @@ def _change(step: P.AssistantStep, places: dict[str, str]) -> dict | P.Assistant
             return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no place {a['place']!r}")
         a |= {"place": pid, "name": places[pid]}
     return change
+
+
+def _orders_first(steps: list[P.AssistantStep]) -> list[P.AssistantStep]:
+    """An order is kept before anything is driven: one for this round, kept after it, would come too late. One that
+    follows a question stays after it."""
+    if any(s.do == "ask" for s in steps):
+        return steps
+    return sorted(steps, key=lambda s: s.do not in ("order", "order_delete"))
 
 
 def _handed_over_last(steps: list[P.AssistantStep]) -> list[P.AssistantStep]:
@@ -592,6 +641,8 @@ def vetted(steps: list[P.AssistantStep], ctx: dict) -> list[P.AssistantStep] | s
             if given not in names[key]:
                 return f"no {key} {given!r}"
             step = step.model_copy(update={"name": names[key][given]})
+        if step.do in ("order", "order_delete"):
+            return "standing orders are a person's to make and end"
         if step.do == "point" and (step.x is None or step.y is None):
             return "point without x and y"
         if step.do == "speak" and not step.text:

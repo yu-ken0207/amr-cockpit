@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolSettings } from "../../api/protocol";
+import { orderWhen } from "../assistant/steps";
 import { sectionsFor, toUpdate, within } from "./settings";
 
 const doc = {
@@ -22,7 +23,8 @@ describe("saving the settings", () => {
 describe("the sections", () => {
   it("are all for an admin, their own account and screen for the others", () => {
     expect(sectionsFor("admin")).toContain("notify");
-    expect(sectionsFor("operator")).toEqual(["phone", "accounts", "display"]);
+    expect(sectionsFor("operator")).toEqual(["orders", "phone", "accounts", "display"]);
+    expect(sectionsFor("viewer")).toEqual(["phone", "accounts", "display"]);
   });
 });
 
@@ -36,5 +38,19 @@ describe("a typed number", () => {
   it("is nothing when it is not a number", () => {
     expect(within("", 1, 5, 0.5)).toBeNull();
     expect(within("abc", 1, 5, 0.5)).toBeNull();
+  });
+});
+
+describe("when a standing order is carried out", () => {
+  const t = (k: string, p?: Record<string, string | number>) => `${k.replace("orders.when.", "")} ${Object.values(p ?? {}).join(" ")}`.trim();
+  it("is said by its days, its date, somebody or the battery", () => {
+    const all = { times: [], days: [], date: null, hours: "any" as const, below: null };
+    const at = { ...all, kind: "time" as const, times: ["09:00"] };
+    expect(orderWhen(at, t, "en")).toBe("daily 09:00");
+    expect(orderWhen({ ...at, days: [0, 1, 2, 3, 4] }, t, "en")).toBe("days Mon–Fri 09:00");
+    expect(orderWhen({ ...at, days: [5, 0] }, t, "en")).toBe("days Mon, Sat 09:00");
+    expect(orderWhen({ ...at, date: "2026-03-02" }, t, "en")).toBe("date 2026-03-02 09:00");
+    expect(orderWhen({ ...all, kind: "person", hours: "after_hours" }, t, "en")).toBe("personLate");
+    expect(orderWhen({ ...all, kind: "battery", below: 30 }, t, "en")).toBe("battery 30");
   });
 });

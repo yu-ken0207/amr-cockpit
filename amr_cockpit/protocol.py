@@ -979,8 +979,18 @@ class CuteStopMsg(Model):
 # what a plan is made of (actions.py: which a robot is offered); point is sent by the fleet and agents, never planned
 AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "status", "ask", "notify", "photo", "look",
                       "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot", "records",
-                      "find", "deliver", "guide", "sentry", "guard"]
+                      "find", "deliver", "guide", "sentry", "guard", "order", "order_delete"]
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
+
+
+class OrderWhen(Model):
+    """When a standing order is carried out (orders.py)."""
+    kind: Literal["time", "person", "battery"]
+    times: list[Annotated[str, Field(pattern=HHMM)]] = Field([], max_length=24)  # time: server local time
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field([0, 1, 2, 3, 4, 5, 6], max_length=7)  # time: 0 Monday ... 6 Sunday
+    date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # time: on this day only, instead of `days`
+    hours: Literal["any", "after_hours"] = "any"  # person: always, or only outside the work hours (Settings)
+    below: int | None = Field(None, ge=1, le=90)  # battery: at this many percent or fewer
 
 
 class AssistantStep(Model):
@@ -1007,6 +1017,10 @@ class AssistantStep(Model):
     everywhere: bool | None = None  # find: look everywhere, not only until the first is found
     start: str | None = Field(None, pattern=HHMM)  # sentry: from then, once; none: now
     until: str | None = Field(None, pattern=HHMM)  # sentry, guard
+    when: OrderWhen | None = None  # order: when it is carried out
+    then: list[AssistantStep] = Field(default_factory=list, max_length=10)  # order: what is done then
+    once: bool | None = None  # order: this time only
+    order: str | None = Field(None, max_length=20)  # order_delete: its id
     change: dict = Field(default_factory=dict)  # sentry, guard, guide, deliver: different this time only (modes.py)
     name: str = Field("", max_length=200)  # the place's, route's or action's name, to show
     x: float | None = None  # point: where on this robot's map
@@ -1031,12 +1045,38 @@ class StepReport(Model):
     seconds: float = 0.0
 
 
+class StandingOrder(Model):
+    """Something to do each time it is due, kept until it is deleted (orders.py)."""
+    id: str
+    text: str = Field(max_length=200)  # the sentence it was made from
+    when: OrderWhen
+    steps: list[AssistantStep]
+    on: bool = True
+    once: bool = False  # gone once done (a battery order: once the robot is back on its dock)
+    by: str = ""  # the account that made it
+    lang: Literal["en", "zh-TW", "ja"] = "en"  # of its messages
+    made: float
+    last: float | None = None  # when it was last due...
+    last_why: str = ""  # ...and why it was not done then (a reason or a note code); empty: done
+    last_said: str = ""  # what came of it, in words
+    done: int = 0  # times carried out
+
+
+class StandingOrders(Model):
+    orders: list[StandingOrder]
+
+
+class StandingOrderSwitch(Model):
+    on: bool
+
+
 class AssistantPlan(Model):
     """What the planning model made of a sentence."""
     reply: str  # the model's answer to a question, or a line on what it will do
     steps: list[AssistantStep]  # nothing runs until someone presses Start
-    problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place", "not_changeable"] | None = None
-    # unknown_place: one the robot has not saved; not_changeable: a setting that cannot be changed for one run
+    problem: Literal["no_model", "model_failed", "bad_answer", "unknown_place", "not_changeable", "bad_order"] | None = None
+    # unknown_place: one the robot has not saved; not_changeable: a setting that cannot be changed for one run;
+    # bad_order: what a standing order cannot do
     detail: str = ""  # for the log
 
 
@@ -2666,6 +2706,8 @@ class Protocol(Model):
     step_report: StepReport
     assistant_models: AssistantModels
     place_notes: PlaceNotes
+    standing_order_switch: StandingOrderSwitch
+    standing_orders: StandingOrders
     fleet_state: FleetState
     fleet_task_new: FleetTaskNew
     fleet_align: FleetAlign

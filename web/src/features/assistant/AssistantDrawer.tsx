@@ -120,7 +120,7 @@ export function AssistantDrawer({ onClose }: { onClose: () => void }) {
 
 /** The plan: each step done, running or to come, with how it went. */
 function Plan({ live }: { live: AssistantLive }) {
-  const { t, note } = useI18n();
+  const { t, note, lang } = useI18n();
   const running = live.state === "running";
   return (
     <div className={styles.plan}>
@@ -135,7 +135,7 @@ function Plan({ live }: { live: AssistantLive }) {
             <li key={i} className={`${styles[s.status]} ${now ? styles.now : ""}`}>
               <span className={styles.mark}>{now ? "" : ICON[s.status]}</span>
               <span>
-                {stepText(s, t)}
+                {stepText(s, t, lang)}
                 {s.reason ? <em>{whyText(s.reason, t, note)}</em> : s.note && <em>{s.note}</em>}
               </span>
             </li>

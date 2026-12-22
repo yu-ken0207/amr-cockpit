@@ -738,7 +738,8 @@
                 "model_failed",
                 "bad_answer",
                 "unknown_place",
-                "not_changeable"
+                "not_changeable",
+                "bad_order"
               ],
               "type": "string"
             },
@@ -879,7 +880,9 @@
             "deliver",
             "guide",
             "sentry",
-            "guard"
+            "guard",
+            "order",
+            "order_delete"
           ],
           "title": "Do",
           "type": "string"
@@ -1154,6 +1157,50 @@
           "default": null,
           "title": "Until"
         },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrderWhen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "then": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "maxItems": 10,
+          "title": "Then",
+          "type": "array"
+        },
+        "once": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Once"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        },
         "change": {
           "additionalProperties": true,
           "title": "Change",
@@ -1251,6 +1298,10 @@
         "everywhere",
         "start",
         "until",
+        "when",
+        "then",
+        "once",
+        "order",
         "change",
         "name",
         "x",
@@ -9316,6 +9367,96 @@
       "title": "OnboardLive",
       "type": "object"
     },
+    "OrderWhen": {
+      "additionalProperties": false,
+      "description": "When a standing order is carried out (orders.py).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "time",
+            "person",
+            "battery"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "times": {
+          "default": [],
+          "items": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "maxItems": 24,
+          "title": "Times",
+          "type": "array"
+        },
+        "days": {
+          "default": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "items": {
+            "maximum": 6,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 7,
+          "title": "Days",
+          "type": "array"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date"
+        },
+        "hours": {
+          "default": "any",
+          "enum": [
+            "any",
+            "after_hours"
+          ],
+          "title": "Hours",
+          "type": "string"
+        },
+        "below": {
+          "anyOf": [
+            {
+              "maximum": 90,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Below"
+        }
+      },
+      "required": [
+        "kind",
+        "times",
+        "days",
+        "date",
+        "hours",
+        "below"
+      ],
+      "title": "OrderWhen",
+      "type": "object"
+    },
     "PasswordChange": {
       "additionalProperties": false,
       "description": "One's own.",
@@ -14304,6 +14445,135 @@
       "title": "SpeedMsg",
       "type": "object"
     },
+    "StandingOrder": {
+      "additionalProperties": false,
+      "description": "Something to do each time it is due, kept until it is deleted (orders.py).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 200,
+          "title": "Text",
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/OrderWhen"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "on": {
+          "default": true,
+          "title": "On",
+          "type": "boolean"
+        },
+        "once": {
+          "default": false,
+          "title": "Once",
+          "type": "boolean"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        },
+        "made": {
+          "title": "Made",
+          "type": "number"
+        },
+        "last": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last"
+        },
+        "last_why": {
+          "default": "",
+          "title": "Last Why",
+          "type": "string"
+        },
+        "last_said": {
+          "default": "",
+          "title": "Last Said",
+          "type": "string"
+        },
+        "done": {
+          "default": 0,
+          "title": "Done",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "when",
+        "steps",
+        "on",
+        "once",
+        "by",
+        "lang",
+        "made",
+        "last",
+        "last_why",
+        "last_said",
+        "done"
+      ],
+      "title": "StandingOrder",
+      "type": "object"
+    },
+    "StandingOrderSwitch": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "title": "StandingOrderSwitch",
+      "type": "object"
+    },
+    "StandingOrders": {
+      "additionalProperties": false,
+      "properties": {
+        "orders": {
+          "items": {
+            "$ref": "#/$defs/StandingOrder"
+          },
+          "title": "Orders",
+          "type": "array"
+        }
+      },
+      "required": [
+        "orders"
+      ],
+      "title": "StandingOrders",
+      "type": "object"
+    },
     "StateMsg": {
       "additionalProperties": false,
       "properties": {
@@ -15918,6 +16188,12 @@
     "place_notes": {
       "$ref": "#/$defs/PlaceNotes"
     },
+    "standing_order_switch": {
+      "$ref": "#/$defs/StandingOrderSwitch"
+    },
+    "standing_orders": {
+      "$ref": "#/$defs/StandingOrders"
+    },
     "fleet_state": {
       "$ref": "#/$defs/FleetState"
     },
@@ -16056,6 +16332,8 @@
     "step_report",
     "assistant_models",
     "place_notes",
+    "standing_order_switch",
+    "standing_orders",
     "fleet_state",
     "fleet_task_new",
     "fleet_align",

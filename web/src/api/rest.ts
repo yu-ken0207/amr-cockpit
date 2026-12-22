@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceNotes, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -57,6 +57,9 @@ export const api = {
   saveAssistantModels: (m: AssistantModels) => saved<AssistantModels>("api/assistant/models", json("PUT", m)),
   placeNotes: () => request<PlaceNotes>("api/places/notes"),
   savePlaceNotes: (n: PlaceNotes) => saved<PlaceNotes>("api/places/notes", json("PUT", n)),
+  standingOrders: () => request<StandingOrders>("api/orders"),
+  switchOrder: (id: string, on: boolean) => saved<StandingOrder>(`api/orders/${encodeURIComponent(id)}`, json("PUT", { on })),
+  removeOrder: (id: string) => saved<{ ok: boolean }>(`api/orders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   assistantHear: (audio: Blob, lang: string) => saved<AssistantHeard>(`api/assistant/hear?lang=${encodeURIComponent(lang)}`,
     { method: "POST", headers: { "Content-Type": audio.type || "application/octet-stream" }, body: audio }),
   map: () => request<MapInfo>("api/map"),

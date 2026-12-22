@@ -1114,6 +1114,7 @@ class AssistantLive(Model):
     turns: list[AssistantTurn] = Field(default_factory=list)
     question: AssistantQuestion | None = None
     change: str = ""  # waiting_start: the big change it waits for Start for
+    until: float | None = None  # waiting_start: it ends then without Start (time.time())
     task: str = ""  # the task's id (its photos)
     asks: int = 0  # times a model was asked in this task
 

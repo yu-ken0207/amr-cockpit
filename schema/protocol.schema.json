@@ -566,6 +566,18 @@
           "title": "Change",
           "type": "string"
         },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        },
         "task": {
           "default": "",
           "title": "Task",
@@ -588,6 +600,7 @@
         "turns",
         "question",
         "change",
+        "until",
         "task",
         "asks"
       ],

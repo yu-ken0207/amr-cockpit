@@ -942,6 +942,10 @@ class Cockpit:
         self.assistant.do.let_go()
         if page.startswith(orders_mod.PAGE):
             self.orders.ended(page, self.assistant.live)
+        elif (self.assistant.left_waiting and "docking" in self.robot.features and not self._on_dock()
+              and self.autohome.stay_until is None and self.teleop.take(page)):  # not if somebody else drives
+            res = self.handle(page, P.HomeMsg(t="home"))
+            _log("assistant: nobody pressed Start, going home" + ("" if res is None or res.ok else f" failed: {res.error}"))
         if page not in self.open_pages:
             self.teleop.drop(page)
 

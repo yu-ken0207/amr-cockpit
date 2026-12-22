@@ -996,6 +996,7 @@ export interface AssistantLive {
   turns: AssistantTurn[];
   question: AssistantQuestion | null;
   change: string;
+  until: number | null;
   task: string;
   asks: number;
 }

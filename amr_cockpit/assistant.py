@@ -249,6 +249,11 @@ class Assistant:
         return next((t.text for t in reversed(live.turns if live else []) if t.who == "person"), live.goal if live else "")
 
     @property
+    def left_waiting(self) -> bool:
+        """Nobody pressed Start for the change of a plan that was under way: the robot is somewhere on the way."""
+        return self.live is not None and self.live.why == "no_start" and not self._unstarted
+
+    @property
     def stopping(self) -> bool:
         """Somebody stopped the plan (not only said something)."""
         return self._stop.is_set()
@@ -362,10 +367,15 @@ class Assistant:
             self._end("done", "")
             return False
         new = plan.steps
+        ask = next((i for i, s in enumerate(new) if s.do == "ask"), None)
+        if ask is not None and self._needs_start(new) and not self._needs_start(new[:ask]):
+            new = new[:ask + 1]  # a question first: what follows depends on the answer, and is decided with it
         self._set(steps=[*live.steps[:cut], *new], at=cut, phase="step")
-        if self._big(new) or (self._unstarted and any(s.do not in _reads() | {"ask"} for s in new)):
-            return self._wait_start(plan.reply)
-        return True
+        return self._wait_start(plan.reply) if self._needs_start(new) else True
+
+    def _needs_start(self, new: list[P.AssistantStep]) -> bool:
+        return self._big(new) or (self._unstarted and any(
+            s.do not in _reads() | {"ask"} and _key(s) not in self._approved_keys for s in new))
 
     def _big(self, new: list[P.AssistantStep]) -> bool:
         """A place, route or shelf move the plan did not have, or steps it did not have that make it clearly longer
@@ -373,13 +383,16 @@ class Assistant:
         added = [s for s in new if _key(s) not in self._approved_keys]
         if any(s.do in BIG or s.do == "order_delete" or (s.do == "order" and not s.once) for s in added):
             return True
-        extra = _estimate(added)
+        extra = _estimate([s for s in added if s.do != "ask"])  # it waits for the person, not they for it
         return extra > 600 or (extra > 60 and extra > 0.5 * self._planned_s)
 
     def _wait_start(self, why: str) -> bool:
-        self._set(phase="waiting_start", change=why or "the plan changed")
+        """Wait for Start, as long as for an answer: the robot stands somewhere on the way meanwhile, and what is
+        planned (a patrol, the sentry) waits for it."""
+        until = time.time() + self.limits.answer_s
+        self._set(phase="waiting_start", change=why or "the plan changed", until=until)
         while not self._stopped():
-            self._wake.wait(1.0)
+            self._wake.wait(min(1.0, max(until - time.time(), 0.05)))
             self._wake.clear()
             if self._approved:
                 self._approved = self._unstarted = False
@@ -387,11 +400,14 @@ class Assistant:
                 assert live is not None
                 self._approved_keys |= {_key(s) for s in live.steps}
                 self._planned_s = _estimate(live.steps)
-                self._set(phase="step", change="")
+                self._set(phase="step", change="", until=None)
                 return True
             if self._said:  # something said instead of Start: think again with it
-                self._set(phase="step", change="")
+                self._set(phase="step", change="", until=None)
                 return True
+            if time.time() >= until:
+                self._end("stopped", "no_start")
+                return False
         self._end("stopped", self._stop_why)
         return False
 
@@ -443,7 +459,7 @@ class Assistant:
             steps = [s.model_copy(update={"status": "skipped"}) if s.status == "todo" and state != "done" else s
                      for s in live.steps]
             self.live = live.model_copy(update={"state": state, "why": why, "phase": "step", "question": None,
-                                                "change": "", "steps": steps,
+                                                "change": "", "until": None, "steps": steps,
                                                 "at": len(steps) if state == "done" else live.at})
 
     def _situation(self, live: P.AssistantLive, reports: list, heard: list, ctx: dict) -> str:

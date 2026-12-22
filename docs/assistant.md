@@ -41,7 +41,7 @@ A run of short steps that all go well (*photo, say something, wait 2 s, photo*) 
 
 ### Changing the plan while it runs
 
-The decision model may change the rest of the plan. A **small change** goes ahead by itself: trying a step again, waiting, skipping a step, another way to the same place. A **big change** waits for **Start** again, with the robot standing where it is: going to a place the plan did not have, running a route, or making the plan clearly longer (its estimated time grows by more than half, or by more than 10 minutes). The drawer shows each change and why (*"Blocked on the way to the meeting room: waiting 10 s, then trying again"*).
+The decision model may change the rest of the plan. A **small change** goes ahead by itself: trying a step again, waiting, skipping a step, another way to the same place. A **big change** waits for **Start** again, with the robot standing where it is: going to a place the plan did not have, running a route, or making the plan clearly longer (its estimated time grows by more than half, or by more than 10 minutes). The drawer shows each change and why (*"Blocked on the way to the meeting room: waiting 10 s, then trying again"*). It waits for Start as long as for an answer (2 minutes, with a countdown); then the plan ends and the robot goes back to its dock, unless it was asked to stay out or somebody else drives it. A new plan that has not set off yet stays there until it is started or dropped.
 
 ### Looking
 
@@ -54,7 +54,7 @@ A sentence typed or spoken while a plan runs stops the robot where it stands fir
 
 ### Asking a person
 
-When it cannot tell (*"Is the meeting room door shut? It is too dark to see"*), it may ask whoever is watching. The question shows in the drawer with its choices, what it will do if nobody answers, and a countdown. With no answer in 2 minutes it does what it said. Asking does not notify anyone by itself; sending a notification is its own action.
+When it cannot tell (*"Is the meeting room door shut? It is too dark to see"*), it may ask whoever is watching. The question shows in the drawer with its choices, what it will do if nobody answers, and a countdown. With no answer in 2 minutes it does what it said. A question never waits for Start itself; going somewhere the plan did not have, after the answer, does. Asking does not notify anyone by itself; sending a notification is its own action.
 
 ### Ending
 

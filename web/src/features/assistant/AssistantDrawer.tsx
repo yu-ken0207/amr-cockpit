@@ -118,6 +118,16 @@ export function AssistantDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The time now in seconds, every second. */
+function useNow() {
+  const [now, setNow] = useState(Date.now() / 1000);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
 /** The plan: each step done, running or to come, with how it went. */
 function Plan({ live }: { live: AssistantLive }) {
   const { t, note, lang } = useI18n();
@@ -149,6 +159,7 @@ function Plan({ live }: { live: AssistantLive }) {
 /** What it needs from you now: Start a plan or a big change, an answer, or only Stop. */
 function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; mayRun: boolean; canAct: boolean; start: () => void; stop: () => void }) {
   const { t } = useI18n();
+  const now = useNow();
   if (live.state === "proposed") {
     return (
       <div className={styles.needs}>
@@ -167,6 +178,7 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
   return (
     <div className={styles.needs}>
       {live.phase === "waiting_start" && <p><b>{t("assistant.needs.change")}</b> {live.change}</p>}
+      {live.phase === "waiting_start" && live.until != null && <p className={styles.hint}>{t("assistant.needs.until", { left: left(live.until, now) })}</p>}
       {live.phase === "thinking" && <p className={styles.thinking}>{t("assistant.thinking")}</p>}
       <div className={styles.acts}>
         {live.phase === "waiting_start" && mayRun && <button className="btn primary" disabled={!canAct} onClick={start}>{t("assistant.start")}</button>}
@@ -179,11 +191,7 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
 function Question({ q, mayRun, stop }: { q: AssistantQuestion; mayRun: boolean; stop: () => void }) {
   const { t } = useI18n();
   const link = useLink();
-  const [now, setNow] = useState(Date.now() / 1000);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const now = useNow();
   const answer = (choice: string) => link.send({ t: "assistant_answer", id: q.id, choice });
   return (
     <div className={`${styles.needs} ${styles.question}`}>

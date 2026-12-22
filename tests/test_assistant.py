@@ -554,3 +554,53 @@ def test_glare_on_the_floor_does_not_make_a_dark_picture_bright():
     Image.fromarray(a).save(out, "JPEG")
     assert actions.brightness(out.getvalue()) > 45 and actions.is_dark(out.getvalue(), 40.0)
     assert actions.too_dark(jpeg(14), 40.0) and not actions.too_dark(jpeg(35), 40.0)
+
+
+def test_a_question_does_not_wait_for_start_but_what_follows_it_does(tmp_path):
+    ask = {"do": "ask", "question": "Too dark here: look in the meeting room?", "options": ["yes", "no"], "default": "stop here"}
+    models = Scripted([plan([{"do": "goto", "place": "desk"}, {"do": "photo"}])],
+                      [json.dumps({"reply": "I cannot see it.", "steps": [ask, {"do": "goto", "place": "meeting"}]}),
+                       json.dumps({"reply": "To the meeting room.", "steps": [{"do": "goto", "place": "meeting"}]})])
+    robot = Robot({"photo": P.StepReport(result="unsure", found="too dark", new=True),
+                   "ask": P.StepReport(result="ok", found="The person answered: yes", new=True)})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.phase == "waiting_start")
+    assert robot.done == ["goto", "photo", "ask"]  # asked at once; the meeting room only with Start
+    a.stop()
+
+
+def test_a_change_nobody_starts_ends_the_plan(tmp_path):
+    models = Scripted([plan([{"do": "photo"}])], [json.dumps({"reply": "Further on.", "steps": [{"do": "goto", "place": "meeting"}]})])
+    ended = []
+    a = A.Assistant(models, Robot({"photo": P.StepReport(result="ok", found="x", new=True)}), lambda: CTX, tmp_path,
+                    A.Limits(answer_s=10), ended=lambda page: ended.append((page, a.left_waiting)))
+    a.limits.answer_s = 0.5
+    proposed(a)
+    time.sleep(0.8)
+    assert a.live.state == "proposed"  # a new plan waits as long as it takes
+    a.start("p1", "ann")
+    assert until(lambda: a.live.phase == "waiting_start") and a.live.until
+    assert until(lambda: ended) and (a.live.state, a.live.why, a.live.until) == ("stopped", "no_start", None)
+    assert ended == [("p1", True)]
+
+
+def test_left_waiting_on_the_way_it_goes_home_unless_asked_to_stay(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
+    sent = []
+    ck.handle = lambda page, msg: sent.append((page, msg.t))
+    ck._on_dock = lambda: False
+    ck.assistant._unstarted = False
+    ck.assistant.live = P.AssistantLive(steps=[], at=0, state="stopped", why="no_start")
+    ck._assistant_ended("p1")
+    assert sent == [("p1", "home")]
+    ck.autohome.stay_until = time.time() + 60
+    ck._assistant_ended("p1")
+    ck.autohome.stay_until = None
+    ck.teleop.take("p2")
+    ck._assistant_ended("p1")  # somebody else drives
+    ck.teleop.drop("p2")
+    ck.assistant.live = ck.assistant.live.model_copy(update={"why": "cancelled"})
+    ck._assistant_ended("p1")
+    assert len(sent) == 1

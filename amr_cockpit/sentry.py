@@ -735,12 +735,14 @@ class Sentry:
         self.session = s.model_copy(update={"ended": now, "outcome": outcome, "seen": self._seen_count(),
                                             "areas": self._area_reports(s)})
         done = self.session
-        self.session, self.live, self.paused, self.walk = None, None, None, None
+        try:
+            self.store.save(done)  # first: whoever sees it over reads the record at once
+        finally:
+            self.session, self.live, self.paused, self.walk = None, None, None, None
         if self.once is not None and self.change is not None and outcome in ("done", "stopped") and not self.closed:
             self._drop_once()  # over; a restart, a failure or the robot on its own is not its end
         self.change = None
         self.flags.discard("stop")
-        self.store.save(done)
         _log(f"ended: {outcome}")
         if self.alerts is not None:
             self.alerts.sentry_summary(done, done.summed_at or done.started, True)

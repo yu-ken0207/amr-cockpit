@@ -56,7 +56,7 @@ def test_a_page_gets_the_camera_as_video(tmp_path):
         frame = asyncio.run(watch())
         assert frame.width > 0 and frame.height > 0
         deadline = time.time() + 5
-        while robot.store.viewers["front"] > 0 and time.time() < deadline:
+        while (robot.store.viewers["front"] > 0 or ck.webrtc.peers) and time.time() < deadline:
             time.sleep(0.1)
         assert robot.store.viewers["front"] == 0 and not ck.webrtc.peers  # the page gone: nobody watching
     finally:

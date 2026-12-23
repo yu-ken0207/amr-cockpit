@@ -16,7 +16,7 @@ from test_assistant import Robot, Scripted, until
 def ck(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
     ck.start()
-    assert until(lambda: any(p.id == "printer" for p in ck.places) and ck.robot.get("status")[1] is not None)
+    assert until(lambda: ck.map is not None and any(p.id == "printer" for p in ck.places) and ck.robot.get("status")[1] is not None)
     robot = Robot({"photo": P.StepReport(result="ok", photo="01.jpg")})
     robot.let_go, robot.robot_now = lambda *a: None, lambda: "on its dock"
     ck.assistant.do, ck.assistant.models = robot, Scripted()

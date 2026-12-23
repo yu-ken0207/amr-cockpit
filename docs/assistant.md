@@ -364,6 +364,17 @@ python tools/assistant_exam.py --config cockpit.toml --compare before.json
 
 The sentences are in `tools/assistant_exam.toml`, each with what was said before it, the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file.
 
+### Trying it on the robot
+
+`tools/assistant_live.py` gives the running cockpit's assistant a sentence, as its page would, and prints the plan, how each step went, what it said and the battery. Without `--go` it only asks for the plan; with it the robot drives, so see that its way is free.
+
+```bash
+python tools/assistant_live.py "Take the shelf to the desk"
+python tools/assistant_live.py --go --times 3 "Take the shelf to the desk" "Take the shelf back"
+```
+
+It ends at the first sentence that does not end well, and Ctrl+C or `--max` seconds stop the robot. `--then` says something more while a plan runs. Run it on the cockpit's machine.
+
 ## Who may do what
 
 Operators and admins can give sentences, press Start and answer questions; viewers see the drawer and can press Stop ([Accounts and roles](accounts.md)). Every sentence, Start and answer is kept in the audit log ([Audit log](audit.md)).

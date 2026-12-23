@@ -61,7 +61,7 @@ def test_a_photo_counts_when_it_shows_what_the_robot_would_see_there(tmp_path):
 def cockpit(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
     ck.start()
-    assert until(lambda: any(p.id != "home" for p in ck.places))
+    assert until(lambda: ck.map_id is not None)  # set last, after the places
     place = next(p for p in ck.places if p.id != "home")
 
     def set_up(recent=True, plan=(), look=(), photo=(), hours=24.0):

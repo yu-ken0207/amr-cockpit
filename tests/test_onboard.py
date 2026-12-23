@@ -380,6 +380,7 @@ def test_handing_back_stops_the_robot_at_once_and_its_cockpit_commands_it_no_mor
     agent.hand_back()
     assert cancelled and cancelled[0] - t < 1.0 and agent.ck is None
     assert ck.robot.return_home().detail == "robot_on_its_own"  # what still runs there drives it no more
-    agent.winding.join(25)
+    if (winding := agent.winding) is not None:  # it may be over already
+        winding.join(25)
     assert agent.winding is None and (tmp_path / "onboard" / "done.json").exists()
     assert isinstance(raw, Mock)

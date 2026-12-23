@@ -996,6 +996,7 @@ export interface AssistantLive {
   turns: AssistantTurn[];
   question: AssistantQuestion | null;
   change: string;
+  offer: boolean;
   hands_off: boolean;
   until: number | null;
   task: string;
@@ -1099,6 +1100,7 @@ export interface AssistantTurn {
   by: string;
   text: string;
   photo: string | null;
+  taken: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3515,6 +3517,8 @@ export interface AssistantPlan {
   steps: AssistantStep[];
   problem: ("no_model" | "model_failed" | "bad_answer" | "unknown_place" | "not_changeable" | "bad_order") | null;
   detail: string;
+  recent: boolean;
+  go: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3599,6 +3603,7 @@ export interface AssistantLimits {
   max_asks: number;
   max_minutes: number;
   answer_s: number;
+  photo_hours: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -4070,6 +4075,7 @@ export interface AssistantLimits1 {
   max_asks: number;
   max_minutes: number;
   answer_s: number;
+  photo_hours: number;
 }
 /**
  * One job's model in Settings › Models. The key is never sent back: key_set says there is one.

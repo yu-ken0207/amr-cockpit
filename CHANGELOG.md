@@ -16,6 +16,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Places kept by the cockpit, for a robot whose own can only be saved in its app: **Settings › Places › Save where the robot stands**, or `/api/places/own` for any point on the map. See docs/assistant.md.
 - People log (off by default, `[server] people_log = true`): by the quarter hour, how long the robot looked from each square metre and for how long people were seen in each, without pictures, so what is usual can be told later. See docs/people-log.md.
 
+- Asked only how something is at a place, the assistant answers from the latest photo of it (patrols' and its own, 24 hours at most, `[assistant.limits] photo_hours`), says when it was taken, and asks whether to go and look now. Photos in the conversation show their time. See docs/assistant.md, A photo from earlier first.
+
 ### Changed
 
 - The protocol's `assistant_run` message and `/api/assistant/plan` are replaced by `assistant_say`, `assistant_start` and `assistant_answer`; the assistant's state in `AssistantLive` gained the conversation, a question and what it is doing; an agent's plan may have 30 steps.

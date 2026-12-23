@@ -481,9 +481,9 @@ def test_the_vision_model_is_told_where_it_is_and_not_to_guess_the_place(tmp_pat
     told = {}
     models = SimpleNamespace(ask=lambda job, system, q, images: told.update(system=system) or '{"answer": "a person", "sure": true}')
     ck = SimpleNamespace(robot=SimpleNamespace(get=lambda key: (0.0, (2.3, 1.1, 0.0)) if key == "pose" else (0.0, None),
-                                               cameras=[SimpleNamespace(role="front", z=0.07)]),
+                                               cameras=[SimpleNamespace(role="front", x=0.1, y=0.0, z=0.07, yaw=0.0)]),
                          places=[printer], place_notes=SimpleNamespace(all=lambda: {"L03": "beside the desks"}),
-                         assistant=SimpleNamespace(models=models), people=None, cfg=SimpleNamespace(assistant_dark=40.0))
+                         assistant=SimpleNamespace(models=models), people=None, map_id=None, cfg=SimpleNamespace(assistant_dark=40.0))
     d = actions.Doer(ck, tmp_path, lambda: "en")
     monkeypatch.setattr(d, "_frame", lambda: (jpeg(120), 0.0), raising=False)
     assert d._look_at("t", "Anyone there?").note == "a person"
@@ -498,9 +498,9 @@ class DarkRoom:
         self.late, self.settle, self.reach, self.day, self.level, self.at = late, settle, reach, day, 0, 0.0
         self.set, self.asked, self.yaw = [], [], 0.0
         models = SimpleNamespace(ask=lambda job, system, q, images: self.asked.append(actions.brightness(images[0])) or answer)
-        robot = SimpleNamespace(get=self.get, features={"lights_front"} if lights else set(), cameras=[SimpleNamespace(role="front", z=0.3)])
+        robot = SimpleNamespace(get=self.get, features={"lights_front"} if lights else set(), cameras=[SimpleNamespace(role="front", x=0.1, y=0.0, z=0.3, yaw=0.0)])
         self.ck = SimpleNamespace(robot=robot, places=[], place_notes=SimpleNamespace(all=dict), assistant=SimpleNamespace(models=models),
-                                  people=None, cfg=SimpleNamespace(assistant_dark=40.0), _light=self.light)
+                                  people=None, map_id=None, cfg=SimpleNamespace(assistant_dark=40.0), _light=self.light)
         self.d = actions.Doer(self.ck, tmp_path, lambda: "en")
 
     def light(self, which, level):

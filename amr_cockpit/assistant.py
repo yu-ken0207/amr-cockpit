@@ -17,15 +17,18 @@ import shutil
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from pydantic import ValidationError
 
 from . import modes, orders
 from . import protocol as P
 from .models import ModelFailed, Models
+
+if TYPE_CHECKING:
+    from .actions import Earlier
 
 Limits = P.AssistantLimits
 
@@ -52,7 +55,7 @@ Saved places (id: name, and a note on each where there is one): {places}
 Patrol routes (id: name): {routes}
 Shelves (id: name): {shelves}
 Standing orders (id: what [when]): {orders}
-Answer with JSON only: {{"reply": "<one or two short sentences to the person>", "steps": [...]}}.
+Answer with JSON only: {{"reply": "<one or two short sentences to the person>", "recent": true or false, "steps": [...]}}.
 Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
 a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
 are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
@@ -62,9 +65,38 @@ never put another action in its place. To find something out from the camera use
 what comes next, plan up to the look only. "change" of a mode holds for this time only. What it does not list (the top speed,
 keep-out zones, masking people, alerts, the battery it goes home at), and anything to be different from now on, you cannot
 change: say in "reply" that an administrator changes it in Settings, with no steps. At most {max_steps} steps.
+"recent" is whether a photo from a few hours ago may answer first: true when the sentence is only a question about how
+something is at one saved place ("is anybody by the printer?", "is the door open?", "are there boxes?"); false when it
+tells the robot to go, look or check, or says "now", and for everything else. The steps are the same either way: goto that
+place, one look, home.
 "reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
 Write "reply" and any text to say, ask or send in {language}, places by their name, never their id. The page's words, to be
 used for these things: {terms}."""
+
+OFFERED = """[You were asked: {goal}. You answered from a photo taken earlier and offered to go and look now, with these steps: {steps}
+If what they say next only agrees to that, answer {{"reply": "", "go": true, "steps": []}}. If they only decline, a short
+reply and no steps. Anything else is a new sentence, planned as
+ever: another question about how something is, this place or another, has "recent": true again.]
+They say: {text}"""
+
+# After a question answered from a photo taken earlier: what it says, when that was, and whether to go now.
+EARLIER = {
+    "en": {"seen": "{answer}\nThat photo is from {when}, {ago} ago. Shall I go and look now?",
+           "unseen": "The latest photo of {place}, from {when}, is too dark or does not show it. Shall I go and look now?",
+           "none": "There is no recent photo of {place}. Shall I go and look now?",
+           "cannot": "I cannot set off right now: somebody else has the controls, or the robot is busy.",
+           "days": ("today", "yesterday"), "hm": ("{h} h {m} min", "{h} h", "{m} min"), "now": "less than a minute"},
+    "zh-TW": {"seen": "{answer}\n這是{when} 拍的，{ago}前。要我現在去看嗎？",
+              "unseen": "「{place}」最近的照片（{when}）太暗或沒拍到，看不出來。要我現在去看嗎？",
+              "none": "沒有「{place}」最近的照片。要我現在去看嗎？",
+              "cannot": "現在無法出發：有其他人在操作，或機器人正在忙。",
+              "days": ("今天", "昨天"), "hm": ("{h} 小時 {m} 分鐘", "{h} 小時", "{m} 分鐘"), "now": "不到 1 分鐘"},
+    "ja": {"seen": "{answer}\nこれは{when}の写真です（{ago}前）。今から見に行きますか？",
+           "unseen": "「{place}」の最近の写真（{when}）は暗いか写っておらず、分かりません。今から見に行きますか？",
+           "none": "「{place}」の最近の写真がありません。今から見に行きますか？",
+           "cannot": "今は出発できません。ほかの人が操作中か、ロボットが作業中です。",
+           "days": ("今日", "昨日"), "hm": ("{h}時間{m}分", "{h}時間", "{m}分"), "now": "1分未満"},
+}
 
 DECIDE = """You run a mobile robot's plan. Something came up and you decide what the robot does now.
 The robot: {robot}
@@ -101,10 +133,14 @@ class Assistant:
 
     def __init__(self, models: Models, do: Callable[[str, P.AssistantStep, Callable[[], bool], str], P.StepReport],
                  context: Callable[[], dict], data_dir: Path, limits: Limits | None = None,
-                 ended: Callable[[str], None] = lambda page: None):
+                 ended: Callable[[str], None] = lambda page: None,
+                 earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
-        (to let go of the controls if that page has gone; the fleet's tasks)."""
+        (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
+        answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
+        yes in words; False when it cannot set off."""
+        self.earlier, self.go = earlier, go
         self.models, self.do, self.context, self.ended = models, do, context, ended
         self.limits = limits or Limits()  # the server sets the saved ones (Settings › Models)
         self.photos = Path(data_dir) / "assistant" / "photos"
@@ -142,10 +178,11 @@ class Assistant:
         threading.Thread(target=self._plan, args=(page, text, by), daemon=True, name="assistant-plan").start()
         return None
 
-    def _turn(self, who: str, text: str, by: str = "", photo: str | None = None) -> None:
+    def _turn(self, who: str, text: str, by: str = "", photo: str | None = None, taken: float | None = None) -> None:
         """Add a line to the conversation (with the lock held)."""
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
-        turns = [*live.turns, P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo)][-TURNS_KEPT:]
+        turns = [*live.turns, P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo,
+                                               taken=(taken or time.time()) if photo else None)][-TURNS_KEPT:]
         self.live = live.model_copy(update={"turns": turns})
 
     def _set(self, **change) -> None:
@@ -153,23 +190,33 @@ class Assistant:
             if self.live is not None:
                 self.live = self.live.model_copy(update=change)
 
-    def _say(self, text: str, photo: str | None = None) -> None:
+    def _say(self, text: str, photo: str | None = None, taken: float | None = None) -> None:
         if text:
             with self._lock:
-                self._turn("assistant", text, photo=photo)
+                self._turn("assistant", text, photo=photo, taken=taken)
 
     # ---------- planning ----------
     def _plan(self, page: str, text: str, by: str) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
-        self._set(state="planning", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
+        was = self.live
+        offered = was if was is not None and was.state == "proposed" and was.offer else None
+        self._set(state="planning", offer=False, goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
                   asks=1, phase="step")
-        plan = self.plan(text, self.lang)
+        plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=text)
+                         if offered else text, self.lang)
+        if offered and plan.go and self.go is not None:
+            self._set(state="proposed", offer=True, goal=offered.goal, steps=offered.steps, task=offered.task)
+            if not self.go(page):
+                self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
+            return
         if plan.problem:  # the page says why: the model failed, its answer made no sense, a place not saved
             self._set(state="failed", why=plan.problem, steps=[])
             return
         if not plan.steps:  # a question, or something it cannot do: the answer is the reply
             self._say(plan.reply)
             self._set(state="idle", steps=[])
+            return
+        if plan.recent and self._from_earlier(plan.steps, task):
             return
         self._say(plan.reply)
         if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
@@ -179,6 +226,26 @@ class Assistant:
             self._run(True)
             return
         self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps))
+
+    def _from_earlier(self, steps: list[P.AssistantStep], task: str) -> bool:
+        """Answer a question about one place from the photos there are of it, and offer to go and look now. False when
+        this is no such question or the photos could not be asked: it is then proposed as any plan."""
+        if (self.earlier is None or self.limits.photo_hours <= 0
+                or [s.do for s in steps if s.do != "home"] != ["goto", "look"]):
+            return False
+        goto, look = (s for s in steps if s.do != "home")
+        try:
+            got = self.earlier(goto.place or "", look.question or "", task, self.limits.photo_hours)
+        except Exception as e:  # noqa: BLE001  the way it was: go and look
+            print(f"{time.strftime('%H:%M:%S')} assistant: no answer from earlier photos: {type(e).__name__}: {e}", flush=True)
+            return False
+        words = EARLIER.get(self.lang, EARLIER["en"])
+        kind = "none" if got.at is None else "seen" if got.answer else "unseen"
+        when, ago = said_when(got.at, time.time(), words) if got.at is not None else ("", "")
+        self._say(words[kind].format(answer=got.answer, place=goto.name, when=when, ago=ago),
+                  photo=f"{task}/{got.photo}" if got.photo else None, taken=got.at)
+        self._set(state="proposed", steps=steps, offer=True, hands_off=False)
+        return True
 
     def plan(self, text: str, lang: str) -> P.AssistantPlan:
         """The planning model's plan for `text` (also --check-commands): nothing runs."""
@@ -234,7 +301,7 @@ class Assistant:
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
             "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
-            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False,
+            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False, "offer": False,
             "asks": live.asks if live.state in ("proposed", "planning") else 0})
         self._prune_photos()
 
@@ -245,7 +312,7 @@ class Assistant:
             if live is None:
                 return
             if live.state == "proposed":
-                self.live = live.model_copy(update={"state": "idle", "steps": []})
+                self.live = live.model_copy(update={"state": "idle", "steps": [], "offer": False})
                 return
         if live.state == "running" and not self._stop.is_set():
             self._stop_why = why
@@ -527,6 +594,16 @@ def _lines(ctx: dict) -> dict:
             "orders": "; ".join(f"{i}: {n}" for i, n in ctx.get("orders", [])) or "none"}
 
 
+def said_when(at: float, now: float, words: dict) -> tuple[str, str]:
+    """When a photo was taken and how long ago, as people say it."""
+    then, today = datetime.fromtimestamp(at), datetime.fromtimestamp(now).date()
+    day = words["days"][0] if then.date() == today else words["days"][1] if then.date() == today - timedelta(days=1) else f"{then:%m/%d}"
+    h, m = divmod(int(max(now - at, 0) // 60), 60)
+    both, hours, minutes = words["hm"]
+    ago = words["now"] if not h and not m else (both if h and m else hours if h else minutes).format(h=h, m=m)
+    return f"{day} {then:%H:%M}", ago
+
+
 def _key(s: P.AssistantStep) -> tuple:
     """Steps the same for a big change: a wait is never new, a step again is the same step."""
     if s.do == "order" and s.when is not None:
@@ -611,7 +688,8 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
                 return fitted
             step = step.model_copy(update={"change": fitted})
         steps.append(step)
-    return P.AssistantPlan(reply=reply, steps=_orders_first(_handed_over_last(steps)))
+    return P.AssistantPlan(reply=reply, steps=_orders_first(_handed_over_last(steps)), recent=doc.get("recent") is True,
+                           go=doc.get("go") is True)
 
 
 def _order(item: dict, ctx: dict) -> P.AssistantStep | P.AssistantPlan:

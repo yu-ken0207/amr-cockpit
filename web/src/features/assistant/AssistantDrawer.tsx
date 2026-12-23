@@ -16,6 +16,13 @@ const left = (until: number, now: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** When a photo was taken: the time, with the day unless it is today. */
+const takenAt = (at: number, lang: string) => {
+  const d = new Date(at * 1000);
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+  return d.toLocaleString(lang, d.toDateString() === new Date().toDateString() ? time : { month: "numeric", day: "numeric", ...time });
+};
+
 /** The assistant's drawer (docs/assistant.md, On the screen): the conversation, the plan, what it needs from you,
  *  and the input. It lives in the cockpit: every page sees the same, and closing it stops nothing. */
 export function AssistantDrawer({ onClose }: { onClose: () => void }) {
@@ -90,11 +97,12 @@ export function AssistantDrawer({ onClose }: { onClose: () => void }) {
           <div key={i} className={m.who === "person" ? styles.mine : styles.theirs}>
             {m.who === "person" && m.by && <span className={styles.by}>{m.by}</span>}
             <p>{m.text}</p>
+            {m.photo && m.taken != null && <span className={styles.by}>{t("assistant.taken", { at: takenAt(m.taken, lang) })}</span>}
             {m.photo && <a href={`api/assistant/photos/${m.photo}`} target="_blank" rel="noreferrer"><img src={`api/assistant/photos/${m.photo}`} alt="" /></a>}
           </div>
         ))}
         {live?.state === "planning" && <p className={styles.thinking}>{t("assistant.planning")}</p>}
-        {live && live.steps.length > 0 && <Plan live={live} />}
+        {live && live.steps.length > 0 && !live.offer && <Plan live={live} />}
         {live && (live.state === "failed" || live.state === "stopped") && live.why && (
           <p className={styles.why}>{whyText(live.why, t, note)}</p>
         )}
@@ -166,11 +174,11 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
   if (live.state === "proposed") {
     return (
       <div className={styles.needs}>
-        <p>{t("assistant.needs.start")}</p>
+        {!live.offer && <p>{t("assistant.needs.start")}</p>}
         {mayRun && (
           <div className={styles.acts}>
-            <button className="btn primary" disabled={!canAct} title={canAct ? undefined : t("keys.hint.notOwner")} onClick={start}>{t("assistant.start")}</button>
-            <button className="btn" onClick={stop}>{t("assistant.cancel")}</button>
+            <button className="btn primary" disabled={!canAct} title={canAct ? undefined : t("keys.hint.notOwner")} onClick={start}>{t(live.offer ? "assistant.offer.go" : "assistant.start")}</button>
+            <button className="btn" onClick={stop}>{t(live.offer ? "assistant.offer.no" : "assistant.cancel")}</button>
           </div>
         )}
       </div>

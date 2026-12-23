@@ -21,9 +21,10 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 from PIL import Image
 
-from . import modes, privacy, records
+from . import earlier, modes, privacy, records
 from . import protocol as P
 from .alerts import TEXT as ALERT_TEXT
+from .geometry import to_world
 from .sentry import hours_end
 
 if TYPE_CHECKING:
@@ -50,7 +51,10 @@ cut off and seen from below. Say only what the photo shows: do not guess what ki
 Answer with JSON only: {{"seen": true or false, "answer": "<a short answer in {language}>", "sure": true or false}}.
 "seen" is whether the very thing asked about can be made out in this photo: asked whether a door is shut, the door
 itself; asked what is there, or whether anybody is, the part of the room in question. "sure" is false when the photo does not show enough to tell (too dark, blocked, too far, the wrong side): say so
-in "answer" and what would help. Never guess."""
+in "answer" and what would help. Never guess.{masked}"""
+MASKED = """
+For privacy, {n} area(s) of this photo with a person in them were turned into coarse blocks: each is a person who is
+there. Say nothing of the blocks."""
 
 # reason codes, and what the decision model is told about each group
 # How each of look_around's four looks is labelled, in the language of the page.
@@ -262,12 +266,24 @@ def brightness(jpg: bytes) -> float:
     return float(_grey(jpg).mean())
 
 
+def middle(jpg: bytes) -> float:
+    return float(np.median(_grey(jpg)))
+
+
 def is_dark(jpg: bytes, dark: float) -> bool:
-    return float(np.median(_grey(jpg))) < dark
+    return middle(jpg) < dark
 
 
 def too_dark(jpg: bytes, dark: float) -> bool:
     return float((_grey(jpg) >= 0.75 * dark).mean()) < SEEN_SHARE
+
+
+@dataclass(frozen=True)
+class Earlier:
+    """What photos taken earlier say to a question."""
+    at: float | None  # when the photo was taken; None: there is none
+    answer: str = ""  # "": they do not show it
+    photo: str | None = None
 
 
 def place_name(place, lang: str) -> str:
@@ -444,10 +460,15 @@ class Doer:
         return (f"It now faces {abs(off)} degrees to the {'left' if off > 0 else 'right'} of how it stood when it arrived."
                 if abs(off) >= 20 else "")
 
-    def _keep(self, task: str, jpg: bytes) -> str:
+    def _keep(self, task: str, jpg: bytes, pose: tuple = ()) -> str:
         """Keep a photo for the drawer, people masked as patrol photos are."""
         boxes = self._people(jpg)
-        return self._save(task, privacy.mask(jpg, boxes) if boxes else jpg)
+        name = self._save(task, privacy.mask(jpg, boxes) if boxes else jpg)
+        cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
+        if pose and cam is not None:  # it may answer a question later (earlier.py)
+            (x, y), = to_world(np.array([[cam.x, cam.y]]), *pose)
+            earlier.keep(self.photos / task / name, time.time(), float(x), float(y), pose[2] + cam.yaw, self.ck.map_id, len(boxes))
+        return name
 
     def _save(self, task: str, jpg: bytes) -> str:
         d = self.photos / task
@@ -488,24 +509,45 @@ class Doer:
             return report("stopped" if result == "spin_cancelled" else "failed", result, result.replace("_", " "))
         return None
 
+    def _asked(self, question: str, jpg: bytes, where: str, masked: int = 0) -> tuple[str, bool, bool]:
+        """What the vision model says of a photo: the answer, whether it is sure, whether what was asked about is in it."""
+        from .assistant import LANGUAGES  # noqa: PLC0415
+        cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
+        system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"),
+                                    where=where, masked=MASKED.format(n=masked) if masked else "")
+        doc = json.loads(self.ck.assistant.models.ask("look", system, question, [jpg]))
+        return str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False, doc.get("seen", True) is not False
+
+    def from_earlier(self, place_id: str, question: str, task: str, hours: float) -> Earlier:
+        """Answer a question about a place from the photos taken there in the last `hours`: the latest that shows it.
+        Raises when the vision model fails."""
+        ck = self.ck
+        place = next(p for p in ck.places if p.id == place_id)
+        note = ck.place_notes.all().get(place.id, "")
+        where = f", near the place called {place_name(place, self.lang())}" + (f" ({note})" if note else "")
+        shots = earlier.of_place(ck.patrol_store, self.photos, ck.map_id, place.x, place.y, place.theta, hours,
+                                 lambda path: min(1.0, middle(path.read_bytes()) / max(ck.cfg.assistant_dark, 1.0)))
+        for shot in shots:
+            jpg = shot.path.read_bytes()
+            if is_dark(jpg, ck.cfg.assistant_dark):  # there may be a lit one from before; else better go than guess
+                continue
+            answer, sure, seen = self._asked(question, jpg, where, shot.masked)
+            if answer and sure and seen:
+                return Earlier(shot.at, answer, self._save(task, jpg))
+        return Earlier(max((s.at for s in shots), default=None))
+
     def _look_at(self, task: str, question: str, lit: bool = False) -> P.StepReport:
         got = self._frame()
         if got is None:
             return report("failed", "no_camera", "the camera gave no picture")
-        jpg, _ = got
-        name = self._keep(task, jpg)
+        jpg, pose = got
+        name = self._keep(task, jpg, pose)
         facts = " ".join(x for x in ("The front light was on for this photo." if lit else "", self._turned()) if x)
         if too_dark(jpg, self.ck.cfg.assistant_dark):  # a model finds something to say about black
             said = TOO_DARK.get(self.lang(), TOO_DARK["en"])
             return report("unsure", "too_dark", said, found=f"{question} {said}\n{facts}".strip(), photo=name, new=True)
-        cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
-        from .assistant import LANGUAGES  # noqa: PLC0415
-        system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"),
-                                    where=self._where())
         try:
-            doc = json.loads(self.ck.assistant.models.ask("look", system, question, [jpg]))
-            answer, sure = str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False
-            seen = doc.get("seen", True) is not False
+            answer, sure, seen = self._asked(question, jpg, self._where())
         except Exception as e:  # noqa: BLE001
             return report("failed", "no_answer", f"the vision model gave no answer ({type(e).__name__})", photo=name)
         if not answer:
@@ -597,7 +639,7 @@ class Doer:
             if why := self._failed(self.ck.handle(page, P.PhotoMsg(t="photo"))):
                 return report("failed", "no_camera", "the camera gave no photo")
             got = self._frame()
-        name = self._keep(task, got[0]) if got else None
+        name = self._keep(task, *got) if got else None
         return report("ok", note="took a photo", photo=name)
 
     def _look(self, page, step, stopped, task):

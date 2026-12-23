@@ -478,13 +478,21 @@
           "minimum": 10,
           "title": "Answer S",
           "type": "number"
+        },
+        "photo_hours": {
+          "default": 24,
+          "maximum": 720,
+          "minimum": 0,
+          "title": "Photo Hours",
+          "type": "number"
         }
       },
       "required": [
         "max_steps",
         "max_asks",
         "max_minutes",
-        "answer_s"
+        "answer_s",
+        "photo_hours"
       ],
       "title": "AssistantLimits",
       "type": "object"
@@ -566,6 +574,11 @@
           "title": "Change",
           "type": "string"
         },
+        "offer": {
+          "default": false,
+          "title": "Offer",
+          "type": "boolean"
+        },
         "hands_off": {
           "default": false,
           "title": "Hands Off",
@@ -605,6 +618,7 @@
         "turns",
         "question",
         "change",
+        "offer",
         "hands_off",
         "until",
         "task",
@@ -719,7 +733,8 @@
             "max_steps": 30,
             "max_asks": 50,
             "max_minutes": 120.0,
-            "answer_s": 120.0
+            "answer_s": 120.0,
+            "photo_hours": 24.0
           }
         }
       },
@@ -773,13 +788,25 @@
           "default": "",
           "title": "Detail",
           "type": "string"
+        },
+        "recent": {
+          "default": false,
+          "title": "Recent",
+          "type": "boolean"
+        },
+        "go": {
+          "default": false,
+          "title": "Go",
+          "type": "boolean"
         }
       },
       "required": [
         "reply",
         "steps",
         "problem",
-        "detail"
+        "detail",
+        "recent",
+        "go"
       ],
       "title": "AssistantPlan",
       "type": "object"
@@ -1397,6 +1424,18 @@
           ],
           "default": null,
           "title": "Photo"
+        },
+        "taken": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken"
         }
       },
       "required": [
@@ -1404,7 +1443,8 @@
         "who",
         "by",
         "text",
-        "photo"
+        "photo",
+        "taken"
       ],
       "title": "AssistantTurn",
       "type": "object"

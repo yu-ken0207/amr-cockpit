@@ -331,9 +331,10 @@ class Cockpit:
                              limits=cfg.assistant_limits)
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.own_places = OwnPlaces(cfg.data_dir)
-        self.assistant = Assistant(self.models, Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang),
+        doer = Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang)
+        self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
-                                   ended=self._assistant_ended)
+                                   ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
@@ -2015,6 +2016,13 @@ class Cockpit:
         if result.detail in GUIDE_NOTES:
             return self._fail(kind, note=result.detail)
         return self._result(kind, result)
+
+    def _assistant_go(self, me: str) -> bool:
+        """Start for page `me`, who said yes instead of pressing it: as its button does, taking the controls if free."""
+        if not self.teleop.take(me):
+            return False
+        res = self.handle(me, P.AssistantStartMsg(t="assistant_start"))
+        return res is None or res.ok
 
     def _start_assistant(self, me: str) -> P.ResultMsg:
         if why := self.assistant.start(me, self.names.get(me, "")):

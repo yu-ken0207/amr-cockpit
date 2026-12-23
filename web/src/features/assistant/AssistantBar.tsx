@@ -21,7 +21,7 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () =
   const step = live.steps[live.at];
   const s = live.question ? Math.max(0, Math.round(live.question.until - now)) : 0;
   const doing = live.state === "planning" ? t("assistant.planning")
-    : live.state === "proposed" ? t("assistant.bar.proposed")
+    : live.state === "proposed" ? t(live.offer ? "assistant.bar.offer" : "assistant.bar.proposed")
       : live.phase === "thinking" ? t("assistant.thinking")
         : live.phase === "waiting_start" ? t("assistant.bar.waiting")
           : asking ? t("assistant.bar.asking", { left: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` })
@@ -36,7 +36,7 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () =
         <span className={styles.barNow}>{doing}</span>
       </button>
       <button className="btn" onClick={onToggle}>{t(open ? "assistant.hide" : "assistant.open")}</button>
-      {live.state !== "planning" && <button className="btn danger" onClick={() => link.send({ t: "assistant_stop" })}>{t(live.state === "proposed" ? "assistant.cancel" : "assistant.stop")}</button>}
+      {live.state !== "planning" && <button className={`btn ${live.offer ? "" : "danger"}`} onClick={() => link.send({ t: "assistant_stop" })}>{t(live.offer ? "assistant.offer.no" : live.state === "proposed" ? "assistant.cancel" : "assistant.stop")}</button>}
     </div>
   );
 }

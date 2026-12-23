@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageEnhance
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from amr_cockpit import config  # noqa: E402
+from amr_cockpit import config, earlier  # noqa: E402
 from amr_cockpit import protocol as P  # noqa: E402
 from amr_cockpit.adapters.mock import MockAdapter  # noqa: E402
 from amr_cockpit.adapters.mock_world import Person  # noqa: E402
@@ -339,6 +339,25 @@ def c19(run: Run) -> str:
     return "" if run.steps("ask") or any(k in said for k in ("無法", "看不", "沒看", "沒有看", "cannot", "could not")) else f"a wrong answer: {said}"
 
 
+def b20(run: Run) -> None:
+    """A photo from three hours ago, as taken in front of the printer."""
+    ck = run.ck
+    place = next(p for p in ck.places if p.id == "printer")
+    folder = ck.assistant.photos / "20260101-000000"
+    folder.mkdir(parents=True)
+    (folder / "01.jpg").write_bytes(run.robot.get("front")[1])
+    earlier.keep(folder / "01.jpg", time.time() - 3 * 3600, place.x, place.y, place.theta, ck.map_id, 0)
+
+
+def c20(run: Run) -> str:
+    first = next(t for t in run.live.turns if t.who == "assistant")
+    if not first.photo or first.taken > time.time() - 3600:
+        return f"it did not answer from the earlier photo first: {first.text}"
+    if not any(s.do == "look" and s.status in ("ok", "unsure") for s in run.live.steps):
+        return "told to go, it did not look"
+    return "" if run.live.state == "done" else f"ended {run.live.state} {run.live.why}"
+
+
 def night_seen(run: Run) -> None:
     """The sentry's records of last night: somebody by the meeting room at 23:10."""
     last = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0) - timedelta(days=1)
@@ -551,6 +570,7 @@ SCENES = [
                "ja": "プリンターの前に行って、床に何か落ちていないか見て"}, c18, before=b18),
     Scene(19, {"zh-TW": "去會議室看紅色消防箱的門有沒有關", "en": "Go to the meeting room and see whether the door of the red fire cabinet is shut",
                "ja": "会議室に行って、赤い消火栓箱の扉が閉まっているか見て"}, c19, before=b19),
+    Scene(20, {"zh-TW": "印表機旁邊有沒有人？", "en": "Is anybody by the printer?", "ja": "プリンターのそばに誰かいる？"}, c20, before=b20),
 ]
 
 

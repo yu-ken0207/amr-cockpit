@@ -1079,6 +1079,8 @@ class AssistantPlan(Model):
     # unknown_place: one the robot has not saved; not_changeable: a setting that cannot be changed for one run;
     # bad_order: what a standing order cannot do
     detail: str = ""  # for the log
+    recent: bool = False  # only asks how something is at a place: a photo from earlier may answer
+    go: bool = False  # agrees to go and look now, as was offered
 
 
 class AssistantHeard(Model):
@@ -1092,6 +1094,7 @@ class AssistantTurn(Model):
     by: str = ""  # the person's account
     text: str
     photo: str | None = None  # a photo the assistant looked at: /api/assistant/photos/<task>/<name>
+    taken: float | None = None  # when that photo was taken (time.time())
 
 
 class AssistantQuestion(Model):
@@ -1114,6 +1117,7 @@ class AssistantLive(Model):
     turns: list[AssistantTurn] = Field(default_factory=list)
     question: AssistantQuestion | None = None
     change: str = ""  # waiting_start: the big change it waits for Start for
+    offer: bool = False  # proposed: to go and look now, after an answer from a photo taken earlier (or none to answer from)
     hands_off: bool = False  # proposed, waiting_start: Start needs no controls, no step waiting for it moves the robot
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
     task: str = ""  # the task's id (its photos)
@@ -1136,6 +1140,7 @@ class AssistantLimits(Model):
     max_asks: int = Field(50, ge=1, le=500)
     max_minutes: float = Field(120, ge=1, le=1440)
     answer_s: float = Field(120, ge=10, le=3600)  # how long a question to a person waits
+    photo_hours: float = Field(24, ge=0, le=720)  # a question is answered first from a photo no older; 0: never
 
 
 class AssistantModels(Model):

@@ -86,6 +86,10 @@ export function ModelsPage() {
           <NumberField label={t("models.limit.answer")} value={doc.limits.answer_s} lo={10} hi={3600} step={10}
             unit={t("models.unit.s")} onSave={(v) => limit({ answer_s: v })} />
         </Item>
+        <Item label={t("models.limit.photo")} hint={t("models.limit.photo.hint")}>
+          <NumberField label={t("models.limit.photo")} value={doc.limits.photo_hours} lo={0} hi={720} step={1}
+            unit={t("models.unit.h")} onSave={(v) => limit({ photo_hours: v })} />
+        </Item>
       </Card>
       <p className={s.foot}>{t("models.limits.hint")}</p>
     </>

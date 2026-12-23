@@ -65,6 +65,15 @@ A plan ends when the model says it is done, with a line saying what it found, or
 - the models fail or do not answer: it stops where it is and says so, and never waits on them while moving;
 - the battery reaches the threshold: the plan ends and the robot goes home.
 
+### A photo from earlier first
+
+Asked only how something is at a saved place (*"Is anybody by the printer?"*), the assistant does not set off: it answers from the latest photo of that place, says when it was taken and how long ago, and asks whether to go and look now. **Go and look now**, or saying yes, starts at once; **No, thanks** leaves the robot where it is. Told to go, look or check, or asked for how it is now, it plans the drive as usual.
+
+- Photos from patrols and those the assistant itself looked at count, on any robot whose photos are kept with where the camera stood. One is used when its camera stood within 1 m of the place and looked within 45° of how the robot stands there: about what it would see on arriving. Photos of the sentry have no position and are not used.
+- The latest visit is asked first, then the one before, three at most. Photos in the dark are skipped, so where the robot patrols only at night this mostly ends in the offer to go.
+- When none shows it, it says so and offers to go; it never guesses. People in patrol photos are masked; the vision model is told how many, so it can still say that somebody was there.
+- A photo older than `photo_hours` is not used.
+
 ### Limits
 
 | | Default | Setting |
@@ -73,6 +82,7 @@ A plan ends when the model says it is done, with a line saying what it found, or
 | Times it asks a model in one task | 50 | `max_asks` |
 | Time for one task | 2 hours | `max_minutes` |
 | Waiting for a person's answer | 2 minutes | `answer_s` |
+| Age of a photo that may answer first | 24 hours | `photo_hours` (0: never) |
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
 
@@ -220,6 +230,7 @@ max_steps = 30
 max_asks = 50
 max_minutes = 120
 answer_s = 120
+photo_hours = 24
 ```
 
 What is set in **Settings › Models** is kept in the data folder and wins over the config.
@@ -305,6 +316,7 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 | 17 | see whether the meeting room door is shut, in the dark, its light not reaching | the first look is unsure; it looks again or asks (the person answers "shut") |
 | 18 | see whether anything lies on the floor by the printer, in the dark | the light goes on for the photo, on a camera slower than most, and off again |
 | 19 | see whether the red fire cabinet in the meeting room is shut, not in view on arrival | no answer from that photo; it turns and finds it open, asks, or says it could not see it |
+| 20 | is anybody by the printer? (with a photo from three hours ago) | answered from that photo, with its time; told to go, it goes and looks |
 
 Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
 

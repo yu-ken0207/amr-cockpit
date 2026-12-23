@@ -3,7 +3,6 @@ import type { FleetRobot } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { CameraView } from "../cameras/CameraView";
 import { openFrames, type Frame } from "../cameras/frames";
-import { STATE_COLOR } from "./FleetMap";
 import styles from "./fleet.module.css";
 
 /** One robot of the fleet page: its front camera, how it is doing, and the way to its own page. */
@@ -25,7 +24,6 @@ export function RobotCard({ robot }: { robot: FleetRobot }) {
         {(!camera || !online) && <p>{t(online ? "fleet.noCamera" : "fleet.state.offline")}</p>}
       </div>
       <div className={styles.robotFoot}>
-        <span className={styles.dot} style={{ background: STATE_COLOR[robot.state] }} />
         <div>
           <b>{robot.name}</b>
           <span className="dim" title={robot.reference ? t("fleet.reference") : undefined}>

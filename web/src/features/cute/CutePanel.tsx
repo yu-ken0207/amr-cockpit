@@ -29,11 +29,6 @@ const NUMBERS: Record<NumberKey, { min: number; max: number; step: number; unit:
 };
 const SAVE_MS = 400;
 
-function dot(live: CuteLive | null | undefined): string {
-  const tone = !live ? "" : live.state === "playing" ? styles.go : styles.warn;
-  return `${styles.dot ?? ""} ${tone ?? ""}`;
-}
-
 /** What the cute mode sees of the person in front: how far, how high, how many claps. */
 function personLine(t: ReturnType<typeof useI18n>["t"], live: CuteLive | null | undefined): string | null {
   const p = live?.person;
@@ -111,7 +106,6 @@ export function CutePanel() {
         <div className={styles.card}>{toggle("enabled")}</div>
         <div className={styles.status} role="status">
           <div className={styles.phase}>
-            <span className={dot(live)} />
             {live?.state === "playing" ? t(`cute.step.${live.step ?? "notice"}`) : live ? t("cute.watching") : t("cute.off")}
           </div>
           {line && <div className={styles.line}>{line}</div>}
@@ -169,7 +163,7 @@ export function CuteBanner() {
   if (live?.state !== "playing") return null;
   return (
     <div className={`glass ${banner.banner}`} role="status">
-      <div className={banner.bannerHead}><span className={dot(live)} />{t("cute.banner")}</div>
+      <div className={banner.bannerHead}>{t("cute.banner")}</div>
       <div className={banner.nowLine}>{t(`cute.step.${live.step ?? "notice"}`)}</div>
       <div className={banner.acts}>
         <button className={`btn ${styles.danger}`} onClick={() => link.send({ t: "cute_stop" })}>{t("cute.stop")}</button>

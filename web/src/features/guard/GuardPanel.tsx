@@ -95,7 +95,6 @@ export function GuardPanel() {
         {g ? (
           <div className={styles.status} role="status">
             <div className={styles.phase}>
-              <span className={`${styles.dot ?? ""} ${g.phase === "looking" ? styles.warn ?? "" : styles.go ?? ""}`} />
               {t(`guard.phase.${g.phase}` as UiKey)}
             </div>
             <div className={styles.line}>{line(g)}</div>

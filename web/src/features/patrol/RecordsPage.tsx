@@ -133,7 +133,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
   const sentrySel = selId?.startsWith("sentry:") ? sentries.find((x) => `sentry:${x.id}` === selId) ?? null : null;
   const guardSel = selId?.startsWith("guard:") ? guards.find((x) => `guard:${x.id}` === selId) ?? null : null;
 
-  useEffect(markSeen, [markSeen]); // looking at the records clears the dot on the patrol button
+  useEffect(markSeen, [markSeen]); // looking at the records clears the mark on the records button
 
   const run = pd.runs.find((r) => r.id === selId) ?? pd.runs[0] ?? null;
   const drove = !!run && run.outcome !== "skipped" && run.outcome !== "missed";

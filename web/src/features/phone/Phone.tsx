@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useI18n } from "../../i18n";
+import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
+import { CameraView } from "../cameras/CameraView";
+import type { CameraFrames } from "../cameras/useCameraFrames";
+import { useLiveLayers } from "../map/liveLayers";
+import { useMapCanvas } from "../map/useMapCanvas";
+import { useMode } from "../status/mode";
+import { StopButton, ToLook } from "../status/StopButton";
+import type { Page } from "../status/TopBar";
+import styles from "./phone.module.css";
+
+const SWIPE_PX = 60;
+
+interface Props {
+  page: Exclude<Page, "drive">;
+  goTo: (p: Page) => void;
+  frames: CameraFrames;
+  banners: ReactNode; // what is going on and what needs a look, above the page
+  assistant: ReactNode; // the conversation, what a phone opens on; none: it opens on the overview
+  openMap: () => void;
+  openHealth: () => void;
+  openSettings: () => void;
+  signIn: () => void;
+  children: ReactNode; // the tasks or the records
+}
+
+/** On a phone or in a narrow window: the conversation over the whole screen, and in a sidebar (☰, or a swipe to the
+ *  right) the map, the camera and the way to the tasks, the records, driving by hand and the settings. */
+export function Phone({ page, goTo, frames, banners, assistant, openMap, openHealth, openSettings, signIn, children }: Props) {
+  const { t } = useI18n();
+  const { state, hello } = useRobot();
+  const mode = useMode();
+  const [side, setSide] = useState(false);
+  const home = page === "home";
+  const battery = state?.status?.battery;
+  const swipe = useSwipe((right) => { if (home && assistant) setSide(right); });
+  useEffect(() => {
+    if (!side) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSide(false); };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [side]);
+  const leave = (then: () => void) => () => { setSide(false); then(); };
+  const overview = <Overview frames={frames} goTo={(p) => leave(() => goTo(p))()} openMap={leave(openMap)} openSettings={leave(openSettings)} signIn={leave(signIn)} />;
+  const title = home ? t(assistant ? "assistant.title" : "nav.home") : t(`nav.${page}`);
+  return (
+    <main className={styles.phone} {...swipe}>
+      <header className={styles.head}>
+        {!home ? <button className={styles.icon} aria-label={t("nav.home")} onClick={() => goTo("home")}>‹</button>
+          : assistant && <button className={styles.icon} aria-label={t("menu.label")} aria-expanded={side} onClick={() => setSide(true)}>☰<ToLook /></button>}
+        <button className={styles.title} title={t("status.hint")} onClick={openHealth}>
+          <b>{title}</b>
+          <span>{[hello?.robot.name, mode, battery != null && `${battery}%`].filter(Boolean).join(" · ")}</span>
+        </button>
+        <StopButton />
+      </header>
+      <div className={styles.banners}>{banners}</div>
+      {home ? assistant || <div className={styles.scroll}>{overview}</div> : children}
+      {side && (
+        <>
+          <div className={styles.shade} onClick={() => setSide(false)} />
+          <aside className={styles.side} aria-label={t("menu.label")}>{overview}</aside>
+        </>
+      )}
+    </main>
+  );
+}
+
+/** The map, the front camera, who drives, and the way to the rest. */
+function Overview({ frames, goTo, openMap, openSettings, signIn }: {
+  frames: CameraFrames; goTo: (p: Page) => void; openMap: () => void; openSettings: () => void; signIn: () => void;
+}) {
+  const { t } = useI18n();
+  const link = useLink();
+  const caps = useCaps();
+  const { state, hello, mayRun, isOwner } = useRobot();
+  const hasMap = useFeature("map");
+  const front = caps?.cameras.find((c) => c.role === "front");
+  const owner = state?.teleop.owner;
+  const row = (name: string, go: () => void, more?: ReactNode) => (
+    <button className={styles.row} onClick={go}><b>{name}</b>{more}<i aria-hidden>›</i></button>
+  );
+  return (
+    <>
+      {hello?.fleet && <a className={styles.row} href="../../"><b>{t("fleet.back")}</b></a>}
+      {hasMap && <SmallMap open={openMap} />}
+      {front && (
+        <button className={styles.view} aria-label={t("nav.watch")} onClick={() => goTo("drive")}>
+          <CameraView latest={() => frames.current[front.id]} /><span>{t("home.front")}</span>
+        </button>
+      )}
+      {owner && (
+        <div className={styles.owner}>
+          <span>{isOwner ? t("owner.youNow") : state?.teleop.owner_name ? t("owner.named", { name: state.teleop.owner_name }) : t("owner.other")}</span>
+          {isOwner && <button className="btn" onClick={() => link.send({ t: "drop" })}>{t("owner.letGo")}</button>}
+        </div>
+      )}
+      <nav>
+        {row(t("nav.tasks"), () => goTo("tasks"))}
+        {row(t("nav.records"), () => goTo("records"), <ToLook />)}
+        {row(t(mayRun ? "nav.drive" : "nav.watch"), () => goTo("drive"))}
+        {row(t("menu.settings"), openSettings)}
+        {hello && !mayRun && !hello.user.signed_in && row(t("login.submit"), signIn)}
+      </nav>
+    </>
+  );
+}
+
+/** Where the robot is; a tap opens the map itself. */
+function SmallMap({ open }: { open: () => void }) {
+  const { t } = useI18n();
+  const { map } = useStatic();
+  const mc = useMapCanvas({ map, layers: useLiveLayers() });
+  return <button className={`${styles.view} ${styles.map}`} aria-label={t("map.open")} onClick={open}><canvas ref={mc.canvas} /></button>;
+}
+
+/** A finger drawn across, more sideways than up or down. */
+function useSwipe(done: (right: boolean) => void) {
+  const from = useRef<{ x: number; y: number } | null>(null);
+  return {
+    onPointerDown: (e: PointerEvent) => { from.current = e.pointerType === "mouse" ? null : { x: e.clientX, y: e.clientY }; },
+    onPointerUp: (e: PointerEvent) => {
+      const a = from.current;
+      from.current = null;
+      if (!a) return;
+      const dx = e.clientX - a.x, dy = e.clientY - a.y;
+      if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > 2 * Math.abs(dy)) done(dx > 0);
+    },
+    onPointerCancel: () => { from.current = null; },
+  };
+}

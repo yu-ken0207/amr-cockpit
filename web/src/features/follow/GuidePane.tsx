@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { GuideLive, GuideSettings } from "../../api/protocol";
+import type { GuideSettings } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useMapState } from "../map/mapState";
@@ -21,11 +21,6 @@ const NUMBERS: Record<NumberKey, { min: number; max: number; step: number; unit:
 };
 const SAVE_MS = 400;
 const PIN = "pin:";
-
-function dot(live: GuideLive | null | undefined): string {
-  const tone = !live ? "" : live.phase === "leading" ? styles.go : styles.warn;
-  return `${styles.dot ?? ""} ${tone ?? ""}`;
-}
 
 /** Show the person in front the way: where to, start and stop, how far behind they are, and how it guides. */
 export function GuidePane() {
@@ -111,7 +106,6 @@ export function GuidePane() {
       </div>
       <div className={styles.status} role="status">
         <div className={styles.phase}>
-          <span className={dot(live)} />
           {live ? t(`guide.phase.${live.phase}`) : t("guide.idle")}
         </div>
         {live && (
@@ -172,7 +166,7 @@ export function GuideBanner() {
   const target = live.target;
   return (
     <div className={`glass ${banner.banner}`} role="status">
-      <div className={banner.bannerHead}><span className={dot(live)} />{t("guide.banner", { name: live.to_name || t("guide.pin") })}</div>
+      <div className={banner.bannerHead}>{t("guide.banner", { name: live.to_name || t("guide.pin") })}</div>
       <div className={banner.nowLine}>
         {t(`guide.phase.${live.phase}`)}
         <em> · {target ? t("guide.behind", { d: target.distance.toFixed(1) }) : t("guide.unseen")}</em>

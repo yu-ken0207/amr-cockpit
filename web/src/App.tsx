@@ -40,6 +40,7 @@ import { RecordsPage } from "./features/records/RecordsPage";
 import { TaskRecord } from "./features/records/TaskRecord";
 import type { Entry } from "./features/records/timeline";
 import { TasksPage } from "./features/tasks/TasksPage";
+import { Phone } from "./features/phone/Phone";
 import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
@@ -105,8 +106,8 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const [reversing, setReversing] = useState(false);
   const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || !!drivesAt || !!incidentsAt;
   const { compact, narrow, touch } = useLayout();
-  const [wanted, goTo] = usePage();
-  const page = compact || narrow ? "drive" : wanted; // the other pages need the room
+  const phone = compact || narrow; // the pages one at a time, without the assistant's column
+  const [page, goTo] = usePage();
   const driving = page === "drive";
   const drive = useDriveKeys(driving && !modal && !touring); // on the other pages no key moves the robot
   const frames = useCameraFrames();
@@ -246,6 +247,13 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     else setPatrolOpen({ tab: "records", record: e.tag === "chip.sentry" ? `sentry:${e.id}` : e.tag === "chip.guard" ? `guard:${e.id}` : e.id });
   };
 
+  const openPage = (p: Page) => { setPanel(null); goTo(p); };
+  const tasks = (
+    <TasksPage edit={openSchedule} open={(what) => { if (what === "patrol") setPatrolOpen({ tab: "routes" }); else setPanel(what); }}
+      running={<><AssistantBar open={false} />{running}</>} />
+  );
+  const records = <RecordsPage open={openEntry} />;
+
   return (
     <>
       {driving ? (
@@ -253,25 +261,25 @@ function Cockpit({ signIn }: { signIn: () => void }) {
           <Windshield reversing={reversing} frames={frames} />
           <div className={styles.leftStack}>{banners}</div>
         </>
+      ) : phone ? (
+        <Phone page={page} goTo={openPage} frames={frames} openMap={() => setMapOpen(true)} openHealth={() => setHealthOpen(true)}
+          openSettings={() => setSettingsAt({})} signIn={signIn} banners={page === "tasks" ? <Alerts openIncidents={openIncidents} /> : banners}
+          assistant={hasAssistant && <AssistantDrawer full openModels={openModels} />}>
+          {page === "tasks" ? tasks : records}
+        </Phone>
       ) : (
         <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} />}>
-          {page === "tasks" ? (
-            <TasksPage edit={openSchedule} open={(what) => { if (what === "patrol") setPatrolOpen({ tab: "routes" }); else setPanel(what); }}
-              running={<><AssistantBar open={false} />{running}</>} />
-          ) : page === "records" ? <RecordsPage open={openEntry} /> : (
-            <HomePage frames={frames} banners={banners} drive={() => { setPanel(null); goTo("drive"); }} openMap={() => setMapOpen(true)} openNext={openSchedule} />
+          {page === "tasks" ? tasks : page === "records" ? records : (
+            <HomePage frames={frames} banners={banners} drive={() => openPage("drive")} openMap={() => setMapOpen(true)} openNext={openSchedule} />
           )}
         </Shell>
       )}
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
-      <TopBar page={page} goTo={(p) => { setPanel(null); goTo(p); }}
-        panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen({ tab: "routes" })}
-        openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
-        signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
-        openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesAt({ focus: null })}
-        openIncidents={openIncidents}
-        drive={drive} compact={compact || narrow} />
+      {(driving || !phone) && (
+        <TopBar page={page} goTo={openPage} panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
+          takePhoto={takePhoto} toggleLights={toggleLights} openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
+          signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })} drive={drive} compact={phone} />
+      )}
       <EStopBanner />
       {panel === "assistant" && driving && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
       <ClosePanel.Provider value={() => setPanel(null)}>

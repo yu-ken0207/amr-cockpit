@@ -33,7 +33,6 @@ export function PatrolBanner() {
   return (
     <div className={`glass ${styles.banner}`} role="status">
       <div className={styles.bannerHead}>
-        <span className={`${styles.live} ${paused ? styles.paused : ""}`} />
         {t(p.trial ? "patrol.banner.trial" : "patrol.banner.title", { name: p.name })}
         <span className={styles.spacer} />
         {p.trial && <span className={`${styles.chip} ${styles.blue}`} style={{ margin: 0 }}>{t("patrol.banner.trialHint")}</span>}

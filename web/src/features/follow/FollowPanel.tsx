@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FollowLive, FollowSettings } from "../../api/protocol";
+import type { FollowSettings } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useFeature, useLink, useRobot } from "../../state/robot";
@@ -21,11 +21,6 @@ const NUMBERS: Record<NumberKey, { min: number; max: number; step: number; unit:
   lidar_only_s: { min: 0.5, max: 30, step: 0.5, unit: "s" },
 };
 const SAVE_MS = 400;
-
-export function phaseDot(live: FollowLive | null | undefined): string {
-  const tone = !live ? "" : live.phase === "following" || live.phase === "waiting" ? styles.go : styles.warn;
-  return `${styles.dot ?? ""} ${tone ?? ""}`;
-}
 
 /** Follow the person in front, or show them the way (GuidePane): start and stop, what it sees of them now, and how
  * it does it (kept on the server). */
@@ -108,7 +103,6 @@ export function FollowPanel({ start = "follow" }: { start?: "follow" | "guide" }
         {mode === "guide" ? <GuidePane /> : <>
         <div className={styles.status} role="status">
           <div className={styles.phase}>
-            <span className={phaseDot(live)} />
             {live ? t(`follow.phase.${live.phase}`) : t("follow.idle")}
           </div>
           {target && (
@@ -174,7 +168,7 @@ export function FollowBanner() {
   const target = live.target;
   return (
     <div className={`glass ${banner.banner}`} role="status">
-      <div className={banner.bannerHead}><span className={phaseDot(live)} />{t("follow.banner")}</div>
+      <div className={banner.bannerHead}>{t("follow.banner")}</div>
       <div className={banner.nowLine}>
         {t(`follow.phase.${live.phase}`)}
         {target && <em> · {t("follow.where", { d: target.distance.toFixed(1), v: target.speed.toFixed(1) })}</em>}

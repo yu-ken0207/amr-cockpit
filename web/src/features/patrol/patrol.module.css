@@ -36,7 +36,7 @@
 .moreMenu button:hover { background: rgba(255, 255, 255, .08); }
 .moreMenu button.on b { color: var(--accent); }
 .spacer { flex: 1; }
-.dot { width: 8px; height: 8px; border-radius: 4px; background: var(--stop); display: inline-block; margin-left: 6px; vertical-align: 2px; }
+.fresh { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--warn); }
 
 .body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 400px; min-height: 0; }
 .left { border-right: 1px solid var(--edge); padding: 12px 10px; overflow-y: auto; }
@@ -177,12 +177,10 @@
 /* patrol banner in the driving view */
 .banner { padding: 12px 14px; border-radius: 16px; width: 440px; display: flex; flex-direction: column; gap: 10px; }
 .bannerHead { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
-.live { width: 9px; height: 9px; border-radius: 5px; background: var(--accent); box-shadow: 0 0 0 4px rgba(10, 132, 255, .25); }
-.live.paused { background: var(--warn); box-shadow: 0 0 0 4px rgba(255, 214, 10, .25); }
 .steps { display: flex; align-items: flex-start; gap: 2px; }
 .step { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; }
 .step b { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font-size: 12px; background: rgba(255, 255, 255, .14); color: var(--ink-2); }
-.step.done b { background: var(--go); color: #fff; }
+.step.done b { background: rgba(255, 255, 255, .85); color: #000; }
 .step.skip b { background: var(--stop); color: #fff; }
 .step.now b { background: var(--accent); color: #fff; box-shadow: 0 0 0 4px rgba(10, 132, 255, .3); }
 .step span { font-size: 11px; color: var(--ink-2); white-space: nowrap; max-width: 64px; overflow: hidden; text-overflow: ellipsis; }

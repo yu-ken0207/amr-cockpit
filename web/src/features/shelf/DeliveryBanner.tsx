@@ -58,7 +58,6 @@ export function DeliveryBanner() {
   return (
     <div className={`glass ${banner.banner}`} role="status">
       <div className={banner.bannerHead}>
-        <span className={`${follow.dot ?? ""} ${d.phase === "waiting" ? follow.warn ?? "" : follow.go ?? ""}`} />
         {t("delivery.banner", { place: d.to_name })}
       </div>
       <DeliveryStatus compact />

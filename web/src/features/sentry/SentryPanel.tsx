@@ -66,7 +66,6 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
       <div className={styles.scroll}>
         <div className={styles.status} role="status">
           <div className={styles.phase}>
-            <span className={`${styles.dot ?? ""} ${s ? (s.phase === "paused" ? styles.warn ?? "" : styles.go ?? "") : ""}`} />
             {s ? phaseLine(t, s) : t("sentry.off")}
           </div>
           {!s && openSettings && <div><button className="btn" onClick={openSettings}>{t("sentry.openSettings")}</button></div>}

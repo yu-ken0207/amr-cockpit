@@ -26,7 +26,6 @@ export function CaptureBanner() {
   return (
     <div className={`glass ${styles.banner}`} role="status">
       <div className={styles.bannerHead}>
-        <span className={styles.live} />
         {series ? t("capture.series.title", { name: series.name }) : t("capture.banner.title", { name: c?.name ?? "" })}
       </div>
       {series && <div className={styles.nowLine}>{line(series)}</div>}

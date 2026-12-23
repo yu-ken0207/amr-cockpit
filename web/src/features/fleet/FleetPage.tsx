@@ -111,8 +111,7 @@ export function FleetPage() {
     <main className={styles.page}>
       <header className={styles.head}>
         <h1>{t("fleet.title")}</h1>
-        <span className="chip glass"><span className={styles.dot} style={{ background: online ? "var(--go)" : "var(--stop)" }} />
-          {t("fleet.online", { n: online, all: state.robots.length })}</span>
+        <span className="dim">{t("fleet.online", { n: online, all: state.robots.length })}</span>
         <span className={styles.space} />
         <span className="dim">{session.user.name || t(`role.${role}` as UiKey)}</span>
         <select className="field" value={lang} aria-label={t("lang.label")} onChange={(e) => setLang(e.target.value as Lang)}>

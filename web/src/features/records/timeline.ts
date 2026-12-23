@@ -30,6 +30,12 @@ export interface Entry {
   look: boolean; // somebody has to look at it
 }
 
+/** The one name of an entry among all kinds. */
+export const keyOf = (e: Entry) => `${e.tag}/${e.id}`;
+
+/** What is left once those looked at are hidden: an incident still open always is. */
+export const unlooked = (all: Entry[], seen: Set<string>) => all.filter((e) => !seen.has(keyOf(e)) || (e.group === "incident" && e.look));
+
 type T = (k: UiKey, p?: Record<string, string | number>) => string;
 const enc = encodeURIComponent;
 const minutes = (from: number, to: number) => Math.max(1, Math.round((to - from) / 60));

@@ -3,21 +3,19 @@
 /* ---------- status bar ---------- */
 .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-radius: 16px; min-width: 0; }
 .barText {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 1px; align-items: center;
+  flex: 1; min-width: 0; display: grid; row-gap: 1px;
   background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.dot { grid-row: span 2; width: 9px; height: 9px; border-radius: 5px; background: var(--accent); box-shadow: 0 0 0 4px rgba(10, 132, 255, .25); }
-.dotAsk { background: var(--warn); box-shadow: 0 0 0 4px rgba(255, 214, 10, .25); }
 .barGoal, .barNow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barGoal { font-size: 14px; font-weight: 600; }
 .barNow { font-size: 12.5px; color: var(--ink-2); }
+.ask { color: var(--warn); }
 
 /* ---------- drawer ---------- */
 .drawer {
   position: absolute; z-index: 15; top: 64px; right: 16px; bottom: 240px; width: 360px;
   display: flex; flex-direction: column; background: var(--glass-strong); overflow: hidden;
 }
-.column { position: static; width: clamp(320px, 28vw, 400px); flex: none; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
 .head h3 { font-size: 14px; font-weight: 600; }
 .talk { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -39,14 +37,13 @@
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
 .steps li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; }
 .steps li em { display: block; font-style: normal; font-size: 12px; color: var(--ink-2); }
-.mark { width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
-  background: rgba(255, 255, 255, .12); color: var(--ink-2); }
-.ok .mark { background: var(--go); color: #fff; }
-.failed .mark, .stopped .mark { background: var(--stop); color: #fff; }
-.unsure .mark { background: var(--warn); color: #000; }
+.mark { text-align: center; font-weight: 700; color: var(--ink-3); }
+.ok .mark { color: var(--ink-2); }
+.failed .mark, .stopped .mark { color: #ff6961; }
+.unsure .mark { color: var(--warn); }
 .skipped { color: var(--ink-3); }
-.now { color: var(--accent); font-weight: 600; }
-.now .mark { background: var(--accent); box-shadow: 0 0 0 3px rgba(10, 132, 255, .3); }
+.now { color: #5cb0ff; font-weight: 600; }
+.now .mark { color: inherit; }
 
 .needs { display: grid; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--edge); font-size: 13px; }
 .needs p { margin: 0; }
@@ -70,3 +67,11 @@
     padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .bar { padding: 6px 8px 6px 10px; }
 }
+/* beside a page, and on a phone the page itself (Phone.tsx) */
+.drawer.column { position: static; z-index: auto; width: clamp(320px, 28vw, 400px); flex: none; }
+.drawer.full { position: static; z-index: auto; width: 100%; flex: 1; min-height: 0; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.full .talk { padding-top: 12px; }
+.full .mine, .full .theirs, .full .steps, .full .hint { font-size: 15px; }
+.full .theirs img { max-width: 100%; }
+.full .input :global(.field) { font-size: 16px; } /* smaller, and iOS zooms in on it */
+.full .slash { max-height: 45vh; }

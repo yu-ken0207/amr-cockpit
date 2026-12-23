@@ -81,7 +81,6 @@ export function FindPanel() {
         </div>
         <div className={styles.status} role="status">
           <div className={styles.phase}>
-            <span className={`${styles.dot ?? ""} ${live ? styles.go ?? "" : ""}`} />
             {live ? t(`find.phase.${live.phase}`, { i: live.place + 1, n: live.places }) : t("find.idle")}
           </div>
           {live && <div className={styles.line}>{t("find.found", { n: live.found.length })}</div>}
@@ -140,7 +139,7 @@ export function FindBanner() {
   if (!live) return null;
   return (
     <div className={`glass ${banner.banner}`} role="status">
-      <div className={banner.bannerHead}><span className={`${styles.dot ?? ""} ${styles.go ?? ""}`} />{t("find.banner", { what: live.what })}</div>
+      <div className={banner.bannerHead}>{t("find.banner", { what: live.what })}</div>
       <div className={banner.nowLine}>
         {t(`find.phase.${live.phase}`, { i: live.place + 1, n: live.places })}
         <em> · {t("find.found", { n: live.found.length })}</em>

@@ -4,7 +4,7 @@
 .filters { flex: 1; display: flex; flex-wrap: wrap; gap: 8px; }
 .count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #000; font-size: 11.5px; font-weight: 700; text-align: center; }
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
-.list h2 { position: sticky; top: 0; z-index: 1; padding: 12px 8px 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); background: #15161b; }
+.list h2 { position: sticky; top: 0; z-index: 1; padding: 12px 8px 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); background: #17171a; }
 .row {
   width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px; border: none; border-radius: 12px; background: none;
   text-align: left; font-size: 14px; cursor: pointer;
@@ -23,3 +23,30 @@
 .look { background: rgba(255, 214, 10, .16); color: var(--warn); }
 .empty { padding: 24px 12px; font-size: 14px; color: var(--ink-2); }
 .more { display: block; margin: 8px auto; }
+/* those looked at, and how many are hidden */
+.seen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 4px; font-size: 13px; color: var(--ink-2); }
+.seen button { padding: 4px 0; border: none; background: none; color: #5cb0ff; font-weight: 600; cursor: pointer; }
+/* photos and incidents: large pictures */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding: 0 8px 8px; }
+.tile { min-width: 0; display: flex; flex-direction: column; gap: 3px; border: none; background: none; text-align: left; font-size: 13.5px; cursor: pointer; }
+.tile b { margin-top: 4px; font-weight: 600; }
+.picture { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: #0d0d0f; }
+.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picture em { font-style: normal; font-size: 12.5px; color: var(--ink-3); }
+.picture .look { position: absolute; left: 8px; top: 8px; background: var(--warn); color: #000; }
+.tile:hover .picture { outline: 2px solid rgba(255, 255, 255, .35); }
+.tile:focus-visible { outline: none; }
+.tile:focus-visible .picture { outline: 2px solid var(--accent); }
+.under { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .page { padding: 10px 12px 0; }
+  .bar { flex-wrap: wrap; }
+  .filters { flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .filters button { flex: none; }
+  .list { border-radius: 12px 12px 0 0; padding: 0 4px 8px; }
+  .row { gap: 9px; }
+  .thumb { width: 60px; height: 40px; }
+  .thumb:empty, .tag, .row > i { display: none; }
+  .grid { grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 6px 8px; }
+}

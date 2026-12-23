@@ -1,15 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { useI18n, type UiKey } from "../../i18n";
-import { isCharging, useFeature, useLink, useRobot } from "../../state/robot";
+import { useEffect, useState } from "react";
+import { useI18n } from "../../i18n";
+import { useFeature, useLink, useRobot } from "../../state/robot";
 import type { DriveControls } from "../drive/useDriveKeys";
 import { DriveSliders } from "../gauges/Gauges";
-import { usePatrol } from "../patrol/patrolState";
+import { useMode } from "./mode";
 import { netLine } from "./net";
+import { StopButton, ToLook } from "./StopButton";
 import { robotTurns, videoStats } from "../cameras/frames";
 import styles from "./status.module.css";
 
 export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "guide" | "assistant" | null;
-type Task = { panel: Exclude<PanelName, null>; name: UiKey; live: UiKey | null; hint: UiKey };
 
 export const PAGES = ["home", "tasks", "records"] as const;
 export type Page = (typeof PAGES)[number] | "drive";
@@ -23,48 +23,35 @@ interface Props {
   toggleTof: () => void;
   takePhoto: () => void;
   toggleLights: () => void;
-  openPatrol: () => void;
   openHealth: () => void;
-  openIncidents: () => void;
   openSettings: () => void;
   openConnect: () => void; // Settings > Robot
-  openPhotos: () => void;
-  openDrives: () => void;
   signIn: () => void;
   drive: DriveControls;
-  compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
+  compact: boolean; // a phone or a narrow window, driving: the status and stop buttons stay, the rest goes in a menu
 }
 
 /** The top bar: status (it opens the health page) and, while someone holds it, who drives; the stop button always at
  *  the right end. At home, on the tasks and on the records, the way between them and to the settings; driving, only what is used
- *  while driving. On a phone all but the status and the stop button are in a menu. */
-export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
-  openSettings, openConnect, openPhotos, openDrives, signIn, drive, compact }: Props) {
+ *  while driving. On a phone, where only the driving view has it (Phone.tsx), all but
+ *  the status and the stop button are in a menu. */
+export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openHealth, openSettings, openConnect, signIn, drive, compact }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
-  const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [open]);
-  useEffect(() => { if (open !== "menu") setMenuPage("main"); }, [open]);
   const link = useLink();
   const { state, hello, connected, rtt, isOwner, canAct, mayRun } = useRobot();
   const hasTof = useFeature("depth_camera");
-  const hasShelves = useFeature("shelves");
   const hasSpeech = useFeature("speech");
   const hasFrontLight = useFeature("lights_front");
   const hasBackLight = useFeature("lights_back");
   const hasLights = hasFrontLight || hasBackLight;
   const hasBattery = useFeature("battery");
-  const hasNavigation = useFeature("navigation");
-  const hasMap = useFeature("map");
-  const canPatrol = hasNavigation && hasMap;
-  const canFollow = useFeature("follow");
-  const canCute = useFeature("cute");
-  const { unseen } = usePatrol();
   const owner = state?.teleop.owner;
   const camId = hello?.robot.capabilities.cameras[0]?.id ?? "";
   const now = performance.now(); // re-drawn with each state message: the newest frame's age as of now
@@ -75,59 +62,17 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
   }, t);
   const battery = state?.status?.battery;
   const lightsOn = !!(state?.lights.front || state?.lights.back);
-  const close = () => setOpen(null);
+  const close = () => setOpen(false);
   const toggle = (p: Exclude<PanelName, null>) => { setPanel(panel === p ? null : p); close(); };
 
-  const mode = (() => {
-    if (!state) return t("link.connecting");
-    const tp = state.teleop, st = state.status;
-    if (state.assistant?.state === "running") return t("mode.assistant");
-    if (state.guard) return t("mode.guard");
-    if (tp.retrace.active) return t("mode.retracing");
-    if (state.follow) return t("mode.following");
-    if (state.guide) return t("mode.guiding");
-    if (state.delivery) return t(state.delivery.phase === "waiting" ? "mode.deliveryWaiting" : "mode.delivering");
-    if (state.find) return t("mode.finding");
-    if (state.sentry && state.sentry.phase !== "paused") return t("mode.sentry", { phase: t(`sentry.phase.${state.sentry.phase}`) });
-    if (state.cute?.state === "playing") return t("mode.cute");
-    if (tp.sent[0] || tp.sent[1]) return t("mode.driving");
-    if (st?.shelf && (st.command || state.shelf_move)) return t("mode.movingShelf");
-    if (state.shelf_move) return t("mode.fetchingShelf");
-    if (st?.command) return t("mode.navigating");
-    if (st?.shelf) return t("mode.carrying");
-    if (isCharging(st?.power)) return t("mode.charging");
-    return t("mode.idle");
-  })();
-
-  // the tasks that are not used every day: one menu
-  const tasks: Task[] = [
-    ...(hasShelves ? [{ panel: "shelf", name: "chip.shelf", live: state?.delivery ? "chip.shelf.delivering" : null, hint: "chip.shelf.hint" } as const] : []),
-    ...(canFollow ? [{ panel: "follow", name: "chip.follow", hint: "chip.follow.hint",
-      live: state?.follow ? "chip.follow.live" : state?.guide ? "chip.guide.live" : null } as const] : []),
-    ...(canPatrol ? [{ panel: "find", name: "chip.find", live: state?.find ? "chip.find.live" : null, hint: "chip.find.hint" } as const] : []),
-    ...(canCute ? [{ panel: "cute", name: "chip.cute", live: state?.cute ? "chip.cute" : null, hint: "chip.cute.hint" } as const] : []),
-    ...(canPatrol ? [{ panel: "guard", name: "chip.guard", live: state?.guard ? "chip.guard.live" : null, hint: "chip.guard.hint" } as const] : []),
-  ];
-  const liveTask = tasks.find((k) => k.live);
-  const taskOpen = tasks.some((k) => k.panel === panel);
-  const taskRows = (
-    <div className={styles.menuList}>
-      {tasks.map((k) => (
-        <button key={k.panel} className={`${styles.menuRow} ${panel === k.panel || k.live ? styles.rowOn : ""}`}
-          onClick={() => toggle(k.panel)}>
-          <b>{t(k.live ?? k.name)}</b><span className="dim">{t(k.hint)}</span>
-        </button>
-      ))}
-    </div>
-  );
+  const mode = useMode();
 
   const slowHere = compact && net.slow; // a phone has no room for a chip of its own: the status says it
   const status = (
     <button className={`chip glass ${styles.status}`} title={net.slow ? net.detail : t(connected ? "status.hint" : "status.hintLost")}
       onClick={() => { close(); openHealth(); }}>
-      <span className={`${styles.dot} ${connected ? (slowHere ? styles.slowDot : styles.ok) : ""}`} />
       {!compact && <span className={styles.name}>{hello?.robot.name ?? t("app.title")}</span>}
-      <span className={`${slowHere ? styles.bad : "dim"} ${styles.mode}`}>
+      <span className={`${!connected ? styles.late : slowHere ? styles.bad : "dim"} ${styles.mode}`}>
         {!connected ? t("link.lost") : slowHere ? t("net.slowLink") : mode}
       </span>
       {hasBattery && (
@@ -181,27 +126,6 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
         onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
     </>
   );
-  const tools = (
-    <>
-      {lightsAndDepth}
-      {photoButton}
-      <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
-      <button className="chip glass" title={t(state?.drive ? "chip.drives.rec" : "chip.drives.hint")} onClick={() => { close(); openDrives(); }}>
-        {state?.drive && <span className={styles.recDot} aria-label={t("chip.drives.rec")} />}{t("chip.drives")}
-      </button>
-      {assistantAndTalk}
-    </>
-  );
-  const patrolAndSentry = canPatrol && (
-    <>
-      <button className={`chip glass ${state?.patrol ? "on" : ""}`} title={t("chip.patrol.hint")}
-        onClick={() => { close(); openPatrol(); }}>
-        {t(state?.patrol ? "chip.patrol.live" : "chip.patrol")}{unseen && <span className={styles.alertDot} />}
-      </button>
-      <button className={`chip glass ${panel === "sentry" || state?.sentry ? "on" : ""}`} title={t("chip.sentry.hint")}
-        onClick={() => toggle("sentry")}>{t(state?.sentry ? "chip.sentry.live" : "chip.sentry")}</button>
-    </>
-  );
   // started without a config file: the simulated robot, and a way to the real one
   const connectButton = hello && !hello.configured && hello.user.role === "admin" && (
     <button className={`chip glass ${styles.connect}`} title={t("connect.banner.hint")} onClick={() => { close(); openConnect(); }}>
@@ -220,62 +144,28 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
-  const popover = (which: "menu" | "tasks", button: ReactNode, inside: ReactNode) => (
+  const menu = (
     <span className={styles.anchor}>
-      {button}
-      {open === which && (
+      <button className={`chip glass ${styles.opener} ${open ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>{t("menu.label")}</button>
+      {open && (
         <>
           <div className={styles.menuShade} onPointerDown={close} />
-          <div className={`glass ${styles.menu}`}>{inside}</div>
+          <div className={`glass ${styles.menu}`}>
+            {(connectButton || signInButton) && <div className={styles.menuChips}>{connectButton}{signInButton}</div>}
+            {ownerLine}
+            {slow}
+            <div className={styles.menuChips}>{lightsAndDepth}{photoButton}{assistantAndTalk}</div>
+            <DriveSliders drive={drive} />
+          </div>
         </>
       )}
     </span>
   );
-  const menuButton = (
-    <button className={`chip glass ${styles.opener} ${open === "menu" ? "on" : ""}`} aria-expanded={open === "menu"}
-      onClick={() => setOpen(open === "menu" ? null : "menu")}>
-      {t("menu.label")}{unseen && <span className={styles.alertDot} />}
-    </button>
-  );
-  const phoneMenu = menuPage === "tasks" ? (
-    <>
-      <button className={styles.menuBack} onClick={() => setMenuPage("main")}>‹ {t("menu.back")}</button>
-      {taskRows}
-    </>
-  ) : (
-    <>
-      {(connectButton || signInButton || fleetLink) && <div className={styles.menuChips}>{fleetLink}{connectButton}{signInButton}</div>}
-      {ownerLine}
-      {slow}
-      <div className={styles.menuChips}>{tools}</div>
-      <div className={styles.menuChips}>
-        {patrolAndSentry}
-        {tasks.length > 0 && (
-          <button className={`chip glass ${taskOpen || liveTask ? "on" : ""}`} onClick={() => setMenuPage("tasks")}>
-            {liveTask ? t(liveTask.live!) : t("chip.moreTasks")} ›
-          </button>
-        )}
-      </div>
-      <DriveSliders drive={drive} />
-      <div className={styles.menuList}>
-        <button className={styles.menuRow} onClick={() => { close(); openIncidents(); }}>
-          <b>{t("incident.title")} ›</b>
-          {(state?.incidents?.open ?? 0) > 0 && <span className="dim">{t("incident.banner", { n: state?.incidents?.open ?? 0 })}</span>}
-        </button>
-        <button className={styles.menuRow} onClick={() => { close(); openSettings(); }}><b>{t("menu.settings")} ›</b></button>
-      </div>
-    </>
-  );
 
-  const stopButton = connected && !state?.estop && (
-    <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"
-      onClick={() => link.send({ t: "estop" })}>
-      {t("estop.button")}
-    </button>
-  );
   // what is going on, where the tasks are
-  const liveNow = state?.patrol ? t("chip.patrol.live") : state?.sentry ? t("chip.sentry.live") : liveTask ? t(liveTask.live!) : null;
-  const toLook = unseen || (state?.incidents?.open ?? 0) > 0;
+  const liveNow = state?.patrol ? t("chip.patrol.live") : state?.sentry ? t("chip.sentry.live") : state?.delivery ? t("chip.shelf.delivering")
+    : state?.follow ? t("chip.follow.live") : state?.guide ? t("chip.guide.live") : state?.find ? t("chip.find.live")
+      : state?.cute ? t("chip.cute") : state?.guard ? t("chip.guard.live") : null;
   const nav = (
     <nav className={styles.group}>
       {slow}
@@ -283,28 +173,30 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
         <button key={p} className={`chip glass ${page === p ? "on" : ""}`} aria-current={page === p ? "page" : undefined}
           title={t(`nav.${p}.hint`)} onClick={() => goTo(p)}>
           {p === "tasks" && liveNow ? `${t("nav.tasks")} · ${liveNow}` : t(`nav.${p}`)}
-          {p === "records" && toLook && <span className={styles.alertDot} />}
+          {p === "records" && <ToLook />}
         </button>
       ))}
       {settingsButton}
-      {stopButton}
+      <StopButton />
     </nav>
   );
 
   return (
     <div className={[styles.topbar, compact && styles.compact, open && styles.raised].filter(Boolean).join(" ")}>
       <div className={styles.group}>
-        {!compact && page === "drive" && <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} onClick={() => goTo("home")}>{t("nav.back")}</button>}
+        {page === "drive" && (
+          <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} aria-label={t("nav.home")} onClick={() => goTo("home")}>{compact ? "‹" : t("nav.back")}</button>
+        )}
         {!compact && page !== "drive" && fleetLink}
         {status}
-        {compact && stopButton}
+        {compact && <StopButton />}
         {!compact && ownerButton}
         {!compact && connectButton}
         {!compact && signInButton}
       </div>
       {compact ? (
         <div className={styles.group}>
-          {popover("menu", menuButton, phoneMenu)}
+          {menu}
         </div>
       ) : page !== "drive" ? nav : (
         <div className={styles.group}>
@@ -312,7 +204,7 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
           {lightsAndDepth}
           {photoButton}
           {assistantAndTalk}
-          {stopButton}
+          <StopButton />
         </div>
       )}
     </div>

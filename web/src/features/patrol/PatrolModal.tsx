@@ -45,7 +45,7 @@ export function PatrolModal({ onClose, start = "routes", record = null }: { onCl
           <div className={styles.seg} role="tablist">
             {MAIN.map((k) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? styles.on : ""} onClick={() => go(k)}>
-                {t(`patrol.tab.${k}`)}{k === "records" && pd.unseen && tab !== "records" && <span className={styles.dot} />}
+                {t(`patrol.tab.${k}`)}{k === "records" && pd.unseen && tab !== "records" && <span className={styles.fresh}>{t("nav.new")}</span>}
               </button>
             ))}
             <span className={styles.moreAnchor}>

@@ -5,14 +5,16 @@ import { useRobot } from "../../state/robot";
 import { usePatrol } from "../patrol/patrolState";
 import { PeriodReport } from "../reports/Reports";
 import styles from "./records.module.css";
-import { GROUPS, timeline, type Entry, type Group, type Kept } from "./timeline";
+import { useSeen } from "./seen";
+import { GROUPS, keyOf, timeline, unlooked, type Entry, type Group, type Kept } from "./timeline";
 
 const DAYS = [7, 30, 0] as const; // 0: all that is kept
 const RELOAD_MS = 30_000;
 const STEP = 100; // rows drawn at a time
 
 /** Everything that happened in one list by day: incidents, patrols, the sentry and the guard, photos, drives, finds,
- *  deliveries and captures. A row opens the record itself. */
+ *  deliveries and captures. A row opens the record itself. Photos and
+ *  incidents are a grid of pictures; what was looked at (seen.ts) is hidden until asked for. */
 export function RecordsPage({ open }: { open: (e: Entry) => void }) {
   const { t, lang } = useI18n();
   const { state } = useRobot();
@@ -22,7 +24,9 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
   const [days, setDays] = useState<number>(DAYS[0]);
   const [rows, setRows] = useState(STEP);
   const [report, setReport] = useState(false);
-  useEffect(markSeen, [markSeen]); // looking at the records clears the dot on the button
+  const [showSeen, setShowSeen] = useState(false);
+  const { seen, see } = useSeen();
+  useEffect(markSeen, [markSeen]); // looking at the records clears the mark on the button
 
   const key = [state?.incidents?.rev, state?.sentry?.session, state?.guard?.session, state?.drive?.id, state?.records_rev].join("|");
   useEffect(() => {
@@ -44,7 +48,12 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
     from.setDate(from.getDate() - days + 1);
     return timeline({ ...kept, runs }, t, days ? +from / 1000 : 0);
   }, [kept, runs, days, t]);
-  const shown = all?.filter((e) => group === "all" || e.group === group) ?? [];
+  const ofGroup = all?.filter((e) => group === "all" || e.group === group) ?? [];
+  const left = unlooked(ofGroup, seen);
+  const shown = showSeen ? ofGroup : left;
+  const hidden = ofGroup.length - left.length;
+  const grid = group === "photo" || group === "incident"; // told apart by their picture
+  const look = (e: Entry) => { see([keyOf(e)]); open(e); };
   const waiting = all?.filter((e) => e.group === "incident" && e.look).length ?? 0;
   const byDay: { day: string; entries: Entry[] }[] = [];
   for (const e of shown.slice(0, rows)) {
@@ -69,14 +78,34 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
         </select>
         <button className="btn" aria-expanded={report} onClick={() => setReport(!report)}>{t("report.period")}</button>
       </div>
+      {ofGroup.length > 0 && (
+        <div className={styles.seen}>
+          {hidden > 0 && <span>{t("records.seen", { n: hidden })}</span>}
+          {hidden > 0 && <button aria-pressed={showSeen} onClick={() => setShowSeen(!showSeen)}>{t(showSeen ? "records.seen.hide" : "records.seen.show")}</button>}
+          {left.length > 0 && <button onClick={() => see(ofGroup.map(keyOf))}>{t("records.seen.all")}</button>}
+        </div>
+      )}
       {report && <PeriodReport onClose={() => setReport(false)} />}
       <div className={`glass ${styles.list}`}>
-        {all && !shown.length && <p className={styles.empty}>{t("records.none")}</p>}
+        {all && !shown.length && <p className={styles.empty}>{t(hidden ? "records.noneLeft" : "records.none")}</p>}
         {byDay.map((d) => (
           <section key={d.day}>
             <h2>{d.day}</h2>
-            {d.entries.map((e) => (
-              <button key={`${e.tag}${e.id}`} className={styles.row} onClick={() => open(e)}>
+            {grid ? (
+              <div className={styles.grid}>
+                {d.entries.map((e) => (
+                  <button key={keyOf(e)} className={styles.tile} onClick={() => look(e)}>
+                    <span className={styles.picture}>
+                      {e.photo ? <img src={e.photo} alt="" loading="lazy" /> : <em>{t("records.noPhoto")}</em>}
+                      {e.look && <span className={styles.look}>{t("records.open")}</span>}
+                    </span>
+                    <b>{e.title}</b>
+                    <span className={styles.under}>{[hhmm(e.at), e.note].filter(Boolean).join(" · ")}</span>
+                  </button>
+                ))}
+              </div>
+            ) : d.entries.map((e) => (
+              <button key={keyOf(e)} className={styles.row} onClick={() => look(e)}>
                 <b className="num">{hhmm(e.at)}</b>
                 <span className={styles.thumb}>{e.photo && <img src={e.photo} alt="" loading="lazy" />}</span>
                 <span className={styles.text}><b>{e.title}</b>{e.note && <span>{e.note}</span>}</span>

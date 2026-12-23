@@ -23,11 +23,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A home screen on computers: the map, both cameras, what comes next (`/api/upcoming`: patrols, capture plans, timed standing orders and the sentry's next stretch) and the assistant as a column. Driving by hand is its own view (`#drive`), one button away; no key drives from the home screen.
 - A page for the tasks (`#tasks`): what is going on, what can be started, and everything that starts by itself (patrol times, the sentry's hours, standing orders, capture plans) with a switch each.
 - A page for the records (`#records`): incidents, patrols, the sentry and the guard, evidence photos, drives, finds, deliveries and captures in one list by day, by kind and span; a row opens the record itself.
+- Records: photos and incidents as a grid of pictures; what was looked at is hidden until asked for (kept in the browser), an incident still open never is.
+- Phones and narrow windows open on the conversation with the assistant over the whole screen; ☰ or a swipe to the right opens a sidebar with the map, the camera, tasks, records, driving by hand and settings. Without an assistant that is the first page.
 - Several robots: a card for each with its front camera, and **Stop all**, the emergency stop of every robot at once (`POST /api/fleet/estop`).
 
 ### Changed
 
-- The top bar on computers: Home, Tasks, Records, Settings and, always at the right end, the emergency stop; the driving view keeps only what is used while driving. Panels have a close button. Phones and narrow windows are as before.
+- The top bar on computers: Home, Tasks, Records, Settings and, always at the right end, the emergency stop; the driving view keeps only what is used while driving. Panels have a close button. On a phone the driving view's menu keeps only what is used while driving.
+- States are said in words: the coloured status dots, the glow and the page gradients are gone.
 
 - The protocol's `assistant_run` message and `/api/assistant/plan` are replaced by `assistant_say`, `assistant_start` and `assistant_answer`; the assistant's state in `AssistantLive` gained the conversation, a question and what it is doing; an agent's plan may have 30 steps.
 

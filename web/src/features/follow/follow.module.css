@@ -2,9 +2,6 @@
 .scroll > * { flex-shrink: 0; }
 .status { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
 .phase { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); flex: none; }
-.dot.go { background: var(--go); box-shadow: 0 0 8px var(--go); }
-.dot.warn { background: var(--warn); }
 .line { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 .seen { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; display: inline-flex; align-items: center; background: rgba(255, 255, 255, .08); color: var(--ink-3); }

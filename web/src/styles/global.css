@@ -11,6 +11,7 @@
   --go: #30d158;
   --warn: #ffd60a;
   --stop: #ff453a;
+  --page: #0f0f11; /* behind the pages that are not the camera */
   --map-bg: #f3ebe0;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", system-ui, sans-serif;
   --blur: blur(22px) saturate(170%);

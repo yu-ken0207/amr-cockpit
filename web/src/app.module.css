@@ -18,6 +18,8 @@
 @media (max-width: 760px), (max-height: 520px) {
   .leftStack { top: 58px; left: 10px; max-width: calc(100vw - 20px); }
 }
+/* over a bright room the glass needs to be darker to read */
+.leftStack :global(.glass) { background-color: var(--glass-strong); }
 .flash { position: absolute; inset: 0; z-index: 40; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
 .flashOn { opacity: .7; transition: none; }
 .version {

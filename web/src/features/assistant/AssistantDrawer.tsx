@@ -26,8 +26,8 @@ const takenAt = (at: number, lang: string) => {
 
 /** The assistant's drawer (docs/assistant.md, On the screen): the conversation, the plan, what it needs from you,
  *  and the input. It lives in the cockpit: every page sees the same, and closing it stops nothing. Without `onClose` it is
- *  a column of the home screen, always there. */
-export function AssistantDrawer({ onClose, openModels }: { onClose?: () => void; openModels?: () => void }) {
+ *  a column beside the page, always there, or with `full` the page of a phone. */
+export function AssistantDrawer({ onClose, openModels, full = false }: { onClose?: () => void; openModels?: () => void; full?: boolean }) {
   const { t, note, lang } = useI18n();
   const link = useLink();
   const toast = useToast();
@@ -109,11 +109,13 @@ export function AssistantDrawer({ onClose, openModels }: { onClose?: () => void;
   const stop = () => link.send({ t: "assistant_stop" });
 
   return (
-    <section className={`glass ${styles.drawer} ${onClose ? "" : styles.column}`} aria-label={t("assistant.title")}>
-      <header className={styles.head}>
-        <h3>{t("assistant.title")}</h3>
-        {onClose && <button className="btn" onClick={onClose}>{t("assistant.hide")}</button>}
-      </header>
+    <section className={`glass ${styles.drawer} ${full ? styles.full : onClose ? "" : styles.column}`} aria-label={t("assistant.title")}>
+      {!full && (
+        <header className={styles.head}>
+          <h3>{t("assistant.title")}</h3>
+          {onClose && <button className="btn" onClick={onClose}>{t("assistant.hide")}</button>}
+        </header>
+      )}
       <div className={styles.talk} ref={talk}>
         {!turns && <p className={styles.hint}>{t(mayRun ? "assistant.examples" : "assistant.viewer")}</p>}
         {live?.turns.map((m, i) => (
@@ -202,7 +204,7 @@ function Plan({ live }: { live: AssistantLive }) {
           const now = running && i === live.at;
           return (
             <li key={i} className={`${styles[s.status]} ${now ? styles.now : ""}`}>
-              <span className={styles.mark}>{now ? "" : ICON[s.status]}</span>
+              <span className={styles.mark}>{now ? "›" : ICON[s.status] || i + 1}</span>
               <span>
                 {stepText(s, t, lang)}
                 {s.reason ? <em>{whyText(s.reason, t, note)}</em> : s.note && <em>{s.note}</em>}

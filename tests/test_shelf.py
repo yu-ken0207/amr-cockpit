@@ -164,9 +164,36 @@ def test_the_assistant_says_so_when_the_shelf_did_not_get_there(tmp_path):
         ck.handle = lambda page, msg: setattr(ck.shelf_mover, "job", 7)  # the cockpit's own move, which got stuck
         got = do._move_shelf("p", step, lambda: False, "t")
         assert (got.result, got.reason) == ("failed", "stuck") and "not carried" in got.note
-        ck.handle = lambda page, msg: None  # the robot's own command, which ended with the shelf where it was
+        ck.handle = lambda page, msg: ck.shelf_mover.cancel()  # the robot's own command, which ended with the shelf where it was
         got = do._move_shelf("p", step, lambda: False, "t")
         assert (got.result, got.reason) == ("failed", "shelf_not_there")
         assert do._return_shelf("p", P.AssistantStep(do="return_shelf", shelf="cart"), lambda: False, "t").result == "ok"  # it is home
     finally:
+        robot.cancel()
+
+
+@pytest.mark.slow
+def test_a_shelf_goes_home_though_the_map_has_a_wall_there(tmp_path):
+    # 2026-12-23: the home stands right against a partition, and its spot is wall on the map.
+    ck, robot = cockpit(tmp_path)
+    try:
+        robot.depart_dock()
+        time.sleep(2)
+        ck.assistant.do.lang = lambda: "en"
+        ck.teleop.take("p")
+        carry = lambda do, **kw: getattr(ck.assistant.do, "_" + do)("p", P.AssistantStep(do=do, shelf="cart", **kw), lambda: False, "t")  # noqa: E731
+        assert carry("move_shelf", place="desk").result == "ok"
+        home = next(p for p in ck.robot_places if p.id == "cart_home")
+        m = ck.map
+        row, col = m.occupancy.shape[0] - 1 - int((home.y - m.origin_y) / m.resolution), int((home.x - m.origin_x) / m.resolution)
+        walled = m.occupancy.copy()
+        walled[row - 5:row + 6, col - 5:col + 6] = 1
+        ck.map = replace(m, occupancy=walled)
+        ck.planner.set_map(ck.map)
+        assert ck.plan(home.x, home.y, reach=True) is None
+        assert carry("return_shelf").result == "ok"
+        shelf = robot.shelves()[0]
+        assert math.hypot(shelf.x - SHELF.x, shelf.y - SHELF.y) < 0.1
+    finally:
+        ck.shelf_mover.cancel()
         robot.cancel()

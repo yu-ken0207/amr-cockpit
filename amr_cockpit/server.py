@@ -79,7 +79,7 @@ from . import drives as drives_mod
 from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
 from .sentry import Sentry, SentryStore, in_hours
-from .shelf_mover import ShelfMover, standing_at
+from .shelf_mover import SPACING_M, ShelfMover, standing_at
 from .sim2real import Sim2Real
 from .dry_run import DryRun
 from .twin_sync import TwinSync
@@ -1115,10 +1115,17 @@ class Cockpit:
             return CommandResult(ok=False, detail="goal_in_zone")
         # both ways planned before anything moves: not a shelf picked up and then no way on with it
         carry_from = None if at is None else (shelf.x, shelf.y)
-        if (at is not None and self.plan(*at[1], reach=True) is None) or \
-                self.plan(to.x, to.y, reach=True, start=carry_from,
-                          half_width=safety.half_width(self._carrying(shelf))) is None:
+        def carried_to(p) -> bool:
+            return self.plan(p.x, p.y, reach=True, start=carry_from, half_width=safety.half_width(self._carrying(shelf))) is not None
+        if at is not None and self.plan(*at[1], reach=True) is None:
             return CommandResult(ok=False, detail="no_route")
+        if not carried_to(to):
+            # A home right against a wall may be wall on the map (2026-12-23): to in front of it, and the robot's own
+            # return does the rest, as it does the end of every return.
+            front = replace(to, x=to.x + SPACING_M * math.cos(to.theta), y=to.y + SPACING_M * math.sin(to.theta))
+            if place_id is not None or self._goal_in_zone(front.x, front.y) or not carried_to(front):
+                return CommandResult(ok=False, detail="no_route")
+            to = front
         return self.shelf_mover.start(shelf, to, home=place_id is None, at=at, keep=keep)
 
     def _wall_between(self, a: tuple[float, float], b: tuple[float, float], room: float) -> bool:

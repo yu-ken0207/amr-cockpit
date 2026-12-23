@@ -39,6 +39,7 @@ ros2 = ["pyyaml>=6"]  # rclpy itself comes from your ROS 2 install (see adapters
 webrtc = ["aiortc>=1.14"]  # cameras over WebRTC as well as MJPEG (see webrtc.py)
 voice = ["faster-whisper>=1.1"]  # commands said instead of typed, turned into text on this machine (see hearing.py)
 onboard = ["cryptography>=41"]  # the agent on the robot, and sealing the channels for it (see docs/onboard.md)
+mcp = ["mcp>=2"]  # the robot as tools for an MCP client (see docs/mcp.md)
 report = ["fpdf2>=2.8"]  # reports as PDF (see docs/reports.md); CSV needs nothing
 dev = ["pytest>=8", "pytest-xdist>=3.6", "httpx2>=2.15"]
 

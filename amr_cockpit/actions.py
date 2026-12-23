@@ -35,6 +35,7 @@ DOCK = "home"  # the place id of the dock
 GO_S = 900.0  # a move that has not ended in this long has failed
 PATROL_S = 4 * 3600.0
 SHELF_S = 900.0
+SHELF_THERE_M = 0.7  # a shelf moved to a place stands on it, or 0.4 m from it at its home
 POLL_S = 0.5
 TURN_W = 0.6  # rad/s, as find turns
 SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
@@ -69,6 +70,7 @@ REASONS = {
     "not_supported": "cannot", "no_channel": "cannot", "shelf_place": "cannot", "shelf_there": "cannot",
     "timeout": "time",
     "interrupted": "said",
+    "shelf_not_docked": "robot", "shelf_not_set_down": "robot", "shelf_not_there": "robot",
     "too_dark": "view", "not_in_view": "view",
     "busy": "busy", "lost": "guided", "nobody": "guided",
 }
@@ -697,6 +699,7 @@ class Doer:
 
     def _shelf(self, page, msg, stopped, note):
         ck = self.ck
+        before = ck.shelf_mover.job
         if why := self._failed(ck.handle(page, msg)):
             return report("failed", why, f"{note.split(' ')[0]} failed: {why.replace('_', ' ')}")
 
@@ -706,6 +709,22 @@ class Doer:
         time.sleep(1.0)
         if not wait_while(moving, stopped, SHELF_S):
             return report("stopped", "interrupted") if stopped() else report("failed", "timeout", f"{note}: took too long")
+        if stopped():
+            return report("stopped", "interrupted")
+        verb = note.split(" ")[0]
+        if ck.shelf_mover.job != before:  # the cockpit's own move knows how it ended
+            done, why = ck.shelf_mover.wait(ck.shelf_mover.job, 5.0) or (False, None)
+            if not done:
+                code = why.code if why else "cancelled"
+                return report("stopped" if code == "cancelled" else "failed", code,
+                              f"the shelf was not {verb} there: {code.replace('_', ' ')}")
+        time.sleep(1.0)  # the robot's status and shelves catch up
+        _, status = ck.robot.get("status")
+        ck.shelves = {s.id: s for s in ck.robot.shelves()}
+        shelf = ck.shelves.get(msg.shelf)
+        to = next((p for p in ck.robot_places if p.id == (getattr(msg, "location", None) or (shelf.home if shelf else ""))), None)
+        if (status and status.get("shelf")) or shelf is None or to is None or math.hypot(shelf.x - to.x, shelf.y - to.y) > SHELF_THERE_M:
+            return report("failed", "shelf_not_there", f"the shelf was not {verb} there: it stands somewhere else, or is still on board")
         return report("ok", note=note)
 
     # ---------- the cockpit's modes, a step each ----------

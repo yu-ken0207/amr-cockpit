@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from amr_cockpit import safety, zones as zone_ops
+from amr_cockpit import protocol as P
 from amr_cockpit.adapters.base import CommandResult, Place, ShelfInfo
 from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.adapters.mock import SHELF, MockAdapter
@@ -148,5 +149,24 @@ def test_a_side_of_the_shelf_behind_a_wall_is_not_where_it_is_picked_up_from(tmp
         assert ck._wall_between(behind, (desk.x, desk.y), 0.185)
         assert ck.move_shelf("cart", "printer").ok and asked == ["printer"]  # the robot's own command: it knows how it got there
         assert ck.shelf_mover.shelf is None and ck.move_shelf("cart", "printer", keep=True).detail == "shelf_astray"
+    finally:
+        robot.cancel()
+
+
+@pytest.mark.slow
+def test_the_assistant_says_so_when_the_shelf_did_not_get_there(tmp_path):
+    ck, robot = cockpit(tmp_path)
+    try:
+        do = ck.assistant.do
+        step = P.AssistantStep(do="move_shelf", shelf="cart", place="printer")
+        ck.teleop.take("p")
+        ck.shelf_mover.outcomes[7] = (False, P.Note(code="route_stuck"))
+        ck.handle = lambda page, msg: setattr(ck.shelf_mover, "job", 7)  # the cockpit's own move, which got stuck
+        got = do._move_shelf("p", step, lambda: False, "t")
+        assert (got.result, got.reason) == ("failed", "stuck") and "not carried" in got.note
+        ck.handle = lambda page, msg: None  # the robot's own command, which ended with the shelf where it was
+        got = do._move_shelf("p", step, lambda: False, "t")
+        assert (got.result, got.reason) == ("failed", "shelf_not_there")
+        assert do._return_shelf("p", P.AssistantStep(do="return_shelf", shelf="cart"), lambda: False, "t").result == "ok"  # it is home
     finally:
         robot.cancel()

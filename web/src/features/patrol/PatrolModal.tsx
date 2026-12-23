@@ -83,6 +83,6 @@ export function liveStops(p: PatrolLive | null | undefined): PaintStop[] {
   return p.stops.map((s, i) => ({
     x: s.x, y: s.y,
     text: s.state === "reached" ? "✓" : s.state === "skipped" ? "✕" : String(i + 1),
-    color: s.state === "reached" ? "#30d158" : s.state === "skipped" ? "#ff453a" : i === p.index ? "#0a84ff" : "#8e8e93",
+    color: s.state === "reached" ? "#1f9d47" : s.state === "skipped" ? "#ff453a" : i === p.index ? "#3aa0d8" : "#8e8e93",
   }));
 }

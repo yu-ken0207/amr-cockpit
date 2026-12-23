@@ -7,15 +7,15 @@
   transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
 }
 .card { position: absolute; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; background: var(--glass-strong); }
-.card h3 { font-size: 17px; font-weight: 600; margin: 0; }
-.card p { font-size: 14px; line-height: 1.6; margin: 0; color: var(--ink-1, inherit); }
-.card .dim { font-size: 12px; }
+.card h3 { font-size: 19px; font-weight: 600; margin: 0; }
+.card p { font-size: 16px; line-height: 1.6; margin: 0; color: var(--ink-1, inherit); }
+.card .dim { font-size: 14px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
 .bubble {
   position: fixed; z-index: 30; transform: translateY(-100%); display: flex; align-items: center; gap: 8px;
-  padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; line-height: 1.45;
-  width: max-content; max-width: min(380px, calc(100vw - 24px)); background: rgba(10, 132, 255, .92); color: #fff;
+  padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 16px; font-weight: 600; line-height: 1.45;
+  width: max-content; max-width: min(380px, calc(100vw - 24px)); background: rgb(var(--accent-rgb) / .92); color: #fff;
   box-shadow: 0 8px 28px rgba(0, 0, 0, .4);
   animation: tipIn .3s ease both;
 }
@@ -26,7 +26,7 @@
 }
 .bubble.below { transform: none; }
 .bubble.below::after { bottom: auto; top: -6px; }
-.ok, .off { flex: none; white-space: nowrap; border: none; background: rgba(255, 255, 255, .2); color: #fff; font: inherit; font-size: 12.5px; border-radius: 8px; padding: 4px 8px; cursor: pointer; }
+.ok, .off { flex: none; white-space: nowrap; border: none; background: rgb(var(--tone) / .2); color: #fff; font: inherit; font-size: 14.5px; border-radius: 8px; padding: 4px 8px; cursor: pointer; }
 .ok { width: 26px; height: 26px; padding: 0; }
 @keyframes tipIn { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .bubble { animation: none; } .spot { transition: none; } }

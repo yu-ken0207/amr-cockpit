@@ -24,7 +24,7 @@ export function StandingButton({ session, ev, onChange }: { session: string; ev:
     if (on) toast(t(down ? "sentry.standing.doneDown" : "sentry.standing.done"), false, { label: t("toast.undo"), run: () => void set(false) });
   };
   return ev.standing ? (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>
       {t("sentry.standing.marked")}
       <button className="btn" onClick={() => void set(false)}>{t("sentry.standing.forget")}</button>
     </span>

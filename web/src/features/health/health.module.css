@@ -8,57 +8,54 @@
   overflow: hidden; padding: 0; background: var(--glass-strong);
 }
 .head { display: flex; align-items: center; gap: 14px; padding: 10px 14px 10px 20px; border-bottom: 1px solid var(--edge); flex-wrap: wrap; }
-.head h2 { font-size: 18px; font-weight: 600; }
-.seg { display: flex; background: rgba(255, 255, 255, .1); border-radius: 9px; padding: 3px; }
-.seg button { padding: 5px 14px; border-radius: 7px; border: none; background: none; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; }
-.seg button.on { background: rgba(255, 255, 255, .2); color: var(--ink); font-weight: 600; }
+.head h2 { font-size: 20px; font-weight: 600; }
+.seg { display: flex; background: rgb(var(--tone) / .1); border-radius: 9px; padding: 3px; }
+.seg button { padding: 5px 14px; border-radius: 7px; border: none; background: none; color: var(--ink-2); font: inherit; font-size: 15.5px; cursor: pointer; }
+.seg button.on { background: rgb(var(--tone) / .2); color: var(--ink); font-weight: 600; }
 .spacer { flex: 1; }
 .body { overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 16px; transition: opacity .2s; }
 .reloading { opacity: .55; }
-.empty { color: var(--ink-2); font-size: 14px; padding: 24px 0; }
+.empty { color: var(--ink-2); font-size: 16px; padding: 24px 0; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-.tile { background: rgba(255, 255, 255, .05); border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.tile { background: rgb(var(--tone) / .05); border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .tile b { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
-.tile span { font-size: 13px; color: var(--ink-2); }
-.tile small { font-size: 12px; color: var(--ink-3, var(--ink-2)); }
+.tile span { font-size: 15px; color: var(--ink-2); }
+.tile small { font-size: 14px; color: var(--ink-3, var(--ink-2)); }
 
-.chartCard, .listCard { background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; }
-.chartCard h3, .listCard h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
-.legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin-bottom: 8px; }
+.chartCard, .listCard { background: rgb(var(--tone) / .04); border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; }
+.chartCard h3, .listCard h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.legend { display: flex; gap: 16px; font-size: 14px; color: var(--ink-2); margin-bottom: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .keyLine { display: inline-block; width: 16px; height: 2px; border-radius: 1px; background: var(--accent); }
-.keyBand { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: rgba(255, 255, 255, .12); }
+.keyBand { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: rgb(var(--tone) / .12); }
 .chartBox { position: relative; width: 100%; }
 .chartBox svg { display: block; touch-action: pan-y; }
-.grid { stroke: rgba(255, 255, 255, .1); stroke-width: 1; }
-.band { fill: rgba(255, 255, 255, .07); }
+.grid { stroke: rgb(var(--tone) / .1); stroke-width: 1; }
+.band { fill: rgb(var(--tone) / .07); }
 .battery { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.track { fill: rgba(255, 255, 255, .05); }
+.track { fill: rgb(var(--tone) / .05); }
 .down { fill: var(--stop); }
 .err { fill: var(--warn); }
 .patrol { fill: #8e8e93; }
-.tick, .yTick, .stripLabel { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tick, .yTick, .stripLabel { fill: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .cross { stroke: rgba(255, 255, 255, .45); stroke-width: 1; }
 .tip {
   position: absolute; top: 4px; pointer-events: none; min-width: 120px; max-width: 180px;
-  padding: 8px 10px; border-radius: 10px; background: rgba(20, 20, 24, .92); border: 1px solid var(--edge);
-  display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-2);
+  padding: 8px 10px; border-radius: 10px; background: var(--pop); border: 1px solid var(--edge);
+  display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink-2);
 }
-.tip b { font-size: 16px; color: var(--ink); }
+.tip b { font-size: 18px; color: var(--ink); }
 .tipDown { color: var(--ink); font-weight: 600; }
 
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--edge); }
-.table td { padding: 7px 8px; border-bottom: 1px solid rgba(255, 255, 255, .06); vertical-align: top; }
-.events { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-height: 320px; overflow-y: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.table th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 14px; padding: 6px 8px; border-bottom: 1px solid var(--edge); }
+.table td { padding: 7px 8px; border-bottom: 1px solid rgb(var(--tone) / .06); vertical-align: top; }
+.events { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 15px; max-height: 320px; overflow-y: auto; }
 .events li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.when { color: var(--ink-2); min-width: 92px; font-size: 12px; }
+.when { color: var(--ink-2); min-width: 92px; font-size: 14px; }
 .what { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
-.mark { width: 8px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .25); flex: none; }
-.mark_unreachable { background: var(--stop); }
-.mark_error { background: var(--warn); }
-.mark_reachable, .mark_error_cleared { background: var(--go); }
+.ev_unreachable, .ev_error { color: var(--bad-ink); font-weight: 600; }
 
 @media (max-width: 900px) {
   .panel { width: 100vw; height: 100%; border-radius: 0; }

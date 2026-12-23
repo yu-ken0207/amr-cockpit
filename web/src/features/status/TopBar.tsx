@@ -5,18 +5,16 @@ import type { DriveControls } from "../drive/useDriveKeys";
 import { DriveSliders } from "../gauges/Gauges";
 import { useMode } from "./mode";
 import { netLine } from "./net";
-import { StopButton, ToLook } from "./StopButton";
+import { StopButton } from "./StopButton";
 import { robotTurns, videoStats } from "../cameras/frames";
 import styles from "./status.module.css";
 
 export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "guide" | "assistant" | null;
 
-export const PAGES = ["home", "tasks", "records"] as const;
-export type Page = (typeof PAGES)[number] | "drive";
+export type Page = "home" | "tasks" | "records" | "drive";
 
 interface Props {
-  page: Page; // home, tasks and records (App.tsx), or driving by hand
-  goTo: (p: Page) => void;
+  goHome: () => void;
   panel: PanelName;
   setPanel: (p: PanelName) => void;
   tofOn: boolean;
@@ -24,18 +22,16 @@ interface Props {
   takePhoto: () => void;
   toggleLights: () => void;
   openHealth: () => void;
-  openSettings: () => void;
   openConnect: () => void; // Settings > Robot
   signIn: () => void;
   drive: DriveControls;
   compact: boolean; // a phone or a narrow window, driving: the status and stop buttons stay, the rest goes in a menu
 }
 
-/** The top bar: status (it opens the health page) and, while someone holds it, who drives; the stop button always at
- *  the right end. At home, on the tasks and on the records, the way between them and to the settings; driving, only what is used
- *  while driving. On a phone, where only the driving view has it (Phone.tsx), all but
- *  the status and the stop button are in a menu. */
-export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openHealth, openSettings, openConnect, signIn, drive, compact }: Props) {
+/** The top bar of the driving view: the way home, status (it opens the health page), who drives, what is used while
+ *  driving, and the stop button. On a phone all but the status and the stop button are in a menu. The other pages
+ *  have Sidebar.tsx, on a phone Phone.tsx. */
+export function TopBar({ goHome, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openHealth, openConnect, signIn, drive, compact }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -136,14 +132,6 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
   const signInButton = hello && !mayRun && !hello.user.signed_in && (
     <button className={`chip glass ${styles.keep} ${styles.connect}`} onClick={() => { close(); signIn(); }}>{t("login.submit")}</button>
   );
-  // one of several robots: back to the page of all of them (fleet.py), at the cockpit's own address
-  const fleetLink = hello?.fleet && (
-    <a className={`chip glass ${styles.keep}`} href="../../" title={t("fleet.back.hint")}>{t(compact ? "fleet.title" : "fleet.back")}</a>
-  );
-
-  const settingsButton = (
-    <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
-  );
   const menu = (
     <span className={styles.anchor}>
       <button className={`chip glass ${styles.opener} ${open ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>{t("menu.label")}</button>
@@ -162,32 +150,10 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
     </span>
   );
 
-  // what is going on, where the tasks are
-  const liveNow = state?.patrol ? t("chip.patrol.live") : state?.sentry ? t("chip.sentry.live") : state?.delivery ? t("chip.shelf.delivering")
-    : state?.follow ? t("chip.follow.live") : state?.guide ? t("chip.guide.live") : state?.find ? t("chip.find.live")
-      : state?.cute ? t("chip.cute") : state?.guard ? t("chip.guard.live") : null;
-  const nav = (
-    <nav className={styles.group}>
-      {slow}
-      {PAGES.map((p) => (
-        <button key={p} className={`chip glass ${page === p ? "on" : ""}`} aria-current={page === p ? "page" : undefined}
-          title={t(`nav.${p}.hint`)} onClick={() => goTo(p)}>
-          {p === "tasks" && liveNow ? `${t("nav.tasks")} · ${liveNow}` : t(`nav.${p}`)}
-          {p === "records" && <ToLook />}
-        </button>
-      ))}
-      {settingsButton}
-      <StopButton />
-    </nav>
-  );
-
   return (
     <div className={[styles.topbar, compact && styles.compact, open && styles.raised].filter(Boolean).join(" ")}>
       <div className={styles.group}>
-        {page === "drive" && (
-          <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} aria-label={t("nav.home")} onClick={() => goTo("home")}>{compact ? "‹" : t("nav.back")}</button>
-        )}
-        {!compact && page !== "drive" && fleetLink}
+        <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} aria-label={t("nav.home")} onClick={goHome}>{compact ? "‹" : t("nav.back")}</button>
         {status}
         {compact && <StopButton />}
         {!compact && ownerButton}
@@ -198,7 +164,7 @@ export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhot
         <div className={styles.group}>
           {menu}
         </div>
-      ) : page !== "drive" ? nav : (
+      ) : (
         <div className={styles.group}>
           {slow}
           {lightsAndDepth}

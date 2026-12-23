@@ -1,3 +1,4 @@
+import { mdiChevronLeft, mdiCogOutline, mdiLogin, mdiMenu } from "@mdi/js";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
@@ -6,6 +7,8 @@ import type { CameraFrames } from "../cameras/useCameraFrames";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapCanvas } from "../map/useMapCanvas";
 import { useMode } from "../status/mode";
+import { Icon } from "../../ui/Icon";
+import { PAGE_ICON } from "../status/Sidebar";
 import { StopButton, ToLook } from "../status/StopButton";
 import type { Page } from "../status/TopBar";
 import styles from "./phone.module.css";
@@ -47,8 +50,8 @@ export function Phone({ page, goTo, frames, banners, assistant, openMap, openHea
   return (
     <main className={styles.phone} {...swipe}>
       <header className={styles.head}>
-        {!home ? <button className={styles.icon} aria-label={t("nav.home")} onClick={() => goTo("home")}>‹</button>
-          : assistant && <button className={styles.icon} aria-label={t("menu.label")} aria-expanded={side} onClick={() => setSide(true)}>☰<ToLook /></button>}
+        {!home ? <button className={styles.icon} aria-label={t("nav.home")} onClick={() => goTo("home")}><Icon path={mdiChevronLeft} size={30} /></button>
+          : assistant && <button className={styles.icon} aria-label={t("menu.label")} aria-expanded={side} onClick={() => setSide(true)}><Icon path={mdiMenu} size={26} /><ToLook /></button>}
         <button className={styles.title} title={t("status.hint")} onClick={openHealth}>
           <b>{title}</b>
           <span>{[hello?.robot.name, mode, battery != null && `${battery}%`].filter(Boolean).join(" · ")}</span>
@@ -78,8 +81,8 @@ function Overview({ frames, goTo, openMap, openSettings, signIn }: {
   const hasMap = useFeature("map");
   const front = caps?.cameras.find((c) => c.role === "front");
   const owner = state?.teleop.owner;
-  const row = (name: string, go: () => void, more?: ReactNode) => (
-    <button className={styles.row} onClick={go}><b>{name}</b>{more}<i aria-hidden>›</i></button>
+  const row = (icon: string, name: string, go: () => void, more?: ReactNode) => (
+    <button className={styles.row} onClick={go}><Icon path={icon} /><b>{name}</b>{more}<i aria-hidden>›</i></button>
   );
   return (
     <>
@@ -97,11 +100,11 @@ function Overview({ frames, goTo, openMap, openSettings, signIn }: {
         </div>
       )}
       <nav>
-        {row(t("nav.tasks"), () => goTo("tasks"))}
-        {row(t("nav.records"), () => goTo("records"), <ToLook />)}
-        {row(t(mayRun ? "nav.drive" : "nav.watch"), () => goTo("drive"))}
-        {row(t("menu.settings"), openSettings)}
-        {hello && !mayRun && !hello.user.signed_in && row(t("login.submit"), signIn)}
+        {row(PAGE_ICON.tasks, t("nav.tasks"), () => goTo("tasks"))}
+        {row(PAGE_ICON.records, t("nav.records"), () => goTo("records"), <ToLook />)}
+        {row(PAGE_ICON.drive, t(mayRun ? "nav.drive" : "nav.watch"), () => goTo("drive"))}
+        {row(mdiCogOutline, t("menu.settings"), openSettings)}
+        {hello && !mayRun && !hello.user.signed_in && row(mdiLogin, t("login.submit"), signIn)}
       </nav>
     </>
   );

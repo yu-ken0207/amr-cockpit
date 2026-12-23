@@ -204,8 +204,8 @@ export function HealthModal({ onClose }: { onClose: () => void }) {
                   {doc.events.slice(0, 60).map((e, i) => (
                     <li key={`${e.t}-${i}`}>
                       <span className={`num ${styles.when}`}>{fmtTime(e.t, true)}</span>
-                      <span className={styles.what}>
-                        <i className={`${styles.mark} ${styles[`mark_${e.kind}`] ?? ""}`} />{t(`health.ev.${e.kind}` as const)}
+                      <span className={`${styles.what} ${styles[`ev_${e.kind}`] ?? ""}`}>
+                        {t(`health.ev.${e.kind}` as const)}
                       </span>
                       {e.codes.length > 0 && <span className="dim">{e.codes.map((c) => pick(e.texts[String(c)] ?? {}) || c).join("、")}</span>}
                       {e.battery != null && <span className="dim num">{e.battery}%</span>}

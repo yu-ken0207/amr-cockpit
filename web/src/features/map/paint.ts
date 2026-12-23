@@ -27,7 +27,8 @@ export interface PaintLeg {
   selected?: boolean;
 }
 
-const LEG_COLOR = { leg: "#0a84ff", legOff: "rgba(142,142,147,.95)", legBad: "#ff453a" } as const;
+const ROBOT = "#e0682a"; // the robot, its way, and the places it goes to
+const LEG_COLOR = { leg: "#3aa0d8", legOff: "rgba(142,142,147,.95)", legBad: "#ff453a" } as const;
 const ARROW_EVERY_M = 1.2;
 
 /** Small arrows along a line, the way it goes. */
@@ -141,7 +142,7 @@ function paintSelected(g: CanvasRenderingContext2D, v: MapView, z: Zone, dpr: nu
   const top = Math.min(...corners.map(([, y]) => y));
   const mid = corners.reduce((a, [x]) => a + x, 0) / corners.length;
   const text = sizeText(z);
-  g.font = `600 ${12 * dpr}px ${font}`;
+  g.font = `600 ${14 * dpr}px ${font}`;
   const w = g.measureText(text).width + 14 * dpr, h = 20 * dpr, y = Math.max(top - 14 * dpr - h, 4 * dpr);
   g.fillStyle = "rgba(29,29,31,.86)";
   g.beginPath();
@@ -153,6 +154,15 @@ function paintSelected(g: CanvasRenderingContext2D, v: MapView, z: Zone, dpr: nu
   g.fillText(text, mid, y + h / 2 + 0.5 * dpr);
   g.textAlign = "start";
   g.textBaseline = "alphabetic";
+}
+
+/** A saved place: a map pin with its point on it. */
+function placePin(g: CanvasRenderingContext2D, x: number, y: number, dpr: number, color: string) {
+  const r = 6.5 * dpr, cy = y - 13 * dpr;
+  g.fillStyle = color;
+  g.beginPath(); g.arc(x, cy, r, Math.PI * 0.85, Math.PI * 0.15); g.lineTo(x, y); g.closePath(); g.fill();
+  g.fillStyle = "#fff";
+  g.beginPath(); g.arc(x, cy, 2.4 * dpr, 0, Math.PI * 2); g.fill();
 }
 
 export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) {
@@ -180,8 +190,8 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   for (const z of L.recordDraft ? [...(L.recordOnly ?? []), L.recordDraft] : L.recordOnly ?? []) {
     polyline(g, v, [[z.x1, z.y1], [z.x2, z.y1], [z.x2, z.y2], [z.x1, z.y2]]);
     g.closePath();
-    g.fillStyle = "rgba(10,132,255,.12)";
-    g.strokeStyle = "rgba(10,132,255,.9)";
+    g.fillStyle = "rgba(58,160,216,.12)";
+    g.strokeStyle = "rgba(58,160,216,.9)";
     g.lineWidth = 2 * dpr;
     g.setLineDash([7 * dpr, 4 * dpr]);
     g.fill();
@@ -202,7 +212,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.setLineDash([]);
     if (name) { // in the corner nearest the canvas's top left, whichever way the map is turned
       const at = corners.map(([x, y]) => v.toCanvas(x, y)).reduce((a, b) => (b[0] + b[1] < a[0] + a[1] ? b : a));
-      g.font = `600 ${11 * dpr}px ${L.font}`;
+      g.font = `600 ${13 * dpr}px ${L.font}`;
       g.fillStyle = "#ff9f0a";
       g.fillText(name, at[0] + 5 * dpr, at[1] + 15 * dpr);
     }
@@ -220,7 +230,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.setLineDash([]);
     if (strong && name) {
       const at = corners.map(([x, y]) => v.toCanvas(x, y)).reduce((a, b) => (b[0] + b[1] < a[0] + a[1] ? b : a));
-      g.font = `600 ${11 * dpr}px ${L.font}`;
+      g.font = `600 ${13 * dpr}px ${L.font}`;
       g.fillStyle = "#64d2ff";
       g.fillText(name, at[0] + 5 * dpr, at[1] + 15 * dpr);
     }
@@ -277,7 +287,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   }
 
   if (L.trail.length > 1) {
-    g.strokeStyle = "rgba(10,132,255,.45)";
+    g.strokeStyle = "rgba(224,104,42,.4)";
     g.lineWidth = 3 * dpr;
     g.lineJoin = "round";
     polyline(g, v, L.trail);
@@ -291,10 +301,12 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.lineWidth = 9 * dpr;
     polyline(g, v, L.route.points);
     g.stroke();
-    g.strokeStyle = "#0a84ff";
+    g.strokeStyle = ROBOT;
     g.lineWidth = 5 * dpr;
+    g.setLineDash([0.1, 10 * dpr]); // round dots
     polyline(g, v, L.route.points);
     g.stroke();
+    g.setLineDash([]);
   }
 
   for (const leg of L.legs ?? []) {
@@ -338,7 +350,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.lineWidth = (wide ? 8 : 6) * dpr;
     polyline(g, v, leg.points);
     g.stroke();
-    g.strokeStyle = wide ? "#0a84ff" : "rgba(10,132,255,.85)";
+    g.strokeStyle = wide ? "#3aa0d8" : "rgba(58,160,216,.85)";
     g.lineWidth = (wide ? 4.5 : 3) * dpr;
     polyline(g, v, leg.points);
     g.stroke();
@@ -347,7 +359,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   (L.vertices ?? []).forEach(([x, y], i) => {
     const [cx, cy] = v.toCanvas(x, y), s = (i === L.vertex ? 6 : 4.5) * dpr;
     g.fillStyle = i === L.vertex ? "#ff9f0a" : "#fff";
-    g.strokeStyle = "#0a84ff";
+    g.strokeStyle = "#3aa0d8";
     g.lineWidth = 1.8 * dpr;
     g.fillRect(cx - s, cy - s, 2 * s, 2 * s);
     g.strokeRect(cx - s, cy - s, 2 * s, 2 * s);
@@ -372,20 +384,26 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
   }
 
-  g.font = `600 ${11 * dpr}px ${L.font}`;
+  g.font = `600 ${13 * dpr}px ${L.font}`;
+  const taken: [number, number, number, number][] = [];
   const label = (text: string, x: number, y: number) => {
     if (!L.labels) return;
+    const w = g.measureText(text).width, h = 14 * dpr;
+    const tx = x + 7 * dpr + w > g.canvas.width ? x - 11 * dpr - w : x + 7 * dpr; // on the left at the right edge
+    const free = (ty: number) => taken.every(([a, b, c, d]) => tx + w < a || tx > c || ty < b || ty - h > d);
+    const ty = [y - 6 * dpr, y + 9 * dpr, y - 21 * dpr].find(free);
+    if (ty === undefined) return;
+    taken.push([tx, ty - h, tx + w, ty]);
     g.lineWidth = 3 * dpr;
     g.strokeStyle = "rgba(255,255,255,.9)";
-    g.strokeText(text, x + 7 * dpr, y - 6 * dpr);
+    g.strokeText(text, tx, ty);
     g.fillStyle = "#1d1d1f";
-    g.fillText(text, x + 7 * dpr, y - 6 * dpr);
+    g.fillText(text, tx, ty);
   };
   for (const l of L.locations) {
     const [x, y] = v.toCanvas(l.x, l.y);
-    g.fillStyle = l.id === "home" ? "#1f9d47" : "#e8890c";
-    g.beginPath(); g.arc(x, y, 4.5 * dpr, 0, Math.PI * 2); g.fill();
-    label(l.id === "home" ? L.homeLabel : l.name, x, y);
+    placePin(g, x, y, dpr, l.id === "home" ? "#1f9d47" : ROBOT);
+    label(l.id === "home" ? L.homeLabel : l.name, x + 3 * dpr, y - 3 * dpr);
   }
   for (const p of L.placesLeft ?? []) {
     const [ax, ay] = v.toCanvas(...p.at), [x, y] = v.toCanvas(...p.to);
@@ -408,7 +426,7 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   for (const st of L.stops ?? []) {
     const [x, y] = v.toCanvas(st.x, st.y), r = 10 * dpr;
     if (st.selected) {
-      g.fillStyle = "rgba(10,132,255,.22)";
+      g.fillStyle = "rgba(58,160,216,.22)";
       g.beginPath(); g.arc(x, y, r * 1.9, 0, Math.PI * 2); g.fill();
     }
     if (st.sweep) { // the part of the way round it turns; the canvas's y points down, so angles run the other way
@@ -445,10 +463,10 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
     g.fillStyle = "#fff";
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.font = `700 ${11 * dpr}px ${L.font}`;
+    g.font = `700 ${13 * dpr}px ${L.font}`;
     g.fillText(st.text, x, y + 0.5 * dpr);
     g.textAlign = "start"; g.textBaseline = "alphabetic";
-    g.font = `600 ${11 * dpr}px ${L.font}`;
+    g.font = `600 ${13 * dpr}px ${L.font}`;
     if (st.label) label(st.label, x + 8 * dpr, y + 4 * dpr);
   }
 
@@ -466,9 +484,9 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   }
   if (L.person) {
     const [x, y] = v.toCanvas(L.person[0], L.person[1]);
-    g.fillStyle = "rgba(10,132,255,.22)";
+    g.fillStyle = "rgba(58,160,216,.22)";
     g.beginPath(); g.arc(x, y, 14 * dpr, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#0a84ff";
+    g.fillStyle = "#3aa0d8";
     g.strokeStyle = "#fff";
     g.lineWidth = 2 * dpr;
     g.beginPath(); g.arc(x, y, 6 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -508,12 +526,12 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     const [x, y] = v.toCanvas(px, py);
     const [ax, ay] = v.toCanvas(px + Math.cos(yaw), py + Math.sin(yaw));
     const r = 7 * dpr;
-    g.fillStyle = "rgba(10,132,255,.18)";
+    g.fillStyle = "rgba(224,104,42,.2)";
     g.beginPath(); g.arc(x, y, r * 2.6, 0, Math.PI * 2); g.fill();
     g.save();
     g.translate(x, y);
     g.rotate(Math.atan2(ay - y, ax - x));
-    g.fillStyle = "#0a84ff"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
+    g.fillStyle = ROBOT; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr;
     g.beginPath(); g.moveTo(r * 1.5, 0); g.lineTo(-r, -r); g.lineTo(-r * 0.4, 0); g.lineTo(-r, r); g.closePath();
     g.fill(); g.stroke();
     g.restore();

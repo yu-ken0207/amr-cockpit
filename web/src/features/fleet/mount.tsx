@@ -4,6 +4,7 @@ import { I18nProvider } from "../../i18n";
 import { ToastProvider } from "../../ui/Toast";
 import { FleetPage } from "./FleetPage";
 import "../../styles/global.css";
+import "../../ui/theme";
 
 // the page of several robots: no robot to connect to, so none of state/robot.tsx
 createRoot(document.getElementById("root")!).render(

@@ -47,7 +47,7 @@ export function ReportButtons({ path, label }: { path: string; label: string }) 
   };
   return (
     <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-      <span style={{ fontSize: 13, color: "var(--sub)" }}>{label}</span>
+      <span style={{ fontSize: 15, color: "var(--ink-2)" }}>{label}</span>
       <button className="btn" disabled={!!busy} onClick={() => get("pdf")}>{busy === "pdf" ? t("report.making") : t("report.pdf")}</button>
       <button className="btn" disabled={!!busy} onClick={() => get("csv")}>{busy === "csv" ? t("report.making") : t("report.csv")}</button>
     </div>
@@ -67,7 +67,7 @@ export function PeriodReport({ onClose }: { onClose?: () => void }) {
   }
   if (onClose) {
     return (
-      <div className="glass" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "8px 14px", fontSize: 14 }}>
+      <div className="glass" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "8px 14px", fontSize: 16 }}>
         <label>{t("report.from")} <input className="field" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>{t("report.to")} <input className="field" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
         {ok && <ReportButtons path={`period?from=${from}&to=${to}`} label="" />}
@@ -76,15 +76,15 @@ export function PeriodReport({ onClose }: { onClose?: () => void }) {
     );
   }
   return (
-    <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 10, marginBottom: 8 }}>
+    <div style={{ border: "1px solid var(--edge)", borderRadius: 12, padding: 10, marginBottom: 8 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <b style={{ fontSize: 15 }}>{t("report.period")}</b>
+        <b style={{ fontSize: 17 }}>{t("report.period")}</b>
         <button className="btn" onClick={() => setOpen(false)}>{t("report.close")}</button>
       </div>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 14 }}>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 16 }}>
         {t("report.from")} <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
       </label>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, fontSize: 14 }}>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, fontSize: 16 }}>
         {t("report.to")} <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
       </label>
       {ok && <ReportButtons path={`period?from=${from}&to=${to}`} label="" />}

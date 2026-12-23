@@ -1,18 +1,20 @@
+import { mdiHandBackRightOutline } from "@mdi/js";
 import { useI18n } from "../../i18n";
 import { useLink, useRobot } from "../../state/robot";
+import { Icon } from "../../ui/Icon";
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
 /** The emergency stop, for anyone; gone while it is latched (EStopBanner releases it). */
-export function StopButton() {
+export function StopButton({ large = false }: { large?: boolean }) {
   const { t } = useI18n();
   const link = useLink();
   const { state, connected } = useRobot();
   if (!connected || state?.estop) return null;
   return (
-    <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"
+    <button className={`chip ${styles.estopButton} ${styles.keep} ${large ? styles.large : ""}`} title={t("estop.buttonHint")} data-tip="estop"
       onClick={() => link.send({ t: "estop" })}>
-      {t("estop.button")}
+      {large && <Icon path={mdiHandBackRightOutline} />}{t("estop.button")}
     </button>
   );
 }

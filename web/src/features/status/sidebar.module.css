@@ -1,0 +1,35 @@
+/* The left side and the top of the pages on a computer (Sidebar.tsx). */
+.side { flex: none; width: 216px; padding: 20px 12px 14px; display: flex; flex-direction: column; gap: 4px; background: var(--side); border-right: 1px solid var(--edge); }
+.side nav { display: flex; flex-direction: column; gap: 4px; }
+.robot { display: flex; align-items: center; gap: 12px; padding: 4px 8px 20px; border: none; background: none; text-align: left; cursor: pointer; }
+.robot > span:last-child { min-width: 0; display: grid; }
+.robot b { font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.robot > span:last-child > span { font-size: 15px; color: var(--ink-2); }
+.robot .lost { color: var(--bad-ink); }
+.item {
+  display: flex; align-items: center; gap: 13px; min-height: 50px; padding: 0 14px; border: none; border-radius: 12px; background: none;
+  color: var(--ink-2); font-size: 17px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer;
+}
+.item:hover { background: rgb(var(--tone) / .07); }
+.item.on { background: var(--tint); color: var(--deep); font-weight: 700; }
+.item > span { margin-left: auto; }
+.item:focus-visible, .robot:focus-visible, .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+.space { flex: 1; }
+.head { flex: none; display: flex; align-items: center; gap: 10px; min-height: 62px; }
+.head :global(.btn) { min-height: 44px; }
+.what { flex: 1; min-width: 0; height: 62px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; overflow: hidden; } /* what does not fit is on the hidden second line */
+.what h1 { line-height: 62px; font-size: 26px; font-weight: 700; }
+.tile {
+  flex: none; height: 62px; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 10px; border: 1px solid var(--edge); border-radius: 14px;
+  background: var(--card); text-align: left; cursor: pointer;
+}
+.tile:hover { filter: var(--hover); }
+.tile > span:last-child { min-width: 0; display: grid; }
+.tile b, .tile > span:last-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile b { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.tile > span:last-child > span { font-size: 15px; color: var(--ink-2); }
+@media (max-width: 1250px) {
+  .side { width: 184px; padding-inline: 8px; }
+  .tile { gap: 9px; padding-right: 12px; }
+}
+.head > [role="alert"] { position: static; transform: none; width: auto; flex: none; min-height: 60px; padding-block: 6px; box-shadow: none; }

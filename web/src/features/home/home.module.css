@@ -1,33 +1,34 @@
-/* The home screen (HomePage.tsx): the map, a row of cards under it, the assistant's column. */
-.page {
-  position: absolute; inset: 0; padding: 68px 16px 16px; display: flex; gap: 14px;
-  background: var(--page); --edge-top: var(--edge);
-}
-.page > *, .page :global(.glass) { box-shadow: none; }
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+/* The pages on a computer, and the home screen: the map, a row of cards under it (HomePage.tsx). */
+.page { position: absolute; inset: 0; display: flex; background: var(--page); }
+.main { flex: 1; min-width: 0; padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
 .top { position: relative; flex: 1; min-height: 0; display: flex; }
-.cards { height: clamp(190px, 28vh, 300px); display: flex; gap: 14px; }
+.cards { height: clamp(190px, 26vh, 300px); display: flex; gap: 14px; }
 .card { flex: 1; min-width: 0; padding: 10px; display: flex; flex-direction: column; gap: 9px; }
-.card h2 { font-size: 14px; font-weight: 600; padding: 2px 4px 0; }
-.map, .view { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; }
+.card h2 { font-size: 16px; font-weight: 600; padding: 2px 4px 0; }
+.map { position: relative; flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; }
 .map { background: var(--map-bg); }
-.view { background: #0b0b0d; }
+.view { position: relative; flex: 1; min-width: 0; padding: 0; border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; background: #0b0b0d; cursor: pointer; }
+.top > .view { height: 100%; }
+.view:focus-visible { outline: 2px solid var(--accent); }
 .map canvas, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .map canvas { touch-action: none; }
-.view span { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 7px; font-size: 12px; background: rgba(0, 0, 0, .55); }
+.view span { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 7px; font-size: 14px; font-weight: 600; color: #1f2126; background: rgba(255, 255, 255, .92); }
 .foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.foot > :global(.row) { flex: 0 1 420px; }
+.foot > :global(.row) select { min-width: 90px; width: 0; flex: 1; }
+.foot > :global(.row) { flex: 0 1 420px; min-width: 0; }
 .space { flex: 1; }
 .banners { position: absolute; z-index: 6; top: 20px; left: 20px; display: flex; flex-direction: column; gap: 8px; max-width: min(460px, 60%); }
 /* over the pale map the glass needs to be darker to read */
 .banners > :global(.glass), .banners :global(.glass) { background-color: var(--glass-strong); }
 .next { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.next p { padding: 4px; font-size: 13px; color: var(--ink-2); }
+.next p { padding: 4px; font-size: 15px; color: var(--ink-2); }
 .next button {
-  display: flex; gap: 12px; align-items: baseline; padding: 7px 6px; border: none; border-radius: 9px; background: none;
-  text-align: left; font-size: 13px; cursor: pointer;
+  display: flex; gap: 12px; align-items: center; padding: 7px 6px; border: none; border-radius: 10px; background: none;
+  text-align: left; font-size: 16px; cursor: pointer;
 }
-.next button:hover { background: rgba(255, 255, 255, .08); }
+.next button:hover { background: rgb(var(--tone) / .08); }
 .next button:focus-visible { outline: 2px solid var(--accent); }
-.next b { flex: none; min-width: 74px; font-weight: 600; }
-.next span { min-width: 0; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next button > span:last-child { min-width: 0; display: grid; }
+.next b { font-weight: 600; }
+.next b, .next button > span:last-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next button > span:last-child > span { font-size: 15px; color: var(--ink-2); }

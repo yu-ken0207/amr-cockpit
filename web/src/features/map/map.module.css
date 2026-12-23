@@ -1,7 +1,7 @@
 .card { width: 310px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .card.compact { width: 120px; padding: 6px; }
 .compact .mini { height: 108px; border-radius: 10px; }
-.compact :global(.btn) { padding: 8px 6px; font-size: 12px; }
+.compact :global(.btn) { padding: 8px 6px; font-size: 14px; }
 @media (max-width: 340px) { .card.compact { width: 88px; } .compact .mini { height: 78px; } }
 .miniWrap { position: relative; }
 .mini {
@@ -12,18 +12,18 @@
 .tools { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .tool {
   width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, .12);
-  background: rgba(255, 255, 255, .88); color: #1d1d1f; font-size: 15px; font-weight: 700; line-height: 1;
+  background: rgba(255, 255, 255, .88); color: #1d1d1f; font-size: 17px; font-weight: 700; line-height: 1;
   cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); transition: transform .1s;
 }
 .tool:active { transform: scale(.94); }
 .tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.summary { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.summary { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .summaryRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .clear {
   width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--edge); cursor: pointer;
-  background: rgba(255, 255, 255, .1); color: var(--ink); font-size: 12px; font-weight: 700;
+  background: rgb(var(--tone) / .1); color: var(--ink); font-size: 14px; font-weight: 700;
 }
-.clear:hover { filter: brightness(1.4); }
+.clear:hover { filter: var(--hover); }
 
 .modal {
   position: absolute; z-index: 20; inset: 0;
@@ -33,11 +33,11 @@
 }
 .panel { width: min(1180px, 95vw); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--glass-strong); }
 .header { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.header h2 { font-size: 17px; font-weight: 600; flex: 1; }
+.header h2 { font-size: 19px; font-weight: 600; flex: 1; }
 .big { position: relative; height: min(68vh, 740px); border-radius: 12px; overflow: hidden; background: var(--map-bg); }
 .zoomBar { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
-.zoomBar .tool { width: 34px; height: 34px; font-size: 18px; }
-.tip { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+.zoomBar .tool { width: 34px; height: 34px; font-size: 20px; }
+.tip { font-size: 14px; color: var(--ink-2); line-height: 1.5; }
 /* the draw menu: what to draw, then clearing (it can be undone) */
 .anchor { position: relative; display: inline-flex; }
 .opener { position: relative; z-index: 11; } /* above the shade: it closes the menu too */
@@ -45,34 +45,34 @@
 .menu {
   position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; width: min(300px, calc(100vw - 24px));
   display: flex; flex-direction: column; padding: 6px; border-radius: 14px;
-  background: #26262b; border: 1px solid var(--edge); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); /* solid: a blur inside a blurred dialog does not blur */
+  background: var(--pop); border: 1px solid var(--edge); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); /* solid: a blur inside a blurred dialog does not blur */
 }
 .menu button {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 8px 10px;
   border: none; border-radius: 9px; background: none; text-align: left; cursor: pointer;
 }
-.menu button b { font-size: 14px; font-weight: 600; color: var(--ink); }
-.menu button span { font-size: 12px; color: var(--ink-2); line-height: 1.45; }
-.menu button:hover:not(:disabled) { background: rgba(255, 255, 255, .08); }
+.menu button b { font-size: 16px; font-weight: 600; color: var(--ink); }
+.menu button span { font-size: 14px; color: var(--ink-2); line-height: 1.45; }
+.menu button:hover:not(:disabled) { background: rgb(var(--tone) / .08); }
 .menu button:disabled { opacity: .4; cursor: default; }
 .menu hr { border: none; border-top: 1px solid var(--edge); margin: 4px 6px; }
-.menu .danger { color: #ff6961; }
+.menu .danger { color: var(--bad-ink); }
 @media (max-width: 760px) { .anchor { position: static; } } /* the menu then hangs from the header's right edge */
 
 /* A selected keep-out zone: what can be done with it, over the map's top-left corner. */
 .zoneBar {
   position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 8px;
   padding: 6px 6px 6px 12px; border-radius: 12px;
-  background: rgba(22, 22, 26, .86); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  background: var(--pop); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
   border: 1px solid var(--edge); border-top-color: var(--edge-top); box-shadow: 0 6px 24px rgba(0, 0, 0, .3);
-  font-size: 13px; color: var(--ink-2);
+  font-size: 15px; color: var(--ink-2);
   animation: zoneBarIn .16s ease-out;
 }
 /* While zones are edited: what that does to patrol routes, over the map so the layout does not shift. */
 .mapNote {
   position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 70px);
-  padding: 7px 12px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: var(--warn);
-  background: rgba(22, 22, 26, .86); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  padding: 7px 12px; border-radius: 10px; font-size: 14px; line-height: 1.45; color: var(--warn);
+  background: var(--pop); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
   border: 1px solid var(--edge);
   animation: zoneBarIn .16s ease-out;
 }
@@ -85,23 +85,23 @@
 }
 .arrow {
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--accent); color: #fff; font-size: 16px; transform: rotate(-90deg);
+  background: var(--accent); color: #fff; font-size: 18px; transform: rotate(-90deg);
 }
 .bannerText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.bannerText b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bannerText span { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bannerText b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bannerText span { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* A dry run on the twin (DryRunBanner): purple, as the twin is drawn on the map */
 .dryBanner { flex-direction: column; align-items: stretch; gap: 8px; }
 .dryHead { display: flex; align-items: center; gap: 12px; }
 .dryBanner .arrow { background: #8e5cf7; transform: none; }
 .dryBanner .bannerText span { white-space: normal; }
-.dryStops { margin: 0; padding-left: 20px; font-size: 12px; color: var(--ink-2); display: grid; gap: 2px; }
+.dryStops { margin: 0; padding-left: 20px; font-size: 14px; color: var(--ink-2); display: grid; gap: 2px; }
 .dry_reached::marker { content: "✓ "; color: #1f9d47; }
 .dry_skipped { color: var(--bad, #d70015); }
 .dry_skipped::marker { content: "✗ "; }
 .dry_pending { opacity: .7; }
 .dryCam { width: 100%; max-width: 320px; border-radius: 10px; background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
 .dryButtons { display: flex; gap: 8px; justify-content: flex-end; }
-.dryToggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.dryToggle { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .dryToggle input { accent-color: #8e5cf7; }

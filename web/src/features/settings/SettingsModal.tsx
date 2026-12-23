@@ -4,6 +4,7 @@ import { api } from "../../api/rest";
 import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
 import { useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
+import { setTheme, THEMES, useTheme, type Theme } from "../../ui/theme";
 import { useLayout } from "../../ui/useLayout";
 import { setTransport, useTransport, type Transport } from "../cameras/transport";
 import { newId } from "../patrol/patrolState";
@@ -469,8 +470,14 @@ function Display() {
   const toast = useToast();
   const { hello } = useRobot();
   const transport = useTransport();
+  const theme = useTheme();
   return (
     <Card>
+      <Item label={t("theme.label")}>
+        <select className="field" value={theme} aria-label={t("theme.label")} onChange={(e) => setTheme(e.target.value as Theme)}>
+          {THEMES.map((k) => <option key={k} value={k}>{t(`theme.${k}`)}</option>)}
+        </select>
+      </Item>
       {hello?.webrtc && (
         <Item label={t("video.label")} hint={t("video.hint")}>
           <select className="field" value={transport} aria-label={t("video.label")}

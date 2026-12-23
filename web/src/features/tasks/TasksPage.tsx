@@ -3,6 +3,7 @@ import type { PatrolRoute, PatrolSettings, StandingOrder, UpcomingItem } from ".
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useFeature, useRobot } from "../../state/robot";
+import { IconBox } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { orderWhen } from "../assistant/steps";
 import { whenShort } from "../home/when";
@@ -10,6 +11,7 @@ import { usePatrol } from "../patrol/patrolState";
 import { Switch } from "../settings/parts";
 import { toUpdate } from "../settings/settings";
 import type { PanelName } from "../status/TopBar";
+import { ICONS, NAME_OF } from "./icons";
 import styles from "./tasks.module.css";
 
 type Panel = Exclude<PanelName, null | "assistant">;
@@ -49,9 +51,9 @@ export function TasksPage({ running, open, edit }: Props) {
     const next = !k.live && k.next ? upcoming?.find((i) => i.kind === k.next) : null;
     return (
       <button key={k.open} className={`glass ${styles.task} ${k.live ? styles.live : ""}`} onClick={() => open(k.open)}>
-        <b>{t(k.live ?? k.name)}</b>
-        <span>{t(k.hint)}</span>
-        {next && <em>{t("tasks.next", { at: whenShort(next.at, t("home.tomorrow"), lang) })}</em>}
+        <IconBox path={ICONS[k.name]!} tone={k.live ? "on" : ""} />
+        <span><b>{t(k.live ?? k.name)}</b>
+          <span>{next ? t("tasks.next", { at: whenShort(next.at, t("home.tomorrow"), lang) }) : t(k.hint)}</span></span>
       </button>
     );
   };
@@ -115,24 +117,24 @@ function Schedules({ upcoming, edit }: { upcoming: UpcomingItem[] | null; edit: 
     const { saved } = now ? await api.savePatrolSettings(toUpdate({ ...now, sentry: { ...now.sentry, scheduled: on } }, lang)) : { saved: null };
     if (saved) setSettings(saved); else failed();
   };
-  const row = (key: string, kind: UpcomingItem["kind"], when: string, what: string, tag: UiKey, on: boolean, turn?: (on: boolean) => void, why = "") => (
+  const row = (key: string, kind: UpcomingItem["kind"], when: string, what: string, on: boolean, turn?: (on: boolean) => void, why = "") => (
     <div key={key} className={styles.row}>
       <button className={styles.what} onClick={() => edit(kind)}>
-        <b>{when}</b><span>{what}{why && <em>{why}</em>}</span>
+        <IconBox path={ICONS[NAME_OF[kind]]!} />
+        <span><b>{what}</b><span>{when}{why && <em>{why}</em>}</span></span>
       </button>
-      <span className={styles.tag}>{t(tag)}</span>
       {turn && <Switch on={on} label={what} onChange={turn} />}
     </div>
   );
   const time = (s: { times: string[]; days: number[] }) => orderWhen({ kind: "time", times: s.times, days: s.days, date: null, hours: "any", below: null }, t, lang);
   const s = settings?.sentry;
   const rows = [
-    ...routes.filter((r) => r.schedule.times.length > 0).map((r) => row(r.id, "patrol", time(r.schedule), r.name, "chip.patrol", r.schedule.enabled,
+    ...routes.filter((r) => r.schedule.times.length > 0).map((r) => row(r.id, "patrol", time(r.schedule), r.name, r.schedule.enabled,
       mayRun && (r.validated || r.schedule.enabled) ? (on) => void turnRoute(r, on) : undefined, r.validated ? "" : t("patrol.status.needsTrial"))),
-    ...(s && canPatrol ? [row("sentry", "sentry", t("tasks.sentryHours", { start: s.start, end: s.end }), t("chip.sentry.hint"), "chip.sentry", s.scheduled,
+    ...(s && canPatrol ? [row("sentry", "sentry", t("tasks.sentryHours", { start: s.start, end: s.end }), t("chip.sentry"), s.scheduled,
       admin ? (on) => void turnSentry(on) : undefined, s.scheduled || admin ? "" : t("tasks.off"))] : []),
-    ...orders.map((o) => row(o.id, "order", orderWhen(o.when, t, lang), o.text, "tasks.order", o.on, mayRun ? (on) => void turnOrder(o, on) : undefined)),
-    ...(upcoming ?? []).filter((i) => i.kind === "capture").map((i) => row(i.id, "capture", whenShort(i.at, t("home.tomorrow"), lang), i.name, "patrol.tab.capture", true)),
+    ...orders.map((o) => row(o.id, "order", orderWhen(o.when, t, lang), o.text, o.on, mayRun ? (on) => void turnOrder(o, on) : undefined)),
+    ...(upcoming ?? []).filter((i) => i.kind === "capture").map((i) => row(i.id, "capture", whenShort(i.at, t("home.tomorrow"), lang), i.name, true)),
   ];
   return <div className={`glass ${styles.rows}`}>{rows.length ? rows : <p>{t("home.next.none")}</p>}</div>;
 }

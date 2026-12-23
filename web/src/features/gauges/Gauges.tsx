@@ -51,7 +51,7 @@ export function Gauges({ drive, compact = false }: { drive: DriveControls; compa
     }
     g.fillStyle = "rgba(245,245,247,.9)";
     g.beginPath(); g.roundRect(m - 22, m - 32, 44, 64, 12); g.fill();
-    g.fillStyle = "#0a84ff";
+    g.fillStyle = "#e0682a";
     g.beginPath(); g.moveTo(m, m - 24); g.lineTo(m - 9, m - 10); g.lineTo(m + 9, m - 10); g.closePath(); g.fill();
   }, [state, caps]);
 

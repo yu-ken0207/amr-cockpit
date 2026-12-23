@@ -20,7 +20,7 @@ const hhmmss = (t: number) => new Date(t * 1000).toTimeString().slice(0, 8);
 const mss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 const FINDING_COLOR: Record<PatrolFinding["kind"], string> = {
-  obstacle: "#ff453a", person: "#0a84ff", stuck: "#ff9f0a", detour: "#ff9f0a",
+  obstacle: "#ff453a", person: "#3aa0d8", stuck: "#ff9f0a", detour: "#ff9f0a",
 };
 const CHANGE_COLOR: Record<PatrolChange["kind"], string> = { new: "#ff9f0a", gone: "#64d2ff", look: "#ffd60a" };
 const CHANGE_MARK: Record<PatrolChange["kind"], string> = { new: "+", gone: "−", look: "≈" };
@@ -193,7 +193,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
     ...(run?.stops ?? []).map((s, i) => ({
       x: s.x, y: s.y, label: `${i + 1} ${s.name}`,
       text: s.state === "reached" ? "✓" : s.state === "skipped" ? "✕" : String(i + 1),
-      color: s.state === "reached" ? "#30d158" : s.state === "skipped" ? "#ff453a" : "#8e8e93",
+      color: s.state === "reached" ? "#1f9d47" : s.state === "skipped" ? "#ff453a" : "#8e8e93",
     })),
     ...(run?.findings ?? []).filter((f) => !f.normal).map((f) => ({
       x: f.x, y: f.y, text: kindMark(f.kind), color: findingColor(f),
@@ -315,14 +315,14 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
             </div>
             <div className={styles.tl}>
               <div className="row">
-                <b style={{ fontSize: 15 }}>{t("patrol.replay")}</b>
+                <b style={{ fontSize: 17 }}>{t("patrol.replay")}</b>
                 <span className={styles.hint}>{hhmmss(now)}</span>
               </div>
               <div className={styles.bar}>
                 <input type="range" min={start} max={Math.max(end, start + 1)} step={0.5} value={now} aria-label={t("patrol.replay")}
                   onChange={(e) => setAt(Number(e.target.value))} />
                 {run.stops.filter((s) => s.at).map((s) => (
-                  <span key={s.id} className={styles.mark} style={{ left: pct(s.at!), background: s.state === "reached" ? "#30d158" : "#ff453a" }} />
+                  <span key={s.id} className={styles.mark} style={{ left: pct(s.at!), background: s.state === "reached" ? "var(--ink-3)" : "#c1272d" }} />
                 ))}
                 {run.findings.filter((f) => !f.normal).map((f) => (
                   <button key={f.id} className={styles.mark} title={t(`patrol.kind.${f.kind}`)} aria-label={t(`patrol.kind.${f.kind}`)}
@@ -339,7 +339,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
         {run && (
           <>
             <div>
-              <div style={{ fontSize: 17, fontWeight: 600 }}>{run.name}{run.trial ? `・${t("patrol.trialTag")}` : ""}{run.onboard ? `・${t("patrol.onboardTag")}` : ""}</div>
+              <div style={{ fontSize: 19, fontWeight: 600 }}>{run.name}{run.trial ? `・${t("patrol.trialTag")}` : ""}{run.onboard ? `・${t("patrol.onboardTag")}` : ""}</div>
               <div className={styles.hint} style={{ marginTop: 4 }}>
                 {t("patrol.records.summary", {
                   when: `${dayLabel(run.id.slice(0, 8))} ${hhmm(run.started)}${run.ended ? `–${hhmm(run.ended)}` : ""}`,
@@ -347,7 +347,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                 })}
               </div>
               {run.outcome !== "running" && <ReportButtons path={`run/${run.id}`} label={t("report.run")} />}
-              {run.trial && run.outcome === "completed" && run.docked && <div className={styles.hint} style={{ color: "var(--go)", marginTop: 6 }}>{t("patrol.records.trialPassed")}</div>}
+              {run.trial && run.outcome === "completed" && run.docked && <div className={styles.hint} style={{ color: "var(--go-ink)", marginTop: 6 }}>{t("patrol.records.trialPassed")}</div>}
               {run.trial && run.outcome !== "completed" && run.outcome !== "running" && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.trialFailed")}</div>}
               {run.baseline && <div className={styles.hint} style={{ marginTop: 6 }}>{t("patrol.baselineRecorded")}</div>}
               {drove && !run.docked && run.ended && <div className={styles.warnText} style={{ marginTop: 6 }}>⚠︎ {t("patrol.records.notDocked")}</div>}

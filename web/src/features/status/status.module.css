@@ -18,7 +18,7 @@
 .compact .group:last-child { flex: none; } /* the menu button never gives way */
 .compact .mode { min-width: 0; }
 .keep { flex: none; white-space: nowrap; }
-.menuOwner { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; font-weight: 600; }
+.menuOwner { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; font-weight: 600; }
 .battery { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .cluster { display: flex; gap: 8px; align-items: center; margin-left: 8px; } /* a group of buttons, a gap apart */
 .raised { z-index: 30; } /* the open menu comes over the banners */
@@ -31,42 +31,44 @@
   display: flex; flex-direction: column; gap: 10px;
   transform-origin: top right; animation: menuIn .16s ease-out;
 }
-.menu.menu { background: rgba(28, 28, 33, .95); } /* over .glass: readable on the pale map too */
+.menu.menu { background: var(--pop); } /* over .glass: readable on the pale map too */
 .menuChips { display: flex; flex-wrap: wrap; gap: 8px; }
 @keyframes menuIn { from { opacity: 0; transform: scale(.96); } }
 @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
 .bad { color: var(--warn); }
-.late { color: #ff6961; }
+.late { color: var(--bad-ink); }
 .estopButton { /* a deeper red than --stop: white on it reads at 5.4:1 (3.4:1 on --stop) */
   background: #d70015; color: #fff; border: 2px solid rgba(255, 255, 255, .85);
   font-weight: 800; letter-spacing: .02em;
 }
+.estopButton.large { min-height: 60px; padding: 0 22px; border: none; border-radius: 14px; font-size: 18px; }
 .estopBanner {
   position: absolute; z-index: 8; top: 64px; left: 50%; transform: translateX(-50%);
   width: min(560px, 92vw); display: flex; align-items: center; gap: 14px;
   padding: 12px 14px 12px 18px; border-radius: 16px;
-  background: rgba(150, 20, 16, .88); border: 1px solid rgba(255, 120, 110, .7);
+  color: #fff; background: rgba(150, 20, 16, .94); border: 1px solid rgba(255, 120, 110, .7);
   backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
   box-shadow: 0 10px 40px rgba(0, 0, 0, .45);
 }
+.estopBanner :global(.btn) { background: #fff; color: #96140f; }
 .estopText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.estopText b { font-size: 16px; font-weight: 800; }
-.estopText span { font-size: 13px; color: rgba(255, 255, 255, .85); }
+.estopText b { font-size: 18px; font-weight: 800; }
+.estopText span { font-size: 15px; color: rgba(255, 255, 255, .85); }
 .battShell { width: 26px; height: 12px; border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 1px; position: relative; }
 .battShell::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: var(--ink-2); border-radius: 0 1px 1px 0; }
 .battFill { display: block; height: 100%; border-radius: 1px; transition: width .6s, background .6s; }
 
 .alerts { display: flex; flex-direction: column; gap: 8px; }
-.alert { padding: 10px 14px; border-radius: 12px; font-size: 13px; display: flex; gap: 10px; align-items: baseline; }
+.alert { padding: 10px 14px; border-radius: 12px; font-size: 15px; display: flex; gap: 10px; align-items: baseline; }
 .alert.bad { background: rgba(255, 69, 58, .22); border-color: rgba(255, 69, 58, .55); }
-.alert.bad b { color: #ff6961; white-space: nowrap; }
-.alert.warn { background: rgba(255, 214, 10, .14); border-color: rgba(255, 214, 10, .45); }
+.alert.bad b { color: var(--bad-ink); white-space: nowrap; }
+.alert.warn { background: rgb(var(--warn-rgb) / .14); border-color: rgb(var(--warn-rgb) / .45); }
 .alert.warn b { color: var(--warn); white-space: nowrap; }
 .alertAction {
-  margin-left: auto; padding: 4px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
-  color: var(--ink); background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .28);
+  margin-left: auto; padding: 4px 12px; border-radius: 8px; font-size: 14px; cursor: pointer; white-space: nowrap;
+  color: var(--ink); background: rgb(var(--tone) / .12); border: 1px solid rgb(var(--tone) / .28);
 }
-.alertAction:hover { background: rgba(255, 255, 255, .22); }
+.alertAction:hover { background: rgb(var(--tone) / .22); }
 
-.toLook { min-width: 18px; padding: 0 5px; border-radius: 9px; background: #d70015; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; }
-.connect { flex: none; white-space: nowrap; color: var(--accent); font-weight: 600; } /* to Settings > Robot, while the simulated robot runs */
+.toLook { min-width: 18px; padding: 0 5px; border-radius: 9px; background: #d70015; color: #fff; font-size: 13.5px; font-weight: 700; line-height: 18px; text-align: center; }
+.connect { flex: none; white-space: nowrap; color: var(--deep); font-weight: 600; } /* to Settings > Robot, while the simulated robot runs */

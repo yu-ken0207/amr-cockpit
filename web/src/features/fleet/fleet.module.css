@@ -7,13 +7,14 @@
 .space { flex: 1; }
 .head select { width: auto; }
 .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; gap: 12px; }
-.map { position: relative; min-height: 0; border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, .03);
+.map { position: relative; min-height: 0; border-radius: 16px; overflow: hidden; background: rgb(var(--tone) / .03);
   border: 1px solid var(--edge); }
 .map canvas { display: block; }
+.map { background: var(--map-bg); }
 .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .card { padding: 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 16px; }
-.card h2 { font-size: 15px; font-weight: 700; }
-.label { font-size: 12px; color: var(--ink-2); }
+.card h2 { font-size: 17px; font-weight: 700; }
+.label { font-size: 14px; color: var(--ink-2); }
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .main > .map { flex: 1; }
 /* one card each; more than fit slide sideways */
@@ -21,22 +22,22 @@
 .robot { flex: 1 0 280px; padding: 10px; display: flex; flex-direction: column; gap: 9px; }
 .view { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; background: #0b0b0d; }
 .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.view p { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--ink-2); }
-.robotFoot { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.view p { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; color: var(--ink-2); }
+.robotFoot { display: flex; align-items: center; gap: 9px; font-size: 15px; }
 .robotFoot > div { flex: 1; min-width: 0; display: grid; }
 .robotFoot b, .robotFoot div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.robotFoot div > span { font-size: 12px; color: var(--ink-2); }
+.robotFoot div > span { font-size: 14px; color: var(--ink-2); }
 .thens { display: flex; flex-wrap: wrap; gap: 6px; }
-.task { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.task { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .task > div { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .over { opacity: .6; }
-.why { color: var(--warn); font-size: 12px; }
+.why { color: var(--warn); font-size: 14px; }
 .warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 69, 58, .18);
-  border: 1px solid rgba(255, 69, 58, .5); font-size: 13px; }
-.nudge { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+  border: 1px solid rgba(255, 69, 58, .5); font-size: 15px; }
+.nudge { display: flex; align-items: center; gap: 4px; font-size: 15px; }
 .nudge span { width: 40px; flex-shrink: 0; white-space: nowrap; color: var(--ink-2); }
 .nudge b { min-width: 64px; text-align: center; }
-.nudge .btn { padding: 4px 6px; font-size: 12px; }
+.nudge .btn { padding: 4px 6px; font-size: 14px; }
 
 @media (max-width: 800px) {
   .body { grid-template-columns: 1fr; }

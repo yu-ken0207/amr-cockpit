@@ -4,6 +4,8 @@ import { useI18n, type UiKey } from "../../i18n";
 import { useRobot } from "../../state/robot";
 import { usePatrol } from "../patrol/patrolState";
 import { PeriodReport } from "../reports/Reports";
+import { IconBox } from "../../ui/Icon";
+import { ICONS } from "../tasks/icons";
 import styles from "./records.module.css";
 import { useSeen } from "./seen";
 import { GROUPS, keyOf, timeline, unlooked, type Entry, type Group, type Kept } from "./timeline";
@@ -107,7 +109,7 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
             ) : d.entries.map((e) => (
               <button key={keyOf(e)} className={styles.row} onClick={() => look(e)}>
                 <b className="num">{hhmm(e.at)}</b>
-                <span className={styles.thumb}>{e.photo && <img src={e.photo} alt="" loading="lazy" />}</span>
+                <span className={styles.thumb}>{e.photo ? <img src={e.photo} alt="" loading="lazy" /> : <IconBox path={ICONS[e.tag]!} />}</span>
                 <span className={styles.text}><b>{e.title}</b>{e.note && <span>{e.note}</span>}</span>
                 {e.look && <span className={styles.look}>{t(e.group === "incident" ? "records.open" : "records.look")}</span>}
                 <span className={styles.tag}>{t(e.tag)}</span>

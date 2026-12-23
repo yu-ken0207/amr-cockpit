@@ -56,7 +56,7 @@ ice_servers = [
 ]
 ```
 
-None is set by default, so nothing is asked of any outside server. The page uses the same servers as the cockpit, so a TURN password is seen by everyone who can open the page: use one made for this. WebRTC needs `pip install 'amr-cockpit[webrtc]'`, and each browser chooses it under Settings › Video and language. When it cannot connect within 8 seconds, the page says so and uses MJPEG.
+None is set by default, so nothing is asked of any outside server. The page uses the same servers as the cockpit, so a TURN password is seen by everyone who can open the page: use one made for this. WebRTC needs `pip install 'amr-cockpit[webrtc]'`, and each browser chooses it under Settings › Appearance and language. When it cannot connect within 8 seconds, the page says so and uses MJPEG.
 
 ## On a slow link
 

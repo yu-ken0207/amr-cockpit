@@ -12,7 +12,7 @@ import { StandingButton, useEventName } from "./Standing";
 
 const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 const photo = (s: SentrySession, name: string) => `api/sentry/sessions/${s.id}/photos/${name}`;
-const COLOR = { person: "#0a84ff", person_down: "#ff453a", smoke: "#ff453a" } as const;
+const COLOR = { person: "#3aa0d8", person_down: "#ff453a", smoke: "#ff453a" } as const;
 const UNSURE = "#8e8e93"; // somebody lying down perhaps: told, not guarded
 
 /** A stretch of the sentry in the records: where it walked, what it saw, and how it went. */

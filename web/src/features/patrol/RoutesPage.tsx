@@ -129,7 +129,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     (total / (caps?.nav_speed || 0.3) + stops.reduce((s, x) => s + x.dwell + SECONDS_PER_STOP, 0)) / 60));
 
   const paintStops: PaintStop[] = stops.map((s, i) => ({
-    x: s.x, y: s.y, text: String(i + 1), color: unreachable(i) ? "#ff453a" : "#0a84ff",
+    x: s.x, y: s.y, text: String(i + 1), color: unreachable(i) ? "#ff453a" : "#3aa0d8",
     yaw: s.place ? null : s.yaw, selected: s.id === selStop, label: s.name,
     aims: s.id === selStop ? s.checks.flatMap((c) => (c.yaw == null ? [] : [c.yaw])) : [],
   }));
@@ -318,7 +318,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
             </div>
           )}
           <div className={`${styles.float} ${styles.legend}`} style={{ left: 10, bottom: 10 }}>
-            <span><i style={{ background: "#0a84ff" }} />{t("patrol.legend.route")}</span>
+            <span><i style={{ background: "#3aa0d8" }} />{t("patrol.legend.route")}</span>
             <span><i style={{ background: "repeating-linear-gradient(90deg,#8e8e93 0 6px,transparent 6px 10px)" }} />{t("patrol.legend.home")}</span>
           </div>
           <div className={styles.zoom}>
@@ -564,7 +564,7 @@ function StopChecks({ checks, onChange, aiming, onAim }: {
               value={c.yaw == null ? "" : Math.round((c.yaw * 180) / Math.PI)} placeholder="—"
               onChange={(e) => patch(k, { yaw: e.target.value === "" ? null : (Number(e.target.value) * Math.PI) / 180 })} />°
           </label>
-          <button className={`btn ${aiming === c.id ? "primary" : ""}`} style={{ height: 28, fontSize: 12.5 }}
+          <button className={`btn ${aiming === c.id ? "primary" : ""}`} style={{ height: 28, fontSize: 14.5 }}
             title={t("check.aim.hint")} onClick={() => onAim(c.id)}>{t(aiming === c.id ? "check.aim.now" : "check.aim")}</button>
           <label className={styles.sub} title={t("check.light.hint")}>
             <input type="checkbox" checked={c.light} onChange={(e) => patch(k, { light: e.target.checked })} /> {t("check.light")}
@@ -574,7 +574,7 @@ function StopChecks({ checks, onChange, aiming, onAim }: {
       ))}
       <div className={`row ${styles.wrap}`}>
         {CHECK_KINDS.map((k) => (
-          <button key={k} className="btn" style={{ height: 28, fontSize: 12.5 }} disabled={checks.length >= 12}
+          <button key={k} className="btn" style={{ height: 28, fontSize: 14.5 }} disabled={checks.length >= 12}
             onClick={() => add(k)}>+ {t(`check.kind.${k}`)}</button>
         ))}
       </div>

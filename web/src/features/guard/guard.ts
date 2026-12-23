@@ -18,5 +18,5 @@ export function untilOf(choice: UntilChoice, now: Date): number | null {
 
 /** A sighting's colour on the map: red somebody, grey perhaps or unseen, blue not a person. */
 export const MARK_COLOR: Record<GuardSighting["verdict"], string> = {
-  person: "#ff453a", unsure: "#8e8e93", not_person: "#0a84ff", unseen: "#8e8e93",
+  person: "#ff453a", unsure: "#8e8e93", not_person: "#3aa0d8", unseen: "#8e8e93",
 };

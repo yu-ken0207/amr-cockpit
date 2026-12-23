@@ -129,7 +129,7 @@ export function CapturePage({ start: first }: { start?: string | null }) {
     ...(run ? [] : (route?.stops ?? []).map((s, i) => ({ x: s.x, y: s.y, text: String(i + 1), color: "#8e8e93", label: s.name }))),
     ...(run
       ? (run.quality?.respins ?? []).map(([x, y]) => ({ x, y, text: "↻", color: "#ff9f0a" }))
-      : (est && est !== "none" ? est.places : []).map(([x, y]) => ({ x, y, text: "↻", color: "#0a84ff" }))),
+      : (est && est !== "none" ? est.places : []).map(([x, y]) => ({ x, y, text: "↻", color: "#3aa0d8" }))),
     ...(run?.missed_turns ?? []).map((m) => ({ x: m.x, y: m.y, text: "✕", color: "#ff453a" })), // turns it could not make
   ];
   const legs: PaintLeg[] = track && track.points.length > 1 ? [{ points: track.points.map((p) => [p.x, p.y]), kind: "driven" }] : [];

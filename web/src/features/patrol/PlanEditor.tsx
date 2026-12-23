@@ -259,7 +259,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
     x: tu.x, y: tu.y, selected: i === sel,
     text: tu.fits === "none" || tu.fits === "cut_off" ? "✕" : "↻",
     color: tu.fits === "cut_off" ? "#ff453a" : tu.fits === "none" ? "#8e8e93" : !tu.photograph ? "#64d2ff"
-      : tu.fits === "sector" ? "#ff9f0a" : "#0a84ff",
+      : tu.fits === "sector" ? "#ff9f0a" : "#3aa0d8",
     sweep: tu.fits === "sector" && tu.sweep ? tu.sweep : null,
   }));
   const legs: PaintLeg[] = [

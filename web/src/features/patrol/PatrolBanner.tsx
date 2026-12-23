@@ -52,7 +52,7 @@ export function PatrolBanner() {
           );
         })}
         <div className={styles.link} />
-        <div className={`${styles.step} ${p.phase === "going_home" ? styles.now : ""}`}><b style={{ color: "var(--go)" }}>⌂</b><span>{t("patrol.banner.home")}</span></div>
+        <div className={`${styles.step} ${p.phase === "going_home" ? styles.now : ""}`}><b style={{ color: "var(--go-ink)" }}>⌂</b><span>{t("patrol.banner.home")}</span></div>
       </div>
       <div className={styles.nowLine}>
         {line}{moving && ms.route ? <em> · {summary(ms.route)}</em> : null}

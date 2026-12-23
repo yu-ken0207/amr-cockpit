@@ -5,6 +5,7 @@ import { I18nProvider } from "./i18n";
 import { RobotProvider } from "./state/robot";
 import { ToastProvider } from "./ui/Toast";
 import "./styles/global.css";
+import "./ui/theme";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

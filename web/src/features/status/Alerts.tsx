@@ -12,8 +12,9 @@ function notify(title: string, body: string) {
 
 const AWAY_SAID_S = 540; // of the ten minutes it may stand off its dock, said once the first has passed
 
-/** Robot errors, connection problems, battery and keep-out stops. New ones also raise a browser notification. */
-export function Alerts({ openIncidents }: { openIncidents: () => void }) {
+/** Robot errors, connection problems, battery and keep-out stops. New ones also raise a browser notification.
+ *  Without `openIncidents` the incidents are shown elsewhere. */
+export function Alerts({ openIncidents }: { openIncidents?: () => void }) {
   const { t, note, pick } = useI18n();
   const { state, mayRun } = useRobot();
   const seen = useRef({ errors: "", autohome: "", zone: false, route: false, estop: false });
@@ -41,7 +42,7 @@ export function Alerts({ openIncidents }: { openIncidents: () => void }) {
   // anyone: who is on duty may only watch (viewers take and close incidents too)
   const items: { tone: "bad" | "warn"; title: string; text: string; action?: { label: string; run: () => void; anyone?: boolean } }[] = [];
   const inc = state.incidents;
-  if (inc && inc.open > 0) {
+  if (inc && inc.open > 0 && openIncidents) {
     items.push({ tone: inc.waiting > 0 ? "bad" : "warn", title: t("incident.banner", { n: inc.open }),
                  text: inc.waiting > 0 ? t("incident.bannerWaiting", { n: inc.waiting }) : t("incident.bannerTaken"),
                  action: { label: t("incident.view"), run: openIncidents, anyone: true } });

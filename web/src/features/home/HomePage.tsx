@@ -9,6 +9,8 @@ import { DockButtons, GoRow } from "../map/GoRow";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapState } from "../map/mapState";
 import { useMapCanvas } from "../map/useMapCanvas";
+import { IconBox } from "../../ui/Icon";
+import { ICONS, NAME_OF } from "../tasks/icons";
 import { useUpcoming } from "../tasks/TasksPage";
 import map from "../map/map.module.css";
 import styles from "./home.module.css";
@@ -22,13 +24,14 @@ interface Props {
   openNext: (kind: UpcomingItem["kind"]) => void;
 }
 
-/** What the home, tasks and records pages are in: the page itself, and the assistant's column when there is one. */
-export function Shell({ assistant, children }: { assistant: ReactNode; children: ReactNode }) {
-  return <main className={styles.page}><div className={styles.main}>{children}</div>{assistant}</main>;
+/** What the home, tasks and records pages are in on a computer: the left side, the page under its head, and the
+ *  assistant's column when there is one. */
+export function Shell({ side, head, assistant, children }: { side: ReactNode; head: ReactNode; assistant: ReactNode; children: ReactNode }) {
+  return <main className={styles.page}>{side}<div className={styles.main}>{head}{children}</div>{assistant}</main>;
 }
 
-/** The home screen: the map the largest, under it the cameras and what comes next. Nothing here drives by hand: that
- *  is the driving view, one button away. */
+/** The home screen: the map the largest, under it the cameras and what comes next. Nothing here drives by hand: a
+ *  camera opens the driving view. */
 export function HomePage({ frames, banners, drive, openMap, openNext }: Props) {
   const { t } = useI18n();
   const caps = useCaps();
@@ -36,23 +39,21 @@ export function HomePage({ frames, banners, drive, openMap, openNext }: Props) {
   const hasMap = useFeature("map");
   const front = caps?.cameras.find((c) => c.role === "front");
   const back = caps?.cameras.find((c) => c.role === "back");
-  const go = <button className="btn primary" onClick={drive}>{t(mayRun ? "nav.drive" : "nav.watch")}</button>;
-  const camera = (id: string, name: string, foot?: ReactNode) => (
-    <section className={`glass ${styles.card}`} aria-label={name}>
-      <div className={styles.view}><CameraView latest={() => frames.current[id]} /><span>{name}</span></div>
-      {foot && <div className={styles.foot}>{foot}</div>}
-    </section>
+  const camera = (id: string, name: string) => (
+    <button className={styles.view} aria-label={`${name}, ${t(mayRun ? "nav.drive" : "nav.watch")}`} onClick={drive}>
+      <CameraView latest={() => frames.current[id]} /><span>{name}</span>
+    </button>
   );
   return (
     <>
       <div className={styles.top}>
-        {hasMap ? <HomeMap openMap={openMap} /> : front && camera(front.id, t("home.front"), go)}
+        {hasMap ? <HomeMap openMap={openMap} /> : front && camera(front.id, t("home.front"))}
         <div className={styles.banners}>{banners}</div>
       </div>
       <div className={styles.cards}>
-        {hasMap && front && camera(front.id, t("home.front"), go)}
+        {hasMap && front && camera(front.id, t("home.front"))}
         {back && camera(back.id, t("home.rear"))}
-        <Next open={openNext} more={!front && go} />
+        <Next open={openNext} />
       </div>
     </>
   );
@@ -98,7 +99,7 @@ function HomeMap({ openMap }: { openMap: () => void }) {
 }
 
 /** What the robot does next by itself (upcoming.py on the server). */
-function Next({ open, more }: { open: (kind: UpcomingItem["kind"]) => void; more: ReactNode }) {
+function Next({ open }: { open: (kind: UpcomingItem["kind"]) => void }) {
   const { t, lang } = useI18n();
   const items = useUpcoming();
   const until = (i: UpcomingItem) => (i.until ? t("sentry.until", { at: whenShort(i.until, t("home.tomorrow"), lang) }) : "");
@@ -109,12 +110,12 @@ function Next({ open, more }: { open: (kind: UpcomingItem["kind"]) => void; more
         {items?.length === 0 && <p>{t("home.next.none")}</p>}
         {items?.map((i, n) => (
           <button key={`${i.kind}${i.id}${n}`} onClick={() => open(i.kind)}>
-            <b className="num">{whenShort(i.at, t("home.tomorrow"), lang)}</b>
-            <span>{i.kind === "sentry" ? `${t("sentry.title")} · ${until(i)}` : i.name}</span>
+            <IconBox path={ICONS[NAME_OF[i.kind]]!} />
+            <span><b>{i.kind === "sentry" ? t("chip.sentry") : i.name}</b>
+              <span>{[whenShort(i.at, t("home.tomorrow"), lang), until(i)].filter(Boolean).join(" · ")}</span></span>
           </button>
         ))}
       </div>
-      {more && <div className={styles.foot}>{more}</div>}
     </section>
   );
 }

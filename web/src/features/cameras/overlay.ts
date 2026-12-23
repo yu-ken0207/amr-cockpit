@@ -55,7 +55,7 @@ export function drawOverlay(o: OverlayInput) {
   drawRoute(o, at);
   drawGuide(o, at, camDist);
   drawDetections(o, toScreen);
-  if (o.follow && cam.role === "front") drawFollowed(o, o.follow, toScreen, "#0a84ff", "rgba(10,132,255,.7)");
+  if (o.follow && cam.role === "front") drawFollowed(o, o.follow, toScreen, "#e0682a", "rgba(224,104,42,.7)");
   if (o.cute && cam.role === "front") drawFollowed(o, o.cute, toScreen, "#ff6ab4", "rgba(255,106,180,.7)");
 }
 
@@ -124,7 +124,7 @@ function drawWalls(o: OverlayInput, at: (p: Px, z?: number) => Px | null, camDis
 /** The planned route on the floor, like augmented-reality car navigation, and the pinned destination. */
 function drawRoute(o: OverlayInput, at: (p: Px) => Px | null) {
   const { g, dpr } = o;
-  if (o.route && o.route.length > 1) stroke(g, o.route, at, "rgba(10,132,255,.42)", 14 * dpr);
+  if (o.route && o.route.length > 1) stroke(g, o.route, at, "rgba(224,104,42,.42)", 14 * dpr);
   if (o.pin) {
     const ring: Px[] = [];
     for (let i = 0; i <= 32; i++) ring.push([o.pin[0] + 0.15 * Math.cos((i / 32) * 2 * Math.PI), o.pin[1] + 0.15 * Math.sin((i / 32) * 2 * Math.PI)]);

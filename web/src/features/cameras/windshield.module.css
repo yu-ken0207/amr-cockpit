@@ -4,7 +4,7 @@
   z-index: 3; top: 64px; left: 50%; transform: translateX(-50%);
   width: min(30vw, 440px); aspect-ratio: 3 / 1;
   border-radius: 14px 14px 40px 40px;
-  border: 2px solid rgba(255, 255, 255, .18);
+  border: 2px solid rgb(var(--tone) / .18);
   box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
 }
 /* 後相機左右翻轉,看起來才像後照鏡 */
@@ -22,7 +22,7 @@
   background: rgba(28, 28, 32, .82); color: #fff; font-size: 15px; font-weight: 700;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35); transition: transform .1s, filter .15s;
 }
-.removePin:hover { filter: brightness(1.3); }
+.removePin:hover { filter: var(--hover); }
 .removePin:active { transform: scale(.94); }
 .goChip {
   display: flex; flex-direction: column; align-items: center; gap: 1px;
@@ -31,13 +31,13 @@
   transition: transform .1s, filter .15s;
 }
 .goChip b { font-size: 14px; font-weight: 700; }
-.goChip span { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; }
-.goChip:hover:not(:disabled) { filter: brightness(1.15); }
+.goChip span { font-size: 12.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+.goChip:hover:not(:disabled) { filter: var(--hover); }
 .goChip:active:not(:disabled) { transform: scale(.96); }
 .goChip:disabled { background: rgba(60, 60, 64, .85); cursor: not-allowed; }
 .mirrorTag {
   position: absolute; z-index: 4; top: 70px; left: 50%; transform: translateX(-50%);
-  font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  font-size: 12.5px; font-weight: 600; letter-spacing: .08em;
   color: var(--ink-2); text-shadow: 0 1px 3px #000; pointer-events: none;
 }
 .vignette {
@@ -49,6 +49,6 @@
 .reverseBadge {
   position: absolute; z-index: 4; top: 40%; left: 50%; transform: translate(-50%, -50%);
   padding: 6px 14px; border-radius: 999px;
-  font-size: 13px; font-weight: 700; letter-spacing: .12em;
-  background: rgba(255, 214, 10, .18); border: 1px solid rgba(255, 214, 10, .5); color: var(--warn);
+  font-size: 14.5px; font-weight: 700; letter-spacing: .12em;
+  background: rgb(var(--warn-rgb) / .18); border: 1px solid rgb(var(--warn-rgb) / .5); color: var(--warn);
 }

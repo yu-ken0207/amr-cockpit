@@ -4,8 +4,7 @@ import { alignToRef, apply, fit, invert, mul, pixelsToMap, type Affine } from ".
 import styles from "./fleet.module.css";
 
 export const STATE_COLOR: Record<string, string> = {
-  idle: "#30d158", task: "#0a84ff", busy: "#ffd60a", driven: "#bf5af2", low_battery: "#ff9f0a", estop: "#ff453a",
-  offline: "rgba(245,245,247,.4)",
+  idle: "#e0682a", task: "#2f86b8", busy: "#2f86b8", driven: "#8e5cf7", low_battery: "#c1272d", estop: "#c1272d", offline: "#8e8e93",
 };
 
 /** A map image, once loaded. */
@@ -81,50 +80,49 @@ export function FleetMap({ state, refMap, goal, onPick, aligning }: {
     for (const k of state.tasks) { // where the tasks go
       if (k.state !== "queued" && k.state !== "running") continue;
       const [x, y] = at(k.goal.x, k.goal.y);
-      g.fillStyle = k.state === "running" ? "#0a84ff" : "#8e8e93";
+      g.fillStyle = k.state === "running" ? "#3aa0d8" : "#8e8e93";
       g.beginPath();
       g.moveTo(x, y);
-      g.lineTo(x - 6, y - 14);
-      g.lineTo(x + 6, y - 14);
+      g.lineTo(x - 6, y - 17);
+      g.lineTo(x + 6, y - 17);
       g.closePath();
       g.fill();
     }
     if (goal) {
       const [x, y] = at(goal.x, goal.y);
-      g.strokeStyle = "#0a84ff";
+      g.strokeStyle = "#3aa0d8";
       g.lineWidth = 3;
       g.beginPath();
       g.arc(x, y, 9, 0, Math.PI * 2);
       g.moveTo(x - 14, y);
       g.lineTo(x + 14, y);
-      g.moveTo(x, y - 14);
+      g.moveTo(x, y - 17);
       g.lineTo(x, y + 14);
       g.stroke();
     }
-    g.font = "600 12px system-ui, sans-serif";
+    g.font = "600 15px system-ui, sans-serif";
     g.textAlign = "center";
     for (const r of state.robots) {
       if (!r.pose) continue;
       const [x, y] = at(r.pose[0], r.pose[1]);
-      const [hx, hy] = at(r.pose[0] + 0.5 * Math.cos(r.pose[2]), r.pose[1] + 0.5 * Math.sin(r.pose[2]));
-      g.fillStyle = STATE_COLOR[r.state] ?? "#fff";
-      g.strokeStyle = "#000";
+      const [hx, hy] = at(r.pose[0] + Math.cos(r.pose[2]), r.pose[1] + Math.sin(r.pose[2]));
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(hy - y, hx - x));
+      g.fillStyle = STATE_COLOR[r.state] ?? "#8e8e93";
+      g.strokeStyle = "#fff";
       g.lineWidth = 2;
       g.beginPath();
-      g.arc(x, y, 8, 0, Math.PI * 2);
+      g.moveTo(15, 0); g.lineTo(-10, -10); g.lineTo(-4, 0); g.lineTo(-10, 10);
+      g.closePath();
       g.fill();
       g.stroke();
-      g.strokeStyle = g.fillStyle;
+      g.restore();
+      g.fillStyle = "#1d1d1f";
+      g.strokeStyle = "rgba(255,255,255,.9)";
       g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (hx - x) * 0.6, y + (hy - y) * 0.6);
-      g.stroke();
-      g.fillStyle = "#fff";
-      g.strokeStyle = "rgba(0,0,0,.8)";
-      g.lineWidth = 3;
-      g.strokeText(r.name, x, y - 14);
-      g.fillText(r.name, x, y - 14);
+      g.strokeText(r.name, x, y - 17);
+      g.fillText(r.name, x, y - 17);
     }
   }, [view?.join(), refImg, overImg, state, goal, aligning, size, refMap]);
 

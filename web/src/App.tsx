@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, denied } from "./api/rest";
 import { Login } from "./features/auth/Login";
 import { useCameraFrames } from "./features/cameras/useCameraFrames";
@@ -41,6 +41,8 @@ import { TaskRecord } from "./features/records/TaskRecord";
 import type { Entry } from "./features/records/timeline";
 import { TasksPage } from "./features/tasks/TasksPage";
 import { Phone } from "./features/phone/Phone";
+import { PageHead, Sidebar, Tiles } from "./features/status/Sidebar";
+import { setOverCamera } from "./ui/theme";
 import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
@@ -109,6 +111,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const phone = compact || narrow; // the pages one at a time, without the assistant's column
   const [page, goTo] = usePage();
   const driving = page === "drive";
+  useLayoutEffect(() => { setOverCamera(driving); return () => setOverCamera(false); }, [driving]);
   const drive = useDriveKeys(driving && !modal && !touring); // on the other pages no key moves the robot
   const frames = useCameraFrames();
   const ms = useMapState();
@@ -230,7 +233,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     <>
       {(driving || !hasAssistant) && <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />}
       {running}
-      <Alerts openIncidents={openIncidents} />
+      <Alerts openIncidents={driving || phone ? openIncidents : undefined} />
     </>
   );
   const openSchedule = (kind: UpcomingItem["kind"]) => {
@@ -268,19 +271,26 @@ function Cockpit({ signIn }: { signIn: () => void }) {
           {page === "tasks" ? tasks : records}
         </Phone>
       ) : (
-        <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} />}>
+        <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} />}
+          side={<Sidebar page={page} goTo={openPage} openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})} />}
+          head={(
+            <PageHead signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}>
+              {page === "home" ? <Tiles openHealth={() => setHealthOpen(true)} openTasks={() => openPage("tasks")} openIncidents={openIncidents} />
+                : <h1>{t(`nav.${page}`)}</h1>}
+            </PageHead>
+          )}>
           {page === "tasks" ? tasks : page === "records" ? records : (
             <HomePage frames={frames} banners={banners} drive={() => openPage("drive")} openMap={() => setMapOpen(true)} openNext={openSchedule} />
           )}
         </Shell>
       )}
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
-      {(driving || !phone) && (
-        <TopBar page={page} goTo={openPage} panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-          takePhoto={takePhoto} toggleLights={toggleLights} openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
+      {driving && (
+        <TopBar goHome={() => openPage("home")} panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
+          takePhoto={takePhoto} toggleLights={toggleLights} openHealth={() => setHealthOpen(true)}
           signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })} drive={drive} compact={phone} />
       )}
-      <EStopBanner />
+      {(driving || phone) && <EStopBanner />}
       {panel === "assistant" && driving && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
       <ClosePanel.Provider value={() => setPanel(null)}>
         {panel === "talk" && <TalkPanel />}

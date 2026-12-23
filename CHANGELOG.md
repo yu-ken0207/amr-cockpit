@@ -38,6 +38,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Asked what it sees while on its dock, the assistant tried to look all round, which it cannot do there, went "home" to leave the dock and tried again, round and round. It now answers from the photo of what is ahead, and a step that keeps failing for the same reason ends the plan.
 - A sentry stretch is kept before it is told as over: read at once, its record could still say it was running.
 - The assistant looking in the dark turns the robot's front light on for the photo, waits until the camera has settled and puts it back; still too dark, it says so and does not guess (`[assistant] dark`). A photo without what was asked about in it is no answer either.
 - The assistant asks its question at once instead of waiting for Start first, and a plan that waits for Start on the way ends after 2 minutes with the robot sent home, instead of standing there.

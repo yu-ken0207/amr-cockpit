@@ -245,6 +245,15 @@ def test_the_limits_and_a_failing_model_end_it(tmp_path):
     assert proposed(a).state == "failed" and a.live.why == "model_failed"
 
 
+def test_the_same_failure_again_ends_it_whatever_was_tried_in_between(tmp_path):
+    again = json.dumps({"reply": "I leave the dock first", "steps": [{"do": "home"}, {"do": "turn", "degrees": 90}]})
+    robot = Robot({"turn": P.StepReport(result="failed", reason="on_dock")})
+    a = make(Scripted([plan([{"do": "turn", "degrees": 90}])], [again] * 10), robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "failed") and a.live.why == "on_dock" and robot.done == ["turn", "home", "turn"]
+
+
 def test_an_agents_plan_runs_as_given_and_a_failure_ends_it(tmp_path):
     robot = Robot({"photo": P.StepReport(result="failed", reason="no_camera")})
     ended = []
@@ -454,6 +463,7 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     d.lang = lambda: "zh-TW"
     looks = iter([("unsure", "看不到門", "01.jpg"), ("ok", "門開著", "02.jpg"), ("unsure", "牆", "03.jpg"), ("unsure", "牆", "04.jpg")])
     monkeypatch.setattr(actions, "SETTLE_S", 0)
+    d.ck = SimpleNamespace(_on_dock=lambda: False)
     monkeypatch.setattr(d, "_spin", lambda angle, stopped: None, raising=False)
     monkeypatch.setattr(d, "_lit", lambda step, stopped: nullcontext(False), raising=False)
     monkeypatch.setattr(d, "_look_at", lambda task, q, lit=False: (lambda r: actions.report(r[0], note=r[1], photo=r[2]))(next(looks)),
@@ -461,6 +471,10 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     rep = d._look_around(None, P.AssistantStep(do="look_around", question="門有沒有關？"), lambda: False, "t")
     assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
     assert rep.found.split("\n")[1] == "左轉 90°：門開著"
+    d.ck = SimpleNamespace(_on_dock=lambda: True)  # it cannot turn there: what is ahead, and no failure
+    looks = iter([("ok", "一條走道", "05.jpg")])
+    rep = d._look_around(None, P.AssistantStep(do="look_around"), lambda: False, "t")
+    assert (rep.result, rep.found, rep.photo) == ("ok", "在充電座上只能看前方：一條走道", "05.jpg")
     assert actions.reason_of("route_failed") == "unreachable" and actions.REASONS["no_channel"] == "cannot"
 
 

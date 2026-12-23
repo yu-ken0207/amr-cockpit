@@ -17,6 +17,7 @@ import shutil
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -387,6 +388,7 @@ class Assistant:
     def _loop(self, decide: bool, command: bool = False) -> None:
         t0, done = time.monotonic(), 0
         reports: list[tuple[P.AssistantStep, P.StepReport]] = []
+        failed: Counter = Counter()
         while True:
             if self._stopped():
                 return self._end("stopped", self._stop_why)
@@ -434,6 +436,10 @@ class Assistant:
                     return self._end("failed", rep.reason or "robot_error")
                 self._set(at=live.at + 1)
                 continue
+            if rep.result == "failed":
+                failed[_same(step), rep.reason] += 1
+                if failed[_same(step), rep.reason] >= _tries(rep.reason):  # what it tries in between does not help: say so, not round and round
+                    return self._end("failed", rep.reason or "robot_error")
             if rep.result in ("failed", "unsure") or rep.new:
                 if not self._decide(reports):
                     return
@@ -608,6 +614,13 @@ def _advice():
     return ADVICE.items()
 
 
+def _tries(reason: str | None) -> int:
+    """How often the same step may fail for the same reason before the plan ends: a way may clear, the robot being on its
+    dock or not able to do it does not change by asking again."""
+    from .actions import REASONS  # noqa: PLC0415
+    return 2 if REASONS.get(reason or "") in ("safety", "cannot") else 4
+
+
 def _reads() -> set[str]:
     from .actions import READS  # noqa: PLC0415
     return READS
@@ -647,6 +660,11 @@ def _key(s: P.AssistantStep) -> tuple:
     if s.do == "order" and s.when is not None:
         return "order", s.when.model_dump_json()
     return ("wait", "") if s.do == "wait" and (s.seconds or 0) <= 120 else (s.do, s.place or s.route or s.shelf or "")
+
+
+def _same(s: P.AssistantStep) -> str:
+    """A step as the same thing tried again, however the question is put."""
+    return json.dumps(s.model_dump(include={"do", "place", "route", "shelf", "degrees", "area"}), sort_keys=True)
 
 
 def _estimate(steps: list[P.AssistantStep]) -> float:

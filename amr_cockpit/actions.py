@@ -58,6 +58,7 @@ there. Say nothing of the blocks."""
 
 # reason codes, and what the decision model is told about each group
 # How each of look_around's four looks is labelled, in the language of the page.
+AHEAD = {"en": "Ahead, from the dock: ", "zh-TW": "在充電座上只能看前方：", "ja": "充電ドックからは前方のみ："}
 AROUND = {"zh-TW": "左轉 {}°：", "ja": "左に {}°：", "en": "{}° to the left: "}
 
 REASONS = {
@@ -182,11 +183,13 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
         if can_look:
             out += [
                 Action("look", '{"do": "look", "question": "<about what the camera sees>"}: take a photo and answer '
-                       "the question from it (open questions too); says when it cannot tell. Name the thing in full in the "
+                       "the question from it (open questions too), from where it stands, on its dock too: enough for \"what do you see?\"; "
+                       "says when it cannot tell. Name the thing in full in the "
                        "question (\"the meeting room's door\", not \"the door\"). In the dark it turns the front light on by itself, "
                        "waits for the camera and puts it back: no lights step for it; add \"lamp\": false when they want no light", "feature"),
                 Action("look_around", '{"do": "look_around", "question": "<optional>"}: turn round on the spot, a '
-                       "photo every 90 degrees, answering the question for each", "feature"),
+                       "photo every 90 degrees, answering the question for each: only when they ask for all round. On its dock it "
+                       "cannot turn and sees ahead only", "feature"),
             ]
     if "docking" in f:
         out.append(Action("home", '{"do": "home"}: go back to the dock and charge', "feature"))
@@ -496,7 +499,7 @@ class Doer:
         if abs(angle) < math.radians(3):
             return None
         if ck._on_dock():
-            return report("failed", "on_dock", "it cannot turn on its dock; leave it first")
+            return report("failed", "on_dock", "it cannot turn on its dock. \"home\" is that dock; only going to a place leaves it")
         if not ck.teleop.start_spin(math.copysign(TURN_W, angle), abs(angle)):
             return report("failed", "robot_error", "the turn was refused")
         while ck.teleop.spin_status()[0]:
@@ -665,6 +668,9 @@ class Doer:
             if r.result == "ok" and not sure:  # the photo that answers it is the one shown
                 sure, photo = True, r.photo
             photo = photo or r.photo
+            if self.ck._on_dock():  # it cannot turn there: what is ahead is the answer
+                r.found, r.new = f"{AHEAD.get(self.lang(), AHEAD['en'])}{r.note}", True
+                return r
             lines.append(turned.format(k * 90) + r.note)
         return report("ok" if sure else "unsure", note="looked around", found="\n".join(lines), photo=photo, new=True)
 

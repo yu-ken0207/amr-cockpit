@@ -1,11 +1,12 @@
 """Moving shelves around keep-out zones: approach, the robot's own pick-up, carry with the wider load."""
 import math
 import time
+from dataclasses import replace
 
 import pytest
 
 from amr_cockpit import safety, zones as zone_ops
-from amr_cockpit.adapters.base import Place, ShelfInfo
+from amr_cockpit.adapters.base import CommandResult, Place, ShelfInfo
 from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.adapters.mock import SHELF, MockAdapter
 from amr_cockpit.config import Config
@@ -124,4 +125,28 @@ def test_refused_up_front_and_stopped_by_whoever_takes_over(tmp_path):
         assert ck.shelf_mover.alert is None  # a stop somebody pressed is not a failure
     finally:
         ck.teleop.release_estop()
+        robot.cancel()
+
+
+def test_a_side_of_the_shelf_behind_a_wall_is_not_where_it_is_picked_up_from(tmp_path):
+    # 2026-12-23: the shelf stood on its home place, a partition right behind it; the robot drove round to the desk beyond.
+    ck, robot = cockpit(tmp_path)
+    try:
+        desk = next(p for p in ck.robot_places if p.id == "desk")
+        with robot.lock:
+            robot.shelf = (desk.x, desk.y, desk.theta)
+        asked = []
+        robot.move_shelf = lambda shelf, place: asked.append(place) or CommandResult(ok=True)
+        _, behind = standing_at(robot.shelves()[0], ck.robot_places)
+        assert not ck._wall_between(behind, (desk.x, desk.y), 0.185)
+        m = ck.map
+        x, y = desk.x + (behind[0] - desk.x) * 0.7, desk.y + (behind[1] - desk.y) * 0.7
+        row, col = m.occupancy.shape[0] - 1 - int((y - m.origin_y) / m.resolution), int((x - m.origin_x) / m.resolution)
+        walled = m.occupancy.copy()
+        walled[row - 1:row + 2, col - 1:col + 2] = 1
+        ck.map = replace(m, occupancy=walled)
+        assert ck._wall_between(behind, (desk.x, desk.y), 0.185)
+        assert ck.move_shelf("cart", "printer").ok and asked == ["printer"]  # the robot's own command: it knows how it got there
+        assert ck.shelf_mover.shelf is None and ck.move_shelf("cart", "printer", keep=True).detail == "shelf_astray"
+    finally:
         robot.cancel()

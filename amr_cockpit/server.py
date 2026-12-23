@@ -1105,6 +1105,8 @@ class Cockpit:
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
         at = None if aboard == shelf_id else standing_at(shelf, self.robot_places)
+        if at is not None and self._wall_between(at[1], (shelf.x, shelf.y), max(shelf.size[:2]) / 2):
+            at = None  # that side of it is behind a wall (2026-12-23: a desk's other side): the robot knows how it got there
         if aboard != shelf_id and at is None:  # set down halfway: only the robot's own command picks it up there
             if keep:
                 return CommandResult(ok=False, detail="shelf_astray")
@@ -1118,6 +1120,19 @@ class Cockpit:
                           half_width=safety.half_width(self._carrying(shelf))) is None:
             return CommandResult(ok=False, detail="no_route")
         return self.shelf_mover.start(shelf, to, home=place_id is None, at=at, keep=keep)
+
+    def _wall_between(self, a: tuple[float, float], b: tuple[float, float], room: float) -> bool:
+        """Whether the map has a wall on the straight line from `a` to `room` m short of `b` (what stands at `b` may be
+        in the map itself)."""
+        m, far = self.map, math.dist(a, b)
+        n = max(2, math.ceil(max(0.0, far - room) / (m.resolution / 2)))
+        for k in range(n + 1):
+            f = k / n * max(0.0, far - room) / far if far else 0.0
+            col = int((a[0] + (b[0] - a[0]) * f - m.origin_x) / m.resolution)
+            row = m.occupancy.shape[0] - 1 - int((a[1] + (b[1] - a[1]) * f - m.origin_y) / m.resolution)
+            if 0 <= row < m.occupancy.shape[0] and 0 <= col < m.occupancy.shape[1] and m.occupancy[row, col] == 1:
+                return True
+        return False
 
     def go_stop(self, stop: P.PatrolStop) -> CommandResult:
         """A patrol stop: a saved place where the robot keeps it now, or a point with its heading."""

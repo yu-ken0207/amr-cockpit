@@ -6,6 +6,7 @@ import { useToast } from "../../ui/Toast";
 import { CameraView } from "../cameras/CameraView";
 import type { CameraFrames } from "../cameras/useCameraFrames";
 import { DockButtons, GoRow } from "../map/GoRow";
+import { PinRow } from "../map/PinRow";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapState } from "../map/mapState";
 import { useMapCanvas } from "../map/useMapCanvas";
@@ -62,7 +63,6 @@ export function HomePage({ frames, banners, drive, openMap, openNext }: Props) {
 function HomeMap({ openMap }: { openMap: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { canAct } = useRobot();
   const { map: info } = useStatic();
   const ms = useMapState();
   const canNavigate = useFeature("navigation");
@@ -86,10 +86,7 @@ function HomeMap({ openMap }: { openMap: () => void }) {
         </div>
       </div>
       <div className={styles.foot}>
-        <GoRow />
-        {ms.pin && !ms.nav && (
-          <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.route} onClick={ms.goPin}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
-        )}
+        {ms.pin && !ms.nav ? <PinRow /> : <GoRow />}
         <span className={styles.space} />
         <DockButtons />
         <button className="btn" title={t("map.open")} onClick={openMap}>{t("home.editMap")}</button>

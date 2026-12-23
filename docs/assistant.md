@@ -188,7 +188,7 @@ At most 50 are kept, in `assistant/orders.json` in the data folder. An agent's p
 
 ## Places of the cockpit's own
 
-The assistant goes to the places saved on the robot. Some robots let only their own app save one (a Kachaka's API only reads them), so the cockpit can keep places too: **Settings › Places › Save where the robot stands** (admins), or `POST /api/places/own` with `name`, and `x`, `y`, `theta` for a point on the map. They are offered everywhere a saved place is, by map, in `places/` in the data folder; the robot is sent to the point, around keep-out zones. A name is used once, and a spot closer than 35 cm to a wall is refused. A shelf cannot be brought to one, as the robot sets shelves down at its own places only.
+The assistant goes to the places saved on the robot. Some robots let only their own app save one (a Kachaka's API only reads them), so the cockpit can keep places too: tap the map and choose **Save as a place**, or **Settings › Places › Save where the robot stands** (admins both), or `POST /api/places/own` with `name`, and `x`, `y`, `theta` for a point on the map. They are offered everywhere a saved place is, by map, in `places/` in the data folder; the robot is sent to the point, around keep-out zones. A tapped place faces the way the robot would arrive from where it is now, unless a side of the map is chosen. A name is used once, and a spot closer than 35 cm to a wall is refused. A shelf cannot be brought to one, as the robot sets shelves down at its own places only.
 
 ## What each step reports
 

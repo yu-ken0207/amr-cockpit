@@ -18,6 +18,8 @@
 .tool:active { transform: scale(.94); }
 .tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .summary { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pinRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.pinRow > input { flex: 1 1 150px; min-width: 0; }
 .summaryRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .clear {
   width: 24px; height: 24px; border-radius: 7px; border: 1px solid var(--edge); cursor: pointer;

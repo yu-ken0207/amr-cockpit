@@ -57,7 +57,8 @@ export const api = {
   saveAssistantModels: (m: AssistantModels) => saved<AssistantModels>("api/assistant/models", json("PUT", m)),
   placeNotes: () => request<PlaceNotes>("api/places/notes"),
   savePlaceNotes: (n: PlaceNotes) => saved<PlaceNotes>("api/places/notes", json("PUT", n)),
-  addPlace: (name: string) => saved<PlaceNotes>("api/places/own", json("POST", { name })),
+  /** Where the robot stands, or `at` a point on the map. */
+  addPlace: (name: string, at?: { x: number; y: number; theta: number }) => saved<PlaceNotes>("api/places/own", json("POST", { name, ...at })),
   removePlace: (id: string) => saved<PlaceNotes>(`api/places/own/${encodeURIComponent(id)}`, { method: "DELETE" }),
   standingOrders: () => request<StandingOrders>("api/orders"),
   upcoming: () => request<Upcoming>("api/upcoming"),

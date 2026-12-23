@@ -3,9 +3,9 @@ import type { KeepOut, Rect, Vec2 } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
-import { useLayout } from "../../ui/useLayout";
 import { usePatrol } from "../patrol/patrolState";
-import { useMapState, useRouteSummary } from "./mapState";
+import { useMapState } from "./mapState";
+import { PinRow } from "./PinRow";
 import { api } from "../../api/rest";
 import { useRecordOnly, useSentryAreas, useSentryRange } from "../../state/zones";
 import { useLiveLayers } from "./liveLayers";
@@ -34,7 +34,6 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const { map } = useStatic();
   const { routes } = usePatrol();
   const ms = useMapState();
-  const summary = useRouteSummary();
   const canNavigate = useFeature("navigation");
   const canDock = useFeature("docking");  // on a phone the map card is too small for it: going home is here
   const [drawing, setDrawing] = useState(false);
@@ -66,7 +65,6 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const [edit, setEdit] = useState<{ zone: KeepOut; grip: Grip; offset: Vec2 } | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
 
-  const { compact } = useLayout(); // a phone: "go to pin" only once there is a pin
   const [drawMenu, setDrawMenu] = useState(false);
   const [help, setHelp] = useState(firstLook); // the first time the map is opened, how it works shows by itself
   const kind: DrawKind | null = drawing ? "zone" : drawRecord ? "record" : drawPrio ? "priority" : drawRange ? "range" : null;
@@ -227,12 +225,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           <h2>{t("map.title")}</h2>
           {canNavigate && (
             <>
-              <span className={styles.summary}>{ms.pin && (ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…")}</span>
-              {(ms.pin || !compact) && (
-                <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.pin || !ms.route}
-                  onClick={() => { ms.goPin(); onClose(); }}>{t(ms.dry ? "dry.map.goPin" : "map.goPin")}</button>
-              )}
-              {ms.pin && <button className="btn" onClick={() => ms.setPin(null)}>{t("click.cancel")}</button>}
+              <PinRow onGo={onClose} />
               {canDock && !ms.pin && (
                 <button className="btn" disabled={!canAct && !ms.dry} title={t("map.home.hint")}
                   onClick={() => { ms.goHome(); onClose(); }}>{t(ms.dry ? "dry.map.home" : "map.home")}</button>

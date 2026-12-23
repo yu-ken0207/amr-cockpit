@@ -1,6 +1,6 @@
 # Showing someone the way
 
-Open **Follow** in the top bar and choose **Take me there**. Pick where to (a saved place, or the pin on the map), press **Start** and stand in front of the robot. Once it knows you it says "Please follow me" and drives ahead of you; when you fall behind it stops and waits, saying "This way"; there, it says "Here we are" and goes back. Stop, Space, any drive key or the emergency stop ends it, and so does anyone's stop button. On the dock it leaves the dock by itself first. The server does it (`amr_cockpit/guide.py`), so it goes on with the page closed.
+Open **Follow** in the top bar and choose **Take me there**. Pick where to (a saved place, or the spot picked on the map), press **Start** and stand in front of the robot. Once it knows you it says "Please follow me" and drives ahead of you; when you fall behind it stops and waits, saying "This way"; there, it says "Here we are" and goes back. Stop, Space, any drive key or the emergency stop ends it, and so does anyone's stop button. On the dock it leaves the dock by itself first. The server does it (`amr_cockpit/guide.py`), so it goes on with the page closed.
 
 It needs what following needs (the lidar, a front camera and a person detector) and something that sees behind the robot: a lidar that sees all round, or a back camera with the cockpit's person detector (`amr-cockpit --get-people-model`). A Kachaka's lidar does not see straight back, so on a Kachaka the back camera does. The tab shows only on a robot that has them.
 

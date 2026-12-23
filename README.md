@@ -108,8 +108,8 @@ In Settings › Robot, choose **ROS 2 with Nav2** and press **Read topics**: the
 | S / ↓ | Reverse (rear camera becomes the main view); A and D steer like a car while reversing |
 | Shift (hold) | Slow |
 | Space | Stop and cancel what the robot is doing; if you are only watching, emergency stop |
-| Click the floor | Drop a pin there |
-| Enter / Esc | Drive to the pin / clear the pin |
+| Click the floor | Pick that spot |
+| Enter / Esc | Go to the spot picked / clear it |
 | P / T / M / L | Photo / depth camera / full map / lights |
 
 One person drives at a time. Opening the page only watches; when nobody has control, a drive key or any command takes it. Any drive key takes over from navigation.

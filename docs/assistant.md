@@ -353,6 +353,17 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 
 Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
 
+### The exam
+
+`tools/assistant_exam.py` asks a list of sentences ten times each and counts how often the plan is right, so a change of the prompt or the model can be compared with what was before. It only plans, on the mock robot.
+
+```bash
+python tools/assistant_exam.py --config cockpit.toml --save before.json
+python tools/assistant_exam.py --config cockpit.toml --compare before.json
+```
+
+The sentences are in `tools/assistant_exam.toml`, each with what was said before it, the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file.
+
 ## Who may do what
 
 Operators and admins can give sentences, press Start and answer questions; viewers see the drawer and can press Stop ([Accounts and roles](accounts.md)). Every sentence, Start and answer is kept in the audit log ([Audit log](audit.md)).

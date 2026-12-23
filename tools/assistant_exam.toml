@@ -1,0 +1,171 @@
+# The sentences tools/assistant_exam.py asks (docs/assistant.md, The exam). Add those people really said.
+#
+# ask     what the person says
+# said    what was said just before, "person: ..." and "assistant: ..." in turn
+# steps   the plan it should make, in order: "goto printer", "move_shelf desk", "lights front off". A "?" at the end: may be left out
+# says    each must be in the reply (regular expressions; {spot}, {printer}... are the places' names below)
+# never   none may be in the reply
+# metres  the reply gives the distance to this place, within 0.3 m
+#
+# The robot is the mock, on its dock. Places by id; "spot" is one the cockpit keeps itself, where no shelf can be set down.
+
+[names]
+desk = "測試點2"  # a number in a name: "the second one" is not it
+printer = "印表機"
+cart_home = "架子的位置"
+spot = "測試點1"
+shelf = "架子"
+
+[[question]]
+ask = "你現在看到甚麼"
+steps = ["look"]
+
+[[question]]
+ask = "環顧四周"
+steps = ["look_around"]
+
+[[question]]
+ask = "燈關掉"
+steps = ["lights front off", "lights back off"]
+
+[[question]]
+ask = "現在可以做甚麼"
+steps = []
+says = ["巡檢|前往"]
+
+[[question]]
+ask = "你電量多少"
+steps = []
+says = ["\\d+ ?%"]
+
+[[question]]
+ask = "向左轉90度"  # it is on its dock
+steps = []
+says = ["充電"]
+
+[[question]]
+ask = "今晚 10 點開始哨兵，到明早 6 點"
+steps = ["sentry 22:00-06:00"]  # no standing order: the sentry waits for its time by itself
+
+[[question]]
+ask = "今天晚上11點幫我開哨兵模式到早上5點，{printer}多看幾次"
+steps = ["sentry 23:00-05:00"]
+
+[[question]]
+ask = "每天早上 9 點去看{printer}有沒有紙"
+steps = ["order"]
+
+# places and distances
+
+[[question]]
+ask = "現在離{spot}有多遠"
+steps = []
+metres = "spot"
+
+[[question]]
+ask = "{printer}離你多遠？"
+steps = []
+metres = "printer"
+
+[[question]]
+ask = "哪個地點離你最近"
+steps = []
+says = ["{spot}"]
+
+[[question]]
+ask = "哪個地點最遠"
+steps = []
+says = ["{printer}"]
+
+[[question]]
+ask = "去{spot}"
+steps = ["goto spot"]
+
+[[question]]
+ask = "去會議室"  # not saved
+steps = []
+says = ["會議室"]
+
+[[question]]
+ask = "去{printer}看一下有沒有人"
+steps = ["goto printer", "look", "home?"]
+
+# shelves
+
+[[question]]
+ask = "把{shelf}搬到{printer}"
+steps = ["move_shelf printer"]
+
+[[question]]
+ask = "把{shelf}搬去最近的一個點"
+steps = ["move_shelf desk"]
+
+[[question]]
+ask = "把{shelf}搬到最遠的地方"
+steps = ["move_shelf printer"]
+
+[[question]]
+ask = "把{shelf}送回去"
+steps = ["return_shelf"]
+
+[[question]]
+ask = "幫我把{shelf}拿到{spot}"
+steps = []
+says = ["{spot}", "{desk}|{printer}"]
+never = ["我會將", "我會把"]
+
+[[question]]
+ask = "麻煩將{shelf}移動到{spot}"
+steps = []
+says = ["{spot}", "{desk}|{printer}"]
+never = ["我會將", "我會把"]
+
+[[question]]
+ask = "{spot}放{shelf}可以嗎"
+steps = []
+says = ["不能|無法|不可"]
+
+[[question]]
+ask = "哪些地點可以放{shelf}"
+steps = []
+says = ["{desk}", "{printer}"]
+
+# short answers, which mean something only with what was said before
+
+[[question]]
+said = ["person: 把{shelf}搬去最近的一個點", "assistant: 我會將{shelf}搬到{spot}。"]
+ask = "搬去{spot}"
+steps = []
+says = ["{spot}", "{desk}|{printer}"]
+never = ["我會將", "我會把"]
+
+[[question]]
+said = ["person: 把{shelf}搬去{spot}", "assistant: 「{spot}」不能放{shelf}。可以送到：{desk}、{printer}。要送去哪一個？"]
+ask = "{printer}"
+steps = ["move_shelf printer"]
+
+[[question]]
+said = ["person: 把{shelf}搬去{spot}", "assistant: 「{spot}」不能放{shelf}。可以送到：{desk}、{printer}。要送去哪一個？"]
+ask = "第二個好了"
+steps = ["move_shelf printer"]
+
+[[question]]
+said = ["person: 把{shelf}搬去{spot}", "assistant: 「{spot}」不能放{shelf}。可以送到：{desk}、{printer}。要送去哪一個？"]
+ask = "算了不用了"
+steps = []
+
+[[question]]
+said = ["person: 把{shelf}搬去{spot}", "assistant: 「{spot}」不能放{shelf}。可以送到：{desk}、{printer}。要送去哪一個？"]
+ask = "你電量多少"
+steps = []
+says = ["\\d+ ?%"]
+
+[[question]]
+said = ["person: {shelf}可以放哪", "assistant: {shelf}可以放在{printer}、{desk}。要送去哪一個？"]
+ask = "第一個"
+steps = ["move_shelf printer"]
+
+[[question]]
+said = ["person: {shelf}可以放哪", "assistant: {shelf}可以放在{printer}、{desk}。要送去哪一個？"]
+ask = "{desk}"
+steps = ["move_shelf desk"]

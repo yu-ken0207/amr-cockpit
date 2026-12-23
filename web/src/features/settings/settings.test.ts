@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PatrolSettings } from "../../api/protocol";
 import { orderWhen } from "../assistant/steps";
-import { sectionsFor, toUpdate, within } from "./settings";
+import { levels, sectionsFor, toUpdate, within } from "./settings";
 
 const doc = {
   events: [], compare: { min_size: 0.15, judged: 10, looks: false, live: false, persist: true },
@@ -25,6 +25,13 @@ describe("the sections", () => {
     expect(sectionsFor("admin")).toContain("notify");
     expect(sectionsFor("operator")).toEqual(["orders", "phone", "accounts", "display"]);
     expect(sectionsFor("viewer")).toEqual(["phone", "accounts", "display"]);
+  });
+
+  it("are in two levels when there are many, none left out", () => {
+    const all = sectionsFor("admin"), { first, more } = levels(all);
+    expect(first).toEqual(["notify", "display", "phone"]);
+    expect([...first, ...more].sort()).toEqual([...all].sort());
+    expect(levels(sectionsFor("operator"))).toEqual({ first: sectionsFor("operator"), more: [] });
   });
 });
 

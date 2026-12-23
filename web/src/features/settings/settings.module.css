@@ -24,6 +24,8 @@
 .navRow:hover { background: rgb(var(--tone) / .06); }
 .navRow.on { background: var(--tint); color: var(--deep); font-weight: 600; }
 .chevron { color: var(--ink-3); font-size: 20px; }
+.down { transform: rotate(90deg); }
+.deeper { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; }
 .signOut { margin-top: auto; color: var(--bad-ink); } /* at the foot of the list, apart from the sections */
 
 .page { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 24px; overflow-y: auto; min-height: 0; }

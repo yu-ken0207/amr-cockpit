@@ -19,7 +19,7 @@ import { NONE_SAVED, saveTips } from "../tips/tips";
 import { RobotSetup } from "./RobotSetup";
 import { PhonePage } from "../phone/PhonePage";
 import { OrdersPage } from "./OrdersPage";
-import { sectionsFor, toUpdate, type Section } from "./settings";
+import { levels, sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
 import { BUILTIN_EVENTS, isBuiltinEvent } from "../patrol/events";
 import s from "./settings.module.css";
@@ -69,6 +69,8 @@ export function SettingsModal({ onClose, start, signIn }: { onClose: () => void;
   const sections = sectionsFor(user?.role ?? "viewer");
   const [section, setSection] = useState<Section | null>(() => start && sections.includes(start) ? start
     : compact ? null : sections.includes("notify") ? "notify" : sections[0]!);
+  const { first, more } = levels(sections);
+  const [open, setOpen] = useState(() => !!section && more.includes(section));
   const { doc, save } = useSettings();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -78,14 +80,21 @@ export function SettingsModal({ onClose, start, signIn }: { onClose: () => void;
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const row = (k: Section) => (
+    <button key={k} className={`${s.navRow} ${section === k && !compact ? s.on : ""}`} aria-current={section === k}
+      onClick={() => setSection(k)}>
+      <span>{t(`settings.${k}` as UiKey)}</span>{compact && <span className={s.chevron}>›</span>}
+    </button>
+  );
   const nav = (
     <nav className={s.nav} aria-label={t("settings.title")}>
-      {sections.map((k) => (
-        <button key={k} className={`${s.navRow} ${section === k && !compact ? s.on : ""}`} aria-current={section === k}
-          onClick={() => setSection(k)}>
-          <span>{t(`settings.${k}` as UiKey)}</span>{compact && <span className={s.chevron}>›</span>}
+      {first.map(row)}
+      {more.length > 0 && (
+        <button className={s.navRow} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>{t("patrol.tab.more")}</span><span className={`${s.chevron} ${open ? s.down : ""}`}>›</span>
         </button>
-      ))}
+      )}
+      {open && more.length > 0 && <div className={s.deeper}>{more.map(row)}</div>}
       {user?.signed_in && (
         <button className={`${s.navRow} ${s.signOut}`} onClick={() => { void api.logout().then(() => location.reload()); }}>
           {t("logout")}

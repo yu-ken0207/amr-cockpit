@@ -4,6 +4,15 @@ import type { Lang } from "../../i18n";
 export const SECTIONS = ["robot", "notify", "incidents", "hours", "sentry", "guard", "events", "compare", "models", "places", "orders", "phone", "accounts", "audit", "display"] as const;
 export type Section = (typeof SECTIONS)[number];
 
+/** The few most people come for; the rest are a level down, under More. */
+const COMMON: readonly Section[] = ["notify", "display", "phone"];
+
+/** A long list in two: what is shown at once and what is under More. A short one stays whole. */
+export function levels(sections: readonly Section[]): { first: readonly Section[]; more: readonly Section[] } {
+  if (sections.length <= COMMON.length + 2) return { first: sections, more: [] };
+  return { first: COMMON.filter((k) => sections.includes(k)), more: sections.filter((k) => !COMMON.includes(k)) };
+}
+
 /** The sections a role sees: what only an admin may change is not shown to the others. */
 export const sectionsFor = (role: Role): readonly Section[] => (role === "admin" ? SECTIONS
   : [...(role === "operator" ? ["orders"] as const : []), "phone", "accounts", "display"]);

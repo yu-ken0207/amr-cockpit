@@ -120,7 +120,8 @@ FIND_SAY = {  # what came of a search, for the person: not found, found
 ORDER_LINE = (
     '{"do": "order", "when": {...}, "then": [<steps>], "once": true if it holds for this time only}: keep an order for later, '
     'when they say "every day at", "tomorrow at", "whenever", "if you see", "when the battery"... Nothing in it is done now; '
-    'give no other steps unless they also want something now. "when" is one of: '
+    'give no other steps unless they also want something now. Not for the sentry tonight: that is a "sentry" step with its "start". '
+    '"when" is one of: '
     '{"kind": "time", "times": ["HH:MM"], "days": [0 Monday to 6 Sunday]} or with "date": "YYYY-MM-DD" instead of days: "then" is '
     'what it goes and does, ending with home; what it saw is sent to the notification channels by itself, so add no notify for it; '
     '{"kind": "person", "hours": "any" or "after_hours" (after work)}: on seeing somebody; "then" only notify (it carries the photo), '

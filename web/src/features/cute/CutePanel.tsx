@@ -7,7 +7,7 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import styles from "../follow/follow.module.css";
 import banner from "../patrol/patrol.module.css";
-import { Hint } from "../../ui/Hint";
+import { Advanced, Hint } from "../../ui/Hint";
 
 type NumberKey = "max_range_m" | "cone_deg" | "crouch_height_m" | "claps" | "window_s" | "hold_s" | "approach_m" | "speed" |
   "tilt_deg" | "wag_deg" | "wags" | "wag_period_s" | "linger_s" | "cooldown_s";
@@ -124,6 +124,7 @@ export function CutePanel() {
           )}
         </div>
 
+        <Advanced>
         <div className={styles.secHead}>{t("cute.sec.call")}</div>
         <div className={styles.card}>
           {(["max_range_m", "cone_deg", "crouch_height_m", "claps", "window_s", "hold_s"] as const).map(number)}
@@ -150,6 +151,7 @@ export function CutePanel() {
           {number("cooldown_s")}
           {toggle("from_dock")}
         </div>
+        </Advanced>
       </div>
     </Panel>
   );

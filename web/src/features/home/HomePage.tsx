@@ -112,7 +112,7 @@ function Next({ open }: { open: (kind: UpcomingItem["kind"]) => void }) {
           <button key={`${i.kind}${i.id}${n}`} onClick={() => open(i.kind)}>
             <IconBox path={ICONS[NAME_OF[i.kind]]!} />
             <span><b>{i.kind === "sentry" ? t("chip.sentry") : i.name}</b>
-              <span>{[whenShort(i.at, t("home.tomorrow"), lang), until(i)].filter(Boolean).join(t("sep"))}</span></span>
+              <span>{[whenShort(i.at, t("home.tomorrow"), lang), until(i)].filter(Boolean).join(" ")}</span></span>
           </button>
         ))}
       </div>

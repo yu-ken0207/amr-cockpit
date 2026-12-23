@@ -8,7 +8,7 @@ import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
 import { GuidePane } from "./GuidePane";
-import { Hint } from "../../ui/Hint";
+import { Advanced, Hint } from "../../ui/Hint";
 
 type NumberKey = "distance_m" | "max_speed" | "max_turn" | "start_range_m" | "start_cone_deg" | "lost_after_s" | "lidar_only_s";
 type SwitchKey = "search" | "same_person" | "back_camera" | "tof" | "speak";
@@ -135,6 +135,7 @@ export function FollowPanel({ start = "follow" }: { start?: "follow" | "guide" }
           )}
         </div>
 
+        <Advanced>
         <div className={styles.secHead}>{t("follow.sec.how")}</div>
         <div className={styles.card}>{(["distance_m", "max_speed", "max_turn"] as const).map(number)}</div>
         <div className={styles.secHead}>{t("follow.sec.who")}</div>
@@ -153,6 +154,7 @@ export function FollowPanel({ start = "follow" }: { start?: "follow" | "guide" }
           {hasTof && toggle("tof")}
           {hasSpeech && toggle("speak")}
         </div>
+        </Advanced>
         </>}
       </div>
     </Panel>

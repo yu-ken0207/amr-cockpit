@@ -8,7 +8,7 @@ import { useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
-import { Hint } from "../../ui/Hint";
+import { Advanced, Hint } from "../../ui/Hint";
 
 type NumberKey = "lead_m" | "wait_m" | "lost_after_s" | "give_up_s" | "start_range_m" | "start_cone_deg";
 type SwitchKey = "search" | "same_person" | "speak";
@@ -128,6 +128,7 @@ export function GuidePane() {
         )}
       </div>
 
+      <Advanced>
       <div className={styles.secHead}>{t("guide.sec.keep")}</div>
       <div className={styles.card}>
         {(["lead_m", "wait_m", "lost_after_s", "give_up_s"] as const).map(number)}
@@ -153,6 +154,7 @@ export function GuidePane() {
         </div>
         {hasSpeech && toggle("speak")}
       </div>
+      </Advanced>
     </>
   );
 }

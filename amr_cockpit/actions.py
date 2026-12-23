@@ -205,7 +205,7 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
     if "shelves" in f and nav:
         out += [Action("move_shelf", '{"do": "move_shelf", "shelf": "<shelf id>", "place": "<place id>"}: carry a '
                        "shelf to a place and set it down there", "feature", big=True),
-                Action("return_shelf", '{"do": "return_shelf", "shelf": "<shelf id>"}: take a shelf back home',
+                Action("return_shelf", '{"do": "return_shelf", "shelf": "<shelf id>"}: take a shelf back to its own spot (not the dock)',
                        "feature")]
     if nav:
         out.append(Action("patrol", '{"do": "patrol", "route": "<route id>"}: run a saved patrol route from start to '
@@ -699,9 +699,10 @@ class Doer:
 
     def _shelf(self, page, msg, stopped, note):
         ck = self.ck
-        before = ck.shelf_mover.job
         if why := self._failed(ck.handle(page, msg)):
             return report("failed", why, f"{note.split(' ')[0]} failed: {why.replace('_', ' ')}")
+        mover = ck.shelf_mover  # its number also goes up when a move of its own is let go of: then the robot's command does it
+        job = mover.job if mover.shelf is not None or mover.job in mover.outcomes else None
 
         def moving() -> bool:
             _, status = ck.robot.get("status")
@@ -712,8 +713,8 @@ class Doer:
         if stopped():
             return report("stopped", "interrupted")
         verb = note.split(" ")[0]
-        if ck.shelf_mover.job != before:  # the cockpit's own move knows how it ended
-            done, why = ck.shelf_mover.wait(ck.shelf_mover.job, 5.0) or (False, None)
+        if job is not None:  # the cockpit's own move knows how it ended
+            done, why = mover.wait(job, 5.0) or (False, None)
             if not done:
                 code = why.code if why else "cancelled"
                 return report("stopped" if code == "cancelled" else "failed", code,

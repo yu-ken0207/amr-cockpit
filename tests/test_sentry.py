@@ -183,8 +183,9 @@ def test_somebody_there_is_photographed_spoken_to_and_told_once(tmp_path, quick)
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
         wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "somebody seen")
+        wait_for(lambda: ck.sentry.session.events[0].told, 10, "it told")  # kept first, then told
         ev = ck.sentry.session.events[0]
-        assert ev.kind == "person" and ev.photo == "e01-front.jpg" and ev.told
+        assert ev.kind == "person" and ev.photo == "e01-front.jpg"
         assert ev.x is not None and abs(ev.x - 3.2) < 1.0 and abs(ev.y - 6.4) < 1.0
         assert ck.sentry_store.photo(ck.sentry.session.id, ev.photo) is not None
         wait_for(lambda: said, 10, "words to them")

@@ -37,8 +37,26 @@ def bearing(robot: RobotAdapter, jpg: bytes, box, camera: str = "front") -> floa
         return yaw
     info = _info(robot, camera)
     width = info.width if info and info.width else Image.open(io.BytesIO(jpg)).width
-    fx = info.K[0] if info and info.K and info.K[0] > 0 else width / (2 * math.tan(FOV_DEFAULT / 2))
-    return yaw - math.atan((box[0] + box[2] / 2 - width / 2) / fx)
+    u, v = box[0] + box[2] / 2, box[1] + box[3] / 2
+    if info and info.K and info.K[0] > 0:
+        return yaw - math.atan(_undistorted((u - info.K[2]) / info.K[0], (v - info.K[5]) / info.K[4], info.D)[0])
+    return yaw - math.atan((u - width / 2) / (width / (2 * math.tan(FOV_DEFAULT / 2))))
+
+
+def _undistorted(x: float, y: float, d) -> tuple[float, float]:
+    """Image coordinates without the lens's distortion (plumb_bob: k1 k2 p1 p2 k3). A Kachaka's wide lens bends what is at
+    the edge of its picture 8 to 10 degrees inwards."""
+    if not d or len(d) < 5 or not any(d):
+        return x, y
+    k1, k2, p1, p2, k3 = (float(k) for k in d[:5])
+    xu, yu = x, y
+    for _ in range(20):
+        r2 = xu * xu + yu * yu
+        f = 1 + r2 * (k1 + r2 * (k2 + r2 * k3))
+        if f <= 0.2:  # beyond what the model holds for
+            break
+        xu, yu = ((x - 2 * p1 * xu * yu - p2 * (r2 + 2 * xu * xu)) / f, (y - p1 * (r2 + 2 * yu * yu) - 2 * p2 * xu * yu) / f)
+    return xu, yu
 
 
 def seen_at(robot: RobotAdapter, pose, jpg: bytes, box, camera: str = "front") -> tuple[float, float] | None:

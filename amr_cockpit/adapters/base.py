@@ -256,6 +256,14 @@ class RobotAdapter(ABC):
         """Carry a shelf to its home and set it down; picks it up first if it is not on board."""
         raise NotSupported
 
+    def put_down_shelf(self, shelf_id: str) -> CommandResult:
+        """Set the shelf on board down where the robot stands (feature "put_down")."""
+        raise NotSupported
+
+    def relocalize(self) -> CommandResult:
+        """Find itself on the map again from what it sees around it (feature "relocalize")."""
+        raise NotSupported
+
     def volume(self) -> int:
         raise NotSupported
 

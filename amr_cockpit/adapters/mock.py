@@ -56,7 +56,7 @@ class MockAdapter(RobotAdapter):
                Camera("back", "back", x=-0.14, z=0.09, yaw=math.pi, on_demand=True))
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.3
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
-                          "lights_front", "lights_back", "battery", "depth_camera"})
+                          "lights_front", "lights_back", "battery", "depth_camera", "put_down", "relocalize"})
 
     def __init__(self, battery: float = 80.0, camera_delay: float = 0.0, walker: bool | list = False,
                  caller: list | None = None, trailer: list | None = None, back_detection: bool = False,
@@ -448,6 +448,16 @@ class MockAdapter(RobotAdapter):
         with self.lock:
             x, y, th = self.shelf
         return [ShelfInfo(id=SHELF.id, name=SHELF.name, x=x, y=y, home=SHELF.home, size=SHELF.size, theta=th)]
+
+    def put_down_shelf(self, shelf_id: str) -> CommandResult:
+        with self.lock:
+            if self.aboard != shelf_id:
+                return CommandResult(ok=False, detail="no shelf on board")
+            self.aboard = None
+        return CommandResult(ok=True)
+
+    def relocalize(self) -> CommandResult:
+        return CommandResult(ok=True)  # it never loses itself
 
     def speak(self, text: str) -> CommandResult:
         print(f"{time.strftime('%H:%M:%S')} [mock] says: {text}", flush=True)

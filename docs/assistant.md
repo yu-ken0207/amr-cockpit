@@ -12,11 +12,34 @@ The model is given the actions this robot has, and nothing else. The list is mad
 |---|---|---|
 | Every robot | go to a saved place; wait; turn to face a direction; look around (turn round, a photo every 90°); the robot's state now; ask a person; send a notification | always (going somewhere needs a map and navigation, notifying a channel set up in Settings › Notifications) |
 | By feature | go back to the dock; say something; take a photo; look and answer a question about what the camera sees; lights; move a shelf, return a shelf; run a patrol route | when the robot has the feature (docking, speech, a camera, lights, shelves) and, for looking, when a vision model is set |
+| Small steps | go a little forward or back, face a thing or a person, go up to it, see it from another side, measure, keep watch... (below) | what the robot has: a map, a camera and a vision model, a shelf |
 | This robot's own | whatever the adapter adds, with its own words and parameters (for example sit and stand on a legged robot) | when the adapter registers it |
 
 The model is also told what the robot is: its size, its speed, its cameras and how high they sit (a Kachaka's camera is 7 cm above the floor, so it cannot see a desk top), and the saved places with the line each has in **Settings › Places**. Asked something that is not a task (*"Where are you and how full is the battery?"*, *"Can you see what is on my desk?"*) it answers in words and makes no plan. Asked for something none of the actions can do, it says so and does not put something else in its place.
 
-Patrol, sentry, guard, find, follow, show the way and delivery as whole modes come next (stage B); until then only a patrol route can be run from a sentence.
+### Small steps
+
+The modes go between saved places. These are for what nobody saved a place for, one step each:
+
+| Step | What it does |
+|---|---|
+| `move` | straight on, at most 1 m forward or 0.5 m back a step (it says so when asked for more), creeping with `slow`; held up by anything in the way for 3 s it stops and says how far it got |
+| `turn` | also the way a place is saved to face (`as_saved`) |
+| `go_back` | to where it stood before its last move, within half an hour |
+| `measure`, `check_way` | how far the nearest things are around its outline (with the depth camera ahead, which sees a table's edge over the lidar); whether it could drive that far, or get to a place, how far that is and how long it takes |
+| `locate`, `face`, `approach`, `other_side` | which way and how far a thing in the picture is; turn to it (or to a person), looking round for it; go up to it in legs, looking again before each; see it from another side |
+| `look`, `photo` with `camera: back` | what is behind it |
+| `goto` with `via` | past the places named |
+| `watch` | stand still and tell of anything that moves, by the lidar and the picture |
+| `save_place` | keep where it stands as a place of the cockpit's own; for an admin, as on the page |
+| `incident` | write something down for somebody to see to, with a photo ([Incidents](incidents.md)) |
+| `check_self` | its lidar, cameras, position, battery, notifications and the errors of the last day |
+| `recall`, `goto_thing` | where it saw a thing before, kept by itself whenever it finds one; back to it |
+| `explore` | drive about the open floor, not only the saved places, until it sees a thing (20 spots or 10 minutes); what it sees from more than 1.3 m off counts only once it has gone up to it and sees it there too |
+| `follow`, `volume`, `ask` with `aloud` | follow the person ahead until they say stop; how loud it speaks; say the question out loud too (the answer is given on the page) |
+| `put_down`, `relocalize` | set the shelf it carries down where it stands; find itself on the map again (robots whose adapter has them) |
+
+Where a thing is comes from the vision model's box in the picture, straightened for the lens, and the lidar's distance in that direction. They all go at the cockpit's own speeds, and anything in the way and keep-out zones hold them up as they do somebody driving by keys. Steps the assistant adds by itself while a plan runs keep within 2 m of where it was sent, or of where a person last answered it; further off it asks first, and going up to a thing further off it stops there and says so.
 
 ## How it runs
 
@@ -47,6 +70,19 @@ The decision model may change the rest of the plan. A **small change** goes ahea
 
 - **In the dark** it does what a person would: when half of the picture is very dark and the robot has a front light, the light goes on, it waits until the picture has stopped changing (measured, as lamps and cameras differ), takes the photo and puts the light back as it was. Say *"without the light"* and it does not. Still too dark, or no light: the step says so and the vision model is not asked, as a model finds something to say about a black picture too. How dark is dark is `dark` in the config's `[assistant]`.
 - **What was asked about must be in the photo.** The vision model also says whether it is. A door asked about and not in the picture gives no answer, whatever the model said about it, and the decision model is told so, with how far the robot has turned since it arrived. What to do then (turn back, go closer, ask) is its choice.
+
+### Finding something out
+
+With `rethink = true` in `[assistant.limits]` (off by default), a task to find out or confirm something (*"which number is on the sign by the lift?"*) is thought over after every step, not only when something comes up:
+
+- the planning model writes down what is to be found out, and the decision model keeps notes of what is established and what was tried;
+- it ends when a step has really shown the answer. About to end without one, it is told what it has not tried yet (looking round, going up to it, another side, waiting for somebody to move, asking), twice at most;
+- an answer that rests on something small in the picture is read once more from close by: a vision model asked to read a number from 3 m away gave a wrong one and was sure of it;
+- having gone up to something, it looks once more from there before it answers, whatever it read before;
+- a model that still gives up is carried on by rule: wait and set off again when the robot never got there (three times at most), look round, wait and look round again from half a metre on;
+- after 12 decisions it has to end, with the answer or with what was tried.
+
+Everything else runs as before. How it compares is under [Checking the models](#checking-the-models).
 
 ### Saying something while it runs
 
@@ -83,6 +119,7 @@ Asked only how something is at a saved place (*"Is anybody by the printer?"*), t
 | Time for one task | 2 hours | `max_minutes` |
 | Waiting for a person's answer | 2 minutes | `answer_s` |
 | Age of a photo that may answer first | 24 hours | `photo_hours` (0: never) |
+| Think a task to find something out over after every step | off | `rethink` |
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
 
@@ -353,6 +390,21 @@ python tools/assistant_scenarios.py --config cockpit.toml --lang zh-TW --only 1,
 
 Each prints the conversation and the steps as they went, and **PASS** or **FAIL**; Start is pressed for it when a change waits. Nothing real moves. It exits with 1 when a task did not come out as it should. With real models a run takes some minutes.
 
+Five more, 21 to 25, are one question whose answer the first look does not show: which number is on a yellow sign that is small and across the room (21), beside the robot (22), behind somebody who stands there (23), at the end of a way a cart blocks (24), behind the robot and far (25). `--times` repeats them, `--rethink` thinks each step over, `--decide` takes another decision model, `--save` keeps every run.
+
+Measured in December 2026 on the mock robot, with small steps available from the second row on:
+
+| Rethink | Decides | Looks | Right | Wrong number | Said it could not tell or stopped | Mean time |
+|---|---|---|---|---|---|---|
+| off, no small steps | gemma4:12b | gemma4:12b | 28 of 50 | 0 | 22 | 109 s |
+| off | gemma4:12b | gemma4:12b | 27 of 50 | 5 | 18 | 102 s |
+| on | gemma4:12b | gemma4:12b | 46 of 50 | 3 | 1 | 159 s |
+| on | gemma4:31b | gemma4:12b | 50 of 50 | 0 | 0 | 174 s |
+| on | gemma4:12b | gemma4:31b | 56 of 60 | 0 | 4 | 156 s |
+| on | gemma4:31b | gemma4:31b | 60 of 60 | 0 | 0 | 171 s |
+
+The small steps alone do not help: a model that does not think again after each uses them to answer sooner, and wrongly. The rows were run over one night while the code was still being mended, so differences of a few runs mean nothing.
+
 ### The exam
 
 `tools/assistant_exam.py` asks a list of sentences ten times each and counts how often the plan is right, so a change of the prompt or the model can be compared with what was before. It only plans, on the mock robot.
@@ -382,7 +434,8 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 ## How it is built
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
-- `assistant.py` holds the loop: plan, run, decide, with the limits. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- `assistant.py` holds the loop: plan, run, decide, with the limits. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- An agent has steps done one at a time over `/api/agent/step`, or as an MCP client ([The robot as MCP tools](mcp.md)).
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.
 - The loop never does what has to happen at once: the robot's own controller stops it for an obstacle, the cockpit's safety layer holds keep-out zones, the emergency stop and the battery, and only then is the model asked what to do next. A model that is slow, wrong or offline leaves the robot standing safely.

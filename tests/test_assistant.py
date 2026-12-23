@@ -42,6 +42,9 @@ def test_only_actions_the_robot_has_with_places_it_has():
     assert got.steps[0].place == "meeting" and got.steps[0].name == "Meeting room"  # the name, given for the id
     assert got.steps[2].seconds == 5.0 and got.steps[3].default  # nobody answers: it says what it will do
     assert got.steps[4].args == {"n": 2} and got.steps[4].name == "chime"
+    at = CTX | {"shelf_at": {"S1": "desk"}}
+    assert A.checked(plan([{"do": "goto", "place": "snack shelf"}]), at).steps[0].name == "Desk area"  # where the shelf stands
+    assert A.checked(plan([{"do": "move_shelf", "shelf": "S1", "place": "S1"}]), at).problem == "unknown_place"
     assert A.checked('{"reply": "Battery is 80%.", "steps": []}', CTX) == P.AssistantPlan(reply="Battery is 80%.", steps=[])
     assert A.checked(plan([{"do": "goto", "place": "kitchen"}], "Going to the kitchen."), CTX).problem == "unknown_place"
     assert A.checked(plan([{"do": "goto", "place": "kitchen"}], "Going to the kitchen."), CTX).reply == ""
@@ -158,6 +161,94 @@ def test_something_new_or_a_failure_goes_to_the_decision_model(tmp_path):
     assert "Is it jammed? Paper is jammed" in texts and "Jammed: telling everyone." in texts and texts[-1] == "Could not get home."
     assert next(t for t in a.live.turns if t.photo).photo.endswith("/01.jpg")
     assert [s.status for s in a.live.steps] == ["ok", "ok", "ok", "failed"]
+
+
+def test_finding_something_out_is_thought_over_after_every_step(tmp_path, monkeypatch):
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "approach", "look_around"])
+    ask = {"do": "look", "question": "What number is on the sign?"}
+
+    def said(steps, **kw):
+        return json.dumps({"reply": "", "known": "notes so far", "answered": False, "steps": steps, **kw})
+
+    read = P.StepReport(result="ok", note="17", found="17", new=True)
+    models = Scripted([json.dumps({"reply": "On my way.", "find_out": "What number is on the sign at the desk?",
+                                   "steps": [{"do": "goto", "place": "desk"}, ask, {"do": "home"}]})],
+                      [said([{"do": "home"}], done=True, reply="I saw no sign."),  # giving up with things left to try
+                       said([{"do": "look_around", "question": "Where is the sign?"}, {"do": "home"}]),
+                       said([ask, {"do": "home"}]),
+                       said([{"do": "home"}], answered=True, small=True, reply="It says 17."),  # read from where it stood
+                       said([{"do": "approach", "what": "sign"}, ask, {"do": "home"}]),
+                       said([{"do": "home"}], answered=True, small=True, done=True, reply="It says 47.")])
+    robot = Robot({("look", 1): P.StepReport(result="unsure", reason="not_in_view"), ("look", 2): read,
+                   ("look", 3): P.StepReport(result="ok", note="47", found="47", new=True)})
+    a = make(models, robot, tmp_path, rethink=True)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert robot.done == ["goto", "look", "look_around", "look", "approach", "look", "home"]
+    assert "It says 47." in [t.text for t in a.live.turns] and "It says 17." not in [t.text for t in a.live.turns]
+    assert a.live.known == "notes so far" and not models.script["decide"]
+
+
+def test_having_gone_up_to_it_it_looks_before_it_answers(tmp_path, monkeypatch):
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "approach", "look_around"])
+    ends = lambda text: json.dumps({"reply": text, "answered": True, "small": True, "steps": [{"do": "home"}]})  # noqa: E731
+    models = Scripted([json.dumps({"reply": "OK", "find_out": "What number is on the sign?", "steps": [
+        {"do": "goto", "place": "desk"}, {"do": "look", "question": "Number?"}, {"do": "approach", "what": "sign"}, {"do": "home"}]})],
+        [json.dumps({"reply": "", "answered": False, "steps": [{"do": "approach", "what": "sign"}, {"do": "home"}]}),
+         ends("It says 10."), ends("It says 47."), ends("It says 47.")])
+    robot = Robot({("look", 1): P.StepReport(result="ok", note="10", found="10", new=True),
+                   ("look", 2): P.StepReport(result="ok", note="47", found="47", new=True)})
+    a = make(models, robot, tmp_path, rethink=True)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert robot.done == ["goto", "look", "approach", "look", "home"], a.live
+    texts = [t.text for t in a.live.turns]
+    assert "It says 47." in texts and "It says 10." not in texts
+
+
+def test_a_model_that_gives_up_too_soon_is_carried_on_by_rule(tmp_path, monkeypatch):
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "move", "look_around"])
+    monkeypatch.setattr(A, "WAY_TRIES", 2)
+    quits = json.dumps({"reply": "I could not get there.", "answered": False, "steps": [{"do": "home"}]})
+    models = Scripted([json.dumps({"reply": "OK", "find_out": "What number is on the sign?", "steps": [
+        {"do": "goto", "place": "desk"}, {"do": "look", "question": "Number?"}, {"do": "home"}]})], [quits] * 30)
+    robot = Robot({("goto", 1): P.StepReport(result="failed", reason="unreachable"), "look_around": P.StepReport(result="unsure", reason="not_in_view"),
+                   ("home", 1): P.StepReport(result="ok")})
+    a = make(models, robot, tmp_path, rethink=True)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert robot.done == ["goto", "wait", "goto", "look_around", "wait", "move", "look_around", "home"]
+    assert [t.text for t in a.live.turns].count("I could not get there.") == 1
+
+
+def test_finding_something_out_ends_in_the_end(tmp_path):
+    more = [json.dumps({"reply": "", "answered": False, "steps": [{"do": "turn", "degrees": 10 + i},
+                                                                  {"do": "look", "question": "Sign?"}, {"do": "home"}]}) for i in range(40)]
+    models = Scripted([json.dumps({"reply": "OK", "find_out": "Is there a sign?", "steps": [{"do": "look", "question": "Sign?"}]})], more)
+    robot = Robot({"look": P.StepReport(result="unsure", reason="not_in_view")})
+    a = make(models, robot, tmp_path, rethink=True)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert robot.done[-1] == "home" and len(models.asked) <= A.FIND_ASKS + 3
+
+
+def test_a_decision_that_cannot_be_used_is_asked_for_once_more(tmp_path):
+    def down():
+        raise M.ModelFailed("busy")
+
+    models = Scripted([plan([{"do": "photo"}, {"do": "home"}])],
+                      [down, json.dumps({"reply": "", "steps": [{"do": "goto", "place": "kitchen"}]}),
+                       json.dumps({"reply": "To the desk.", "steps": [{"do": "wait", "seconds": 1}, {"do": "home"}]})])
+    robot = Robot({"photo": P.StepReport(result="ok", found="a box", new=True)})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done") and robot.done == ["photo", "wait", "home"]
+    assert "could not be used: no place 'kitchen'" in models.asked[-1][2]
 
 
 def test_a_person_taking_over_ends_it_at_once(tmp_path):
@@ -520,6 +611,11 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     rep = d._look_around(None, P.AssistantStep(do="look_around", question="門有沒有關？"), lambda: False, "t")
     assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
     assert rep.found.split("\n")[1] == "左轉 90°：門開著"
+    looks = iter([("ok", "no printer", "01.jpg")] * 4)  # half of what was asked about: the photo without a printer had the bin
+    look_at = d._look_at
+    monkeypatch.setattr(d, "_look_at", lambda *a: look_at(*a).model_copy(update={"found": "no printer\nWhat was asked about is not in this photo. It shows: a blue bin\n"}))
+    assert "左轉 90°：no printer (a blue bin)" in d._look_around(None, P.AssistantStep(do="look_around", question="A bin by the printer?"), lambda: False, "t").found
+    monkeypatch.setattr(d, "_look_at", look_at)
     d.ck = SimpleNamespace(_on_dock=lambda: True)  # it cannot turn there: what is ahead, and no failure
     looks = iter([("ok", "一條走道", "05.jpg")])
     rep = d._look_around(None, P.AssistantStep(do="look_around"), lambda: False, "t")
@@ -548,7 +644,7 @@ def test_the_vision_model_is_told_where_it_is_and_not_to_guess_the_place(tmp_pat
                          places=[printer], place_notes=SimpleNamespace(all=lambda: {"L03": "beside the desks"}),
                          assistant=SimpleNamespace(models=models), people=None, map_id=None, cfg=SimpleNamespace(assistant_dark=40.0))
     d = actions.Doer(ck, tmp_path, lambda: "en")
-    monkeypatch.setattr(d, "_frame", lambda: (jpeg(120), 0.0), raising=False)
+    monkeypatch.setattr(d, "_frame", lambda camera="front": (jpeg(120), 0.0), raising=False)
     assert d._look_at("t", "Anyone there?").note == "a person"
     assert "near the place called Printer (beside the desks)" in told["system"] and "7 cm" in told["system"]
     assert "do not guess what kind of place it is" in told["system"]
@@ -701,3 +797,11 @@ def test_the_dock_is_named_as_the_page_does_whatever_the_robot_calls_it(tmp_path
     a = make(models, Robot(), tmp_path)
     a.plan("take a photo", "zh-TW")
     assert "長期指令" in models.asked[0][1] and "never their id" in models.asked[0][1]
+
+
+def test_too_many_choices_do_not_make_an_answer_useless():
+    many = [str(n) for n in range(10)]
+    plan = A.checked(json.dumps({"reply": "", "steps": [{"do": "look", "question": "Which number?", "options": many},
+                                                        {"do": "ask", "question": "Which one?", "options": many}]}),
+                     {**CTX, "dos": [*CTX["dos"], "look", "ask"]})
+    assert not plan.problem and [s.options for s in plan.steps] == [[], many[:4]], plan

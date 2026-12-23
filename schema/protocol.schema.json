@@ -526,6 +526,11 @@
           "minimum": 0,
           "title": "Photo Hours",
           "type": "number"
+        },
+        "rethink": {
+          "default": false,
+          "title": "Rethink",
+          "type": "boolean"
         }
       },
       "required": [
@@ -533,7 +538,8 @@
         "max_asks",
         "max_minutes",
         "answer_s",
-        "photo_hours"
+        "photo_hours",
+        "rethink"
       ],
       "title": "AssistantLimits",
       "type": "object"
@@ -646,6 +652,16 @@
           "default": 0,
           "title": "Asks",
           "type": "integer"
+        },
+        "find_out": {
+          "default": "",
+          "title": "Find Out",
+          "type": "string"
+        },
+        "known": {
+          "default": "",
+          "title": "Known",
+          "type": "string"
         }
       },
       "required": [
@@ -663,7 +679,9 @@
         "hands_off",
         "until",
         "task",
-        "asks"
+        "asks",
+        "find_out",
+        "known"
       ],
       "title": "AssistantLive",
       "type": "object"
@@ -775,7 +793,8 @@
             "max_asks": 50,
             "max_minutes": 120.0,
             "answer_s": 120.0,
-            "photo_hours": 24.0
+            "photo_hours": 24.0,
+            "rethink": false
           }
         }
       },
@@ -839,6 +858,11 @@
           "default": false,
           "title": "Go",
           "type": "boolean"
+        },
+        "find_out": {
+          "default": "",
+          "title": "Find Out",
+          "type": "string"
         }
       },
       "required": [
@@ -847,7 +871,8 @@
         "problem",
         "detail",
         "recent",
-        "go"
+        "go",
+        "find_out"
       ],
       "title": "AssistantPlan",
       "type": "object"
@@ -969,7 +994,26 @@
             "sentry",
             "guard",
             "order",
-            "order_delete"
+            "order_delete",
+            "move",
+            "go_back",
+            "measure",
+            "check_way",
+            "locate",
+            "face",
+            "approach",
+            "other_side",
+            "watch",
+            "save_place",
+            "incident",
+            "check_self",
+            "relocalize",
+            "follow",
+            "volume",
+            "put_down",
+            "recall",
+            "goto_thing",
+            "explore"
           ],
           "title": "Do",
           "type": "string"
@@ -1065,6 +1109,122 @@
           ],
           "default": null,
           "title": "Degrees"
+        },
+        "as_saved": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Saved"
+        },
+        "meters": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": -20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meters"
+        },
+        "slow": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slow"
+        },
+        "distance": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Distance"
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "enum": [
+                "front",
+                "back"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Camera"
+        },
+        "via": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Via",
+          "type": "array"
+        },
+        "via_names": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Via Names",
+          "type": "array"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "aloud": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aloud"
+        },
+        "own": {
+          "default": false,
+          "title": "Own",
+          "type": "boolean"
         },
         "options": {
           "items": {
@@ -1389,6 +1549,16 @@
         "question",
         "lamp",
         "degrees",
+        "as_saved",
+        "meters",
+        "slow",
+        "distance",
+        "camera",
+        "via",
+        "via_names",
+        "level",
+        "aloud",
+        "own",
         "options",
         "default",
         "shelf",
@@ -1858,6 +2028,8 @@
               "lights_front",
               "lights_back",
               "battery",
+              "put_down",
+              "relocalize",
               "follow",
               "cute",
               "guide"
@@ -8310,7 +8482,8 @@
           "enum": [
             "patrol",
             "sentry",
-            "guard"
+            "guard",
+            "assistant"
           ],
           "title": "Source",
           "type": "string"

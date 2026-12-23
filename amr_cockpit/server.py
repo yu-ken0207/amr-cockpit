@@ -43,7 +43,7 @@ from .own_places import OwnPlaces, is_own
 from . import hearing
 from .asks import Asks, WithLooker
 from .actions import DOCK, Doer, reason_of
-from .assistant import Assistant, PlaceNotes, vetted
+from .assistant import Assistant, PlaceNotes, checked, vetted
 from .models import Model as ModelSpec
 from .models import Models
 from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
@@ -79,7 +79,7 @@ from . import drives as drives_mod
 from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
 from .sentry import Sentry, SentryStore, in_hours
-from .shelf_mover import SPACING_M, ShelfMover
+from .shelf_mover import SPACING_M, ShelfMover, place_of
 from .sim2real import Sim2Real
 from .dry_run import DryRun
 from .twin_sync import TwinSync
@@ -185,6 +185,7 @@ class Cockpit:
         self.agents = Networks(cfg.agent_networks)  # network only: no token or account opens the agent calls
         self.names: dict[str, str] = {}  # open pages -> the account each is signed in with
         self.open_pages: set[str] = set()
+        self.admins: set[str] = set()  # of those, and of the agents: signed in as an admin, who may save a place
         self.zone_store = ZoneStore(cfg.data_dir, model=P.KeepOut)
         # record-only areas: what patrols find changed in them is written down, never alerted (desks, a meeting room)
         self.record_only = ZoneStore(cfg.data_dir / "patrol", folder="record_only")
@@ -550,6 +551,21 @@ class Cockpit:
         """The places saved on the robot as changed here, and the cockpit's own on this map (own_places.py)."""
         self.robot_places = list(self.robot.locations())
         return self.own_places.over(map_id, self.robot_places)
+
+    def name_taken(self, name: str, but: str = "") -> bool:
+        return any(p.name.casefold() == name.casefold() and p.id != but for p in self.places)
+
+    def keep_place(self, name: str, x: float | None, y: float | None, theta: float | None, stands: bool = False) -> str:
+        """A place of the cockpit's own at a point of this map; "" when kept, else why not. `stands`: the robot
+        stands there now, so there is room for it however near the wall."""
+        name = name.strip()[:40]
+        if why := ("no_map" if self.map_id is None or x is None else "name_taken" if not name or self.name_taken(name)
+                   else "in_wall" if not stands and not self.clear_at(x, y) else ""):
+            return why
+        self.own_places.add(self.map_id, name, x, y, theta or 0.0)
+        self.places = self.read_places(self.map_id)
+        self.places_rev += 1  # the pages read them again
+        return ""
 
     def clear_at(self, x: float, y: float, room: float = 0.35) -> bool:
         """Whether the map is free floor for `room` m round a point: somewhere the robot can stand."""
@@ -940,7 +956,7 @@ class Cockpit:
     # ---------- commands in a sentence (assistant.py) ----------
     def _assistant_context(self) -> dict:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
-        return {"facts": doable.facts(self)} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
+        return {"facts": doable.facts(self), "shelf_at": {s.id: p.id for s in self.shelves.values() if (p := place_of(s, self.robot_places))}, "shelf_spots": [p.name for p in doable.shelf_places(self)]} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
                                    self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready(),
                                    self.assistant_modes(), [(o.id, orders_mod.in_words(o)) for o in self.orders.store.all()])
@@ -950,7 +966,7 @@ class Cockpit:
         if self.map is None:
             return set()
         return ({"sentry", "guard"} | ({"find"} if self.finder.asks.answerable else set())
-                | ({"deliver"} if "shelves" in self.robot.features else set())
+                | ({"deliver"} if "shelves" in self.robot.features else set()) | ({"follow"} if self.follow.available else set())
                 | ({"guide"} if self.guide.available else set()))
 
     def _assistant_ended(self, page: str) -> None:
@@ -1462,16 +1478,16 @@ class Cockpit:
                                            f"{LOOK_MAX_PER_RUN} looks"}, status_code=409)
         return {"ok": True}
 
-    def agent_run(self, plan: P.AgentPlan):
+    def agent_run(self, plan: P.AgentPlan, keep: bool = False):
         """An agent's steps, run as a sentence's plan runs (stage C). Only while nobody else has the robot: a person
         driving, a patrol or another plan comes first, and whoever takes the controls stops it."""
         if self.teleop.estop is not None:
             return JSONResponse({"detail": "emergency stop"}, status_code=409)
-        if self.teleop.owner is not None:
+        if self.teleop.owner not in (None, AGENT + plan.by):
             return JSONResponse({"detail": "someone has the controls"}, status_code=409)
         if (busy := self.busy_with()) is not None:
             return JSONResponse({"detail": busy}, status_code=409)
-        steps = vetted(plan.steps, self._assistant_context())
+        steps = plan.steps if keep else vetted(plan.steps, self._assistant_context())  # keep: checked already
         if isinstance(steps, str):
             return JSONResponse({"detail": steps}, status_code=422)
         page = AGENT + plan.by
@@ -1482,6 +1498,42 @@ class Cockpit:
             return JSONResponse({"detail": "another plan is running"}, status_code=409)
         _log(f"agent {plan.by}: {len(steps)} steps")
         return self.assistant.live
+
+    def agent_actions(self) -> dict:
+        """What an agent can have done here, each with its arguments, and what it may name in them."""
+        ctx = self._assistant_context()
+        acts = [a for a in actions_mod.catalog(self.robot, self.models.can_look(), self.alerts.channels.ready(), self.assistant_modes())
+                if a.do not in ("order", "order_delete")]
+        one = {a.do: a for a in acts}  # the adapter's own share "robot"
+        return {"robot": ctx["robot"], "now": ctx["now"], "places": [{"id": i, "name": n, "note": "; ".join(x for x in (note, ctx["facts"].get(i)) if x)} for i, n, note in ctx["places"]],
+                "routes": [{"id": i, "name": n} for i, n in ctx["routes"]], "shelves": [{"id": i, "name": n} for i, n in ctx["shelves"]],
+                "shelf_spots": ctx["shelf_spots"],
+                "actions": [{"do": do, "line": "\n".join(x.line for x in acts if x.do == do) if do == "robot" else a.line,
+                             "schema": actions_mod.schema(do), "reads": do in actions_mod.READS} for do, a in one.items()]}
+
+    def agent_step(self, req: P.AgentStep):
+        """One step for an agent, done when this returns: its report as the assistant's models get it, with the advice that goes with its
+        reason. It keeps near where the last long drive took it, as a step the assistant adds by itself does."""
+        step = req.step.model_copy(update={"own": True})
+        if step.do == "point":
+            if step.x is None or step.y is None:
+                return JSONResponse({"detail": "point without x and y"}, status_code=422)
+        else:
+            plan = checked(json.dumps({"reply": "", "steps": [step.model_dump(exclude_defaults=True, exclude={"own"})]}), self._assistant_context(), 1)
+            if plan.problem or step.do in ("order", "order_delete"):
+                return JSONResponse({"detail": plan.detail or "standing orders are a person's to make and end"}, status_code=422)
+            step = plan.steps[0].model_copy(update={"own": True})
+        if (bad := doable.cannot(self, [step])) is not None:
+            return JSONResponse({"detail": bad.said("en")}, status_code=409)
+        res = self.agent_run(P.AgentPlan(steps=[step], by=req.by), keep=True)
+        if isinstance(res, JSONResponse):
+            return res
+        self.assistant.wait()
+        rep = self.assistant.last
+        if rep is None:
+            return JSONResponse({"detail": self.assistant.live.why or "it did not start"}, status_code=409)
+        return rep.model_dump(exclude_defaults=True) | {"result": rep.result, "photo": f"{self.assistant.live.task}/{rep.photo}" if rep.photo else None,
+                                                        "advice": actions_mod.ADVICE.get(actions_mod.REASONS.get(rep.reason, ""), "")}
 
     def agent_stop(self) -> P.AssistantLive | None:
         """Stop an agent's plan, and the move it set going."""
@@ -1556,6 +1608,9 @@ class Cockpit:
         if not inc.photo:
             return None
         name = inc.photo.rsplit("/", 1)[-1]
+        if inc.source == "assistant":
+            path = self.assistant.photos / Path(inc.ref).name / name
+            return path.read_bytes() if path.is_file() else None
         store = {"patrol": self.patrol_store, "sentry": self.sentry_store, "guard": self.guard_store}[inc.source]
         path = store.photo(inc.ref, name)
         return path.read_bytes() if path is not None else None
@@ -2551,14 +2606,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.post("/api/places/own")
     async def own_place_add(body: P.OwnPlaceNew):
         """A place of the cockpit's own (own_places.py): a point on the map, or where the robot stands."""
-        name = body.name.strip()
         _, pose = ck.robot.get("pose")
         x, y, theta = (body.x, body.y, body.theta) if body.x is not None and body.y is not None else pose or (None, None, None)
-        why = ("no_map" if ck.map_id is None or x is None else "name_taken" if not name or name_taken(name) else "in_wall" if not ck.clear_at(x, y) else None)
-        if why:
+        if why := await asyncio.to_thread(ck.keep_place, body.name, x, y, theta):
             return JSONResponse({"detail": why}, status_code=409)
-        await asyncio.to_thread(ck.own_places.add, ck.map_id, name, x, y, theta or 0.0)
-        return await own_places_changed()
+        return await place_notes()
 
     @app.put("/api/places/own/{pid}")
     async def place_edit(pid: str, body: P.PlaceEdit):
@@ -2608,8 +2660,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         await asyncio.to_thread(lambda: ck.own_places.change(ck.map_id, pid, gone=False))
         return await own_places_changed()
 
-    def name_taken(name: str, but: str = "") -> bool:
-        return any(p.name.casefold() == name.casefold() and p.id != but for p in ck.places)
+    name_taken = ck.name_taken
 
     async def own_places_changed() -> P.PlaceNotes:
         ck.places = await asyncio.to_thread(ck.read_places, ck.map_id)
@@ -3178,10 +3229,28 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return denied
         return await asyncio.to_thread(ck.agent_look, run_id, body)
 
+    def agent_is(by: str, request: Request) -> None:
+        """Whether this agent may do what is an admin's: as whoever it signed in as may."""
+        (ck.admins.add if who(request).may("admin") else ck.admins.discard)(AGENT + by)
+
+    @app.get("/api/agent/actions")
+    async def agent_actions(request: Request):
+        """What an agent can have done here (docs/mcp.md)."""
+        return not_an_agent(request) or await asyncio.to_thread(ck.agent_actions)
+
+    @app.post("/api/agent/step")
+    async def agent_step(body: P.AgentStep, request: Request):
+        """One step, answered once it is over."""
+        if denied := not_an_agent(request):
+            return denied
+        agent_is(body.by, request)
+        return await asyncio.to_thread(ck.agent_step, body)
+
     @app.post("/api/agent/plan")
     async def agent_plan(body: P.AgentPlan, request: Request):
         if denied := not_an_agent(request):
             return denied
+        agent_is(body.by, request)
         return await asyncio.to_thread(ck.agent_run, body)
 
     @app.get("/api/agent/plan")
@@ -3623,6 +3692,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if page:
             robot.store.watch("page", +1)
         ck.open_pages.add(me)
+        if asks.may("admin"):
+            ck.admins.add(me)
         if asks.name:
             ck.names[me] = asks.name
             _log(f"{me} is {asks.name} ({asks.role})")  # what they do is logged under the first
@@ -3711,6 +3782,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             pusher.cancel()
             ck.names.pop(me, None)
             ck.open_pages.discard(me)
+            ck.admins.discard(me)
             if page:
                 robot.store.watch("page", -1)
             if agent:

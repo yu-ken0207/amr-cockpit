@@ -73,7 +73,7 @@ class Note(Model):
 
 Feature = Literal[
     "map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
-    "depth_camera", "object_detection", "lights_front", "lights_back", "battery",
+    "depth_camera", "object_detection", "lights_front", "lights_back", "battery", "put_down", "relocalize",
     "follow",  # the cockpit's: it can follow a person (lidar, a front camera and a person detector)
     "cute",  # the cockpit's: cute mode (likewise)
     "guide",  # the cockpit's: it can show someone the way (likewise, and something that sees behind it)
@@ -982,7 +982,10 @@ class CuteStopMsg(Model):
 # what a plan is made of (actions.py: which a robot is offered); point is sent by the fleet and agents, never planned
 AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "status", "ask", "notify", "photo", "look",
                       "speak", "lights", "move_shelf", "return_shelf", "patrol", "robot", "records",
-                      "find", "deliver", "guide", "sentry", "guard", "order", "order_delete"]
+                      "find", "deliver", "guide", "sentry", "guard", "order", "order_delete",
+                      "move", "go_back", "measure", "check_way", "locate", "face", "approach", "other_side",  # fine.py
+                      "watch", "save_place", "incident", "check_self", "relocalize", "follow", "volume", "put_down",  # chores.py
+                      "recall", "goto_thing", "explore"]  # things.py
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
@@ -1005,7 +1008,17 @@ class AssistantStep(Model):
     seconds: float | None = Field(None, ge=1, le=600)  # wait
     question: str | None = Field(None, max_length=300)  # look, look_around: about the photo; ask: to a person
     lamp: bool | None = None  # look, look_around, photo: false for no light in the dark
-    degrees: float | None = Field(None, ge=-360, le=360)  # turn: this far, positive to the left
+    degrees: float | None = Field(None, ge=-360, le=360)  # turn: this far, positive to the left; other_side: this far round it
+    as_saved: bool | None = None  # turn: the way the place is saved to face, not towards it
+    meters: float | None = Field(None, ge=-20, le=20)  # move, check_way: straight on, back when negative
+    slow: bool | None = None  # move, approach
+    distance: float | None = Field(None, ge=0.05, le=3)  # approach: how far from it to stop
+    camera: Literal["front", "back"] | None = None  # look, photo, locate: the front one unless given
+    via: list[str] = Field([], max_length=5)  # goto: ids of places to pass on the way
+    via_names: list[str] = []
+    level: int | None = Field(None, ge=0, le=10)  # volume
+    aloud: bool | None = None  # ask: the robot says the question too
+    own: bool = False  # the assistant added it while the plan ran, without Start: it stays near where it was sent
     options: list[str] = Field(default_factory=list, max_length=4)  # ask: the answers to choose from
     default: str = Field("", max_length=200)  # ask: what it does when nobody answers
     shelf: str | None = Field(None, max_length=200)  # move_shelf, return_shelf
@@ -1016,8 +1029,8 @@ class AssistantStep(Model):
     about: Literal["sentry", "patrols", "health", "incidents", "finds", "deliveries"] | None = None  # records: which
     span: Literal["last_night", "today", "yesterday", "this_week", "last_week", "last_7_days", "last_30_days"] | None = None
     date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # records: one day (or the night it began), not a span
-    what: str | None = Field(None, max_length=100)  # find: what is sought
-    person: bool | None = None  # find: it is somebody
+    what: str | None = Field(None, max_length=100)  # find, locate, face, approach, other_side: what is sought
+    person: bool | None = None  # find, locate, face, approach: it is somebody
     everywhere: bool | None = None  # find: look everywhere, not only until the first is found
     start: str | None = Field(None, pattern=HHMM)  # sentry: from then, once; none: now
     until: str | None = Field(None, pattern=HHMM)  # sentry, guard
@@ -1098,6 +1111,7 @@ class AssistantPlan(Model):
     detail: str = ""  # for the log
     recent: bool = False  # only asks how something is at a place: a photo from earlier may answer
     go: bool = False  # agrees to go and look now, as was offered
+    find_out: str = ""  # what the task is to find out by looking or measuring; empty for any other
 
 
 class AssistantHeard(Model):
@@ -1158,6 +1172,8 @@ class AssistantLive(Model):
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
     task: str = ""  # the task's id (its photos)
     asks: int = 0  # times a model was asked in this task
+    find_out: str = ""  # what it is to find out (AssistantLimits.rethink)
+    known: str = ""  # its notes on that so far
 
 
 class AssistantModel(Model):
@@ -1177,6 +1193,7 @@ class AssistantLimits(Model):
     max_minutes: float = Field(120, ge=1, le=1440)
     answer_s: float = Field(120, ge=10, le=3600)  # how long a question to a person waits
     photo_hours: float = Field(24, ge=0, le=720)  # a question is answered first from a photo no older; 0: never
+    rethink: bool = False  # a task to find something out is thought over after every step, and not given up while a way is untried
 
 
 class AssistantModels(Model):
@@ -1932,9 +1949,9 @@ class IncidentStep(Model):
 class Incident(Model):
     """An alert somebody has to see to (docs/incidents.md)."""
     id: str
-    kind: str  # IncidentSettings.kinds
-    source: Literal["patrol", "sentry", "guard"]
-    ref: str  # the run, sentry stretch or guard session
+    kind: str  # IncidentSettings.kinds; "reported": somebody had the assistant write it down
+    source: Literal["patrol", "sentry", "guard", "assistant"]
+    ref: str  # the run, sentry stretch, guard session or assistant's task
     target: str = ""  # in it: the stop, finding or change; the sentry event; the guard sighting
     title: str  # as told, in the messages' language
     where: str = ""
@@ -2079,6 +2096,12 @@ class AgentPlan(Model):
     """Steps an agent sends for the cockpit to run (stage C, docs/patrol.md#agent-api), as a sentence's plan runs:
     go to a saved place or a point on the map, home, photo, speak, wait, a patrol route."""
     steps: list[AssistantStep] = Field(min_length=1, max_length=30)
+    by: str = Field("agent", min_length=1, max_length=40)
+
+
+class AgentStep(Model):
+    """One step an agent has the cockpit do; the answer comes once it is over."""
+    step: AssistantStep
     by: str = Field("agent", min_length=1, max_length=40)
 
 

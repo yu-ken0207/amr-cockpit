@@ -130,10 +130,10 @@ class Desk:
 
     # ---------- opening, taking, closing ----------
     def open(self, kind: str, source: str, ref: str, target: str, title: str, where: str = "",
-             photo: str | None = None, at: float | None = None) -> Incident | None:
+             photo: str | None = None, at: float | None = None, asked: bool = False) -> Incident | None:
         """An incident for an alert of `kind`, or None when that kind is not one; an alert already open for the same
-        thing is the same incident."""
-        if not self.wanted(kind):
+        thing is the same incident. `asked`: a person had it written down, whatever the settings."""
+        if not asked and not self.wanted(kind):
             return None
         with self.lock:
             same = next((i for i in self.store.all() if i.state != "closed" and (i.source, i.ref, i.target) ==

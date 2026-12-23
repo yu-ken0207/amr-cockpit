@@ -81,7 +81,7 @@ class Config:
     assistant_decide: dict = field(default_factory=dict)  # [assistant.decide]: url, model, api_key, extra, fallback
     assistant_look: dict = field(default_factory=dict)  # [assistant.look]: the vision model
     assistant_dark: float = 40.0  # [assistant] dark: half of a picture darker than this (0 to 255): the front light goes on
-    assistant_limits: dict = field(default_factory=dict)  # [assistant.limits]: max_steps, max_asks, max_minutes, answer_s, photo_hours
+    assistant_limits: dict = field(default_factory=dict)  # [assistant.limits]: max_steps, max_asks, max_minutes, answer_s, photo_hours, rethink
     people_log: bool = False  # [server] people_log: when and where people are about is kept (docs/people-log.md)
     voice: bool = True  # commands can be said too, with faster-whisper installed (hearing.py)
     whisper_model: str = "medium"
@@ -180,7 +180,7 @@ def load(path: Path | None) -> Config:
         cfg.assistant_look = dict(helper.get("look", {}))
         cfg.assistant_dark = float(helper.get("dark", cfg.assistant_dark))
         cfg.assistant_limits = dict(helper.get("limits", {}))
-        unknown = set(cfg.assistant_limits) - {"max_steps", "max_asks", "max_minutes", "answer_s", "photo_hours"}
+        unknown = set(cfg.assistant_limits) - {"max_steps", "max_asks", "max_minutes", "answer_s", "photo_hours", "rethink"}
         if unknown:
             raise ValueError(f"[assistant.limits] does not know {', '.join(sorted(unknown))}")
         cfg.voice = bool(helper.get("voice", True))

@@ -212,6 +212,8 @@ export interface Capabilities {
     | "lights_front"
     | "lights_back"
     | "battery"
+    | "put_down"
+    | "relocalize"
     | "follow"
     | "cute"
     | "guide"
@@ -1007,6 +1009,8 @@ export interface AssistantLive {
   until: number | null;
   task: string;
   asks: number;
+  find_out: string;
+  known: string;
 }
 /**
  * One step of a plan (docs/assistant.md), and once run, how it went.
@@ -1040,7 +1044,26 @@ export interface AssistantStep {
     | "sentry"
     | "guard"
     | "order"
-    | "order_delete";
+    | "order_delete"
+    | "move"
+    | "go_back"
+    | "measure"
+    | "check_way"
+    | "locate"
+    | "face"
+    | "approach"
+    | "other_side"
+    | "watch"
+    | "save_place"
+    | "incident"
+    | "check_self"
+    | "relocalize"
+    | "follow"
+    | "volume"
+    | "put_down"
+    | "recall"
+    | "goto_thing"
+    | "explore";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -1048,6 +1071,16 @@ export interface AssistantStep {
   question: string | null;
   lamp: boolean | null;
   degrees: number | null;
+  as_saved: boolean | null;
+  meters: number | null;
+  slow: boolean | null;
+  distance: number | null;
+  camera: ("front" | "back") | null;
+  via: string[];
+  via_names: string[];
+  level: number | null;
+  aloud: boolean | null;
+  own: boolean;
   options: string[];
   default: string;
   shelf: string | null;
@@ -2679,7 +2712,7 @@ export interface GuardSighting {
 export interface Incident {
   id: string;
   kind: string;
-  source: "patrol" | "sentry" | "guard";
+  source: "patrol" | "sentry" | "guard" | "assistant";
   ref: string;
   target: string;
   title: string;
@@ -3542,6 +3575,7 @@ export interface AssistantPlan {
   detail: string;
   recent: boolean;
   go: boolean;
+  find_out: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3655,6 +3689,7 @@ export interface AssistantLimits {
   max_minutes: number;
   answer_s: number;
   photo_hours: number;
+  rethink: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -4161,6 +4196,7 @@ export interface AssistantLimits1 {
   max_minutes: number;
   answer_s: number;
   photo_hours: number;
+  rethink: boolean;
 }
 /**
  * One job's model in Settings › Models. The key is never sent back: key_set says there is one.

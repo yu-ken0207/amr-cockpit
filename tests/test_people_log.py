@@ -15,7 +15,7 @@ class Robot:
         self.now, self.found = T0, []
 
     def camera_info(self, cam):
-        return SimpleNamespace(width=640, K=[320.0])
+        return SimpleNamespace(width=640, K=[320.0, 0.0, 320.0, 0.0, 320.0, 240.0, 0.0, 0.0, 1.0], D=[])
 
     def get(self, name):
         return self.now, {"detection": self.found, "pose": (2.5, 3.5, math.pi / 2), "front": b"jpg"}[name]

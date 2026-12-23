@@ -46,12 +46,14 @@ PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しま
 TURNS_KEPT = 40  # lines of conversation kept
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30
-BIG = {"goto", "patrol", "move_shelf", "find", "deliver", "guide", "sentry", "guard"}  # a new one of these in a changed plan waits for Start
+SHOWN = {"look", "ask", "move", "measure", "check_way", "locate", "face", "approach", "other_side", "watch", "check_self", "save_place", "recall", "explore"}  # what came of it is shown with the step
+BIG = {"goto", "goto_thing", "explore", "patrol", "move_shelf", "find", "deliver", "guide", "sentry", "guard"}  # a new one of these in a changed plan waits for Start
+ROAMS = {"move", "go_back", "approach", "other_side"}  # added while it runs, they keep near where it was sent (fine.py)
 SHELF_TRIES = {"shelf_under": 1}  # failures of moving one shelf before the plan ends (2 for the rest)
 # a shelf move that failed under way: the shelf or the robot may be left where somebody has to see to it
 SHELF_LEFT = {"stuck", "blocked", "robot_error", "timeout", "shelf_not_docked", "shelf_not_set_down", "shelf_not_there", "shelf_under"}
 ESTIMATE = {"goto": 60.0, "home": 60.0, "point": 60.0, "patrol": 900.0, "move_shelf": 180.0, "return_shelf": 180.0,
-            "look_around": 40.0, "find": 300.0, "deliver": 480.0, "guide": 180.0, "look": 10.0, "ask": 120.0, "turn": 8.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
+            "look_around": 40.0, "find": 300.0, "deliver": 480.0, "guide": 180.0, "look": 10.0, "move": 8.0, "go_back": 20.0, "locate": 8.0, "face": 15.0, "approach": 40.0, "other_side": 50.0, "ask": 120.0, "turn": 8.0, "watch": 12.0, "relocalize": 20.0, "follow": 60.0, "put_down": 20.0, "goto_thing": 60.0, "explore": 400.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
             "lights": 1.0, "robot": 5.0}
 
 PLAN = """You are the assistant of a mobile robot. You turn what a person asks into steps, or answer their question.
@@ -150,6 +152,45 @@ robot will do if nobody answers. Never send it to a place or route not listed. W
 words, to be used for these things: {terms}."""
 
 
+# Added to PLAN and DECIDE when a task to find something out is thought over after every step (AssistantLimits.rethink).
+FIND_PLAN = """
+Give also "find_out": when the task is to find out or confirm something the robot has to look at or measure, that as one full
+question (what, where); "" for everything else (go, carry, tell, take a photo, patrol, a question answered above or from records)."""
+FIND_DECIDE = """
+This task is to find something out: {find_out}
+Your notes so far: {known}
+You are asked after every step. First bring the notes up to date, then ask yourself whether the question is answered by
+what a step really showed, and if not, what would most likely show it next. Give in the JSON, before "reply", also
+"known": "<your notes: what is established and by which step, what was tried and why it did not show it, what is still open>",
+"answered": true only when a step marked ok showed the answer,
+"small": true when it rests on something small in the picture (writing, a number, a little light, a gap): from far off that is easily misread.
+Not answered: give the one or two steps most likely to show it, the quick ones first. Out of view: turn, look_around, "camera": "back".
+Too small, far or half hidden: approach it, or see it from the other_side. Somebody or something in the way: wait 20 s and look again.
+Never the same look from the same spot facing the same way. Reaching the place failed: wait, then try again. When looking cannot tell, ask
+the person. Only when answered, or nothing of this is left, "done": true; then "reply" says the answer, or what was tried and what is not known.
+Going home comes last: keep it as the last step until the question is answered, and give it then as the only step."""
+FIND_ON = """
+[You were about to end, and the question is not answered: {find_out} Not tried yet: {ways}. Choose the one most likely to show it, unless
+none can.]"""
+FIND_SURE = """
+[The answer rests on something small, read from where it stood. Look once more from close to it before you answer: approach it, then
+look with the same question. The nearer look counts. If it cannot get nearer, answer and say it was read from a distance.]"""
+FIND_LAST = """
+[This is the last time you are asked: give "done": true, no steps but going home, and in "reply" the answer, or that it could not be found out and
+what was tried.]"""
+UNUSABLE = """
+[Your answer could not be used: {why}. Give the whole JSON again, put right.]"""
+FIND_ASKS = 12  # decisions in a task to find something out: a model that does not find it goes round in circles after that
+WAY_TRIES = 3  # times it sets off for a place it cannot get to, waiting longer each time
+PUSHES = 2  # times it is told what it has not tried before it may give up
+WAYS = {  # what can still be tried, when the robot has it, and when nothing of it was done
+    "look_around": "look_around (a look in each direction from here)", "approach": "approach (go up to it)",
+    "other_side": "other_side (see it from another side)", "wait": "wait 20 s and look again (somebody may be in the way)",
+    "ask": "ask the person"}
+OBSERVES = {"look", "look_around", "locate", "face", "approach", "other_side", "measure", "check_way", "watch", "photo", "goto_thing", "explore"}
+SHOWS = OBSERVES | {"ask", "find", "status", "records", "recall"}
+
+
 class Assistant:
     """The conversation, the plan proposed or running, and the loop that runs it."""
 
@@ -184,6 +225,8 @@ class Assistant:
         self._unstarted = False  # only reads so far, and nobody pressed Start: anything more waits for it
         self._page = ""  # who the steps are done as: the page that pressed Start
         self._planned_s = 0.0
+        self.last: P.StepReport | None = None  # how the latest step of this plan went
+        self._over = threading.Event()  # the plan run() set going is over, and let go of
 
     # ---------- the conversation ----------
     def say(self, page: str, by: str, text: str, lang: str) -> str | None:
@@ -246,7 +289,7 @@ class Assistant:
             self.lang = lang
             self._turn("person", typed, by=by)
             self.live = self.live.model_copy(update={
-                "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False,
+                "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False, "find_out": "", "known": "",
                 "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": ""})
             self._command = True
         return True
@@ -257,7 +300,7 @@ class Assistant:
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
         self._command = False
-        self._set(state="planning", offer=False, goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
+        self._set(state="planning", offer=False, find_out="", known="", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
                   asks=1, phase="step")
         plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=text)
                          if offered else text, self.lang)
@@ -282,7 +325,7 @@ class Assistant:
                 self._unstarted, self._page = True, page
             self._run(True)
             return
-        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps))
+        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out)
 
     def _from_earlier(self, steps: list[P.AssistantStep], task: str) -> bool:
         """Answer a question about one place from the photos there are of it, and offer to go and look now. False when
@@ -301,7 +344,7 @@ class Assistant:
         when, ago = said_when(got.at, time.time(), words) if got.at is not None else ("", "")
         self._say(words[kind].format(answer=got.answer, place=goto.name, when=when, ago=ago),
                   photo=f"{task}/{got.photo}" if got.photo else None, taken=got.at)
-        self._set(state="proposed", steps=steps, offer=True, hands_off=False)
+        self._set(state="proposed", steps=steps, offer=True, hands_off=False, find_out=look.question if self.limits.rethink else "")
         return True
 
     def plan(self, text: str, lang: str) -> P.AssistantPlan:
@@ -310,6 +353,7 @@ class Assistant:
             return P.AssistantPlan(reply="", steps=[], problem="no_model")
         ctx = self.context()
         system = PLAN.format(language=LANGUAGES.get(lang, "English"), terms=TERMS.get(lang, TERMS["en"]), max_steps=self.limits.max_steps, **_lines(ctx))
+        system += FIND_PLAN if self.limits.rethink else ""
         asked = self._with_history(text)
         try:
             got = checked(self.models.ask("plan", system, asked), ctx, self.limits.max_steps)
@@ -354,6 +398,10 @@ class Assistant:
         threading.Thread(target=self._run, args=(not command, command), daemon=True, name="assistant").start()
         return None
 
+    def wait(self) -> None:
+        """Until the plan run() set going is over."""
+        self._over.wait()
+
     def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "", lang: str | None = None) -> bool:
         """Run `steps` now, as page `page`, without asking a model (an agent's or the fleet's plan): a step that
         fails ends it. False while another plan runs."""
@@ -362,7 +410,9 @@ class Assistant:
                 return False
             self.lang = lang or self.lang
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
-            self._page = page
+            self.live = self.live.model_copy(update={"find_out": "", "known": ""})
+            self._page, self.last = page, None
+            self._over.clear()
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
 
@@ -434,6 +484,7 @@ class Assistant:
                 except Exception as e:  # noqa: BLE001  the plan is over either way
                     print(f"{time.strftime('%H:%M:%S')} assistant: telling about the shelf failed: {type(e).__name__}", flush=True)
             self.ended(self._page)
+            self._over.set()
 
     def _loop(self, decide: bool, command: bool = False) -> None:
         t0, done = time.monotonic(), 0
@@ -465,13 +516,14 @@ class Assistant:
                 if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)
                     self._approved_keys.discard(_key(step))
             reports.append((step, rep))
+            self.last = rep
             if step.shelf:
                 self._shelf_left = (step.shelf, rep.reason) if rep.result == "failed" and rep.reason in SHELF_LEFT else None
             status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
             self._mark(live.at, status, rep.reason if rep.result in ("failed", "stopped") else "",
-                       rep.note if step.do in ("look", "ask") else "")
-            if step.do in ("look", "look_around") and rep.note:
-                self._say(rep.found.split("\n")[0] if step.do == "look" else rep.found,
+                       rep.note if step.do in SHOWN else "")
+            if step.do in ("look", "look_around", "locate") and rep.note:
+                self._say("\n".join(x for x in rep.found.split("\n") if not x.startswith("It now faces")) if step.do == "look_around" else rep.found.split("\n")[0],
                           photo=f"{live.task}/{rep.photo}" if rep.photo else None)
             if step.do == "photo" and command and rep.photo:
                 self._say(PHOTO_SAID.get(self.lang, PHOTO_SAID["en"]), photo=f"{live.task}/{rep.photo}")
@@ -493,7 +545,9 @@ class Assistant:
                 failed[key] += 1
                 if failed[key] >= (SHELF_TRIES.get(rep.reason, 2) if step.shelf else _tries(rep.reason)):  # what it tries in between does not help: say so, not round and round
                     return self._end("failed", rep.reason or "robot_error")
-            if rep.result in ("failed", "unsure") or rep.new:
+            after = live.steps[live.at + 1] if live.at + 1 < len(live.steps) else None
+            think = live.find_out and step.do != "home" and (after is None or step.do != "wait" and after.do not in OBSERVES)  # nothing new before a look
+            if rep.result in ("failed", "unsure") or rep.new or think:
                 if not self._decide(reports):
                     return
                 continue
@@ -513,8 +567,30 @@ class Assistant:
         ctx = self.context()
         system = DECIDE.format(language=LANGUAGES.get(self.lang, "English"), terms=TERMS.get(self.lang, TERMS["en"]),
                                advice="\n".join(f"- {g}: {a}" for g, a in _advice()), **_lines(ctx))
+        situation = self._situation(live, reports, heard, ctx)
+        if live.find_out:
+            system += FIND_DECIDE.format(find_out=live.find_out, known=live.known or "none yet")
+            tried = Counter(s.do for s, _ in reports if s.do not in ("goto", "home"))
+            situation += "\nDone so far in this task: " + (", ".join(f"{do} {n} times" if n > 1 else do for do, n in tried.items()) or "nothing yet")
+        last = bool(live.find_out) and live.asks >= FIND_ASKS
+        if last:
+            situation += FIND_LAST
         try:
-            answer = self.models.ask("decide", system, self._situation(live, reports, heard, ctx))
+            try:
+                answer = self.models.ask("decide", system, situation)
+            except (ModelFailed, OSError):  # once more: it is out in the building with this
+                if self._stopped():
+                    raise
+                answer = self.models.ask("decide", system, situation)
+            for _ in range(PUSHES if live.find_out and not heard and not last else 0):
+                ways = _untried(answer, reports, ctx)
+                if not ways and not _too_far_to_read(answer, reports, ctx):
+                    break
+                self._set(asks=self.live.asks + 1)
+                answer = self.models.ask("decide", system, situation + (
+                    FIND_ON.format(find_out=live.find_out, ways="; ".join(ways)) if ways else FIND_SURE))
+            if (wrong := checked(answer, ctx, self.limits.max_steps)).problem:
+                answer = self.models.ask("decide", system, situation + UNUSABLE.format(why=wrong.detail or wrong.problem))
         except (ModelFailed, OSError, ValueError):
             self._end("failed", "model_failed")
             return False
@@ -524,11 +600,18 @@ class Assistant:
         plan = checked(answer, ctx, self.limits.max_steps)
         try:
             finished = bool(json.loads(answer).get("done"))
+            if live.find_out:
+                self._set(known=str(json.loads(answer).get("known") or live.known)[:1500])
         except (ValueError, AttributeError):
             finished = False
         if plan.problem == "model_failed" or plan.problem == "bad_answer":
             self._end("failed", "bad_answer")
             return False
+        if live.find_out and not heard and not last and _untried(answer, reports, ctx) and (more := self._by_rule(live, reports, ctx)):
+            plan, finished = plan.model_copy(update={"steps": more, "reply": ""}), False  # it gives up twice told: by the rules, then
+        if live.find_out and not heard and not last and _went_near_and_did_not_look(answer, reports):  # what it read was read from afar
+            home = [s for s in plan.steps if s.do == "home"][:1]
+            plan, finished = plan.model_copy(update={"steps": [P.AssistantStep(do="look", question=live.find_out), *home], "reply": ""}), False
         if plan.steps and (bad := self.cannot(plan.steps)):  # said as it is, and the plan ends: never "I will" and then not
             self._say(bad.said(self.lang))
             self._end("failed", bad.why)
@@ -539,11 +622,15 @@ class Assistant:
         assert live is not None
         # the step just run (or interrupted) stays as it went; what follows is the model's
         cut = live.at + 1 if live.at < len(live.steps) and live.steps[live.at].status != "todo" else live.at
+        if last or (finished and live.find_out):  # whatever else it would do; it still goes home when it says so
+            plan = plan.model_copy(update={"steps": [s for s in plan.steps if s.do == "home"][:1]})
+            finished = not plan.steps
         if finished or not plan.steps:
             self._set(steps=live.steps[:cut], at=cut, phase="step")
             self._end("done", "")
             return False
-        new = plan.steps
+        planned = [_step_json(s) for s in live.steps[cut:] if not s.own]
+        new = [s if s.do not in ROAMS or _step_json(s) in planned else s.model_copy(update={"own": True}) for s in plan.steps]
         ask = next((i for i, s in enumerate(new) if s.do == "ask"), None)
         if ask is not None and self._needs_start(new) and not self._needs_start(new[:ask]):
             new = new[:ask + 1]  # a question first: what follows depends on the answer, and is decided with it
@@ -561,6 +648,8 @@ class Assistant:
         if any(s.do in BIG or s.do == "order_delete" or (s.do == "order" and not s.once) for s in added):
             return True
         extra = _estimate([s for s in added if s.do != "ask"])  # it waits for the person, not they for it
+        if self.live is not None and self.live.find_out:
+            return extra > 600  # finding it out is what they started
         return extra > 600 or (extra > 60 and extra > 0.5 * self._planned_s)
 
     def _wait_start(self, why: str) -> bool:
@@ -640,6 +729,26 @@ class Assistant:
                                                 "change": "", "until": None, "steps": steps,
                                                 "at": len(steps) if state == "done" else live.at})
 
+    def _by_rule(self, live: P.AssistantLive, reports: list[tuple[P.AssistantStep, P.StepReport]], ctx: dict) -> list[P.AssistantStep]:
+        """What to do next in a task to find something out when the model would end it without the answer: wait and try the way again
+        when the robot never got there, else look round, else wait, move a little and look round again. [] when that was all done."""
+        done, dos = Counter(s.do for s, _ in reports), ctx.get("dos", ())
+        look = P.AssistantStep(do="look_around", question=live.find_out)
+        home = [P.AssistantStep(do="home")] if "home" in dos else []
+        went = [(s, r) for s, r in reports if s.do == "goto"]
+        if "look_around" not in dos or "wait" not in dos:
+            return []
+        if went and went[-1][1].result == "failed" and _retryable(went[-1][1].reason):
+            if len(went) >= WAY_TRIES:
+                return []
+            again = went[-1][0].model_copy(update={"status": "todo", "reason": "", "note": ""})
+            return [P.AssistantStep(do="wait", seconds=30.0 * len(went)), again, look, *home]
+        if not done["look_around"]:
+            return [look, *home]
+        if done["look_around"] == 1 and "move" in dos:
+            return [P.AssistantStep(do="wait", seconds=20.0), P.AssistantStep(do="move", meters=0.5, own=True), look, *home]
+        return []
+
     def _situation(self, live: P.AssistantLive, reports: list, heard: list, ctx: dict) -> str:
         """What the decision model is told: the task, the plan so far, how the steps went, what is new."""
         lines = [f"The person asked: {live.goal}", "The plan so far:"]
@@ -666,9 +775,52 @@ class Assistant:
                 shutil.rmtree(d, ignore_errors=True)
 
 
+def _untried(answer: str, reports: list[tuple[P.AssistantStep, P.StepReport]], ctx: dict) -> list[str]:
+    """What has not been tried yet when a model would end a task to find something out without its answer; empty when it goes on,
+    has the answer from something that was seen, or tried it all."""
+    try:
+        doc = json.loads(answer)
+        going_on = [s for s in doc.get("steps") or [] if s.get("do") != "home"]
+        shown = any(s.do in SHOWS and r.result == "ok" for s, r in reports)
+        if (going_on and not doc.get("done")) or (doc.get("answered") is True and shown):
+            return []
+    except (ValueError, AttributeError):
+        return []
+    done = {s.do for s, _ in reports}
+    return [text for do, text in WAYS.items() if do in ctx.get("dos", ()) and do not in done]
+
+
+def _too_far_to_read(answer: str, reports: list[tuple[P.AssistantStep, P.StepReport]], ctx: dict) -> bool:
+    """An answer about something small with no look from close by. Asked from across a room to read a number, the vision model
+    gave a wrong one and was sure of it (2026-12-23)."""
+    try:
+        doc = json.loads(answer)
+        ends = doc.get("done") is True or all(s.get("do") == "home" for s in doc.get("steps") or [])
+        small = doc.get("small") is not False and doc.get("answered") is True and ends  # a weak model leaves it out
+    except (ValueError, AttributeError):
+        return False
+    tries = [rep.result for s, rep in reports if s.do == "approach"]  # one may have failed before the thing was seen at all
+    return small and "approach" in ctx.get("dos", ()) and "ok" not in tries and len(tries) < 2
+
+
+def _went_near_and_did_not_look(answer: str, reports: list[tuple[P.AssistantStep, P.StepReport]]) -> bool:
+    """It would answer now, and the last thing it did was to go up to it: from there it has not looked yet."""
+    try:
+        doc = json.loads(answer)
+        ends = doc.get("answered") is True and (doc.get("done") is True or all(s.get("do") == "home" for s in doc.get("steps") or []))
+    except (ValueError, AttributeError):
+        return False
+    return ends and bool(reports) and reports[-1][0].do == "approach" and reports[-1][1].result == "ok"
+
+
 def _advice():
     from .actions import ADVICE  # noqa: PLC0415  actions imports this module's LANGUAGES
     return ADVICE.items()
+
+
+def _retryable(reason: str | None) -> bool:
+    from .actions import REASONS  # noqa: PLC0415
+    return REASONS.get(reason or "") == "way"
 
 
 def _tries(reason: str | None) -> int:
@@ -700,7 +852,8 @@ def _lines(ctx: dict) -> dict:
     return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
             "now": ctx.get("now", "unknown"), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
             "places": places, "routes": ", ".join(f"{i}: {n}" for i, n in ctx.get("routes", [])) or "none",
-            "shelves": ", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none",
+            "shelves": (", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none") + (
+                f". The only places a shelf can be set down at: {', '.join(ctx['shelf_spots'])}" if ctx.get("shelves") and ctx.get("shelf_spots") else ""),
             "orders": "; ".join(f"{i}: {n}" for i, n in ctx.get("orders", [])) or "none"}
 
 
@@ -723,7 +876,7 @@ def _key(s: P.AssistantStep) -> tuple:
 
 def _same(s: P.AssistantStep) -> str:
     """A step as the same thing tried again, however the question is put."""
-    return json.dumps(s.model_dump(include={"do", "place", "route", "shelf", "degrees", "area"}), sort_keys=True)
+    return json.dumps(s.model_dump(include={"do", "place", "route", "shelf", "degrees", "area", "meters", "what", "camera"}), sort_keys=True)
 
 
 def _estimate(steps: list[P.AssistantStep]) -> float:
@@ -732,7 +885,7 @@ def _estimate(steps: list[P.AssistantStep]) -> float:
 
 
 def _step_json(s: P.AssistantStep) -> str:
-    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "shelf_name", "x", "y", "yaw"}, exclude_defaults=True),
+    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "shelf_name", "x", "y", "yaw", "own", "via_names"}, exclude_defaults=True),
                       ensure_ascii=False)
 
 
@@ -759,9 +912,11 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
                 return made
             steps.append(made)
             continue
+        if isinstance(item, dict) and isinstance(item.get("options"), list):  # for asking a person only; a model puts ten of them to a look
+            item = {**item, "options": item["options"][:4] if item.get("do") == "ask" else []}
         try:
             step = P.AssistantStep.model_validate({k: v for k, v in item.items()
-                                                   if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note")})
+                                                   if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note", "own")})
         except (ValidationError, AttributeError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{e}: {item!r}"[:300])
         if step.do == "point" or (dos and step.do not in dos):
@@ -772,15 +927,20 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
                 continue
             found = given if given in names[key] else next(  # a model may give the name for the id
                 (i for i, n in names[key].items() if n.casefold() == given.casefold()), None)
+            if found is None and key == "place" and step.do in ("goto", "check_way"):  # "go to the shelf": where it stands
+                found = next((ctx["shelf_at"].get(i) for i, n in names["shelf"].items() if given.casefold() in (i.casefold(), n.casefold())), None) \
+                    if ctx.get("shelf_at") else None
             if found is None:
                 return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no {key} {given!r}")
             step = step.model_copy(update={key: found, **({"shelf_name": names[key][found]} if key == "shelf" else {}),
                                            "name": step.name or names[key][found]})
+        if step.do == "face" and step.degrees is not None and not step.what and not step.person:
+            step = step.model_copy(update={"do": "turn"})  # "face 180 degrees"
         need = {"goto": "place", "patrol": "route", "move_shelf": "shelf", "return_shelf": "shelf",
                 "deliver": "shelf", "guide": "place", "find": "what"}.get(step.do)
         if need and getattr(step, need) is None or (step.do in ("move_shelf", "deliver") and not step.place):
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
-        if step.do in ("speak", "notify") and not step.text or step.do in ("look", "ask") and not step.question:
+        if step.do in ("speak", "notify", "save_place", "incident") and not step.text or step.do in ("look", "ask") and not step.question:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
         if step.do == "order_delete" and step.order not in dict(ctx.get("orders", [])):
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no order {step.order}")
@@ -790,6 +950,17 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="records about nothing")
         if step.do == "turn" and step.degrees is None and not step.place:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="turn without degrees")
+        if step.do == "volume" and step.level is None:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="volume without level")
+        if step.via:
+            ids = [v if v in names["place"] else next((i for i, n in names["place"].items() if n.casefold() == v.casefold()), None) for v in step.via]
+            if None in ids:
+                return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no place among {step.via!r}")
+            step = step.model_copy(update={"via": ids, "via_names": [names["place"][i] for i in ids]} if step.do == "goto" else {"via": []})
+        if step.do == "move" and not step.meters or step.do == "check_way" and not step.meters and not step.place:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without meters")
+        if step.do in ("locate", "face", "approach", "other_side", "goto_thing", "explore") and not step.what and not step.person:
+            return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without what")
         if step.do == "robot" and step.action not in own:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no robot action {step.action}")
         if step.do == "robot":
@@ -805,7 +976,7 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             step = step.model_copy(update={"change": fitted})
         steps.append(step)
     return P.AssistantPlan(reply=reply, steps=_orders_first(_handed_over_last(steps)), recent=doc.get("recent") is True,
-                           go=doc.get("go") is True)
+                           go=doc.get("go") is True, find_out=str(doc.get("find_out") or "")[:300])
 
 
 def _order(item: dict, ctx: dict) -> P.AssistantStep | P.AssistantPlan:

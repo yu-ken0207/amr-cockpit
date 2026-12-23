@@ -21,10 +21,14 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 from PIL import Image
 
-from . import earlier, modes, privacy, records
+from . import doable, earlier, modes, privacy, records
 from . import protocol as P
 from .alerts import TEXT as ALERT_TEXT
+from .chores import Chores
+from .fine import Fine
 from .geometry import to_world
+from .route_runner import Finish
+from .things import Finding, Things
 from .sentry import hours_end
 
 if TYPE_CHECKING:
@@ -42,6 +46,7 @@ SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
 FRAME_OLD_S = 1.5
 # Dark: half of the picture is under [assistant] dark (0 to 255). The middle value and not the mean, which a lamp's glare
 # on the floor in front of the robot lifts while everything further off stays black.
+HIDES = 0.15  # a person filling more of the picture than this stands in the way of what is behind them
 SEEN_SHARE = 0.15  # less of the picture than this at 3/4 of that or more: too dark to tell anything from
 STEADY_S, STEADY, LIGHT_MAX_S = 1.5, 0.06, 8.0  # after a light: the brightness within this share for this long, at most so long
 LIGHT_SHOWS_S = 3.0  # a light that has not changed the picture by now does not reach what is in it
@@ -49,7 +54,8 @@ LOOK_SYSTEM = """You look at a photo from a mobile robot's camera and answer a q
 The robot is indoors{where}. The camera is {height} cm above the floor and looks straight ahead, so tall things are
 cut off and seen from below. Say only what the photo shows: do not guess what kind of place it is or who people are
 (a customer, staff, a counter); say "a person", "a desk", "a partition".
-Answer with JSON only: {{"seen": true or false, "answer": "<a short answer in {language}>", "sure": true or false}}.
+Answer with JSON only: {{"seen": true or false, "answer": "<a short answer in {language}>", "sure": true or false,
+"instead": "<only when seen is false: what the photo shows, and what stands near and hides the rest>"}}.
 "seen" is whether the very thing asked about can be made out in this photo: asked whether a door is shut, the door
 itself; asked what is there, or whether anybody is, the part of the room in question. "sure" is false when the photo does not show enough to tell (too dark, blocked, too far, the wrong side): say so
 in "answer" and what would help. Never guess.{masked}"""
@@ -71,12 +77,13 @@ REASONS = {
     "timeout": "time",
     "interrupted": "said",
     "shelf_not_docked": "robot", "shelf_not_set_down": "robot", "shelf_not_there": "robot", "shelf_under": "robot",
-    "too_dark": "view", "not_in_view": "view",
+    "too_dark": "view", "not_in_view": "view", "too_far": "far", "name_taken": "cannot", "not_allowed": "cannot", "not_moved": "cannot",
     "busy": "busy", "lost": "guided", "nobody": "guided",
 }
 ADVICE = {
-    "way": ("something may be in the way and may move: put a wait of 20 to 30 s before trying the same place again, "
-            "never try again at once; after two failures at the same place, tell the person and go on with the rest or end"),
+    "way": ("something may be in the way and may move: put a wait of 20 to 30 s before trying the same place again, never try "
+            "again at once; the second time wait 60 s; after three failures at the same place, tell the person and go on with "
+            "the rest or end"),
     "safety": "never try the same way again",
     "person": "a person took over: the plan has ended",
     "robot": "try once more, then report",
@@ -86,6 +93,7 @@ ADVICE = {
     "view": ("the photo does not show what was asked about, so there is no answer yet: choose what would show it (turn back to "
              "how it stood on arrival, turn towards it, go closer, a light), ask the person, or end saying it could not be "
              "seen. too_dark: the light was tried already where there is one, so the same photo again changes nothing"),
+    "far": "it may go no further on its own: ask the person whether it may, and only then give the step again",
     "guided": "the person to be shown the way was not there or fell behind: tell whoever asked, or wait and try once more",
     "said": "the person said something while it ran: do what they said",
 }
@@ -107,10 +115,10 @@ NOTE_REASON = {  # the cockpit's own note codes, as reasons
                      "guide_running", "guard_running", "sentry_running", "robot_on_its_own", "carrying_shelf"), "busy"),
 }
 RETRY = {"way", "robot", "time", "guided"}
-READS = {"records", "status"}  # only read something: they run without Start and without the controls
+READS = {"records", "status", "measure", "check_way", "check_self", "recall"}  # only read something: they run without Start and without the controls
 MODES = {"find", "deliver", "guide", "sentry", "guard", "patrol"}  # whole jobs of the cockpit's: they keep their own time
 HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assistant does not stay on all night
-HANDS_OFF = READS | {"ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
+HANDS_OFF = READS | {"volume", "incident", "ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
 
 
 TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "光線過暗，無法判斷。", "ja": "暗くて判断できません。"}
@@ -169,27 +177,30 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
     nav = "navigation" in f
     if nav:
         out.append(Action("goto", '{"do": "goto", "place": "<place id>"}: drive to a saved place (it leaves its dock '
-                          "by itself first)", "common", big=True))
+                          'by itself first); "via": ["<place id>", ...] when they say which places to pass on the way', "common", big=True))
     out += [
         Action("wait", '{"do": "wait", "seconds": <1 to 600>}: wait where it is', "common"),
         Action("turn", '{"do": "turn", "degrees": <-360 to 360, positive to the left>} or {"do": "turn", "place": '
-               '"<place id>"} to face a place: turn on the spot', "common"),
+               '"<place id>"} to face a place, with "as_saved": true the way that place is saved to face: turn on the spot', "common"),
         Action("status", '{"do": "status"}: read where it is, its battery and what it is doing', "common"),
         Action("ask", '{"do": "ask", "question": "<to the person>", "options": ["<answer>", ...], "default": "<what '
-               'it does if nobody answers>"}: ask whoever watches and wait for the answer (2 minutes at most)', "common"),
+               'it does if nobody answers>"}: ask whoever watches and wait for the answer (2 minutes at most)'
+               + ('; "aloud": true to say it out loud too, answered on the page' if "speech" in f else ""), "common"),
     ]
     if can_notify:
         out.append(Action("notify", '{"do": "notify", "text": "<message>"}: send a message to the notification channels, '
                           "with the latest photo", "common"))
+    behind = '; "camera": "back" for what is behind it' if any(c.role == "back" for c in r.cameras) else ""
+    out += small_steps(r, can_look, nav) + chores(r, nav, can_run)
     if r.cameras:
-        out.append(Action("photo", '{"do": "photo"}: take a photo with the front camera and keep it', "feature"))
+        out.append(Action("photo", '{"do": "photo"}: take a photo with the front camera and keep it' + behind, "feature"))
         if can_look:
             out += [
                 Action("look", '{"do": "look", "question": "<about what the camera sees>"}: take a photo and answer '
                        "the question from it (open questions too), from where it stands, on its dock too: enough for \"what do you see?\"; "
                        "says when it cannot tell. Name the thing in full in the "
                        "question (\"the meeting room's door\", not \"the door\"). In the dark it turns the front light on by itself, "
-                       "waits for the camera and puts it back: no lights step for it; add \"lamp\": false when they want no light", "feature"),
+                       "waits for the camera and puts it back: no lights step for it; add \"lamp\": false when they want no light" + behind, "feature"),
                 Action("look_around", '{"do": "look_around", "question": "<optional>"}: turn round on the spot, a '
                        "photo every 90 degrees, answering the question for each: only when they ask for all round. On its dock it "
                        "cannot turn and sees ahead only", "feature"),
@@ -221,6 +232,83 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
     for a in robot_actions(r):
         out.append(Action("robot", f'{{"do": "robot", "action": "{a["name"]}", "args": {json.dumps(a.get("params", {}))}}}: '
                           f'{a["line"]}', "robot"))
+    return out
+
+
+# What each action takes, for a caller that asks for a schema (GET /api/agent/actions): needed ones first, "?" may be left out.
+TAKES = {
+    "goto": "place via?", "wait": "seconds", "turn": "degrees? place? as_saved?", "status": "", "ask": "question options? default? aloud?", "notify": "text",
+    "photo": "camera?", "look": "question camera? lamp?", "look_around": "question?", "home": "", "speak": "text", "lights": "light on",
+    "move_shelf": "shelf place", "return_shelf": "shelf", "patrol": "route change?", "records": "about span? date?", "robot": "action args?",
+    "find": "what? person? change?", "deliver": "shelf place text? change?", "guide": "place change?", "sentry": "start? until? change?", "guard": "place? start? until? change?",
+    "move": "meters slow?", "go_back": "", "measure": "", "check_way": "meters? place?", "locate": "what camera?", "face": "what? person?",
+    "approach": "what? person? distance? slow?", "other_side": "what degrees?", "watch": "seconds?", "save_place": "text", "incident": "text", "check_self": "",
+    "relocalize": "", "follow": "seconds?", "volume": "level", "put_down": "", "recall": "what?", "goto_thing": "what", "explore": "what seconds?",
+}
+
+
+def schema(do: str) -> dict:
+    """An action's arguments as a JSON schema, from the step's own fields."""
+    doc = P.AssistantStep.model_json_schema()  # the class holds itself (an order's steps), so it is among its own definitions
+    fields = doc.get("properties") or doc["$defs"]["AssistantStep"]["properties"]
+    takes = TAKES.get(do, "").split()
+    def plain(name: str) -> dict:
+        f = {k: v for k, v in fields[name].items() if k not in ("title", "default")}
+        some = [x for x in f.pop("anyOf", []) if x.get("type") != "null"]
+        return {**f, **some[0]} if some else f
+    return {"type": "object", "properties": {t.rstrip("?"): plain(t.rstrip("?")) for t in takes}, "required": [t for t in takes if not t.endswith("?")]}
+
+
+def small_steps(r: RobotAdapter, can_look: bool, nav: bool) -> list[Action]:
+    """The short moves and measurements of fine.py: driving and the lidar are enough for most; finding a thing takes a camera
+    and a vision model."""
+    out = [
+        Action("move", '{"do": "move", "meters": <0.05 to 1 forward, -0.05 to -0.5 back>}: drive that far straight on ("a little" is 0.3), '
+               '"slow": true to creep; further than 1 m is several of them', "common"),
+        Action("go_back", '{"do": "go_back"}: back to where it stood before its last move ("go back to where you were")', "common"),
+        Action("measure", '{"do": "measure"}: how far the nearest things are ahead, left and right of it, now', "common"),
+        Action("check_way", '{"do": "check_way", "meters": <forward, back when negative>} or {"do": "check_way", "place": "<place id>"}: whether '
+               "it could drive that far or get to that place, how far the drive is and how long it takes; it does not move", "common"),
+    ]
+    if r.cameras and can_look:
+        out += [
+            Action("locate", '{"do": "locate", "what": "<a thing it can see, in full>"}: which way and how far off that thing is; it does not move', "feature"),
+            Action("face", '{"do": "face", "what": "<thing>"} or {"do": "face", "person": true}: turn until that thing, or a person, is '
+                   "straight ahead, looking round for it", "feature"),
+            Action("approach", '{"do": "approach", "what": "<thing>", "distance": <how far from it to stop, 0.5 unless they say>} or with "person": true: '
+                   "drive up to something it can see that is no saved place", "feature"),
+        ]
+        if nav:
+            out.append(Action("other_side", '{"do": "other_side", "what": "<thing>", "degrees": <how far round it, 90 unless they say, 180 for behind it>}: '
+                              "drive round something it can see and look at it from there", "feature"))
+        if nav:
+            out += [
+                Action("recall", '{"do": "recall", "what": "<thing, or leave it out for all>"}: where it saw a thing before ("where was the bin?"); it does not move', "feature"),
+                Action("goto_thing", '{"do": "goto_thing", "what": "<thing>"}: drive to where it saw that thing before', "feature", big=True),
+                Action("explore", '{"do": "explore", "what": "<thing>"}: drive about the open floor, not only the saved places, until it sees that thing: '
+                       "only when they ask it to look everywhere, or a find at the places did not have it", "feature", big=True),
+            ]
+    return out
+
+
+def chores(r: RobotAdapter, nav: bool, can_run: set[str]) -> list[Action]:
+    """What chores.py does, for a robot that can."""
+    f = r.features
+    out = [
+        Action("watch", '{"do": "watch", "seconds": <3 to 120, 10 unless they say>}: stand still and look out for anything that moves', "common"),
+        Action("incident", '{"do": "incident", "text": "<what is wrong, in full>"}: write something down for somebody to see to, with a photo, only when they ask for it', "common"),
+        Action("check_self", '{"do": "check_self"}: whether its own sensors, cameras, battery and notifications are in order', "common"),
+    ]
+    if nav:
+        out.append(Action("save_place", '{"do": "save_place", "text": "<name>"}: keep where it stands now as a new saved place of that name; a name they did not give is asked for first', "common"))
+    if "relocalize" in f:
+        out.append(Action("relocalize", '{"do": "relocalize"}: find itself on the map again, when it is not where the map shows it', "feature"))
+    if "follow" in can_run:
+        out.append(Action("follow", '{"do": "follow"}: follow the person in front of it until they say stop ("seconds" when they say how long)', "feature"))
+    if "volume" in f:
+        out.append(Action("volume", '{"do": "volume", "level": <0 to 10>}: how loud it speaks', "feature"))
+    if "put_down" in f:
+        out.append(Action("put_down", '{"do": "put_down"}: set the shelf it carries down right where it stands', "feature"))
     return out
 
 
@@ -306,13 +394,15 @@ def report(result: str, reason: str = "", note: str = "", found: str = "", photo
                         seconds=round(time.monotonic() - started, 1) if started else 0.0)
 
 
-class Doer:
+class Doer(Fine, Chores, Finding):
     """Does one step at a time as page `page`, for the assistant (assistant.py)."""
 
     def __init__(self, ck: Cockpit, photos: Path, lang: Callable[[], str]):
         self.ck, self.photos, self.lang = ck, photos, lang
         self.stood: tuple | None = None  # (x, y, yaw) where it last arrived
         self.paused: str | None = None  # the route of a patrol paused because the person said something
+        self._fine_start()
+        self.things = Things(Path(photos).parent.parent)
 
     def __call__(self, page: str, step: P.AssistantStep, stopped: Callable[[], bool], task: str) -> P.StepReport:
         t0 = time.monotonic()
@@ -324,10 +414,15 @@ class Doer:
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
         if self.paused and step.do not in HANDS_OFF and not (step.do == "patrol" and step.route == self.paused):
             self.let_go("patrol_ended")  # something else instead of the patrol: it ends where the robot is
+        self._fine_task(page if page.startswith("agent:") else task)
+        before, docked = self._pose(), ck._on_dock()
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
+            if step.do not in ("go_back", "look_around"):
+                self._was(before, docked)
             if step.do in ("goto", "point", "home"):
                 self.stood = ck.robot.get("pose")[1]
+                self._arrived(self.stood)
         except Exception as e:  # noqa: BLE001  one action's bug ends that step, not the cockpit
             rep = report("failed", "robot_error", f"{type(e).__name__}: {e}")
         if rep.result != "stopped" and stopped():
@@ -422,19 +517,29 @@ class Doer:
         boxes = self._people(got[0])
         return privacy.mask(got[0], boxes) if boxes else got[0]
 
-    def _frame(self) -> tuple[bytes, tuple] | None:
-        t, jpg = self.ck.robot.get("front")
+    def _frame(self, camera: str = "front") -> tuple[bytes, tuple] | None:
+        """The camera's picture now and where the robot is; a camera that only sends while watched is watched for it."""
+        t0 = time.time()
+        t, jpg = self.ck.robot.get(camera)
+        if camera != "front" and (jpg is None or t0 - t > FRAME_OLD_S):
+            store = self.ck.robot.store
+            store.watch(camera, +1)
+            try:
+                wait_while(lambda: self.ck.robot.get(camera)[0] <= t0, lambda: False, 5.0)
+            finally:
+                store.watch(camera, -1)
+            t, jpg = self.ck.robot.get(camera)
         _, pose = self.ck.robot.get("pose")
         if jpg is None or time.time() - t > FRAME_OLD_S:
             return None
         return jpg, tuple(pose) if pose is not None else ()
 
-    def _steady(self, stopped, before: float | None = None) -> None:
+    def _steady(self, stopped, before: float | None = None, camera: str = "front") -> None:
         """Wait until the camera has settled: its brightness stays the same for STEADY_S. `before`: how bright it was
         before a light went on, which takes a moment to be seen (cameras and lights differ, so it is measured)."""
         t0, seen = time.monotonic(), []
         while (now := time.monotonic()) - t0 < LIGHT_MAX_S and not stopped():
-            got = self._frame()
+            got = self._frame(camera)
             if got is not None:
                 seen.append((now, brightness(got[0])))
                 last = [b for t, b in seen if t >= now - STEADY_S]
@@ -447,21 +552,22 @@ class Doer:
     def _lit(self, step: P.AssistantStep, stopped):
         """With the front light on while the picture is dark, where the robot has one and nobody said not to; put back
         after. Set also when it is said to be on already: some robots turn it off by themselves."""
-        got, before = self._frame(), None
-        if (got is not None and step.lamp is not False and "lights_front" in self.ck.robot.features
+        side = step.camera or "front"
+        got, before = self._frame(side), None
+        if (got is not None and step.lamp is not False and f"lights_{side}" in self.ck.robot.features
                 and is_dark(got[0], self.ck.cfg.assistant_dark)):
             try:
-                before = self.ck._light("front", 255)
+                before = self.ck._light(side, 255)
             except Exception as e:  # noqa: BLE001  without its light it looks as it is
                 print(f"{time.strftime('%H:%M:%S')} assistant: the light did not go on: {type(e).__name__}", flush=True)
             else:
-                self._steady(stopped, brightness(got[0]))
+                self._steady(stopped, brightness(got[0]), side)
         try:
             yield before is not None
         finally:
             if before is not None:
                 try:
-                    self.ck._light("front", before)
+                    self.ck._light(side, before)
                 except Exception as e:  # noqa: BLE001
                     print(f"{time.strftime('%H:%M:%S')} assistant: the light was not put back: {type(e).__name__}", flush=True)
 
@@ -474,11 +580,11 @@ class Doer:
         return (f"It now faces {abs(off)} degrees to the {'left' if off > 0 else 'right'} of how it stood when it arrived."
                 if abs(off) >= 20 else "")
 
-    def _keep(self, task: str, jpg: bytes, pose: tuple = ()) -> str:
+    def _keep(self, task: str, jpg: bytes, pose: tuple = (), camera: str = "front") -> str:
         """Keep a photo for the drawer, people masked as patrol photos are."""
-        boxes = self._people(jpg)
+        boxes = self._people(jpg, camera)
         name = self._save(task, privacy.mask(jpg, boxes) if boxes else jpg)
-        cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
+        cam = next((c for c in self.ck.robot.cameras if c.role == camera), None)
         if pose and cam is not None:  # it may answer a question later (earlier.py)
             (x, y), = to_world(np.array([[cam.x, cam.y]]), *pose)
             earlier.keep(self.photos / task / name, time.time(), float(x), float(y), pose[2] + cam.yaw, self.ck.map_id, len(boxes))
@@ -491,18 +597,27 @@ class Doer:
         (d / name).write_bytes(jpg)
         return name
 
-    def _people(self, jpg: bytes) -> list:
+    def _people(self, jpg: bytes, camera: str = "front") -> list:
         """People to mask, as in patrol photos: those the robot saw, and always those the cockpit's own detector finds
         in this frame and in each tile of it. On 2026-12-22 the robot saw only the person near it, and one seated in
         a cubicle further off was kept unmasked; the tiles find people a few dozen pixels tall (50 ms a photo)."""
         _, det = self.ck.robot.get("detection")
-        boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == "front"]
+        boxes = [(d["x"], d["y"], d["w"], d["h"]) for d in det or [] if d["label"] == "person" and d["camera"] == camera]
         if self.ck.people is not None:
             try:
                 boxes += list(self.ck.people(jpg, True))
             except Exception:  # noqa: BLE001  the robot's own boxes still apply
                 pass
         return boxes
+
+    def _hidden_by_people(self, jpg: bytes, camera: str) -> str:
+        """Said with a photo in which somebody stands so near that a good part of it is them."""
+        boxes = self._people(jpg, camera)
+        if not boxes:
+            return ""
+        w, h = Image.open(io.BytesIO(jpg)).size
+        near = max(boxes, key=lambda b: b[2] * b[3])
+        return "Somebody stands close in front of the camera and hides part of the view: they may move on." if near[2] * near[3] > HIDES * w * h else ""
 
     def _spin(self, angle: float, stopped) -> P.StepReport | None:
         """Turn by `angle` (rad, positive left); None when it went."""
@@ -523,14 +638,15 @@ class Doer:
             return report("stopped" if result == "spin_cancelled" else "failed", result, result.replace("_", " "))
         return None
 
-    def _asked(self, question: str, jpg: bytes, where: str, masked: int = 0) -> tuple[str, bool, bool]:
-        """What the vision model says of a photo: the answer, whether it is sure, whether what was asked about is in it."""
+    def _asked(self, question: str, jpg: bytes, where: str, masked: int = 0) -> tuple[str, bool, bool, str]:
+        """What the vision model says of a photo: the answer, whether it is sure, whether what was asked about is in it, and
+        what is there instead."""
         from .assistant import LANGUAGES  # noqa: PLC0415
         cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
         system = LOOK_SYSTEM.format(height=round((cam.z if cam else 0.1) * 100), language=LANGUAGES.get(self.lang(), "English"),
                                     where=where, masked=MASKED.format(n=masked) if masked else "")
         doc = json.loads(self.ck.assistant.models.ask("look", system, question, [jpg]))
-        return str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False, doc.get("seen", True) is not False
+        return str(doc.get("answer", "")).strip(), doc.get("sure", True) is not False, doc.get("seen", True) is not False, str(doc.get("instead") or "").strip()[:300]
 
     def from_earlier(self, place_id: str, question: str, task: str, hours: float) -> Earlier:
         """Answer a question about a place from the photos taken there in the last `hours`: the latest that shows it.
@@ -545,29 +661,29 @@ class Doer:
             jpg = shot.path.read_bytes()
             if is_dark(jpg, ck.cfg.assistant_dark):  # there may be a lit one from before; else better go than guess
                 continue
-            answer, sure, seen = self._asked(question, jpg, where, shot.masked)
+            answer, sure, seen, _ = self._asked(question, jpg, where, shot.masked)
             if answer and sure and seen:
                 return Earlier(shot.at, answer, self._save(task, jpg))
         return Earlier(max((s.at for s in shots), default=None))
 
-    def _look_at(self, task: str, question: str, lit: bool = False) -> P.StepReport:
-        got = self._frame()
+    def _look_at(self, task: str, question: str, lit: bool = False, camera: str = "front") -> P.StepReport:
+        got = self._frame(camera)
         if got is None:
             return report("failed", "no_camera", "the camera gave no picture")
         jpg, pose = got
-        name = self._keep(task, jpg, pose)
-        facts = " ".join(x for x in ("The front light was on for this photo." if lit else "", self._turned()) if x)
+        name = self._keep(task, jpg, pose, camera)
+        facts = " ".join(x for x in (self._hidden_by_people(jpg, camera), f"The {camera} light was on for this photo." if lit else "", "It was taken behind the robot." if camera == "back" else self._turned()) if x)
         if too_dark(jpg, self.ck.cfg.assistant_dark):  # a model finds something to say about black
             said = TOO_DARK.get(self.lang(), TOO_DARK["en"])
             return report("unsure", "too_dark", said, found=f"{question} {said}\n{facts}".strip(), photo=name, new=True)
         try:
-            answer, sure, seen = self._asked(question, jpg, self._where())
+            answer, sure, seen, instead = self._asked(question, jpg, self._where())
         except Exception as e:  # noqa: BLE001
             return report("failed", "no_answer", f"the vision model gave no answer ({type(e).__name__})", photo=name)
         if not answer:
             return report("failed", "no_answer", "the vision model gave no answer", photo=name)
         if not seen:  # whatever it answered: what it was asked about is not in the picture
-            facts = f"What was asked about is not in this photo. {facts}"
+            facts = f"What was asked about is not in this photo.{f' It shows: {instead}' if instead else ''}\n{facts}"
         return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer,
                       found=f"{question} {answer}\n{facts}".strip(), photo=name, new=True)
 
@@ -575,7 +691,19 @@ class Doer:
     def _goto(self, page, step, stopped, task):
         if (r := self._leave_dock(stopped)) is not None:
             return r
+        if step.via:
+            spot = {p.id: p for p in self.ck.places}
+            p, via = spot.get(step.place or ""), [spot[v] for v in step.via if v in spot]
+            if p is None or len(via) < len(step.via):
+                return report("failed", "unreachable", "one of the places is gone")
+            res = self.ck.go(p.x, p.y, Finish(kind="place", place=p.id), p.name, via=[(q.x, q.y) for q in via])
+            if not res.ok:
+                return report("failed", res.detail or "route_failed", f"no way there past {', '.join(q.name for q in via)}")
+            return self._wait_route(stopped, f"went to {p.name} past {', '.join(q.name for q in via)}")
         if why := self._failed(self.ck.handle(page, P.GotoMsg(t="goto", id=step.place or ""))):
+            at = next((p for p in self.ck.places if p.id == step.place), None)
+            if at is not None and REASONS.get(NOTE_REASON.get(why, why)) == "way" and (spot := doable.before_shelf(self.ck, at)) is not None:  # under the shelf there
+                return self._drive_to(*spot, at.name, stopped) or report("ok", note=f"went up to the shelf at {at.name}, and faces it")
             return report("failed", why, f"could not set off for {step.name or step.place}: {why.replace('_', ' ')}")
         return self._wait_route(stopped, f"went to {step.name or step.place}")
 
@@ -604,8 +732,8 @@ class Doer:
             p = next((p for p in self.ck.places if p.id == step.place), None)
             if p is None or pose is None:
                 return report("failed", "unreachable", f"no place {step.place}")
-            angle = wrap(math.atan2(p.y - pose[1], p.x - pose[0]) - pose[2])
-            what = f"turned to face {p.name}"
+            angle = wrap((p.theta if step.as_saved else math.atan2(p.y - pose[1], p.x - pose[0])) - pose[2])
+            what = f"turned the way {p.name} is saved to face" if step.as_saved else f"turned to face {p.name}"
         else:
             angle = math.radians(step.degrees or 0.0)
             what = f"turned {abs(round(step.degrees or 0))}° {'left' if angle > 0 else 'right'}"
@@ -630,6 +758,8 @@ class Doer:
             "failed", "not_supported", "that order is gone already")
 
     def _ask(self, page, step, stopped, task):
+        if step.aloud and "speech" in self.ck.robot.features:
+            self.ck.robot.speak(step.question or "")
         answer = self.ck.assistant.ask_person(step, stopped)  # waits, with the drawer showing the question
         if answer is None:
             return report("stopped", "interrupted")
@@ -637,6 +767,7 @@ class Doer:
         if timed_out:
             return report("ok", note=f"nobody answered: {step.default}", found=f"Nobody answered in time; do what you "
                           f"said you would: {step.default}", new=True)
+        self._arrived(self.ck.robot.get("pose")[1])  # they were asked: from here on it may move about here
         return report("ok", note=f"{by or 'somebody'} answered: {choice}", found=f"The person answered: {choice}", new=True)
 
     def _notify(self, page, step, stopped, task):
@@ -650,26 +781,33 @@ class Doer:
 
     def _photo(self, page, step, stopped, task):
         with self._lit(step, stopped):
-            if why := self._failed(self.ck.handle(page, P.PhotoMsg(t="photo"))):
+            camera = step.camera or "front"
+            if camera == "front" and self._failed(self.ck.handle(page, P.PhotoMsg(t="photo"))):
                 return report("failed", "no_camera", "the camera gave no photo")
-            got = self._frame()
-        name = self._keep(task, *got) if got else None
+            got = self._frame(camera)
+        if got is None:
+            return report("failed", "no_camera", "the camera gave no photo")
+        name = self._keep(task, *got, camera=camera)
         return report("ok", note="took a photo", photo=name)
 
     def _look(self, page, step, stopped, task):
         with self._lit(step, stopped) as lit:
-            return self._look_at(task, step.question or "What do you see?", lit)
+            return self._look_at(task, step.question or "What do you see?", lit, step.camera or "front")
 
     def _look_around(self, page, step, stopped, task):
         with self._lit(step, stopped) as lit:
             return self._around(step, stopped, task, lit)
 
     def _around(self, step, stopped, task, lit: bool) -> P.StepReport:
-        lines, photo, sure = [], None, False
+        lines, photo, sure, best = [], None, False, 0
         turned = AROUND.get(self.lang(), AROUND["en"])
         for k in range(4):
             if k and (r := self._spin(math.pi / 2, stopped)) is not None:
-                return r
+                if r.reason != "blocked":
+                    return r
+                facing = "It could not turn any further: something is too near." + (f" It now faces the {(k - 1) * 90} degree look." if k > 1 else "")
+                return report("ok" if sure else "unsure", "" if sure else "blocked", note="looked as far round as it could turn",
+                              found="\n".join([*lines, facing]), photo=photo, new=True)
             time.sleep(SETTLE_S)
             if lit and k:
                 self._steady(stopped)
@@ -677,13 +815,17 @@ class Doer:
             if r.result == "failed":
                 return r
             if r.result == "ok" and not sure:  # the photo that answers it is the one shown
-                sure, photo = True, r.photo
+                sure, photo, best = True, r.photo, k
             photo = photo or r.photo
             if self.ck._on_dock():  # it cannot turn there: what is ahead is the answer
                 r.found, r.new = f"{AHEAD.get(self.lang(), AHEAD['en'])}{r.note}", True
                 return r
-            lines.append(turned.format(k * 90) + r.note)
-        return report("ok" if sure else "unsure", note="looked around", found="\n".join(lines), photo=photo, new=True)
+            shows = re.search(r"It shows: (.+)", r.found or "")  # what was asked about may be there in part
+            lines.append(turned.format(k * 90) + r.note + (f" ({shows[1]})" if shows else ""))
+        if (r := self._spin(wrap(best * math.pi / 2 - 3 * math.pi / 2), stopped)) is not None and r.result == "stopped":
+            return r
+        faces = f"It now faces the {best * 90} degree look again." if best else "It now faces the way it did before."
+        return report("ok" if sure else "unsure", note="looked around", found="\n".join([*lines, faces]), photo=photo, new=True)
 
     def _speak(self, page, step, stopped, task):
         if why := self._failed(self.ck.handle(page, P.SpeakMsg(t="speak", text=(step.text or "")[:200]))):

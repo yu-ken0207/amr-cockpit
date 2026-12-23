@@ -37,8 +37,13 @@ class ModelFailed(Exception):
     pass
 
 
+CLI = "claude"  # as a job's url: the Claude Code CLI on this machine answers, with the model named (looking excepted)
+
+
 def chat(m: Model, system: str, user: str, images: list[bytes] | None = None, timeout: float = ASK_S) -> str:
     """One answer in JSON from `m`, its fallback if it fails. Raises ModelFailed when both did."""
+    if m.url == CLI:
+        return claude(system, user, m.model)
     errors = []
     for name in filter(None, (m.model, m.fallback)):
         try:

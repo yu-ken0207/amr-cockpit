@@ -98,7 +98,7 @@ class KachakaAdapter(RobotAdapter):
     # nav_speed: 9.2 m with two turns took 42 s (2026-11-08); straight stretches run up to 0.42 m/s.
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.22
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
-                          "depth_camera", "object_detection", "lights_front", "lights_back", "battery"})
+                          "depth_camera", "object_detection", "lights_front", "lights_back", "battery", "put_down", "relocalize"})
 
     rest_on_dock = False
     foreign: ForeignWatch | None = None  # who else drives the robot (foreign.py); the server sets where it tells
@@ -456,6 +456,12 @@ class KachakaAdapter(RobotAdapter):
     def return_shelf(self, shelf_id: str) -> CommandResult:
         return self._start(pb2.Command(return_shelf_command=pb2.ReturnShelfCommand(target_shelf_id=shelf_id)))
 
+    def put_down_shelf(self, shelf_id: str) -> CommandResult:
+        return self._start(pb2.Command(undock_shelf_command=pb2.UndockShelfCommand(target_shelf_id=shelf_id)))
+
+    def relocalize(self) -> CommandResult:
+        return self._start(pb2.Command(localize_command=pb2.LocalizeCommand()))
+
     def volume(self) -> int:
         return self.stub.GetSpeakerVolume(pb2.GetRequest(), timeout=2).volume
 
@@ -464,15 +470,15 @@ class KachakaAdapter(RobotAdapter):
 
     def set_light(self, which: str, intensity: int) -> None:
         if which == "front":
+            if intensity:  # set sooner, it would go out again
+                self.closed.wait(max(0.0, self._tof_at + TOF_LIGHT_S - time.monotonic()))
+            self._torch, self._torch_at = intensity, time.monotonic()
             self.stub.SetFrontTorchIntensity(pb2.SetFrontTorchIntensityRequest(intensity=intensity), timeout=2)
         else:
             self.stub.SetBackTorchIntensity(pb2.SetBackTorchIntensityRequest(intensity=intensity), timeout=2)
 
     # ---------- static data ----------
     def map_id(self) -> str | None:
-            if intensity:  # set sooner, it would go out again
-                self.closed.wait(max(0.0, self._tof_at + TOF_LIGHT_S - time.monotonic()))
-            self._torch, self._torch_at = intensity, time.monotonic()
         return self.stub.GetCurrentMapId(pb2.GetRequest(), timeout=3).id or None
 
     def map(self) -> MapData | None:

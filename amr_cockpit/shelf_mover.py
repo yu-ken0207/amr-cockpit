@@ -25,7 +25,7 @@ from typing import Callable
 
 from .adapters.base import CommandResult, Place, RobotAdapter, ShelfInfo
 from .protocol import Note
-from .route_runner import Finish, RouteRunner
+from .route_runner import ARRIVE_M, Finish, RouteRunner
 
 SPACING_M = 0.4  # shelf to robot once the robot is out from under it
 AT_PLACE_M = 0.25  # how close to a place a shelf must be to count as standing at it
@@ -86,11 +86,11 @@ class ShelfMover:
             job = self.job
             self.shelf = shelf
         self._alert = None
-        drive = lambda *a, **kw: lambda: self._drive(job, self.go(*a, **kw))  # noqa: E731
+        drive = lambda *a, near=None, **kw: lambda: self._drive(job, self.go(*a, **kw), near)  # noqa: E731
         steps = []
         if aboard != shelf.id:
             if near is not None:
-                steps.append(drive(near[0], near[1], Finish(kind="point", yaw=near[2]), shelf.name))
+                steps.append(drive(near[0], near[1], Finish(kind="point", yaw=near[2]), shelf.name, near=near[:2]))
             steps.append(lambda: self._fetch(job, shelf, place, whole))
         if keep:  # onto the place, where the robot would set it down
             steps.append(drive(to.x, to.y, Finish(kind="point", yaw=to.theta), to.name, self.carried(shelf), reach=True))
@@ -145,14 +145,20 @@ class ShelfMover:
             self._alert = (why, time.time())
             self.failed(shelf, why)
 
-    def _drive(self, job: int, started: CommandResult) -> tuple[bool, Note | None]:
-        """Follow a route the cockpit started: (arrived, why not)."""
+    def _drive(self, job: int, started: CommandResult, near: tuple[float, float] | None = None) -> tuple[bool, Note | None]:
+        """Follow a route the cockpit started: (arrived, why not). `near`: a spot only to be near of, where the robot's own
+        command follows. On 2026-12-23 a Kachaka turned to and fro 0.1 m from such a spot until the route was given up."""
         if not started.ok:
             code = started.detail if started.detail in ("goal_in_zone", "no_route") else "route_failed"
             return False, Note(code=code)
         run = self.route.run_id
         while self._current(job):
             outcome, why = self.route.wait(run, 0.5)
+            _, pose = self.robot.get("pose")
+            if near is not None and outcome != "cancelled" and pose is not None and math.dist(pose[:2], near) < ARRIVE_M:
+                self.route.cancel()
+                self.robot.cancel()
+                return self._stands_still(job)
             if outcome == "arrived":
                 return True, None
             if outcome != "running":

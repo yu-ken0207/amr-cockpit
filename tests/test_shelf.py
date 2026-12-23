@@ -168,6 +168,29 @@ def test_without_zones_the_robot_does_it_all_and_is_driven_out_when_it_ends_unde
         robot.cancel()
 
 
+def test_near_the_shelf_is_near_enough(tmp_path):
+    # 2026-12-23: next to its dock the robot turned to and fro at the spot near the shelf until the route was given up.
+    ck, robot = cockpit(tmp_path)
+    try:
+        robot.depart_dock()
+        time.sleep(2)
+        _, pose = robot.get("pose")
+        robot.move_to_pose = lambda x, y, yaw: robot._navigate(pose[0], pose[1], None, "never_there") and robot.goal.update(
+            then=lambda: dict(robot.goal)) or CommandResult(ok=True)
+        fetched = []
+        robot.move_shelf = lambda shelf, place: fetched.append(place) or CommandResult(ok=False)
+        ck._near_shelf = lambda shelf: (pose[0] + 0.2, pose[1], 0.0)
+        ck.shelves = {}
+        assert ck.move_shelf("cart", "desk").ok
+        deadline = time.time() + 5
+        while not fetched and time.time() < deadline:
+            time.sleep(0.1)
+        assert fetched == ["desk"]
+    finally:
+        ck.shelf_mover.cancel()
+        robot.cancel()
+
+
 def test_a_shelf_it_cannot_pick_up_is_given_up_and_told(tmp_path, monkeypatch):
     ck, robot = cockpit(tmp_path)
     try:

@@ -16,6 +16,7 @@ ADMIN_READS = re.compile(r"/api/(setup|channels|accounts|audit|assistant/models)
 
 # Everything else changes something, and is for admins unless it is listed here: a new one is closed until it is.
 VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone signed in as them
+                           r"|fleet/estop"  # like each robot's own: anyone's
                            r"|route"  # only works one out, to show it
                            r"|webrtc/[^/]+"  # the cameras, another way
                            r"|patrol/runs/[^/]+/(annotations|looks)|asks/[^/]+/answer"  # agents': by network ([agent])

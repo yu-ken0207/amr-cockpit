@@ -127,6 +127,7 @@ export interface Protocol {
   own_place_new: OwnPlaceNew;
   standing_order_switch: StandingOrderSwitch;
   standing_orders: StandingOrders;
+  upcoming: Upcoming;
   fleet_state: FleetState;
   fleet_task_new: FleetTaskNew;
   fleet_align: FleetAlign;
@@ -3715,6 +3716,26 @@ export interface StandingOrder {
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Upcoming".
+ */
+export interface Upcoming {
+  items: UpcomingItem[];
+}
+/**
+ * Something the robot does by itself, and when next (upcoming.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "UpcomingItem".
+ */
+export interface UpcomingItem {
+  kind: "patrol" | "capture" | "order" | "sentry";
+  id: string;
+  name: string;
+  at: number;
+  until: number | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "FleetState".
  */
 export interface FleetState {
@@ -3743,6 +3764,7 @@ export interface FleetRobot {
   busy: string;
   task: string;
   reference: boolean;
+  camera: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

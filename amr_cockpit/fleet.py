@@ -10,6 +10,7 @@ robot avoids the others as it avoids anything, and two that stand stuck next to 
 from __future__ import annotations
 
 import dataclasses
+import asyncio
 import json
 import math
 import threading
@@ -29,6 +30,7 @@ from .server import Cockpit, Shared, address, create_app, page_and_sign_in
 TICK_S = 1.0
 CLOSE_M = 1.2  # two robots nearer than this, centre to centre...
 STUCK_S = 30.0  # ...that have not moved in this long, though both have somewhere to go, are told
+STOP_WAIT_S = 3.0  # stopping them all: one not stopped by then is told as failed (its thread goes on trying)
 MOVED_M = 0.05
 KEEP_ENDED = 20  # tasks that ended, kept to show
 ONLINE_S = 15.0  # a robot that has said nothing of its state in this long is offline
@@ -130,7 +132,8 @@ class Fleet:
         state, busy = self._state(ck, online, battery, task)
         return P.FleetRobot(id=rid, name=ck.cfg.robot_name or rid, online=online, battery=battery, state=state, busy=busy,
                             pose=tuple(round(v, 3) for v in pose) if pose else None, task=task,
-                            reference=rid == self.reference)
+                            reference=rid == self.reference,
+                            camera=next((c.id for c in ck.robot.cameras if c.role == "front"), ""))
 
     def _state(self, ck: Cockpit, online: bool, battery: int | None, task: str) -> tuple[str, str]:
         if not online:
@@ -194,6 +197,26 @@ class Fleet:
             ck.route.cancel()
             ck.robot.cancel()
         return True
+
+    def stop_all(self, by: str) -> list[str]:
+        """The emergency stop of every robot at once, one that hangs not holding up the rest; those that failed. Each
+        is released on its own page: somebody looks at each before it moves again."""
+        failed = []
+
+        def stop(rid: str, ck: Cockpit) -> None:
+            try:
+                ck.handle(f"fleet:{by}", P.EStopMsg(t="estop"))
+            except Exception as e:  # noqa: BLE001  the others are stopped whatever happens to this one
+                failed.append(rid)
+                print(f"fleet: {rid} was not stopped: {type(e).__name__}: {e}", flush=True)
+
+        threads = {rid: threading.Thread(target=stop, args=(rid, ck), daemon=True) for rid, ck in self.cockpits.items()}
+        for t in threads.values():
+            t.start()
+        end = time.monotonic() + STOP_WAIT_S
+        for t in threads.values():
+            t.join(max(0.0, end - time.monotonic()))
+        return [rid for rid, t in threads.items() if rid in failed or t.is_alive()]
 
     def _set(self, tid: str, **change) -> None:
         with self.lock:
@@ -331,6 +354,11 @@ def create_fleet_app(fleet: Fleet) -> FastAPI:
     @app.get("/api/fleet")
     async def fleet_state() -> P.FleetState:
         return fleet.state()
+
+    @app.post("/api/fleet/estop")
+    async def stop_all(request: Request):
+        failed = await asyncio.to_thread(fleet.stop_all, by(request))
+        return {"failed": [fleet.cockpits[r].cfg.robot_name or r for r in failed]}
 
     @app.post("/api/fleet/tasks")
     async def add_task(body: P.FleetTaskNew, request: Request) -> P.FleetTask:

@@ -25,8 +25,9 @@ const takenAt = (at: number, lang: string) => {
 };
 
 /** The assistant's drawer (docs/assistant.md, On the screen): the conversation, the plan, what it needs from you,
- *  and the input. It lives in the cockpit: every page sees the same, and closing it stops nothing. */
-export function AssistantDrawer({ onClose, openModels }: { onClose: () => void; openModels?: () => void }) {
+ *  and the input. It lives in the cockpit: every page sees the same, and closing it stops nothing. Without `onClose` it is
+ *  a column of the home screen, always there. */
+export function AssistantDrawer({ onClose, openModels }: { onClose?: () => void; openModels?: () => void }) {
   const { t, note, lang } = useI18n();
   const link = useLink();
   const toast = useToast();
@@ -108,10 +109,10 @@ export function AssistantDrawer({ onClose, openModels }: { onClose: () => void; 
   const stop = () => link.send({ t: "assistant_stop" });
 
   return (
-    <section className={`glass ${styles.drawer}`} aria-label={t("assistant.title")}>
+    <section className={`glass ${styles.drawer} ${onClose ? "" : styles.column}`} aria-label={t("assistant.title")}>
       <header className={styles.head}>
         <h3>{t("assistant.title")}</h3>
-        <button className="btn" onClick={onClose}>{t("assistant.hide")}</button>
+        {onClose && <button className="btn" onClick={onClose}>{t("assistant.hide")}</button>}
       </header>
       <div className={styles.talk} ref={talk}>
         {!turns && <p className={styles.hint}>{t(mayRun ? "assistant.examples" : "assistant.viewer")}</p>}

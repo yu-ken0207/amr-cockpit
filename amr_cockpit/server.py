@@ -29,7 +29,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, audit, commands, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
+from . import access, audit, commands, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -2465,6 +2465,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def assistant_commands() -> P.SlashCommands:
         """What can be typed after a "/" in the assistant's drawer, for this robot now (commands.py)."""
         return P.SlashCommands(commands=await asyncio.to_thread(commands.listing, ck))
+
+    @app.get("/api/upcoming")
+    async def what_is_next() -> P.Upcoming:
+        """What the robot does next by itself: the home screen's list (upcoming.py)."""
+        return P.Upcoming(items=await asyncio.to_thread(upcoming.upcoming, ck))
 
     @app.get("/api/orders")
     async def standing_orders() -> P.StandingOrders:

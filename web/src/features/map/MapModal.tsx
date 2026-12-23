@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeepOut, Rect, Vec2 } from "../../api/protocol";
 import { useI18n } from "../../i18n";
-import { robotPose } from "../../state/poseSmoother";
 import { useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
-import { guardLayers } from "../guard/GuardPanel";
-import { liveStops } from "../patrol/PatrolModal";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState, useRouteSummary } from "./mapState";
 import { api } from "../../api/rest";
 import { useRecordOnly, useSentryAreas, useSentryRange } from "../../state/zones";
+import { useLiveLayers } from "./liveLayers";
 import { useMapCanvas } from "./useMapCanvas";
 import { GRIP_PX, gripAt, gripCursor, normalized, resized, sameZone, zoneAt, type Grip } from "./zoneEdit";
 import styles from "./map.module.css";
@@ -33,7 +31,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const { state, canAct } = useRobot();
-  const { map, locations, shelves } = useStatic();
+  const { map } = useStatic();
   const { routes } = usePatrol();
   const ms = useMapState();
   const summary = useRouteSummary();
@@ -88,24 +86,18 @@ export function MapModal({ onClose }: { onClose: () => void }) {
   const trialNote = willWait.length ? t("map.zone.trialWarn", { names: willWait.map((r) => r.name).join(t("map.zone.sep")) })
     : waiting.length ? t("map.zone.trialWaiting", { names: waiting.map((r) => r.name).join(t("map.zone.sep")) }) : "";
 
+  const live = useLiveLayers();
   const mc = useMapCanvas({
     map,
-    layers: (dpr) => map && ms.image ? {
-      map, image: ms.image, zones, draft, selected: shown, recordOnly: record.zones, recordDraft, trail: ms.trail, route: ms.route, locations, shelves,
-      priority: prio.zones.map((a) => ({ zone: a, label: t("map.priority.label", { name: a.name || t("sentry.title"), n: a.every_min }) })),
-      priorityDraft: prioDraft, sentryPoints: drawPrio || prioSel || drawRange ? sentryPoints : [],
-      sentryRange: shownRange ? { zone: shownRange, label: t("map.range.label"), strong: drawRange } : null,
-      twin: state?.dry_run ? { pose: state.dry_run.pose, trail: state.dry_run.trail } : null,
-      placesLeft: (state?.places_left ?? []).map((p) => ({ at: p.at, to: p.to, label: t("map.placeLeft", { name: p.id === "home" ? t("label.charger") : p.name }) })),
-      pin: ms.pin, carrying: state?.status?.shelf,
-      found: (state?.find?.found ?? []).flatMap((h) => (h.x != null && h.y != null ? [[h.x, h.y] as [number, number]] : [])),
-      person: ((p) => (p ? [p.x, p.y] as [number, number] : null))(state?.follow?.target ?? state?.guide?.target)
-        ?? state?.guard?.target ?? null,
-      marks: guardLayers(state?.guard ?? null).marks,
-      pose: state?.pose ? robotPose.step(performance.now(), state.pose, state.odom) : null, labels: true, dpr,
-      font: getComputedStyle(document.body).fontFamily, homeLabel: t("label.charger"),
-      stops: [...liveStops(state?.patrol), ...guardLayers(state?.guard ?? null).stops],
-    } : null,
+    layers: (dpr) => {
+      const base = live(dpr);
+      return base && {
+        ...base, zones, draft, selected: shown, recordOnly: record.zones, recordDraft,
+        priority: prio.zones.map((a) => ({ zone: a, label: t("map.priority.label", { name: a.name || t("sentry.title"), n: a.every_min }) })),
+        priorityDraft: prioDraft, sentryPoints: drawPrio || prioSel || drawRange ? sentryPoints : [],
+        sentryRange: shownRange ? { zone: shownRange, label: t("map.range.label"), strong: drawRange } : null,
+      };
+    },
     onClick: (p) => {
       const hit = zoneAt(ms.zones, p);
       if (hit) { setSelected(hit.id); setRecordSel(null); return; } // a pin inside a zone could not be driven to anyway

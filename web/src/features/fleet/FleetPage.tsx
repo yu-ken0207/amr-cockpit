@@ -5,7 +5,9 @@ import { LANGS, useI18n, type Lang, type UiKey } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { whyText } from "../assistant/steps";
 import { SignIn } from "../auth/SignIn";
-import { FleetMap, STATE_COLOR } from "./FleetMap";
+import status from "../status/status.module.css";
+import { FleetMap } from "./FleetMap";
+import { RobotCard } from "./RobotCard";
 import { alignToRef, apply, invert, mul } from "./geom";
 import styles from "./fleet.module.css";
 
@@ -28,7 +30,7 @@ function moved(state: FleetState, rid: string, align: FleetAlign): FleetState {
   };
 }
 
-/** The page of several robots (fleet.py): all on one map, tasks for the nearest idle one, the queue, and setting
+/** The page of several robots (fleet.py): all on one map, a card with each one's camera, tasks for the nearest idle one, the queue, and setting
  *  each robot's map onto the reference one. Each robot's own page is a link away. */
 export function FleetPage() {
   const { t, note, lang, setLang } = useI18n();
@@ -81,6 +83,13 @@ export function FleetPage() {
       : saved.asked ? t("fleet.queuedFor", { name: name(saved.asked) }) : t("fleet.queued"));
     setGoal(null);
   };
+  const online = state.robots.filter((r) => r.online).length;
+  const stopAll = async () => {
+    const got = await api.fleetEstop();
+    if (!got) toast(t("fleet.stopAll.offline"), true);
+    else if (got.failed.length) toast(t("fleet.stopAll.failed", { names: got.failed.join(", ") }), true);
+    else toast(t("fleet.stopAll.done"));
+  };
   const saveAlign = async () => {
     if (!aligning) return;
     const { saved, detail } = await api.setFleetAlign(aligning.robot, aligning.align);
@@ -102,37 +111,28 @@ export function FleetPage() {
     <main className={styles.page}>
       <header className={styles.head}>
         <h1>{t("fleet.title")}</h1>
+        <span className="chip glass"><span className={styles.dot} style={{ background: online ? "var(--go)" : "var(--stop)" }} />
+          {t("fleet.online", { n: online, all: state.robots.length })}</span>
+        <span className={styles.space} />
         <span className="dim">{session.user.name || t(`role.${role}` as UiKey)}</span>
         <select className="field" value={lang} aria-label={t("lang.label")} onChange={(e) => setLang(e.target.value as Lang)}>
           {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
+        <button className={`chip ${status.estopButton}`} title={t("fleet.stopAll.hint")} onClick={() => void stopAll()}>{t("fleet.stopAll")}</button>
       </header>
       <div className={styles.body}>
-        <FleetMap state={aligning ? moved(state, aligning.robot, aligning.align) : state} refMap={maps[state.reference] ?? null} goal={goal}
-          onPick={mayRun && !aligning ? (x, y) => setGoal({ x, y, yaw: null, name: "" }) : undefined}
-          aligning={aligning && { map: maps[aligning.robot] ?? null, align: aligning.align }} />
+        <div className={styles.main}>
+          <FleetMap state={aligning ? moved(state, aligning.robot, aligning.align) : state} refMap={maps[state.reference] ?? null} goal={goal}
+            onPick={mayRun && !aligning ? (x, y) => setGoal({ x, y, yaw: null, name: "" }) : undefined}
+            aligning={aligning && { map: maps[aligning.robot] ?? null, align: aligning.align }} />
+          <div className={styles.robots}>{state.robots.map((r) => <RobotCard key={r.id} robot={r} />)}</div>
+        </div>
         <aside className={styles.side}>
           {state.warnings.map((w) => (
             <p key={w.robots.join()} className={styles.warn} role="alert">
               {t("fleet.stuck", { a: name(w.robots[0]), b: name(w.robots[1]), m: w.distance })}
             </p>
           ))}
-
-          <section className={`glass ${styles.card}`}>
-            <h2>{t("fleet.robots")}</h2>
-            {state.robots.map((r) => (
-              <div key={r.id} className={styles.robot}>
-                <span className={styles.dot} style={{ background: STATE_COLOR[r.state] }} />
-                <b>{r.name}</b>
-                <span className="dim">
-                  {r.state === "driven" && r.busy ? t("fleet.drivenBy", { name: r.busy }) : t(`fleet.state.${r.state}`)}
-                  {r.battery != null && ` · ${r.battery}%`}
-                  {r.reference && ` · ${t("fleet.reference")}`}
-                </span>
-                <a className="btn" href={`r/${r.id}/`}>{t("fleet.open")}</a>
-              </div>
-            ))}
-          </section>
 
           {mayRun && !aligning && (
             <section className={`glass ${styles.card}`}>

@@ -1068,6 +1068,19 @@ class StandingOrders(Model):
     orders: list[StandingOrder]
 
 
+class UpcomingItem(Model):
+    """Something the robot does by itself, and when next (upcoming.py)."""
+    kind: Literal["patrol", "capture", "order", "sentry"]
+    id: str = ""  # the route, capture plan or standing order
+    name: str = ""  # the sentry has none
+    at: float
+    until: float | None = None  # the sentry: when that stretch ends
+
+
+class Upcoming(Model):
+    items: list[UpcomingItem]
+
+
 class StandingOrderSwitch(Model):
     on: bool
 
@@ -1202,6 +1215,7 @@ class FleetRobot(Model):
     busy: str = ""  # busy: the note code of the mode that has it; driven: who drives it
     task: str = ""  # the fleet task it is doing
     reference: bool = False  # its map is the one the others are aligned to
+    camera: str = ""  # the id of its front camera, for its card
 
 
 class FleetGoal(Model):
@@ -2755,6 +2769,7 @@ class Protocol(Model):
     own_place_new: OwnPlaceNew
     standing_order_switch: StandingOrderSwitch
     standing_orders: StandingOrders
+    upcoming: Upcoming
     fleet_state: FleetState
     fleet_task_new: FleetTaskNew
     fleet_align: FleetAlign

@@ -20,7 +20,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Slash commands in the assistant's drawer: `/` lists what this robot can do (`/go`, `/home`, `/stop`, `/patrol`, `/sentry`, `/photo`, `/look`, `/say`, `/status`, `/clear`, `/model`, and the adapter's own actions), done at once without a model or Start. `/api/assistant/commands`, the `assistant_command` message. See docs/assistant.md, Slash commands.
 
+- A home screen on computers: the map, both cameras, what comes next (`/api/upcoming`: patrols, capture plans, timed standing orders and the sentry's next stretch) and the assistant as a column. Driving by hand is its own view (`#drive`), one button away; no key drives from the home screen.
+- Several robots: a card for each with its front camera, and **Stop all**, the emergency stop of every robot at once (`POST /api/fleet/estop`).
+
 ### Changed
+
+- The top bar on computers: Home, Tasks, Records, Settings and, always at the right end, the emergency stop; the driving view keeps only what is used while driving. Panels have a close button. Phones and narrow windows are as before.
 
 - The protocol's `assistant_run` message and `/api/assistant/plan` are replaced by `assistant_say`, `assistant_start` and `assistant_answer`; the assistant's state in `AssistantLive` gained the conversation, a question and what it is doing; an agent's plan may have 30 steps.
 

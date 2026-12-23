@@ -11,7 +11,12 @@ import styles from "./status.module.css";
 export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "assistant" | null;
 type Task = { panel: Exclude<PanelName, null>; name: UiKey; live: UiKey | null; hint: UiKey };
 
+export type Page = "home" | "drive";
+
 interface Props {
+  page: Page; // the home screen (HomePage.tsx), or driving by hand
+  goTo: (p: Page) => void;
+  openRecords: () => void; // the patrols' records
   panel: PanelName;
   setPanel: (p: PanelName) => void;
   tofOn: boolean;
@@ -30,13 +35,13 @@ interface Props {
   compact: boolean; // a phone or a narrow window: the status and stop buttons stay, the rest goes in a menu
 }
 
-/** The top bar: status (it opens the health page), the stop button and, while someone holds it, who drives; then the
- *  tools used while driving (the photos beside the photo button), the patrol and the sentry, the other tasks in one
- *  menu, and settings. On a phone all but the status and the stop button are in the menu. */
-export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
+/** The top bar: status (it opens the health page) and, while someone holds it, who drives; the stop button always at
+ *  the right end. On the home screen the way to the tasks, the records and the settings; driving, only what is used
+ *  while driving. On a phone all but the status and the stop button are in a menu. */
+export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
   openSettings, openConnect, openPhotos, openDrives, signIn, drive, compact }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
+  const [open, setOpen] = useState<"menu" | "tasks" | "records" | null>(null);
   const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
   useEffect(() => {
     if (!open) return;
@@ -155,7 +160,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       {isOwner && <button className="btn" onClick={() => { link.send({ t: "drop" }); close(); }}>{t("owner.letGo")}</button>}
     </div>
   );
-  const tools = (
+  const lightsAndDepth = (
     <>
       {hasLights && (
         <button className={`chip glass ${lightsOn ? "on" : ""}`} title={t("chip.lights.hint")} aria-pressed={lightsOn}
@@ -163,17 +168,28 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
       )}
       {hasTof && <button className={`chip glass ${tofOn ? "on" : ""}`} title={t("chip.tof.hint")} aria-pressed={tofOn}
         onClick={toggleTof}>{t("chip.tof")}</button>}
-      {mayRun && <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>}
-      <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
-      <button className="chip glass" title={t(state?.drive ? "chip.drives.rec" : "chip.drives.hint")} onClick={() => { close(); openDrives(); }}>
-        {state?.drive && <span className={styles.recDot} aria-label={t("chip.drives.rec")} />}{t("chip.drives")}
-      </button>
+    </>
+  );
+  const photoButton = mayRun && <button className="chip glass" title={t("chip.photo.hint")} onClick={() => { close(); takePhoto(); }}>{t("chip.photo")}</button>;
+  const assistantAndTalk = (
+    <>
       {(hello?.assistant || state?.assistant) && (
         <button className={`chip glass ${panel === "assistant" || state?.assistant?.state === "running" ? "on" : ""}`}
           title={t("chip.assistant.hint")} onClick={() => toggle("assistant")}>{t("chip.assistant")}</button>
       )}
       {hasSpeech && <button className={`chip glass ${panel === "talk" ? "on" : ""}`} title={t("chip.talk.hint")}
         onClick={() => toggle("talk")}>{t("chip.talk")}</button>}
+    </>
+  );
+  const tools = (
+    <>
+      {lightsAndDepth}
+      {photoButton}
+      <button className="chip glass" title={t("chip.photos.hint")} onClick={() => { close(); openPhotos(); }}>{t("chip.photos")}</button>
+      <button className="chip glass" title={t(state?.drive ? "chip.drives.rec" : "chip.drives.hint")} onClick={() => { close(); openDrives(); }}>
+        {state?.drive && <span className={styles.recDot} aria-label={t("chip.drives.rec")} />}{t("chip.drives")}
+      </button>
+      {assistantAndTalk}
     </>
   );
   const patrolAndSentry = canPatrol && (
@@ -204,7 +220,7 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
-  const popover = (which: "menu" | "tasks", button: ReactNode, inside: ReactNode) => (
+  const popover = (which: "menu" | "tasks" | "records", button: ReactNode, inside: ReactNode) => (
     <span className={styles.anchor}>
       {button}
       {open === which && (
@@ -251,17 +267,59 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
     </>
   );
 
+  const stopButton = connected && !state?.estop && (
+    <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"
+      onClick={() => link.send({ t: "estop" })}>
+      {t("estop.button")}
+    </button>
+  );
+  const row = (name: string, hint: string, on: boolean, run: () => void) => (
+    <button key={name} className={`${styles.menuRow} ${on ? styles.rowOn : ""}`} onClick={() => { close(); run(); }}>
+      <b>{name}</b><span className="dim">{hint}</span>
+    </button>
+  );
+  const opener = (which: "tasks" | "records", on: boolean, label: ReactNode, hint: string) => (
+    <button className={`chip glass ${styles.opener} ${on || open === which ? "on" : ""}`} aria-expanded={open === which} title={hint}
+      onClick={() => setOpen(open === which ? null : which)}>{label} ▾</button>
+  );
+  const liveNow = state?.patrol ? t("chip.patrol.live") : state?.sentry ? t("chip.sentry.live") : liveTask ? t(liveTask.live!) : null;
+  const openIncidentsN = state?.incidents?.open ?? 0;
+  const nav = (
+    <nav className={styles.group}>
+      {slow}
+      <button className="chip glass on" aria-current="page" title={t("nav.home.hint")}>{t("nav.home")}</button>
+      {(canPatrol || tasks.length > 0) && popover("tasks", opener("tasks", !!liveNow, liveNow ?? t("nav.tasks"), t("nav.tasks.hint")), (
+        <>
+          {canPatrol && (
+            <div className={styles.menuList}>
+              {row(t(state?.patrol ? "chip.patrol.live" : "chip.patrol"), t("chip.patrol.hint"), !!state?.patrol, openPatrol)}
+              {row(t(state?.sentry ? "chip.sentry.live" : "chip.sentry"), t("chip.sentry.hint"), !!state?.sentry, () => toggle("sentry"))}
+            </div>
+          )}
+          {taskRows}
+          {hasSpeech && <div className={styles.menuList}>{row(t("chip.talk"), t("chip.talk.hint"), panel === "talk", () => toggle("talk"))}</div>}
+        </>
+      ))}
+      {popover("records", opener("records", false, <>{t("nav.records")}{(unseen || openIncidentsN > 0) && <span className={styles.alertDot} />}</>, t("nav.records.hint")), (
+        <div className={styles.menuList}>
+          {row(t("incident.title"), t(openIncidentsN ? "incident.banner" : "nav.incidents.hint", { n: openIncidentsN }), openIncidentsN > 0, openIncidents)}
+          {canPatrol && row(t("nav.patrolRecords"), t("nav.patrolRecords.hint"), unseen, openRecords)}
+          {row(t("chip.photos"), t("chip.photos.hint"), false, openPhotos)}
+          {row(t("chip.drives"), t("chip.drives.hint"), !!state?.drive, openDrives)}
+        </div>
+      ))}
+      {settingsButton}
+      {stopButton}
+    </nav>
+  );
+
   return (
     <div className={[styles.topbar, compact && styles.compact, open && styles.raised].filter(Boolean).join(" ")}>
       <div className={styles.group}>
-        {!compact && fleetLink}
+        {!compact && page === "drive" && <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} onClick={() => goTo("home")}>{t("nav.back")}</button>}
+        {!compact && page === "home" && fleetLink}
         {status}
-        {connected && !state?.estop && (
-          <button className={`chip ${styles.estopButton} ${styles.keep}`} title={t("estop.buttonHint")} data-tip="estop"
-            onClick={() => link.send({ t: "estop" })}>
-            {t("estop.button")}
-          </button>
-        )}
+        {compact && stopButton}
         {!compact && ownerButton}
         {!compact && connectButton}
         {!compact && signInButton}
@@ -270,19 +328,13 @@ export function TopBar({ panel, setPanel, tofOn, toggleTof, takePhoto, toggleLig
         <div className={styles.group}>
           {popover("menu", menuButton, phoneMenu)}
         </div>
-      ) : (
+      ) : page === "home" ? nav : (
         <div className={styles.group}>
           {slow}
-          <span className={styles.cluster}>{tools}</span>
-          <span className={styles.cluster}>
-            {patrolAndSentry}
-            {tasks.length > 0 && popover("tasks",
-              <button className={`chip glass ${styles.opener} ${taskOpen || liveTask ? "on" : ""}`} aria-expanded={open === "tasks"}
-                onClick={() => setOpen(open === "tasks" ? null : "tasks")}>
-                {liveTask ? t(liveTask.live!) : t("chip.moreTasks")} ▾
-              </button>, taskRows)}
-          </span>
-          {settingsButton}
+          {lightsAndDepth}
+          {photoButton}
+          {assistantAndTalk}
+          {stopButton}
         </div>
       )}
     </div>

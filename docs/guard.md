@@ -4,7 +4,7 @@ The robot stands at one place and watches: on its dock, or at a spot chosen on t
 
 ## Starting and stopping
 
-- **More tasks › Guard**: where (the dock, or a spot: a click on the map and a drag for the way it faces), and until when (30 minutes, an hour, 06:00 the next morning, or until Stop). Start.
+- **Tasks › Guard**: where (the dock, or a spot: a click on the map and a drag for the way it faces), and until when (30 minutes, an hour, 06:00 the next morning, or until Stop). Start.
 - **Stop guard** (the banner, the panel) ends it: off a spot it goes home. Anyone may stop it, as anyone may stop the sentry.
 - The first version starts by hand only; guarding in set hours comes later.
 

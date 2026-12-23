@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent } from "react";
 import type { Detection, Pose, Zone } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
@@ -6,13 +6,13 @@ import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/r
 import { useToast } from "../../ui/Toast";
 import { settled, springStep, type Spring } from "../../ui/spring";
 import { useMapState, useRouteSummary, type Route } from "../map/mapState";
-import { clear, drawFrame, openFrames, openWebRTC, robotTurns, videoStats, type Frame } from "./frames";
+import { clear, drawFrame, robotTurns, type Frame } from "./frames";
 import { drawOverlay } from "./overlay";
 import {
   coverTransform, decodeGrid, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, wallBetween,
   type Px,
 } from "./projection";
-import { useTransport } from "./transport";
+import type { CameraFrames } from "./useCameraFrames";
 import styles from "./windshield.module.css";
 
 const LINE_RESPONSE = 0.45; // seconds: how quickly the drawn path follows the steering
@@ -42,10 +42,10 @@ function routeInRobotFrame(route: Route | null, pose: Pose | null): Px[] | null 
  * Front camera fills the screen like a windshield, the rear camera is the mirror; reversing swaps them.
  * Clicking the floor drops a pin there; "Go here" (or Enter) drives to it along the planned route.
  */
-export function Windshield({ reversing }: { reversing: boolean }) {
+export function Windshield({ reversing, frames }: { reversing: boolean; frames: CameraFrames }) {
   const link = useLink();
   const toast = useToast();
-  const { state, canAct, hello } = useRobot();
+  const { state, canAct } = useRobot();
   const caps = useCaps();
   const { camInfo, map } = useStatic();
   const grid = useMemo(() => (map ? decodeGrid(map) : null), [map]);
@@ -57,11 +57,6 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const canPin = hasMap && hasNavigation;
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLCanvasElement>(null), inset = useRef<HTMLCanvasElement>(null);
-  const frames = useRef<Record<string, Frame>>({});
-  const [streamKey, setStreamKey] = useState(Date.now());
-  const transport = useTransport();
-  const webrtc = transport === "webrtc" && !!hello?.webrtc;
-  const iceKey = JSON.stringify(hello?.ice_servers ?? []);
   const latest = useRef({ state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid });
   latest.current = { state, reversing, zones: ms.zones, route: ms.route, pin: ms.pin, grid };
 
@@ -73,47 +68,6 @@ export function Windshield({ reversing }: { reversing: boolean }) {
   const mirrored = main?.role === "back";
   const shown = useRef({ main, mirror, mainInfo });
   shown.current = { main, mirror, mainInfo };
-
-  useEffect(() => link.onOpen(() => setStreamKey(Date.now())), [link]);
-
-  // Both cameras stream all the time, so reversing swaps them at once; each keeps its latest frame.
-  const ids = [front?.id, back?.id].filter((id): id is string => !!id).join(" ");
-  // Over WebRTC when this browser asked for it and the server has it; MJPEG otherwise, or when WebRTC fails.
-  useEffect(() => {
-    if (!ids) return;
-    const got = frames.current;
-    const stops: (() => void)[] = [];
-    const ice = (JSON.parse(iceKey) as { urls: string[]; username?: string | null; credential?: string | null }[])
-      .map(({ urls, username, credential }) => ({ urls, ...(username ? { username } : {}), ...(credential ? { credential } : {}) }));
-    for (const id of ids.split(" ")) {
-      const keep = (f: Frame) => { got[id]?.bitmap.close(); got[id] = f; videoStats.note(id, f.taken, performance.now()); };
-      const seen = (stream: string, n: number) => link.send({ t: "frames_seen", stream, n });
-      const mjpeg = () => stops.push(openFrames(`stream/${id}/frames?${streamKey}`, keep, seen));
-      if (!webrtc) { mjpeg(); continue; }
-      // a video frame does not say when it was taken: when it arrived, less how old frames reach the server
-      const takenOf = (arrived: number) => robotTurns.serverTime(arrived) - (link.snapshot.state?.frame_ms[id] ?? 0) / 1000;
-      stops.push(openWebRTC(`api/webrtc/${id}`, keep, takenOf, () => {
-        toast(t("video.webrtcFailed"));
-        mjpeg();
-      }, ice));
-    }
-    return () => {
-      stops.forEach((stop) => stop());
-      for (const id of Object.keys(got)) { got[id]!.bitmap.close(); delete got[id]; videoStats.forget(id); }
-    };
-  }, [ids, streamKey, webrtc, link, toast, t, iceKey]);
-
-  // The robot's turn, from every state message (renders can skip one).
-  useEffect(() => {
-    let last: unknown = null;
-    return link.subscribe(() => {
-      const s = link.snapshot.state;
-      if (s && s !== last) {
-        last = s;
-        robotTurns.add(s.at, s.odom?.w ?? 0, performance.now());
-      }
-    });
-  }, [link]);
 
   // Each frame drawn the moment it arrives, and while the robot turns, turned a little more every screen refresh.
   useEffect(() => {

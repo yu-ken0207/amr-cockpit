@@ -6183,6 +6183,11 @@
           "default": false,
           "title": "Reference",
           "type": "boolean"
+        },
+        "camera": {
+          "default": "",
+          "title": "Camera",
+          "type": "string"
         }
       },
       "required": [
@@ -6194,7 +6199,8 @@
         "state",
         "busy",
         "task",
-        "reference"
+        "reference",
+        "camera"
       ],
       "title": "FleetRobot",
       "type": "object"
@@ -15759,6 +15765,74 @@
       "title": "TwinSyncState",
       "type": "object"
     },
+    "Upcoming": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/UpcomingItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "Upcoming",
+      "type": "object"
+    },
+    "UpcomingItem": {
+      "additionalProperties": false,
+      "description": "Something the robot does by itself, and when next (upcoming.py).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "patrol",
+            "capture",
+            "order",
+            "sentry"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "default": "",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name",
+        "at",
+        "until"
+      ],
+      "title": "UpcomingItem",
+      "type": "object"
+    },
     "User": {
       "additionalProperties": false,
       "properties": {
@@ -16476,6 +16550,9 @@
     "standing_orders": {
       "$ref": "#/$defs/StandingOrders"
     },
+    "upcoming": {
+      "$ref": "#/$defs/Upcoming"
+    },
     "fleet_state": {
       "$ref": "#/$defs/FleetState"
     },
@@ -16618,6 +16695,7 @@
     "own_place_new",
     "standing_order_switch",
     "standing_orders",
+    "upcoming",
     "fleet_state",
     "fleet_task_new",
     "fleet_align",

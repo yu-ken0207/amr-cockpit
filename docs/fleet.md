@@ -42,6 +42,12 @@ mock = { dock = [12.0, 8.0, 0.0] }
 
 In a robot's own page, **‹ All robots** leads back. Settings › Robot does not change which robot it is; that is done in the config file.
 
+## Stopping them all
+
+**Stop all** at the top right is the emergency stop of every robot at once; anyone who can open the page may press it. A robot that could not be stopped is named. Each is released on its own page, so somebody looks at it before it moves again. Tasks still waiting go on once a robot is released: cancel those that should not.
+
+Under the map, a card for each robot shows its front camera, what it is doing and its battery, with the way to its own page. A single robot is stopped there.
+
 ## Giving a task
 
 A task is a place to go and what to do once there: stay, take a photo, or come back to the dock. Pick one of the reference robot's saved places, or click anywhere on the map.

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { api, denied } from "./api/rest";
 import { Login } from "./features/auth/Login";
+import { useCameraFrames } from "./features/cameras/useCameraFrames";
 import { Windshield } from "./features/cameras/Windshield";
 import { KeyPad } from "./features/drive/KeyPad";
 import { TouchStick } from "./features/drive/TouchStick";
 import { useDriveKeys } from "./features/drive/useDriveKeys";
 import { useLayout } from "./ui/useLayout";
+import { HomePage } from "./features/home/HomePage";
 import { Gauges } from "./features/gauges/Gauges";
 import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
@@ -29,11 +31,12 @@ import { PhotosModal } from "./features/photos/PhotosModal";
 import { DrivesModal } from "./features/drives/DrivesModal";
 import { Tips } from "./features/tips/Tips";
 import { SettingsModal } from "./features/settings/SettingsModal";
+import type { UpcomingItem } from "./api/protocol";
 import type { Section } from "./features/settings/settings";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
 import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
-import { TopBar, type PanelName } from "./features/status/TopBar";
+import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
 import { AssistantDrawer } from "./features/assistant/AssistantDrawer";
@@ -42,6 +45,7 @@ import { IncidentsModal } from "./features/incidents/IncidentsModal";
 import { TofCard } from "./features/tof/TofCard";
 import { useI18n } from "./i18n";
 import { useCaps, useLink, useRobot } from "./state/robot";
+import { ClosePanel } from "./ui/Panel";
 import { useToast } from "./ui/Toast";
 import styles from "./app.module.css";
 
@@ -61,6 +65,18 @@ export function App() {
       </PatrolProvider>
     </MapStateProvider>
   );
+}
+
+/** Which page is open, in the address (#drive), so the browser's back button and a reload keep to it. */
+function usePage(): [Page, (p: Page) => void] {
+  const read = (): Page => (location.hash === "#drive" ? "drive" : "home");
+  const [page, setPage] = useState(read);
+  useEffect(() => {
+    const onHash = () => setPage(read());
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+  return [page, (p) => { location.hash = p === "drive" ? "drive" : ""; }];
 }
 
 function Cockpit({ signIn }: { signIn: () => void }) {
@@ -83,8 +99,12 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
   const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen || !!incidentsAt;
-  const drive = useDriveKeys(!modal && !touring);
   const { compact, narrow, touch } = useLayout();
+  const [wanted, goTo] = usePage();
+  const page = compact || narrow ? "drive" : wanted; // the home screen needs the room
+  const home = page === "home";
+  const drive = useDriveKeys(!home && !modal && !touring); // on the home screen no key moves the robot
+  const frames = useCameraFrames();
   const ms = useMapState();
   const features = caps?.features ?? [];
 
@@ -169,10 +189,11 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
       if (modal) return;
+      if (home && e.code === "Space" && !(e.target as HTMLElement).closest("button, a, summary, [tabindex]")) { e.preventDefault(); drive.brake(); return; }
       if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p" && mayRun) takePhoto();
-      else if (k === "t" && features.includes("depth_camera")) setTofOn((v) => !v);
+      else if (k === "t" && !home && features.includes("depth_camera")) setTofOn((v) => !v);
       else if (k === "m" && features.includes("map")) setMapOpen(true);
       else if (k === "l" && (features.includes("lights_front") || features.includes("lights_back"))) toggleLights();
     };
@@ -189,38 +210,59 @@ function Cockpit({ signIn }: { signIn: () => void }) {
             : state?.guard ? { text: t("keys.hint.guard"), tone: "warn" }
             : { text: t(!mayRun ? (hello?.user.signed_in ? "keys.hint.viewer" : "keys.hint.signIn") : !canAct ? "keys.hint.notOwner" : drive.pad ? "pad.hint" : touch || compact ? "stick.hint" : "keys.hint"), tone: "" };
 
+  const openIncidents = () => setIncidentsAt({ focus: null });
+  const openModels = hello?.user.role === "admin" ? () => setSettingsAt({ section: "models" }) : undefined;
+  const hasAssistant = !!(hello?.assistant || state?.assistant);
+  const banners = (
+    <>
+      {!(home && hasAssistant) && <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />}
+      {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
+        : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
+      <DryRunBanner />
+      <Alerts openIncidents={openIncidents} />
+    </>
+  );
+  const openNext = (kind: UpcomingItem["kind"]) => {
+    if (kind === "sentry") setPanel("sentry");
+    else if (kind === "order") setSettingsAt({ section: "orders" });
+    else setPatrolOpen("routes");
+  };
+
   return (
     <>
-      <Windshield reversing={reversing} />
+      {home ? (
+        <HomePage frames={frames} banners={banners} drive={() => { setPanel(null); goTo("drive"); }} openMap={() => setMapOpen(true)} openNext={openNext}
+          assistant={hasAssistant && <AssistantDrawer openModels={openModels} />} />
+      ) : (
+        <>
+          <Windshield reversing={reversing} frames={frames} />
+          <div className={styles.leftStack}>{banners}</div>
+        </>
+      )}
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
-      <TopBar panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
+      <TopBar page={page} goTo={(p) => { setPanel(null); goTo(p); }} openRecords={() => setPatrolOpen("records")}
+        panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
         takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
         openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesOpen(true)}
-        openIncidents={() => setIncidentsAt({ focus: null })}
+        openIncidents={openIncidents}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
-      <div className={styles.leftStack}>
-        <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />
-        {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
-          : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
-        <DryRunBanner />
-        <Alerts openIncidents={() => setIncidentsAt({ focus: null })} />
-      </div>
-      {panel === "talk" && <TalkPanel />}
-      {panel === "assistant" && <AssistantDrawer onClose={() => setPanel(null)}
-        openModels={hello?.user.role === "admin" ? () => setSettingsAt({ section: "models" }) : undefined} />}
-      {panel === "shelf" && <ShelfPanel />}
-      {panel === "follow" && <FollowPanel />}
-      {panel === "cute" && <CutePanel />}
-      {panel === "find" && <FindPanel />}
-      {panel === "guard" && <GuardPanel />}
-      {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
+      {panel === "assistant" && !home && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
+      <ClosePanel.Provider value={() => setPanel(null)}>
+        {panel === "talk" && <TalkPanel />}
+        {panel === "shelf" && <ShelfPanel />}
+        {panel === "follow" && <FollowPanel />}
+        {panel === "cute" && <CutePanel />}
+        {panel === "find" && <FindPanel />}
+        {panel === "guard" && <GuardPanel />}
+        {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
+      </ClosePanel.Provider>
       <FollowEndToast />
       <GuideEndToast />
-      {tofOn && <TofCard />}
-      {compact ? (
+      {tofOn && !home && <TofCard />}
+      {home ? null : compact ? (
         <div className={`${styles.cluster} ${styles.compactCluster}`}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} compact /> : <div />}
           <Gauges drive={drive} compact />
@@ -240,7 +282,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
       {drivesOpen && <DrivesModal onClose={() => setDrivesOpen(false)} />}
       {incidentsAt && <IncidentsModal focus={incidentsAt.focus} onClose={() => setIncidentsAt(null)} />}
-      <Tips drive={drive} modal={modal} onTour={setTouring} />
+      {!home && <Tips drive={drive} modal={modal} onTour={setTouring} />}
     </>
   );
 }

@@ -2,11 +2,11 @@ import { guardLayers } from "../guard/GuardPanel";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { robotPose } from "../../state/poseSmoother";
-import { isCharging, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
-import { useToast } from "../../ui/Toast";
+import { useRobot, useStatic } from "../../state/robot";
 import { springStep, type Spring } from "../../ui/spring";
 import { liveStops } from "../patrol/PatrolModal";
-import { useMapState, useRouteSummary } from "./mapState";
+import { DockButtons, GoRow } from "./GoRow";
+import { useMapState } from "./mapState";
 import { angleDiff, makeView } from "./mapView";
 import { fitCanvas, paintMap } from "./paint";
 import styles from "./map.module.css";
@@ -29,15 +29,9 @@ function loadPrefs(): { zoom: number; headingUp: boolean } {
 /** The mini map, and going to a saved place; `compact` (a phone): the map alone, plus leaving the dock. */
 export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const { t } = useI18n();
-  const link = useLink();
-  const toast = useToast();
-  const { state, canAct } = useRobot();
+  const { state } = useRobot();
   const { map, locations, shelves } = useStatic();
   const ms = useMapState();
-  const summary = useRouteSummary();
-  const canNavigate = useFeature("navigation");
-  const canDock = useFeature("docking");
-  const canRetrace = useFeature("retrace_dock");
   const canvas = useRef<HTMLCanvasElement>(null);
   const [prefs, setPrefs] = useState(loadPrefs);
   const live = useRef({ state, ms, prefs });
@@ -83,8 +77,6 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
     return () => cancelAnimationFrame(frame);
   }, [map, locations, shelves]);
 
-  const tp = state?.teleop;
-  const charging = isCharging(state?.status?.power);
   return (
     <div className={`glass ${styles.card} ${compact ? styles.compact : ""}`}>
       <div className={styles.miniWrap}>
@@ -101,42 +93,8 @@ export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; c
             onClick={() => savePrefs({ ...prefs, headingUp: !prefs.headingUp })}>{prefs.headingUp ? "▲" : "N"}</button>
         </div>}
       </div>
-      {canNavigate && !compact && (
-        <>
-          <div className="row">
-            <select className="field" value={ms.dest} onChange={(e) => ms.setDest(e.target.value)} aria-label={t("map.choose")}>
-              <option value="">{t("map.choose")}</option>
-              {locations.filter((l) => l.id !== "home").map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
-            <button className="btn primary" disabled={(!canAct && !ms.dry) || !ms.dest} onClick={ms.goDest}>{t(ms.dry ? "dry.map.go" : "map.go")}</button>
-            {canDock && <button className="btn" disabled={!canAct && !ms.dry} title={t("map.home.hint")} onClick={ms.goHome}>{t(ms.dry ? "dry.map.home" : "map.home")}</button>}
-          </div>
-          {ms.canDry && (
-            <label className={styles.dryToggle} title={t("dry.toggle.hint")}>
-              <input type="checkbox" checked={ms.dry} onChange={(e) => ms.setDry(e.target.checked)} />
-              {t("dry.toggle")}
-            </label>
-          )}
-          {!ms.nav && ms.preview && (
-            <div className={styles.summaryRow}>
-              <span className={styles.summary}>{ms.route ? summary(ms.route) : ms.routeMissing ? t("route.none") : "…"}</span>
-              {ms.pin && (
-                <button className={styles.clear} title={t("click.cancel")} aria-label={t("click.cancel")}
-                  onClick={() => ms.setPin(null)}>✕</button>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {canDock && charging && !tp?.retrace.active && (
-        <button className="btn go" disabled={!canAct} data-tip="depart"
-          onClick={() => { if (link.act({ t: "depart" })) toast(t("toast.depart")); }}>{t("map.depart")}</button>
-      )}
-      {canRetrace && tp && (tp.retrace.ready || tp.retrace.active) && (
-        <button className="btn" disabled={!canAct} onClick={() => link.act({ t: tp.retrace.active ? "cancel_retrace" : "retrace" })}>
-          {t(tp.retrace.active ? "map.retrace.cancel" : "map.retrace")}
-        </button>
-      )}
+      {!compact && <GoRow />}
+      <DockButtons />
     </div>
   );
 }

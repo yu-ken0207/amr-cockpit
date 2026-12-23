@@ -2,7 +2,7 @@
 
 The robot goes from place to place, turns round at each in steps, and at every step asks whether what it is looking for is in the front camera's picture. When it is, it notes the picture and about where the thing stands on the map, and says "Found it."
 
-Open it with the **Find** chip in the top bar (shown when the robot has a map and can navigate).
+Open it with **Tasks › Find** at the top (shown when the robot has a map and can navigate).
 
 ## What it needs
 

@@ -2,7 +2,7 @@ import type {
   KeepOut, KeepOutDoc,
   AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
-  AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, SlashCommands, VolumeInfo, Zone, ZonesDoc,
+  AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, SlashCommands, Upcoming, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
 
 /** Says "denied" when the server refuses something to this page's role, wherever it was asked from. */
@@ -60,6 +60,7 @@ export const api = {
   addPlace: (name: string) => saved<PlaceNotes>("api/places/own", json("POST", { name })),
   removePlace: (id: string) => saved<PlaceNotes>(`api/places/own/${encodeURIComponent(id)}`, { method: "DELETE" }),
   standingOrders: () => request<StandingOrders>("api/orders"),
+  upcoming: () => request<Upcoming>("api/upcoming"),
   switchOrder: (id: string, on: boolean) => saved<StandingOrder>(`api/orders/${encodeURIComponent(id)}`, json("PUT", { on })),
   removeOrder: (id: string) => saved<{ ok: boolean }>(`api/orders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   slashCommands: () => request<SlashCommands>("api/assistant/commands"),
@@ -69,6 +70,7 @@ export const api = {
   fleet: () => request<FleetState>("api/fleet"),
   fleetMap: (robot: string) => request<MapInfo>(`r/${encodeURIComponent(robot)}/api/map`),
   addFleetTask: (task: FleetTaskNew) => saved<FleetTask>("api/fleet/tasks", json("POST", task)),
+  fleetEstop: () => request<{ failed: string[] }>("api/fleet/estop", { method: "POST" }),
   cancelFleetTask: (id: string) => request<{ ok: boolean }>(`api/fleet/tasks/${encodeURIComponent(id)}`, { method: "DELETE" }),
   setFleetAlign: (robot: string, a: FleetAlign) => saved<FleetAlign>(`api/fleet/align/${encodeURIComponent(robot)}`, json("PUT", a)),
   locations: () => request<Location[]>("api/locations"),

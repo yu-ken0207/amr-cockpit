@@ -139,3 +139,21 @@ def test_robots_in_the_config_file(tmp_path):
         f.write_text(wrong)
         with pytest.raises(ValueError):
             load(f)
+
+
+def test_the_emergency_stop_of_all_stops_each_even_when_one_fails(two, capsys):
+    f = two
+    task = f.add(P.FleetTaskNew(goal=DESK), "kai")
+    web = TestClient(fleet.create_fleet_app(f), client=("127.0.0.1", 5000))
+    assert web.post("/api/fleet/estop").json() == {"failed": []}
+    assert [r.state for r in f.state().robots] == ["estop", "estop"]
+    until(lambda: f.find(task.id).state == "failed", 5)
+    f.cockpits["a"].teleop.release_estop()
+    f.cockpits["b"].teleop.release_estop()
+
+    def broken(*_):
+        raise RuntimeError("no answer")
+    f.cockpits["a"].handle = broken
+    assert web.post("/api/fleet/estop").json() == {"failed": ["Alpha"]} and f.robot("b").state == "estop"
+    assert access.needed("POST", "/api/fleet/estop") == "viewer"
+    assert f.robot("a").camera == "front"

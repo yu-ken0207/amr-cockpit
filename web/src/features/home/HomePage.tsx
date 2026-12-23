@@ -7,6 +7,7 @@ import { CameraView } from "../cameras/CameraView";
 import type { CameraFrames } from "../cameras/useCameraFrames";
 import { DockButtons, GoRow } from "../map/GoRow";
 import { PinRow } from "../map/PinRow";
+import { PlaceRow } from "../map/PlaceRow";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapState } from "../map/mapState";
 import { useMapCanvas } from "../map/useMapCanvas";
@@ -70,7 +71,7 @@ function HomeMap({ openMap }: { openMap: () => void }) {
   const mc = useMapCanvas({
     map: info, layers: live,
     onClick: (p) => {
-      if (!canNavigate) return;
+      if (!canNavigate || ms.tapPlace(mc.view.current, p)) return;
       ms.setPin(p);
       toast(t("toast.pinDropped"));
     },
@@ -86,7 +87,7 @@ function HomeMap({ openMap }: { openMap: () => void }) {
         </div>
       </div>
       <div className={styles.foot}>
-        {ms.pin && !ms.nav ? <PinRow /> : <GoRow />}
+        {ms.place ? <PlaceRow key={ms.place} /> : ms.pin && !ms.nav ? <PinRow /> : <GoRow />}
         <span className={styles.space} />
         <DockButtons />
         <button className="btn" title={t("map.open")} onClick={openMap}>{t("home.editMap")}</button>

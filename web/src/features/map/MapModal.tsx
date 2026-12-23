@@ -6,6 +6,7 @@ import { useToast } from "../../ui/Toast";
 import { usePatrol } from "../patrol/patrolState";
 import { useMapState } from "./mapState";
 import { PinRow } from "./PinRow";
+import { PlaceRow } from "./PlaceRow";
 import { api } from "../../api/rest";
 import { useRecordOnly, useSentryAreas, useSentryRange } from "../../state/zones";
 import { useLiveLayers } from "./liveLayers";
@@ -97,6 +98,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
       };
     },
     onClick: (p) => {
+      if (canNavigate && ms.tapPlace(mc.view.current, p)) { setSelected(null); setRecordSel(null); setPrioSel(null); return; }
       const hit = zoneAt(ms.zones, p);
       if (hit) { setSelected(hit.id); setRecordSel(null); return; } // a pin inside a zone could not be driven to anyway
       if (selected) { setSelected(null); return; }
@@ -225,8 +227,8 @@ export function MapModal({ onClose }: { onClose: () => void }) {
           <h2>{t("map.title")}</h2>
           {canNavigate && (
             <>
-              <PinRow onGo={onClose} />
-              {canDock && !ms.pin && (
+              {ms.place ? <PlaceRow key={ms.place} onGo={onClose} /> : <PinRow onGo={onClose} />}
+              {canDock && !ms.pin && !ms.place && (
                 <button className="btn" disabled={!canAct && !ms.dry} title={t("map.home.hint")}
                   onClick={() => { ms.goHome(); onClose(); }}>{t(ms.dry ? "dry.map.home" : "map.home")}</button>
               )}

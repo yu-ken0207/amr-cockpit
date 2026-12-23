@@ -2488,6 +2488,12 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             "in_wall" if "x" in what and not ck.clear_at(body.x, body.y) else None)
         if why:
             return JSONResponse({"detail": why}, status_code=409)
+        robots = next((p for p in ck.robot_places if p.id == pid), None)
+        if robots is not None:  # back as the robot has it: nothing to keep here, and shelves can go there again
+            if what.get("name") == robots.name:
+                what["name"] = False
+            if "x" in what and math.dist((what["x"], what["y"], what["theta"]), (robots.x, robots.y, robots.theta)) < 0.01:
+                what |= {"x": False, "y": False, "theta": False}
         await asyncio.to_thread(lambda: ck.own_places.change(ck.map_id, pid, **what))
         return await own_places_changed()
 

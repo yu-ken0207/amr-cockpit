@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/rest";
-import type { DryRunRequest, KeepOut, NoteCode, Rect, RoutePlan, Vec2 } from "../../api/protocol";
+import type { DryRunRequest, KeepOut, Location, NoteCode, Rect, RoutePlan, Vec2 } from "../../api/protocol";
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
+import type { MapView } from "./mapView";
+import { placeAt } from "./places";
 import { useZones } from "../../state/zones";
 import { useToast } from "../../ui/Toast";
 
@@ -27,6 +29,11 @@ interface MapState {
   setPin: (p: Vec2 | null) => void;
   dest: string;
   setDest: (id: string) => void;
+  place: string | null; // the saved place tapped on the map, to go to or change
+  setPlace: (id: string | null) => void;
+  moving: boolean; // the next tap on the map is where that place goes
+  setMoving: (on: boolean) => void;
+  tapPlace: (view: MapView | null, p: Vec2) => boolean; // whether the tap was for a saved place, one tapped or the one moving
   nav: (Target & { leg?: number; legs?: number }) | null; // where the robot is driving to by itself
   preview: Target | null; // what the next Go would drive to
   route: Route | null;
@@ -85,6 +92,17 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const [trail, setTrail] = useState<Vec2[]>([]);
   const [pin, setPin] = useState<Vec2 | null>(null);
   const [dest, setDest] = useState("");
+  const [place, setPlaceId] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const setPlace = (id: string | null) => { setPlaceId(id); setMoving(false); setDest(id ?? ""); if (id) setPin(null); };
+  const movePlace = (l: Location, to: { x: number; y: number; theta: number }, undo: boolean) => {
+    void api.editPlace(l.id, to).then(({ saved, detail }) => {
+      if (!saved) { toast(detail === "in_wall" ? t("places.inWall") : t("patrol.set.saveFail", { detail }), true); return; }
+      setMoving(false);
+      toast(t(undo ? "places.moved" : "places.movedBack", { name: l.name }), false, undo ? { label: t("toast.undo"),
+        run: () => movePlace(l, { x: l.x, y: l.y, theta: l.theta }, false) } : undefined);
+    });
+  };
   const [planned, setPlanned] = useState<Route | null>(null);
   const [routeMissing, setRouteMissing] = useState(false);
   const pose = state?.pose ?? null;
@@ -178,8 +196,16 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
       setTrail([]);
       toast(t("toast.trailCleared"), false, { label: t("toast.undo"), run: () => setTrail((now) => [...before, ...now]) });
     },
-    pin, setPin: (p) => { setPin(p); if (p) setDest(""); },
-    dest, setDest: (id) => { setDest(id); if (id) setPin(null); },
+    pin, setPin: (p) => { setPin(p); if (p || place) setDest(""); setPlaceId(null); setMoving(false); },
+    dest, setDest: (id) => { setDest(id); setPlaceId(null); setMoving(false); if (id) setPin(null); },
+    place: locations.some((l) => l.id === place) ? place : null, setPlace, moving, setMoving,
+    tapPlace: (view, p) => {
+      const chosen = locations.find((l) => l.id === place);
+      if (moving && chosen) { movePlace(chosen, { x: p[0], y: p[1], theta: chosen.theta }, true); return true; }
+      const hit = view && placeAt(view, p, locations, devicePixelRatio || 1);
+      if (hit) setPlace(hit.id);
+      return !!hit;
+    },
     nav, preview, route, routeMissing,
     goDest: () => {
       if (!location) { toast(t("toast.chooseFirst")); return; }

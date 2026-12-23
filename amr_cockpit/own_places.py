@@ -57,7 +57,7 @@ class OwnPlaces:
         return is_own(place_id) or "x" in self.changes(map_id).get(place_id, {})
 
     def change(self, map_id: str, place_id: str, **what) -> None:
-        """Another name, or another x, y and theta, for a place of either kind; `gone` for one of the robot's."""
+        """Another name, or another x, y and theta, for a place of either kind; `gone` for one of the robot's. False: as the robot has it."""
         with self.lock:
             if is_own(place_id):
                 self._save(map_id, [replace(p, **what) if p.id == place_id else p for p in self.get(map_id)])

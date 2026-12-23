@@ -99,6 +99,7 @@ export interface MapLayers {
   sentryRange?: { zone: Rect; label: string; strong: boolean } | null; // where the sentry walks: teal
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
+  place?: string | null; // the one tapped: ringed
   placesLeft?: { at: Vec2; to: Vec2; label: string }[]; // saved places to drag in the robot's app: from where, to where
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
@@ -402,6 +403,10 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
   };
   for (const l of L.locations) {
     const [x, y] = v.toCanvas(l.x, l.y);
+    if (l.id === L.place) {
+      g.strokeStyle = ROBOT; g.lineWidth = 3 * dpr;
+      g.beginPath(); g.arc(x, y - 9 * dpr, 17 * dpr, 0, Math.PI * 2); g.stroke();
+    }
     placePin(g, x, y, dpr, l.id === "home" ? "#1f9d47" : ROBOT);
     label(l.id === "home" ? L.homeLabel : l.name, x + 3 * dpr, y - 3 * dpr);
   }

@@ -63,6 +63,8 @@ def test_the_robots_own_places_are_renamed_moved_and_removed_here(tmp_path):
         r = web.delete("/api/places/own/printer").json()
         assert at("printer") is None and [(p["id"], p["name"]) for p in r["removed"]] == [("printer", "Copier")]
         assert web.post("/api/places/own/printer/restore").status_code == 200 and at("printer")["x"] == x
+        back = {"name": was.name, "x": was.x, "y": was.y, "theta": was.theta}
+        assert web.put("/api/places/own/printer", json=back).status_code == 200 and ck.own_places.changes(ck.map_id) == {}
         home = next(iter(ck.shelves.values())).home
         assert web.delete(f"/api/places/own/{home}").json()["detail"] == "fixed" and web.delete("/api/places/own/home").status_code == 409
         assert web.put(f"/api/places/own/{home}", json={"name": "Shelf corner"}).status_code == 200

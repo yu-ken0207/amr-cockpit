@@ -40,7 +40,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - A shelf could not be taken home when its home stands right against a wall: the cockpit now drives to in front of it, and the robot's own return does the rest.
-- A shelf with a wall behind it was fetched from the other side of that wall: the robot drove round to the next desk and got stuck. That side is no longer used; the robot's own command fetches the shelf then.
+- Shelves are picked up by the robot's own shelf command. The cockpit used to choose the side of the shelf itself, and could choose the one against a wall: the robot got stuck there and pushed the shelf askew. It now drives to near the shelf, and carries it around keep-out zones once it is on board. A shelf pushed off its place is found too, also for a delivery.
+- A robot that ends under the shelf it has just set down is driven straight out, slowly.
+- A shelf move that failed was tried up to five times, pushing the shelf about: now once more, then people are told, with where the shelf and the robot are and a photo.
 - The assistant said a shelf was moved when the move had failed: it now reports how it ended, and looks whether the shelf stands there.
 - The assistant said it would do what it then could not (a shelf to a place that takes none), and tried again. Each step is now checked by the cockpit's own rules before anything is promised; what cannot be done is said, with what can. It also knows how far each place is, and hears a short answer together with what was said before.
 - Asked what it sees while on its dock, the assistant tried to look all round, which it cannot do there, went "home" to leave the dock and tried again, round and round. It now answers from the photo of what is ahead, and a step that keeps failing for the same reason ends the plan.

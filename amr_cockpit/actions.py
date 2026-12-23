@@ -70,7 +70,7 @@ REASONS = {
     "not_supported": "cannot", "no_channel": "cannot", "shelf_place": "cannot", "shelf_there": "cannot",
     "timeout": "time",
     "interrupted": "said",
-    "shelf_not_docked": "robot", "shelf_not_set_down": "robot", "shelf_not_there": "robot",
+    "shelf_not_docked": "robot", "shelf_not_set_down": "robot", "shelf_not_there": "robot", "shelf_under": "robot",
     "too_dark": "view", "not_in_view": "view",
     "busy": "busy", "lost": "guided", "nobody": "guided",
 }
@@ -414,6 +414,14 @@ class Doer:
         time.sleep(2.0)  # it has left the dock: let it settle before it is sent on
         return None
 
+    def picture(self) -> bytes | None:
+        """What the front camera sees now, people masked, to send with an alert."""
+        got = self._frame()
+        if got is None:
+            return None
+        boxes = self._people(got[0])
+        return privacy.mask(got[0], boxes) if boxes else got[0]
+
     def _frame(self) -> tuple[bytes, tuple] | None:
         t, jpg = self.ck.robot.get("front")
         _, pose = self.ck.robot.get("pose")
@@ -717,6 +725,8 @@ class Doer:
             done, why = mover.wait(job, 5.0) or (False, None)
             if not done:
                 code = why.code if why else "cancelled"
+                if code == "shelf_under":
+                    return report("failed", code, "the shelf is set down, but the robot cannot get out from under it")
                 return report("stopped" if code == "cancelled" else "failed", code,
                               f"the shelf was not {verb} there: {code.replace('_', ' ')}")
         time.sleep(1.0)  # the robot's status and shelves catch up

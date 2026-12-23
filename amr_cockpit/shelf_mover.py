@@ -1,38 +1,41 @@
 """Moving a shelf around keep-out zones the robot does not know about.
 
-The robot's own shelf commands drive from wherever it is to the shelf and on to the destination by its own
-route, which can cross a zone. So the cockpit splits a move into three steps and plans the long parts itself:
+Only the robot knows how to get under a shelf: which side is open, and where the shelf stands when it was pushed. So the
+robot's own shelf command picks it up and sets it down, and the cockpit does what the robot cannot:
 
-1. approach: a cockpit route to stand beside the shelf, where the robot stood when it set the shelf down;
-2. pick up: the robot's own docking at the saved place the shelf stands at, backing under it as its own moves do;
-3. carry: a cockpit route planned for the wider footprint, with the robot's own shelf command for the last
-   bit, so the shelf is set down where the robot's app expects it (at the place, or at the shelf's home).
+1. near: with keep-out zones on the map, a cockpit route to near the shelf;
+2. fetch: the robot's own move. Without zones it does all of it. With zones it is let go of once the shelf is on board;
+3. carry: then a cockpit route planned for the wider footprint, with the robot's own shelf command for the last bit;
+4. out: a robot that ended its command still under the shelf it set down is driven straight out, slowly.
 
-A shelf already on board skips the first two steps. A shelf that stands at no saved place (set down halfway)
-can only be picked up by the robot's own shelf command, so the server leaves that move to the robot.
-A delivery (delivery.py) keeps the shelf on board at the place: the carry ends with the cockpit's own drive onto
-the place, where the robot would have set it down, and no set down. Runs on the server, like routes.
+A shelf already on board skips the first two. A delivery (delivery.py) keeps the shelf on board at the place: the carry
+ends with the cockpit's own drive onto the place, and no set down. Runs on the server, like routes.
 
-Picking up the shelf in front of the robot (driving in forwards) failed on a Kachaka on 2026-11-09: three
-tries under the shelf and no hold. The robot's own moves back under it from its place.
+Until 2026-12-23 the cockpit chose the side of the shelf from where the robot had stood on 2026-11-09. That day the robot
+left a shelf by the other side; the cockpit drove to the wall behind it and pushed it askew, trying four times. The robot's
+own command then found that shelf, 40 cm off its spot, and took it home.
 """
 from __future__ import annotations
 
 import math
 import threading
 import time
+import traceback
 from typing import Callable
 
 from .adapters.base import CommandResult, Place, RobotAdapter, ShelfInfo
 from .protocol import Note
 from .route_runner import Finish, RouteRunner
 
-SPACING_M = 0.4  # shelf to robot after the robot set it down and got out from under it
-AT_PLACE_M = 0.25  # how close to its spot a shelf must be to count as standing at the place
-THERE_M = 0.3  # a robot this close to the place needs no drive there (it just set the shelf down, say)
-PICK_UP_START_S = 5.0  # the robot must start docking within this time
-PICK_UP_S = 90.0  # and have the shelf on board within this time
-SETTLE_S = 3.0  # after docking ends, the robot's status may take a moment to show the shelf on board
+SPACING_M = 0.4  # shelf to robot once the robot is out from under it
+AT_PLACE_M = 0.25  # how close to a place a shelf must be to count as standing at it
+AT_HOME_M = 0.7  # at its home it may stand behind the place (0.4 m on 2026-11-09)
+UNDER_M = 0.25  # a robot this close to the middle of a shelf it has set down is still under it
+START_S = 5.0  # the robot must start its command within this time
+STILL_S = 60.0  # its own command is given up when the robot has not got anywhere for this long
+MOVED_M = 0.15  # ...by less than this
+ABOARD_S = 1.0  # the shelf is on board this long before the cockpit takes over
+SETTLE_S = 3.0  # after a command ends, the robot's status may take a moment to show the shelf
 ALERT_SEC = 8.0
 
 
@@ -40,28 +43,22 @@ def _log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
-def standing_at(shelf: ShelfInfo, places: list[Place]) -> tuple[Place, tuple[float, float]] | None:
-    """The saved place a shelf stands at, and where the robot stood after setting it down there. Seen on a
-    Kachaka on 2026-11-09: at its home the shelf stands SPACING_M behind the place, which faces away from it,
-    and the robot drives out forwards onto the place; at any other place the shelf stands on the place and the
-    robot backs out to SPACING_M behind it, still facing the place's way."""
-    best = None
-    for p in places:
-        behind = (p.x - SPACING_M * math.cos(p.theta), p.y - SPACING_M * math.sin(p.theta))
-        for shelf_at, robot_at in ((behind, (p.x, p.y)), ((p.x, p.y), behind)):
-            off = math.hypot(shelf_at[0] - shelf.x, shelf_at[1] - shelf.y)
-            if off < AT_PLACE_M and (best is None or off < best[0]):
-                best = (off, p, robot_at)
-    return None if best is None else (best[1], best[2])
+def place_of(shelf: ShelfInfo, places: list[Place]) -> Place | None:
+    """The saved place a shelf stands at, or None."""
+    near = [(math.hypot(p.x - shelf.x, p.y - shelf.y), p) for p in places]
+    near = [(d, p) for d, p in near if d < (AT_HOME_M if p.id == shelf.home else AT_PLACE_M)]
+    return min(near, key=lambda o: o[0])[1] if near else None
 
 
 class ShelfMover:
-    """`go(x, y, finish, name, half_width)` starts a cockpit route (see Cockpit.go); `carried(shelf)` is the
-    half width of the robot with that shelf on board."""
+    """`go(x, y, finish, name, half_width)` starts a cockpit route (see Cockpit.go); `carried(shelf)` is the half width of
+    the robot with that shelf on board; `out(shelf, going)` drives the robot straight out from under a shelf while `going()`
+    holds, and says whether it got out; `failed(shelf, why)` is told when a move stopped early, not when someone stopped it."""
 
     def __init__(self, robot: RobotAdapter, route: RouteRunner, go: Callable[..., CommandResult],
-                 carried: Callable[[ShelfInfo], float]):
-        self.robot, self.route, self.go, self.carried = robot, route, go, carried
+                 carried: Callable[[ShelfInfo], float], out: Callable[[ShelfInfo, Callable[[], bool]], bool],
+                 failed: Callable[[ShelfInfo, Note], None] = lambda shelf, why: None):
+        self.robot, self.route, self.go, self.carried, self.out, self.failed = robot, route, go, carried, out, failed
         self.lock = threading.Lock()
         self.job = 0
         self.shelf: ShelfInfo | None = None  # the shelf being moved, while a move runs
@@ -75,11 +72,11 @@ class ShelfMover:
         a = self._alert
         return a[0] if a and time.time() - a[1] < ALERT_SEC else None
 
-    def start(self, shelf: ShelfInfo, to: Place, home: bool,
-              at: tuple[Place, tuple[float, float]] | None, keep: bool = False) -> CommandResult:
-        """Carry `shelf` to `to` (its home when `home`: the robot's own return then sets it down). `at` is the
-        place it stands at and where to stand beside it (see standing_at); None only when it is on board. `keep`:
-        it stays on board at the place. The move's number is `job` once it has started (see wait)."""
+    def start(self, shelf: ShelfInfo, to: Place, place: str | None, near: tuple[float, float, float] | None,
+              whole: bool, keep: bool = False) -> CommandResult:
+        """Carry `shelf` to the saved place `place` (its home when None); `to` is where the cockpit's own route there
+        ends. `near`: where to drive before the robot's own command, if anywhere. `whole`: the robot's own command does
+        all of it. `keep`: it stays on board at the place. The move's number is `job` once it has started (see wait)."""
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
         if aboard and aboard != shelf.id:
@@ -89,10 +86,19 @@ class ShelfMover:
             job = self.job
             self.shelf = shelf
         self._alert = None
-        finish = Finish(kind="point", yaw=to.theta) if keep else Finish(kind="shelf", place=None if home else to.id,
-                                                                         shelf=shelf.id)
-        threading.Thread(target=self._run, args=(job, shelf, to, finish, None if aboard == shelf.id else at),
-                         daemon=True, name="shelf").start()
+        drive = lambda *a, **kw: lambda: self._drive(job, self.go(*a, **kw))  # noqa: E731
+        steps = []
+        if aboard != shelf.id:
+            if near is not None:
+                steps.append(drive(near[0], near[1], Finish(kind="point", yaw=near[2]), shelf.name))
+            steps.append(lambda: self._fetch(job, shelf, place, whole))
+        if keep:  # onto the place, where the robot would set it down
+            steps.append(drive(to.x, to.y, Finish(kind="point", yaw=to.theta), to.name, self.carried(shelf), reach=True))
+        else:
+            if aboard == shelf.id or not whole:
+                steps.append(drive(to.x, to.y, Finish(kind="shelf", place=place, shelf=shelf.id), to.name, self.carried(shelf)))
+            steps += [lambda: self._set_down(job), lambda: self._out(job, shelf)]
+        threading.Thread(target=self._run, args=(job, shelf, steps), daemon=True, name="shelf").start()
         return CommandResult(ok=True)
 
     def cancel(self) -> None:
@@ -119,26 +125,16 @@ class ShelfMover:
         with self.lock:
             return job == self.job
 
-    def _run(self, job: int, shelf: ShelfInfo, to: Place, finish: Finish,
-             at: tuple[Place, tuple[float, float]] | None) -> None:
-        steps = []
-        if at is not None:
-            place, (bx, by) = at
-            _, pose = self.robot.get("pose")
-            if pose is None or math.hypot(pose[0] - bx, pose[1] - by) > THERE_M:
-                beside = Finish(kind="point", yaw=place.theta)
-                steps.append(lambda: self._drive(job, self.go(bx, by, beside, shelf.name, reach=True)))
-            steps.append(lambda: self._pick_up(job, shelf, place))
-        if finish.kind == "point":  # kept on board: onto the place, where the robot would set it down
-            steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf), reach=True)))
-        else:
-            steps.append(lambda: self._drive(job, self.go(to.x, to.y, finish, to.name, self.carried(shelf))))
-            steps.append(lambda: self._set_down(job))
+    def _run(self, job: int, shelf: ShelfInfo, steps: list[Callable[[], tuple[bool, Note | None]]]) -> None:
         ok, why = False, None
-        for step in steps:
-            ok, why = step()
-            if not ok or not self._current(job):
-                break
+        try:
+            for step in steps:
+                ok, why = step()
+                if not ok or not self._current(job):
+                    break
+        except Exception:  # noqa: BLE001  a bug or a robot out of reach must not leave the shelf marked as moving
+            _log("shelf move failed:\n" + traceback.format_exc())
+            ok, why = False, Note(code="route_failed")
         with self.lock:
             current = job == self.job
             if current:
@@ -147,6 +143,7 @@ class ShelfMover:
         if current and why is not None:  # not when someone cancelled it
             _log(f"shelf move stopped: {why.code} {why.params}")
             self._alert = (why, time.time())
+            self.failed(shelf, why)
 
     def _drive(self, job: int, started: CommandResult) -> tuple[bool, Note | None]:
         """Follow a route the cockpit started: (arrived, why not)."""
@@ -174,27 +171,57 @@ class ShelfMover:
             time.sleep(0.2)
         return False, None
 
-    def _pick_up(self, job: int, shelf: ShelfInfo, at: Place) -> tuple[bool, Note | None]:
-        """The robot's own docking takes the shelf at the place; then the right shelf must be on board."""
-        result = self.robot.dock_shelf_at(at.id)
+    def _out(self, job: int, shelf: ShelfInfo) -> tuple[bool, Note | None]:
+        """The robot must not end under the shelf. A Kachaka did on 2026-12-23 (11003, "could not get away from the
+        shelf") with a partition behind it, and drove straight out when told to."""
+        stands = next((s for s in self.robot.shelves() if s.id == shelf.id), None)
+        _, pose = self.robot.get("pose")
+        if stands is None or pose is None or math.hypot(pose[0] - stands.x, pose[1] - stands.y) > UNDER_M:
+            return True, None
+        _log("still under the shelf it set down: straight out")
+        if self.out(stands, lambda: self._current(job)):
+            return True, None
+        return False, Note(code="shelf_under") if self._current(job) else None
+
+    def _fetch(self, job: int, shelf: ShelfInfo, place: str | None, whole: bool) -> tuple[bool, Note | None]:
+        """The robot's own command, to its end (`whole`) or until the shelf is on board."""
+        result = self.robot.move_shelf(shelf.id, place) if place else self.robot.return_shelf(shelf.id)
         if not result.ok:
-            _log(f"picking up the shelf refused: code={result.code} {result.detail}")
+            _log(f"fetching the shelf refused: code={result.code} {result.detail}")
             return False, Note(code="shelf_not_docked")
-        started, ended, t0 = False, None, time.time()
+        t0 = time.time()
+        started, had, aboard_at, ended = False, False, None, None
+        still, still_at = None, t0
         while self._current(job):
             _, status = self.robot.get("status")
+            _, pose = self.robot.get("pose")
             now = time.time()
             running = bool(status and status["command"])
-            if running:
-                started, ended = True, None
-            elif status and status["shelf"] == shelf.id:
+            aboard = bool(status and status["shelf"] == shelf.id)
+            started, had = started or running, had or aboard
+            aboard_at = (aboard_at or now) if aboard else None
+            ended = None if running else ended or now
+            if not whole and aboard_at is not None and now - aboard_at >= ABOARD_S:
+                self.robot.cancel()
+                return self._stands_still(job)
+            if whole and had and not aboard and not running:
                 return True, None
-            elif started and ended is None:
-                ended = now
-            late = now - t0 > PICK_UP_S or (not started and now - t0 > PICK_UP_START_S)
-            if late or (ended and now - ended > SETTLE_S):
-                if running:
-                    self.robot.cancel()
-                return False, Note(code="shelf_not_docked")
+            if pose is not None and (still is None or math.hypot(pose[0] - still[0], pose[1] - still[1]) > MOVED_M):
+                still, still_at = pose, now
+            if running and now - still_at > STILL_S:
+                self.robot.cancel()
+                return False, Note(code="route_stuck") if had else Note(code="shelf_not_docked")
+            if ended is not None and now - ended > (SETTLE_S if started else START_S):
+                return False, Note(code="shelf_not_set_down" if had else "shelf_not_docked")
             time.sleep(0.2)
         return False, None
+
+    def _stands_still(self, job: int) -> tuple[bool, Note | None]:
+        """The robot's command let go of is over before the cockpit's route starts."""
+        t0 = time.time()
+        while self._current(job) and time.time() - t0 < START_S:
+            _, status = self.robot.get("status")
+            if status and not status["command"]:
+                return True, None
+            time.sleep(0.1)
+        return False, Note(code="route_failed") if self._current(job) else None

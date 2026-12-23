@@ -47,6 +47,9 @@ TURNS_KEPT = 40  # lines of conversation kept
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30
 BIG = {"goto", "patrol", "move_shelf", "find", "deliver", "guide", "sentry", "guard"}  # a new one of these in a changed plan waits for Start
+SHELF_TRIES = {"shelf_under": 1}  # failures of moving one shelf before the plan ends (2 for the rest)
+# a shelf move that failed under way: the shelf or the robot may be left where somebody has to see to it
+SHELF_LEFT = {"stuck", "blocked", "robot_error", "timeout", "shelf_not_docked", "shelf_not_set_down", "shelf_not_there", "shelf_under"}
 ESTIMATE = {"goto": 60.0, "home": 60.0, "point": 60.0, "patrol": 900.0, "move_shelf": 180.0, "return_shelf": 180.0,
             "look_around": 40.0, "find": 300.0, "deliver": 480.0, "guide": 180.0, "look": 10.0, "ask": 120.0, "turn": 8.0, "photo": 3.0, "notify": 1.0, "status": 1.0,
             "lights": 1.0, "robot": 5.0}
@@ -154,13 +157,15 @@ class Assistant:
                  context: Callable[[], dict], data_dir: Path, limits: Limits | None = None,
                  ended: Callable[[str], None] = lambda page: None,
                  earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None,
-                 cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None):
+                 cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None,
+                 shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None)):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
         answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
-        yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py)."""
-        self.cannot = cannot
+        yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py).
+        `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation."""
+        self.cannot, self.shelf_left = cannot, shelf_left
         self.earlier, self.go = earlier, go
         self.models, self.do, self.context, self.ended = models, do, context, ended
         self.limits = limits or Limits()  # the server sets the saved ones (Settings › Models)
@@ -415,12 +420,19 @@ class Assistant:
         return self._stop.is_set() or bool(self._said)
 
     def _run(self, decide: bool, command: bool = False) -> None:
+        self._shelf_left: tuple[str, str] | None = None  # the shelf the last move of one left somewhere, and why
         try:
             self._loop(decide, command)
         except Exception as e:  # noqa: BLE001  never leave a plan "running" with nothing running it
             self._end("failed", f"error: {type(e).__name__}")
             raise
         finally:
+            if self._shelf_left and not self._stopped():  # it gave up on it: somebody has to look
+                try:
+                    text, photo = self.shelf_left(*self._shelf_left, self.live.task)
+                    self._say(text, photo=f"{self.live.task}/{photo}" if photo else None)
+                except Exception as e:  # noqa: BLE001  the plan is over either way
+                    print(f"{time.strftime('%H:%M:%S')} assistant: telling about the shelf failed: {type(e).__name__}", flush=True)
             self.ended(self._page)
 
     def _loop(self, decide: bool, command: bool = False) -> None:
@@ -453,6 +465,8 @@ class Assistant:
                 if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)
                     self._approved_keys.discard(_key(step))
             reports.append((step, rep))
+            if step.shelf:
+                self._shelf_left = (step.shelf, rep.reason) if rep.result == "failed" and rep.reason in SHELF_LEFT else None
             status = {"ok": "ok", "failed": "failed", "unsure": "unsure", "stopped": "stopped"}[rep.result]
             self._mark(live.at, status, rep.reason if rep.result in ("failed", "stopped") else "",
                        rep.note if step.do in ("look", "ask") else "")
@@ -475,8 +489,9 @@ class Assistant:
                 self._set(at=live.at + 1)
                 continue
             if rep.result == "failed":
-                failed[_same(step), rep.reason] += 1
-                if failed[_same(step), rep.reason] >= _tries(rep.reason):  # what it tries in between does not help: say so, not round and round
+                key = (step.shelf, "shelf") if step.shelf else (_same(step), rep.reason)  # each try pushes the shelf about
+                failed[key] += 1
+                if failed[key] >= (SHELF_TRIES.get(rep.reason, 2) if step.shelf else _tries(rep.reason)):  # what it tries in between does not help: say so, not round and round
                     return self._end("failed", rep.reason or "robot_error")
             if rep.result in ("failed", "unsure") or rep.new:
                 if not self._decide(reports):

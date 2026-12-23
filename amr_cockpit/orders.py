@@ -57,13 +57,15 @@ WHY = {  # the assistant's reasons (actions.REASONS), in words; the cockpit's ow
            "timeout": "it took too long", "max_minutes": "it took too long", "busy": "the robot was busy", "not_supported": "the robot cannot do it",
            "unknown_place": "a place, route or shelf in it is gone", "bad_answer": "it no longer fits this robot",
            "shelf_not_docked": "it could not pick up the shelf", "shelf_not_set_down": "it could not set the shelf down",
-           "shelf_not_there": "the shelf did not get there"},
+           "shelf_not_there": "the shelf did not get there",
+           "shelf_under": "the shelf is set down, but the robot cannot get out from under it"},
     "zh-TW": {"blocked": "路線被擋住", "unreachable": "無法到達", "stuck": "卡住", "keep_out": "位於禁行區", "battery_low": "電量不足",
               "low_battery": "電量不足", "estop": "有人按下緊急停止", "taken_over": "有人改為手動控制", "cancelled": "有人按下停止",
               "no_camera": "鏡頭無畫面", "robot_error": "機器人回報錯誤", "no_answer": "看圖模型沒有回應", "timeout": "花費時間過長",
               "max_minutes": "花費時間過長", "busy": "機器人正在執行其他工作", "not_supported": "此機器人不支援",
               "unknown_place": "指令中的地點、路線或家具已不存在", "bad_answer": "指令已不適用於此機器人",
-              "shelf_not_docked": "無法載起架子", "shelf_not_set_down": "無法放下架子", "shelf_not_there": "架子沒有送到"},
+              "shelf_not_docked": "無法載起架子", "shelf_not_set_down": "無法放下架子", "shelf_not_there": "架子沒有送到",
+              "shelf_under": "架子已放下，但機器人無法從架子下方離開"},
     "ja": {"blocked": "道がふさがっていました", "unreachable": "たどり着けませんでした", "stuck": "動けなくなりました",
            "keep_out": "進入禁止エリアです", "battery_low": "バッテリー不足", "low_battery": "バッテリー不足",
            "estop": "緊急停止が押されました", "taken_over": "手動操作に切り替わりました", "cancelled": "停止が押されました",
@@ -71,7 +73,8 @@ WHY = {  # the assistant's reasons (actions.REASONS), in words; the cockpit's ow
            "timeout": "時間がかかりすぎました", "max_minutes": "時間がかかりすぎました", "busy": "ロボットは別の作業中でした",
            "not_supported": "このロボットにはできません", "unknown_place": "指示の場所・ルート・棚がなくなっています",
            "bad_answer": "このロボットに合わなくなりました", "shelf_not_docked": "棚を載せられませんでした",
-           "shelf_not_set_down": "棚を置けませんでした", "shelf_not_there": "棚は届いていません"},
+           "shelf_not_set_down": "棚を置けませんでした", "shelf_not_there": "棚は届いていません",
+           "shelf_under": "棚は置きましたが、ロボットが棚の下から出られません"},
 }
 
 

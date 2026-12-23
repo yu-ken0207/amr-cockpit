@@ -57,6 +57,7 @@ TEXT = {
         "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
         "redrawn": {"title": "The robot's map was drawn again in a new frame",
                     "body": "Its routes ({names}), keep-out zones and plans are set aside: scheduled patrols wait until they are brought over (Patrol > Routes) and each route has had a trial run again."},
+        "shelf_failed": {"title": "{name} needs a hand", "shelf": "The shelf", "robot": "The robot"},
         "stuck_together": {"title": "{a} and {b} are stuck next to each other",
                            "body": "They stand {m} m apart and neither has moved for {s} seconds, though both have "
                                    "somewhere to go. Each avoids obstacles on its own and may be waiting for the other: "
@@ -189,6 +190,7 @@ TEXT = {
         "patrol_skipped": "排程巡檢「{name}」{at} 未出發",
         "redrawn": {"title": "機器人的地圖已重新繪製，座標隨之變更",
                     "body": "巡檢路線（{names}）、禁行區和拍攝計畫仍在舊地圖上。請到「巡檢 > 路線」移到新地圖並重新試跑，排程才會出發。"},
+        "shelf_failed": {"title": "搬運{name}未完成，請協助", "shelf": "架子位置", "robot": "機器人位置"},
         "stuck_together": {"title": "{a} 與 {b} 互相卡住",
                            "body": "相距 {m} 公尺，{s} 秒未移動。請移開其中一台，或取消一項任務。"},
         "offline": {"down": "機器人自 {since} 起無法連線",
@@ -304,6 +306,7 @@ TEXT = {
         "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
         "redrawn": {"title": "ロボットの地図が描き直され、座標が変わりました",
                     "body": "巡回ルート（{names}）、立入禁止エリア、撮影計画は古い地図に置いてあります。移して（巡回 › ルート）試走し直すまで、予定の巡回は出発しません。"},
+        "shelf_failed": {"title": "{name}を運べませんでした。確認してください", "shelf": "棚の位置", "robot": "ロボットの位置"},
         "stuck_together": {"title": "{a} と {b} が並んで動けなくなっています",
                            "body": "{m} m の距離で、どちらも行き先があるのに {s} 秒動いていません。それぞれ自分で障害物を避けるので、"
                                    "互いに待っている可能性があります。どちらかを手動で動かすか、タスクを一つキャンセルしてください。"},
@@ -687,6 +690,19 @@ class Alerts(PatrolHooks):
             self.channels.post(True, {"title": t["flat"].format(b=battery),
                                             "description": t["flat_stopped" if stopped else "flat_body"],
                                             "color": COLOR["high"], **self._link()})
+
+    def shelf_failed(self, name: str, reason: str, shelf: tuple[float, float], robot: tuple[float, float] | None,
+                     photo: bytes | None) -> str:
+        """A shelf move that is given up: how far it got, where both are, what the robot sees. Returns the words."""
+        from .orders import WHY  # noqa: PLC0415
+        t, why = self._t()["shelf_failed"], WHY.get(self.settings.get().messages.language, WHY["en"])
+        spot = self.where or self._spot
+        lines = [why.get(reason, why["robot_error"]), f"{t['shelf']}: {spot(*shelf)}"]
+        if robot is not None:
+            lines.append(f"{t['robot']}: {spot(*robot)}")
+        title = t["title"].format(name=name)
+        self.channels.post(True, {"title": title, "description": "\n".join(lines), "color": COLOR["medium"], **self._link()}, photo)
+        return "\n".join([title, *lines])
 
     def stuck_together(self, a: str, b: str, m: float, seconds: int) -> None:
         """Two robots of several stand close together and neither moves, though both have somewhere to go (fleet.py)."""

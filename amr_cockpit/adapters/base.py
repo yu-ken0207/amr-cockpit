@@ -252,10 +252,6 @@ class RobotAdapter(ABC):
         """Carry a shelf to a saved place and set it down there; picks it up first if it is not on board."""
         raise NotSupported
 
-    def dock_shelf_at(self, location_id: str) -> CommandResult:
-        """Go to a saved place and pick up the shelf standing there, backing under it."""
-        raise NotSupported
-
     def return_shelf(self, shelf_id: str) -> CommandResult:
         """Carry a shelf to its home and set it down; picks it up first if it is not on board."""
         raise NotSupported

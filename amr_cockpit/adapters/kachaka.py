@@ -404,12 +404,6 @@ class KachakaAdapter(RobotAdapter):
     def return_shelf(self, shelf_id: str) -> CommandResult:
         return self._start(pb2.Command(return_shelf_command=pb2.ReturnShelfCommand(target_shelf_id=shelf_id)))
 
-    def dock_shelf_at(self, location_id: str) -> CommandResult:
-        # Backs under it, as the robot's own shelf moves do. "Pick up the shelf in front" drove in forwards and
-        # never took hold of the office shelf (2026-11-09). Kachaka Pro only, per the API definition.
-        return self._start(pb2.Command(dock_any_shelf_with_registration_command=pb2.DockAnyShelfWithRegistrationCommand(
-            target_location_id=location_id, dock_forward=False)))
-
     def volume(self) -> int:
         return self.stub.GetSpeakerVolume(pb2.GetRequest(), timeout=2).volume
 

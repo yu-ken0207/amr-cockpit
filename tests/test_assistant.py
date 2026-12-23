@@ -255,6 +255,28 @@ def test_the_same_failure_again_ends_it_whatever_was_tried_in_between(tmp_path):
     assert until(lambda: a.live.state == "failed") and a.live.why == "on_dock" and robot.done == ["turn", "home", "turn"]
 
 
+def test_a_failed_shelf_move_is_tried_once_more_then_told(tmp_path, monkeypatch):
+    # 2026-12-23: tried five times, and each time the shelf was pushed further off
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "return_shelf"])
+    move = {"do": "move_shelf", "shelf": "S1", "place": "desk"}
+    again = json.dumps({"reply": "once more", "steps": [move]})
+    back = json.dumps({"reply": "take it home then", "steps": [{"do": "return_shelf", "shelf": "S1"}]})
+    for reason, answers, done in (("shelf_not_docked", [again], ["move_shelf"] * 2), ("stuck", [back], ["move_shelf", "return_shelf"]),
+                                  ("shelf_under", [], ["move_shelf"])):
+        failed = P.StepReport(result="failed", reason=reason)
+        robot, told = Robot({"move_shelf": failed, "return_shelf": failed}), []
+        a = make(Scripted([plan([move])], answers + [again] * 5), robot, tmp_path)
+        a.shelf_left = lambda shelf, why, task: told.append((shelf, why)) or ("The shelf needs a hand", None)
+        proposed(a)
+        a.start("p1", "ann")
+        if reason == "stuck":  # another way with the shelf waits for Start, and counts as the second try
+            assert until(lambda: a.live.phase == "changed" or a.live.change), a.live
+            a.start("p1", "ann")
+        assert until(lambda: a.live.state == "failed" and told), (reason, a.live, robot.done, told)
+        assert robot.done == done and told == [("S1", reason)]
+        assert until(lambda: a.live.turns[-1].text == "The shelf needs a hand")
+
+
 def test_what_cannot_be_done_is_said_before_it_is_promised(tmp_path):
     def cannot(steps):
         bad = next((s for s in steps if s.do == "goto" and s.place == "desk"), None)

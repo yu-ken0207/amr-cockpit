@@ -8,7 +8,7 @@ from ..adapters.base import CommandResult, RobotAdapter
 
 ON_OWN = "robot_on_its_own"
 COMMANDS = frozenset({"move_to_pose", "move_to_location", "return_home", "depart_dock", "cancel", "move_shelf",
-                      "return_shelf", "dock_shelf_at", "speak", "set_velocity", "release", "set_light", "set_volume"})
+                      "return_shelf", "speak", "set_velocity", "release", "set_light", "set_volume"})
 NO_ANSWER = frozenset({"set_velocity", "release", "set_light", "set_volume"})  # these return nothing
 
 

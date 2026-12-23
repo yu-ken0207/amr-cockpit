@@ -2,7 +2,7 @@
 
 In **Shelves**, pick the shelf and the place, turn on **Wait there for someone to take it** and press **Deliver**. The robot fetches the shelf, carries it to the place and stays there with it on board, saying that the delivery is here. Whoever it is for takes it and rocks the shelf gently from side to side, or presses **Received** on the page, on their own phone if they like: anyone looking at the page may, not only whoever drives. Then the shelf goes home and the robot to its dock. If nobody does either within the time set, it goes back all the same and the record says nobody took it.
 
-It is a shelf move ([shelf_mover.py](../amr_cockpit/shelf_mover.py)) with something to do at the end: keep-out zones are kept clear of the whole way, the shelf's width included, and both ways are planned before anything moves. Instead of the robot's own command setting the shelf down at the place, the cockpit drives onto the place itself, where the shelf would have been set down, and keeps it on board. It needs a map, and a shelf standing at a saved place (or already on board): one set down halfway can only be picked up by the robot's own command, so return it home first.
+It is a shelf move ([shelf_mover.py](../amr_cockpit/shelf_mover.py)) with something to do at the end: keep-out zones are kept clear of the whole way, the shelf's width included, and both ways are planned before anything moves. Instead of the robot's own command setting the shelf down at the place, the cockpit drives onto the place itself, where the shelf would have been set down, and keeps it on board. It needs a map. The shelf is picked up by the robot's own command wherever it stands, also when it was pushed off its place.
 
 ## Settings
 

@@ -408,41 +408,35 @@ class MockAdapter(RobotAdapter):
         behind = (place.x - SHELF_OUT * math.cos(place.theta), place.y - SHELF_OUT * math.sin(place.theta))
         return (behind, (place.x, place.y)) if place.id == SHELF.home else ((place.x, place.y), behind)
 
-    def dock_shelf_at(self, location_id: str) -> CommandResult:
-        """Drive to beside the shelf standing at the place, then under it, ending with the place's heading."""
-        place = next((p for p in self.locations() if p.id == location_id), None)
-        with self.lock:
-            sx, sy, _ = self.shelf
-        if place is None or self.aboard:
-            return CommandResult(ok=False, detail="no shelf at that place")
-        (shx, shy), (rx, ry) = self._spots(place)
-        if math.hypot(shx - sx, shy - sy) > 0.25:
-            return CommandResult(ok=False, detail="no shelf at that place")
-        result = self._navigate(rx, ry, place.theta, "dock_shelf")
-        if result.ok:
-            def under():
-                def picked():
-                    self.aboard = SHELF.id
-                return {"path": [(sx, sy)], "yaw": place.theta, "kind": "dock_shelf", "then": picked}
-            with self.lock:
-                self.goal["then"] = under
-        return result
-
     def _carry(self, shelf_id: str, place_id: str, kind: str) -> CommandResult:
-        """Carry the shelf to its spot at the place, set it down and get out (see _spots). Only with the shelf on
-        board: the cockpit picks it up first (see shelf_mover.py)."""
+        """Fetch the shelf where it stands (from any free side) unless it is on board, carry it to its spot at the place,
+        set it down and get out (see _spots)."""
         place = next((p for p in self.locations() if p.id == place_id), None)
-        if place is None or self.aboard != shelf_id:
-            return CommandResult(ok=False, detail="pick the shelf up first" if place else "unknown location")
+        if place is None or shelf_id != SHELF.id:
+            return CommandResult(ok=False, detail="unknown location or shelf")
         (shx, shy), (rx, ry) = self._spots(place)
-        result = self._navigate(shx, shy, place.theta, kind)
-        if result.ok:
-            def set_down():
-                self.aboard = None
-                return {"path": [(rx, ry)], "yaw": place.theta, "kind": kind}
+
+        def set_down():
+            self.aboard = None
+            return {"path": [(rx, ry)], "yaw": place.theta, "kind": kind}
+
+        def carry():  # the lock is held
+            self.aboard = SHELF.id
+            path = self.world.plan((self.pose[0], self.pose[1]), (shx, shy))
+            return {"path": path, "yaw": place.theta, "kind": kind, "then": set_down} if path else None
+        if self.aboard:
             with self.lock:
-                self.goal["then"] = set_down
-        return result
+                goal = carry()
+                self.goal = goal or self.goal
+            return CommandResult(ok=goal is not None, detail="" if goal else "no path")
+        with self.lock:
+            sx, sy, sth = self.shelf
+        for a in (sth + math.pi, sth, sth + math.pi / 2, sth - math.pi / 2):
+            if self._navigate(sx + SHELF_OUT * math.cos(a), sy + SHELF_OUT * math.sin(a), a, kind).ok:
+                with self.lock:
+                    self.goal["then"] = lambda: {"path": [(sx, sy)], "yaw": a, "kind": kind, "then": carry}
+                return CommandResult(ok=True)
+        return CommandResult(ok=False, detail="no path")
 
     def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
         return self._carry(shelf_id, location_id, "move_shelf")

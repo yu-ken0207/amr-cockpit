@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from . import protocol as P
-from .shelf_mover import standing_at
+from .shelf_mover import place_of
 
 if TYPE_CHECKING:
     from .server import Cockpit
@@ -73,9 +73,9 @@ def cannot(ck: Cockpit, steps: list[P.AssistantStep], later: bool = False) -> Ca
             if p.id == DOCK or ck.own_places.by_point(ck.map_id, p.id):
                 return Cannot(s, "shelf_place", p.name, [q.name for q in can])
             shelf = ck.shelves.get(s.shelf or "")
-            at = standing_at(shelf, ck.robot_places) if shelf is not None else None
+            at = place_of(shelf, ck.robot_places) if shelf is not None else None
             _, status = ck.robot.get("status")
-            if s.do == "move_shelf" and not later and at is not None and at[0].id == p.id and not (status and status.get("shelf")) and len(steps) == 1:
+            if s.do == "move_shelf" and not later and at is not None and at.id == p.id and not (status and status.get("shelf")) and len(steps) == 1:
                 return Cannot(s, "shelf_there", p.name)
         if s.do in GOES and p is not None and p.id != DOCK and not later and (why := _shut(ck, p)):
             return Cannot(s, why, p.name)

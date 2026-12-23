@@ -13,7 +13,7 @@ from amr_cockpit.adapters.mock import SHELF, MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.protocol import Zone
 from amr_cockpit.server import Cockpit
-from amr_cockpit.shelf_mover import ShelfMover, standing_at
+from amr_cockpit.shelf_mover import ShelfMover, place_of
 
 
 def test_a_shelf_on_board_widens_the_footprint():
@@ -23,25 +23,21 @@ def test_a_shelf_on_board_widens_the_footprint():
     assert safety.carrying(KachakaAdapter.body, width=0.2, depth=0.6).x1 == pytest.approx(0.3435)
 
 
-def test_a_shelf_is_picked_up_at_the_place_it_stands_at():
-    # The office shelf seen on 2026-11-09: 0.40 m behind its home place, which faces away from it, with the robot
-    # out on the place; set down at another place, it stood on the place and the robot backed out 0.4 m.
+def test_the_place_a_shelf_stands_at():
+    # The office shelf on 2026-11-09: 0.40 m behind its home place, or on another place it was set down at.
     shelf = ShelfInfo(id="S01", name="", x=1.694, y=0.151, home="S01_home", size=(0.37, 0.32, 1.5), theta=-3.112)
     home = Place("S01_home", "", 1.298, 0.150, -3.128)
     test = Place("L02", "", -2.006, -0.771, -3.105)
-    dock = Place("home", "", 0.385, 0.252, -0.036)
-    assert standing_at(shelf, [dock, home, test]) == (home, (1.298, 0.150))
-    there, beside = standing_at(ShelfInfo(**{**shelf.__dict__, "x": -2.044, "y": -0.756}), [dock, home, test])
-    assert there == test and math.hypot(beside[0] + 1.606, beside[1] + 0.756) < 0.02  # seen: (-1.63, -0.74)
-    halfway = ShelfInfo(**{**shelf.__dict__, "x": 0.9})
-    assert standing_at(halfway, [dock, home, test]) is None
+    assert place_of(shelf, [home, test]) == home
+    assert place_of(replace(shelf, x=-2.044, y=-0.756), [home, test]) == test
+    assert place_of(replace(shelf, x=0.4), [home, test]) is None
 
 
 def test_a_shelf_still_on_board_at_the_end_is_reported(fake):
     # 2026-11-09: the robot's own move ended at the place with the shelf still on board, and nothing said so.
     r = fake(pose=(0.0, 0.0, 0.0))
     r.data["status"]["shelf"] = "S01"
-    mover = ShelfMover(r, route=None, go=None, carried=None)
+    mover = ShelfMover(r, route=None, go=None, carried=None, out=None)
     mover.job = 1
     ok, why = mover._set_down(1)
     assert not ok and why.code == "shelf_not_set_down"
@@ -129,26 +125,62 @@ def test_refused_up_front_and_stopped_by_whoever_takes_over(tmp_path):
         robot.cancel()
 
 
-def test_a_side_of_the_shelf_behind_a_wall_is_not_where_it_is_picked_up_from(tmp_path):
-    # 2026-12-23: the shelf stood on its home place, a partition right behind it; the robot drove round to the desk beyond.
+@pytest.mark.slow
+def test_a_shelf_pushed_off_its_place_is_fetched_by_the_robot_from_its_own_side(tmp_path):
+    # 2026-12-23: the cockpit chose the side, drove to the wall behind the shelf and pushed it askew.
     ck, robot = cockpit(tmp_path)
     try:
-        desk = next(p for p in ck.robot_places if p.id == "desk")
+        robot.depart_dock()
+        time.sleep(2)
         with robot.lock:
-            robot.shelf = (desk.x, desk.y, desk.theta)
-        asked = []
-        robot.move_shelf = lambda shelf, place: asked.append(place) or CommandResult(ok=True)
-        _, behind = standing_at(robot.shelves()[0], ck.robot_places)
-        assert not ck._wall_between(behind, (desk.x, desk.y), 0.185)
-        m = ck.map
-        x, y = desk.x + (behind[0] - desk.x) * 0.7, desk.y + (behind[1] - desk.y) * 0.7
-        row, col = m.occupancy.shape[0] - 1 - int((y - m.origin_y) / m.resolution), int((x - m.origin_x) / m.resolution)
-        walled = m.occupancy.copy()
-        walled[row - 1:row + 2, col - 1:col + 2] = 1
-        ck.map = replace(m, occupancy=walled)
-        assert ck._wall_between(behind, (desk.x, desk.y), 0.185)
-        assert ck.move_shelf("cart", "printer").ok and asked == ["printer"]  # the robot's own command: it knows how it got there
-        assert ck.shelf_mover.shelf is None and ck.move_shelf("cart", "printer", keep=True).detail == "shelf_astray"
+            robot.shelf = [3.7, 5.3, 1.0]  # at no saved place
+        near = ck._near_shelf(robot.shelves()[0])
+        assert math.dist(near[:2], (3.7, 5.3)) == pytest.approx(1.0) and not ck._wall_between(near[:2], (3.7, 5.3), 0.185)
+        assert ck.move_shelf("cart", None).ok
+        closest = watch(ck, robot, lambda: ck.shelf_mover.shelf is None and not robot.get("status")[1]["command"])
+        shelf = robot.shelves()[0]
+        assert ck.shelf_mover.alert is None and math.hypot(shelf.x - SHELF.x, shelf.y - SHELF.y) < 0.1
+        assert closest > 0, closest
+    finally:
+        ck.shelf_mover.cancel()
+        robot.cancel()
+
+
+@pytest.mark.slow
+def test_without_zones_the_robot_does_it_all_and_is_driven_out_when_it_ends_under_the_shelf(tmp_path, monkeypatch):
+    # 2026-12-23: its own return set the shelf down and ended under it (11003).
+    ck, robot = cockpit(tmp_path)
+    try:
+        ck.zone_store.save("mock-office", [])
+        robot.depart_dock()
+        time.sleep(2)
+        monkeypatch.setattr(robot, "_spots", lambda place: ((place.x, place.y), (place.x, place.y)))
+        assert ck.move_shelf("cart", "desk").ok
+        watch(ck, robot, lambda: ck.shelf_mover.shelf is None)
+        _, pose = robot.get("pose")
+        shelf = robot.shelves()[0]
+        assert ck.shelf_mover.alert is None and math.dist((shelf.x, shelf.y), (3.3, 5.6)) < 0.1
+        assert 0.35 < math.dist(pose[:2], (shelf.x, shelf.y)) < 0.6
+        monkeypatch.setattr(ck, "_wall_between", lambda a, b, room: True)  # walls on both sides: it says so
+        assert not ck._out_from_under(shelf, lambda: True)
+    finally:
+        ck.shelf_mover.cancel()
+        robot.cancel()
+
+
+def test_a_shelf_it_cannot_pick_up_is_given_up_and_told(tmp_path, monkeypatch):
+    ck, robot = cockpit(tmp_path)
+    try:
+        ck.zone_store.save("mock-office", [])
+        told = []
+        ck.alerts.channels.post = lambda mention, message, photo=None: told.append((message, photo))
+        monkeypatch.setattr(robot, "move_shelf", lambda shelf, place: CommandResult(ok=False, code=1))
+        assert ck.move_shelf("cart", "desk").ok
+        deadline = time.time() + 10
+        while not told and time.time() < deadline:
+            time.sleep(0.1)
+        assert ck.shelf_mover.alert.code == "shelf_not_docked"
+        assert "could not pick up the shelf" in told[0][0]["description"] and "The robot: " in told[0][0]["description"]
     finally:
         robot.cancel()
 

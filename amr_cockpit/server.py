@@ -42,7 +42,7 @@ from . import orders as orders_mod
 from .own_places import OwnPlaces, is_own
 from . import hearing
 from .asks import Asks, WithLooker
-from .actions import DOCK, Doer
+from .actions import DOCK, Doer, reason_of
 from .assistant import Assistant, PlaceNotes, vetted
 from .models import Model as ModelSpec
 from .models import Models
@@ -79,7 +79,7 @@ from . import drives as drives_mod
 from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
 from .sentry import Sentry, SentryStore, in_hours
-from .shelf_mover import SPACING_M, ShelfMover, standing_at
+from .shelf_mover import SPACING_M, ShelfMover
 from .sim2real import Sim2Real
 from .dry_run import DryRun
 from .twin_sync import TwinSync
@@ -99,7 +99,9 @@ CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknow
                  "unknown_plan", "follow_me_running", "find_running", "delivery_running", "guide_running"}
 FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", "capture_running", "carrying_shelf",
                 "estop_active", "robot_error"}
-DELIVERY_NOTES = {"shelf_place", "delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other", "shelf_astray"}
+NEAR_SHELF_M = 1.0  # how near a shelf the cockpit drives before the robot's own command picks it up
+OUT_M, OUT_V, OUT_S = 0.45, 0.12, 20.0  # out from under a shelf: how far, how fast, for how long at most
+DELIVERY_NOTES = {"shelf_place", "delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other"}
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 AGENT = "agent:"  # how an agent's plan holds the controls: "agent:<its name>"
@@ -199,7 +201,8 @@ class Cockpit:
         self.people_log = PeopleLog(cfg.data_dir, robot, lambda: self.map_id) if cfg.people_log else None
         self.audit = audit.AuditLog(cfg.data_dir, pose=lambda: robot.get("pose")[1], owner=lambda: self.teleop.owner)
         self.shelf_mover = ShelfMover(robot, self.route, self.go,
-                                      carried=lambda shelf: safety.half_width(self._carrying(shelf)))
+                                      carried=lambda shelf: safety.half_width(self._carrying(shelf)),
+                                      out=self._out_from_under, failed=self._shelf_failed)
         self.lights = P.Lights()
         self.reversing_light = ReversingLight(self._set_light, lambda: self.lights.back)
         self.places: list = []
@@ -337,7 +340,7 @@ class Cockpit:
         self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
-                                   cannot=lambda steps: doable.cannot(self, steps))
+                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
@@ -1104,29 +1107,90 @@ class Cockpit:
             return CommandResult(ok=False, detail="place_missing")
         _, status = self.robot.get("status")
         aboard = status["shelf"] if status else None
-        at = None if aboard == shelf_id else standing_at(shelf, self.robot_places)
-        if at is not None and self._wall_between(at[1], (shelf.x, shelf.y), max(shelf.size[:2]) / 2):
-            at = None  # that side of it is behind a wall (2026-12-23: a desk's other side): the robot knows how it got there
-        if aboard != shelf_id and at is None:  # set down halfway: only the robot's own command picks it up there
-            if keep:
-                return CommandResult(ok=False, detail="shelf_astray")
-            return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
-        if self._goal_in_zone(to.x, to.y) or (at is not None and self._goal_in_zone(*at[1])):
+        if self._goal_in_zone(to.x, to.y):
             return CommandResult(ok=False, detail="goal_in_zone")
-        # both ways planned before anything moves: not a shelf picked up and then no way on with it
-        carry_from = None if at is None else (shelf.x, shelf.y)
-        def carried_to(p) -> bool:
-            return self.plan(p.x, p.y, reach=True, start=carry_from, half_width=safety.half_width(self._carrying(shelf))) is not None
-        if at is not None and self.plan(*at[1], reach=True) is None:
-            return CommandResult(ok=False, detail="no_route")
-        if not carried_to(to):
-            # A home right against a wall may be wall on the map (2026-12-23): to in front of it, and the robot's own
-            # return does the rest, as it does the end of every return.
-            front = replace(to, x=to.x + SPACING_M * math.cos(to.theta), y=to.y + SPACING_M * math.sin(to.theta))
-            if place_id is not None or self._goal_in_zone(front.x, front.y) or not carried_to(front):
-                return CommandResult(ok=False, detail="no_route")
-            to = front
-        return self.shelf_mover.start(shelf, to, home=place_id is None, at=at, keep=keep)
+        whole = not keep and not self.current_zones()  # nothing to keep clear of: the robot's own command does it all
+        near = None
+        if not whole or aboard == shelf_id:
+            # the way with it is planned before anything moves: not a shelf picked up and then no way on with it
+            carry_from = None if aboard == shelf_id else (shelf.x, shelf.y)
+            def carried_to(p) -> bool:
+                return self.plan(p.x, p.y, reach=True, start=carry_from, half_width=safety.half_width(self._carrying(shelf))) is not None
+            if not carried_to(to):
+                # A home right against a wall may be wall on the map (2026-12-23): to in front of it, and the robot's own
+                # return does the rest, as it does the end of every return.
+                front = replace(to, x=to.x + SPACING_M * math.cos(to.theta), y=to.y + SPACING_M * math.sin(to.theta))
+                if place_id is not None or self._goal_in_zone(front.x, front.y) or not carried_to(front):
+                    return CommandResult(ok=False, detail="no_route")
+                to = front
+        if not whole and aboard != shelf_id:
+            _, pose = self.robot.get("pose")
+            if pose is None or math.dist(pose[:2], (shelf.x, shelf.y)) > NEAR_SHELF_M * 1.3 or \
+                    self._wall_between(pose[:2], (shelf.x, shelf.y), max(shelf.size[:2]) / 2):
+                near = self._near_shelf(shelf)
+                if near is None:
+                    return CommandResult(ok=False, detail="no_route")
+        return self.shelf_mover.start(shelf, to, place_id, near, whole, keep)
+
+    def _near_shelf(self, shelf: ShelfInfo) -> tuple[float, float, float] | None:
+        """Where to leave the rest to the robot's own command: the spot around a shelf with the shortest way to it and
+        nothing between the two, facing it. None when there is no such spot."""
+        best = None
+        for k in range(16):
+            a = k * math.pi / 8
+            x, y = shelf.x + NEAR_SHELF_M * math.cos(a), shelf.y + NEAR_SHELF_M * math.sin(a)
+            if self._goal_in_zone(x, y) or self._wall_between((x, y), (shelf.x, shelf.y), max(shelf.size[:2]) / 2):
+                continue
+            r = self.plan(x, y, reach=False)
+            if r is not None:
+                if best is None or r.length < best[0]:
+                    best = (r.length, (x, y, a + math.pi if a < math.pi else a - math.pi))
+        return best[1] if best else None
+
+    def _out_from_under(self, shelf: ShelfInfo, going: Callable[[], bool]) -> bool:
+        """Straight out from under a shelf that was set down, by the side without a wall, forwards if both are free.
+        Checked like driving by keys: anything in the way holds it up."""
+        _, pose = self.robot.get("pose")
+        if pose is None:
+            return False
+        def free(way: int) -> bool:
+            m = way * (OUT_M + self.robot.body.x1)
+            return self.map is None or not self._wall_between(
+                pose[:2], (pose[0] + m * math.cos(pose[2]), pose[1] + m * math.sin(pose[2])), 0.0)
+        way = next((w for w in (1, -1) if free(w)), None)
+        if way is None:
+            return False
+        begun: list[tuple[float, float]] = []
+        def far() -> float:
+            _, odom = self.robot.get("odom")
+            return math.dist(begun[0], odom["pose"][:2]) if begun and odom else 0.0
+        def steer(now: float, odom: dict) -> tuple[float, float]:
+            if not begun:
+                begun.append(tuple(odom["pose"][:2]))
+            return (way * OUT_V if far() < OUT_M else 0.0), 0.0
+        if not self.teleop.start_steer(steer):
+            return False
+        t0 = time.time()
+        while going() and far() < OUT_M and time.time() - t0 < OUT_S and self.teleop.steer_status()[0]:
+            time.sleep(0.1)
+        self.teleop.stop_steer()
+        return far() >= OUT_M
+
+    def _shelf_failed(self, shelf: ShelfInfo, why: P.Note) -> None:
+        """Nobody may be looking at the page: tell them. The assistant tells it once it stops trying."""
+        if self.assistant.live is None or self.assistant.live.state != "running":
+            self.tell_shelf(shelf.id, reason_of(why.code), None)
+
+    def tell_shelf(self, shelf_id: str, reason: str, task: str | None) -> tuple[str, str | None]:
+        """A shelf move that is given up: a notification with where the shelf and the robot are and what it sees.
+        Returns the same for the assistant's conversation, the photo kept with `task`."""
+        shelf = next((s for s in self.robot.shelves() if s.id == shelf_id), None)
+        if shelf is None:
+            return "", None
+        _, pose = self.robot.get("pose")
+        jpg = self.assistant.do.picture()
+        text = self.alerts.shelf_failed(shelf.name, reason, (shelf.x, shelf.y), pose[:2] if pose else None, jpg)
+        return text, self.assistant.do._save(task, jpg) if jpg and task else None
 
     def _wall_between(self, a: tuple[float, float], b: tuple[float, float], room: float) -> bool:
         """Whether the map has a wall on the straight line from `a` to `room` m short of `b` (what stands at `b` may be

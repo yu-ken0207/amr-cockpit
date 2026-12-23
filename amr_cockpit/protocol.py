@@ -40,7 +40,7 @@ NoteCode = Literal[
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
     "retrace_at_dock", "goal_in_zone", "goal_after_hours", "not_supported", "not_owner", "not_allowed", "route_failed", "route_blocked", "route_stuck",
     "dock_failed",
-    "no_route", "estop_active", "shelf_other", "shelf_place", "shelf_not_docked", "shelf_not_set_down",
+    "no_route", "estop_active", "shelf_other", "shelf_place", "shelf_not_docked", "shelf_not_set_down", "shelf_under",
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "robot_unreachable", "wrong_map",
@@ -52,7 +52,7 @@ NoteCode = Literal[
     "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
     "follow_me_running", "follow_me_unavailable",  # following a person (follow_me.py)
     "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
-    "delivery_running", "not_waiting", "shelf_astray",  # bringing something to someone (delivery.py)
+    "delivery_running", "not_waiting",  # bringing something to someone (delivery.py)
     "guide_running", "guide_unavailable",  # showing someone the way (guide.py)
     "no_twin", "runs_missing", "routes_differ", "comparing", "maps_apart",  # comparing the twin's runs (sim2real.py)
     "twin_not_set", "twin_start_failed", "twin_other_map", "twin_no_pose", "twin_not_placed",  # dry runs (dry_run.py)

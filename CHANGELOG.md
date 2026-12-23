@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Asked only how something is at a place, the assistant answers from the latest photo of it (patrols' and its own, 24 hours at most, `[assistant.limits] photo_hours`), says when it was taken, and asks whether to go and look now. Photos in the conversation show their time. See docs/assistant.md, A photo from earlier first.
 
+- Slash commands in the assistant's drawer: `/` lists what this robot can do (`/go`, `/home`, `/stop`, `/patrol`, `/sentry`, `/photo`, `/look`, `/say`, `/status`, `/clear`, `/model`, and the adapter's own actions), done at once without a model or Start. `/api/assistant/commands`, the `assistant_command` message. See docs/assistant.md, Slash commands.
+
 ### Changed
 
 - The protocol's `assistant_run` message and `/api/assistant/plan` are replaced by `assistant_say`, `assistant_start` and `assistant_answer`; the assistant's state in `AssistantLive` gained the conversation, a question and what it is doing; an agent's plan may have 30 steps.

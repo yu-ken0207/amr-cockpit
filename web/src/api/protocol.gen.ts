@@ -50,6 +50,7 @@ export interface Protocol {
     | GuardStartMsg
     | GuardStopMsg
     | AssistantSayMsg
+    | AssistantCommandMsg
     | AssistantStartMsg
     | AssistantAnswerMsg
     | AssistantStopMsg
@@ -119,6 +120,7 @@ export interface Protocol {
   phone_scan: PhoneScan;
   assistant_plan: AssistantPlan;
   assistant_heard: AssistantHeard;
+  slash_commands: SlashCommands;
   step_report: StepReport;
   assistant_models: AssistantModels;
   place_notes: PlaceNotes;
@@ -1101,6 +1103,7 @@ export interface AssistantTurn {
   text: string;
   photo: string | null;
   taken: number | null;
+  opens: "models" | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1163,7 +1166,8 @@ export interface ResultMsg {
     | "assistant_say"
     | "assistant_start"
     | "assistant_answer"
-    | "assistant_stop";
+    | "assistant_stop"
+    | "assistant_command";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
@@ -1852,6 +1856,18 @@ export interface GuardStopMsg {
 export interface AssistantSayMsg {
   t: "assistant_say";
   text: string;
+  lang: "en" | "zh-TW" | "ja";
+}
+/**
+ * A slash command: done at once as it says, no model asked (commands.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantCommandMsg".
+ */
+export interface AssistantCommandMsg {
+  t: "assistant_command";
+  name: string;
+  arg: string;
   lang: "en" | "zh-TW" | "ja";
 }
 /**
@@ -3526,6 +3542,34 @@ export interface AssistantPlan {
  */
 export interface AssistantHeard {
   text: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SlashCommands".
+ */
+export interface SlashCommands {
+  commands: SlashCommand[];
+}
+/**
+ * A command typed in the assistant's drawer after a "/" (commands.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SlashCommand".
+ */
+export interface SlashCommand {
+  name: string;
+  line: string;
+  arg: "none" | "choice" | "text";
+  optional: boolean;
+  choices: SlashChoice[];
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SlashChoice".
+ */
+export interface SlashChoice {
+  id: string;
+  name: string;
 }
 /**
  * What a step gives back, in one form for every action (docs/assistant.md, What each step reports).

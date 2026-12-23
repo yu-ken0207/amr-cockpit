@@ -29,7 +29,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, audit, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
+from . import access, audit, commands, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -1860,6 +1860,8 @@ class Cockpit:
             if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True)
+        elif kind == "assistant_command":  # one that needs the robot takes the controls itself, if they are free
+            return commands.run(self, me, msg)
         elif kind == "assistant_start" and (live := self.assistant.live) is not None and live.hands_off:
             return self._start_assistant(me)  # keeping an order, a message: whoever drives, the sentry too, goes on
         elif kind == "assistant_answer":
@@ -2458,6 +2460,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         ck.places = await asyncio.to_thread(ck.read_places, ck.map_id)
         ck.places_rev += 1  # the pages read them again
         return await place_notes()
+
+    @app.get("/api/assistant/commands")
+    async def assistant_commands() -> P.SlashCommands:
+        """What can be typed after a "/" in the assistant's drawer, for this robot now (commands.py)."""
+        return P.SlashCommands(commands=await asyncio.to_thread(commands.listing, ck))
 
     @app.get("/api/orders")
     async def standing_orders() -> P.StandingOrders:

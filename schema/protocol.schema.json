@@ -433,6 +433,47 @@
       "title": "AssistantAnswerMsg",
       "type": "object"
     },
+    "AssistantCommandMsg": {
+      "additionalProperties": false,
+      "description": "A slash command: done at once as it says, no model asked (commands.py).",
+      "properties": {
+        "t": {
+          "const": "assistant_command",
+          "title": "T",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "arg": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Arg",
+          "type": "string"
+        },
+        "lang": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh-TW",
+            "ja"
+          ],
+          "title": "Lang",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "name",
+        "arg",
+        "lang"
+      ],
+      "title": "AssistantCommandMsg",
+      "type": "object"
+    },
     "AssistantHeard": {
       "additionalProperties": false,
       "properties": {
@@ -1436,6 +1477,19 @@
           ],
           "default": null,
           "title": "Taken"
+        },
+        "opens": {
+          "anyOf": [
+            {
+              "const": "models",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Opens"
         }
       },
       "required": [
@@ -1444,7 +1498,8 @@
         "by",
         "text",
         "photo",
-        "taken"
+        "taken",
+        "opens"
       ],
       "title": "AssistantTurn",
       "type": "object"
@@ -12132,7 +12187,8 @@
             "assistant_say",
             "assistant_start",
             "assistant_answer",
-            "assistant_stop"
+            "assistant_stop",
+            "assistant_command"
           ],
           "title": "What",
           "type": "string"
@@ -14528,6 +14584,88 @@
       "title": "Sim2RealStop",
       "type": "object"
     },
+    "SlashChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "SlashChoice",
+      "type": "object"
+    },
+    "SlashCommand": {
+      "additionalProperties": false,
+      "description": "A command typed in the assistant's drawer after a \"/\" (commands.py).",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "line": {
+          "default": "",
+          "title": "Line",
+          "type": "string"
+        },
+        "arg": {
+          "default": "none",
+          "enum": [
+            "none",
+            "choice",
+            "text"
+          ],
+          "title": "Arg",
+          "type": "string"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "choices": {
+          "items": {
+            "$ref": "#/$defs/SlashChoice"
+          },
+          "title": "Choices",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "line",
+        "arg",
+        "optional",
+        "choices"
+      ],
+      "title": "SlashCommand",
+      "type": "object"
+    },
+    "SlashCommands": {
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/SlashCommand"
+          },
+          "title": "Commands",
+          "type": "array"
+        }
+      },
+      "required": [
+        "commands"
+      ],
+      "title": "SlashCommands",
+      "type": "object"
+    },
     "SpeakMsg": {
       "additionalProperties": false,
       "properties": {
@@ -15915,6 +16053,7 @@
       "discriminator": {
         "mapping": {
           "assistant_answer": "#/$defs/AssistantAnswerMsg",
+          "assistant_command": "#/$defs/AssistantCommandMsg",
           "assistant_say": "#/$defs/AssistantSayMsg",
           "assistant_start": "#/$defs/AssistantStartMsg",
           "assistant_stop": "#/$defs/AssistantStopMsg",
@@ -16102,6 +16241,9 @@
         },
         {
           "$ref": "#/$defs/AssistantSayMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantCommandMsg"
         },
         {
           "$ref": "#/$defs/AssistantStartMsg"
@@ -16313,6 +16455,9 @@
     "assistant_heard": {
       "$ref": "#/$defs/AssistantHeard"
     },
+    "slash_commands": {
+      "$ref": "#/$defs/SlashCommands"
+    },
     "step_report": {
       "$ref": "#/$defs/StepReport"
     },
@@ -16466,6 +16611,7 @@
     "phone_scan",
     "assistant_plan",
     "assistant_heard",
+    "slash_commands",
     "step_report",
     "assistant_models",
     "place_notes",

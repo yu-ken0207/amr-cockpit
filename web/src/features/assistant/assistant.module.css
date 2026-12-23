@@ -53,6 +53,13 @@
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .input { display: flex; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--edge); }
 .input :global(.field) { flex: 1; min-width: 0; }
+.opens { margin-top: 8px; }
+.slash { list-style: none; margin: 0; padding: 6px; border-top: 1px solid var(--edge); max-height: 260px; overflow-y: auto; flex: none; font-size: 13.5px; }
+.slash li { display: flex; gap: 10px; align-items: baseline; padding: 9px 10px; border-radius: 9px; cursor: pointer; }
+.slash li b { min-width: 64px; font-weight: 600; }
+.slash li b + span { color: var(--ink-2); font-size: 12.5px; }
+.slash li[aria-selected="true"] { background: var(--accent); color: #fff; }
+.slash li[aria-selected="true"] span { color: inherit; }
 .drawer > .hint { padding: 0 14px 10px; }
 .listening { background: var(--stop); color: #fff; border-color: transparent; }
 

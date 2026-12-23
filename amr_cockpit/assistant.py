@@ -38,6 +38,7 @@ TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "s
          "zh-TW": "a standing order is 長期指令 (never 訂單 or 命令), the Start button 「開始」, the dock 充電座 (never 基地), a patrol 巡檢, the "
                   "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
+PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しました。"}  # /photo
 TURNS_KEPT = 40  # lines of conversation kept
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30
@@ -154,6 +155,7 @@ class Assistant:
         self._answer: tuple[str, str] | None = None
         self._approved = False
         self._approved_keys: set = set()
+        self._command = False  # the plan proposed is a slash command: no model, unless something is said while it runs
         self._unstarted = False  # only reads so far, and nobody pressed Start: anything more waits for it
         self._page = ""  # who the steps are done as: the page that pressed Start
         self._planned_s = 0.0
@@ -178,11 +180,12 @@ class Assistant:
         threading.Thread(target=self._plan, args=(page, text, by), daemon=True, name="assistant-plan").start()
         return None
 
-    def _turn(self, who: str, text: str, by: str = "", photo: str | None = None, taken: float | None = None) -> None:
+    def _turn(self, who: str, text: str, by: str = "", photo: str | None = None, taken: float | None = None,
+              opens: str | None = None) -> None:
         """Add a line to the conversation (with the lock held)."""
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         turns = [*live.turns, P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo,
-                                               taken=(taken or time.time()) if photo else None)][-TURNS_KEPT:]
+                                               taken=(taken or time.time()) if photo else None, opens=opens)][-TURNS_KEPT:]
         self.live = live.model_copy(update={"turns": turns})
 
     def _set(self, **change) -> None:
@@ -195,11 +198,40 @@ class Assistant:
             with self._lock:
                 self._turn("assistant", text, photo=photo, taken=taken)
 
+    # ---------- slash commands (commands.py) ----------
+    def note(self, by: str, typed: str, answer: str, opens: str | None = None) -> None:
+        """A command that was only answered: whatever runs goes on."""
+        with self._lock:
+            self._turn("person", typed, by=by)
+            self._turn("assistant", answer, opens=opens)
+
+    def clear(self) -> None:
+        """An empty conversation; a plan running goes on, one proposed is dropped."""
+        with self._lock:
+            live = self.live
+            if live is not None:
+                self.live = (live.model_copy(update={"turns": []}) if live.state in ("running", "planning")
+                             else P.AssistantLive(steps=[], at=0, state="idle"))
+
+    def propose(self, by: str, typed: str, step: P.AssistantStep, lang: str) -> bool:
+        """A command as a plan of one step, to be started at once and run without a model. False while another runs."""
+        with self._lock:
+            if self.live is not None and self.live.state in ("running", "planning"):
+                return False
+            self.lang = lang
+            self._turn("person", typed, by=by)
+            self.live = self.live.model_copy(update={
+                "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False,
+                "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": ""})
+            self._command = True
+        return True
+
     # ---------- planning ----------
     def _plan(self, page: str, text: str, by: str) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
+        self._command = False
         self._set(state="planning", offer=False, goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
                   asks=1, phase="step")
         plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=text)
@@ -274,7 +306,8 @@ class Assistant:
                 return "unknown_plan"
             self._begin(live.goal, live.steps, by, live.task)
             self._page, self._unstarted = page, live.hands_off  # nothing moves with this Start: what does waits for its own
-        threading.Thread(target=self._run, args=(True,), daemon=True, name="assistant").start()
+            command, self._command = self._command, False
+        threading.Thread(target=self._run, args=(not command, command), daemon=True, name="assistant").start()
         return None
 
     def run(self, page: str, steps: list[P.AssistantStep], by: str, goal: str = "", lang: str | None = None) -> bool:
@@ -312,6 +345,7 @@ class Assistant:
             if live is None:
                 return
             if live.state == "proposed":
+                self._command = False
                 self.live = live.model_copy(update={"state": "idle", "steps": [], "offer": False})
                 return
         if live.state == "running" and not self._stop.is_set():
@@ -341,16 +375,16 @@ class Assistant:
         """Stop the step running: somebody stopped the plan, or said something."""
         return self._stop.is_set() or bool(self._said)
 
-    def _run(self, decide: bool) -> None:
+    def _run(self, decide: bool, command: bool = False) -> None:
         try:
-            self._loop(decide)
+            self._loop(decide, command)
         except Exception as e:  # noqa: BLE001  never leave a plan "running" with nothing running it
             self._end("failed", f"error: {type(e).__name__}")
             raise
         finally:
             self.ended(self._page)
 
-    def _loop(self, decide: bool) -> None:
+    def _loop(self, decide: bool, command: bool = False) -> None:
         t0, done = time.monotonic(), 0
         reports: list[tuple[P.AssistantStep, P.StepReport]] = []
         while True:
@@ -358,6 +392,8 @@ class Assistant:
                 return self._end("stopped", self._stop_why)
             live = self.live
             assert live is not None
+            if self._said and command:
+                decide = True  # a sentence said while a command runs: from here on it is a plan like any other
             if self._said and decide:
                 if not self._decide(reports, said=True):
                     return
@@ -383,13 +419,15 @@ class Assistant:
             if step.do in ("look", "look_around") and rep.note:
                 self._say(rep.found.split("\n")[0] if step.do == "look" else rep.found,
                           photo=f"{live.task}/{rep.photo}" if rep.photo else None)
+            if step.do == "photo" and command and rep.photo:
+                self._say(PHOTO_SAID.get(self.lang, PHOTO_SAID["en"]), photo=f"{live.task}/{rep.photo}")
             if step.do == "find" and rep.result == "ok" and not decide:  # no model to say what came of it
                 self._say(rep.note, photo=f"{live.task}/{rep.photo}" if rep.photo else None)
             if self._stopped():
                 return self._end("stopped", self._stop_why)
             if rep.reason in ("taken_over", "cancelled") and rep.result == "stopped":
                 return self._end("stopped", rep.reason)  # a person took over: never asked about, never taken back
-            if rep.reason == "interrupted" and self._said and decide:
+            if rep.reason == "interrupted" and self._said and (decide or command):
                 continue  # heard at the top
             if not decide:
                 if rep.result in ("failed", "stopped"):

@@ -86,6 +86,29 @@ Asked only how something is at a saved place (*"Is anybody by the printer?"*), t
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
 
+## Slash commands
+
+Type `/` in the drawer for the commands this robot has; pick one with the arrow keys and Enter, or a tap. A command is exactly what it says, so it is done at once: no model is asked and nothing waits for **Start**. They also work while the model server is down, but for `/look`.
+
+| Command | What it does | Shown when |
+|---|---|---|
+| `/go <place>` | drives to a saved place and stays there | it has a map and saved places |
+| `/home` | back to the dock | it has a dock |
+| `/stop` | stops, and ends the task or mode that has the robot | always |
+| `/patrol <route>` | runs a patrol route once | this map has a route |
+| `/sentry` | starts the sentry | it has a map |
+| `/photo` | takes a photo where it stands | it has a camera |
+| `/look [question]` | looks from where it stands and answers | a looking model is set |
+| `/say <text>` | says it out loud | it has a speaker |
+| `/status` | battery, place and what it is doing | always |
+| `/clear` | empties the conversation, on every page | always |
+| `/model` | the models in use, with a way to **Settings › Models** for an admin | always |
+
+- The list comes from the robot's features, its places and its routes, so another robot shows its own. Each of the adapter's own `actions()` is a command too, by its name, without anything to change in the page; one with a single parameter takes its value after the name (`/chime 3`).
+- Typing the page's own words finds a command as well (`/dock`), and places are found by any part of their name. What is sent is the one highlighted; a name typed in full is never taken for one that is only like it.
+- Keep-out zones, the emergency stop and whoever has the controls hold as for a plan. While a task runs, only `/stop`, `/status`, `/clear` and `/model` are taken; a sentence said while a command runs is heard by the decision model, as during a plan.
+- `/clear` changes nothing in how it answers: each sentence is planned on its own.
+
 ## Running a mode
 
 The cockpit already has modes that do a whole job by themselves: finding something, a delivery, showing someone the way, the sentry, standing guard, a patrol. The assistant starts them as one step each instead of rebuilding them from small ones.
@@ -327,7 +350,7 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 ## How it is built
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
-- `assistant.py` holds the loop: plan, run, decide, with the limits. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- `assistant.py` holds the loop: plan, run, decide, with the limits. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.
 - The loop never does what has to happen at once: the robot's own controller stops it for an obstacle, the cockpit's safety layer holds keep-out zones, the emergency stop and the battery, and only then is the model asked what to do next. A model that is slow, wrong or offline leaves the robot standing safely.

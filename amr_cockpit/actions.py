@@ -856,7 +856,12 @@ class Doer:
         names = {a["name"] for a in robot_actions(self.ck.robot)}
         if step.action not in names:
             return report("failed", "not_supported", f"this robot has no action {step.action}")
-        res = self.ck.robot.do_action(step.action, step.args)
+        from .commands import own_args  # noqa: PLC0415  commands imports this module
+        try:
+            args = own_args(self.ck.robot, step.action, step.args)
+        except ValueError:
+            return report("failed", "not_supported", f"{step.action} cannot take {step.args.get('')!r}")
+        res = self.ck.robot.do_action(step.action, args)
         return report("ok", note=f"did {step.action}") if res.ok else report("failed", res.detail or "robot_error",
                                                                               res.detail or f"{step.action} failed")
 

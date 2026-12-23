@@ -530,6 +530,7 @@ CommandKind = Literal[
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
     "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "sentry_once", "sentry_once_cancel",
     "guard_start", "guard_stop", "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
+    "assistant_command",
 ]
 
 
@@ -1087,6 +1088,24 @@ class AssistantHeard(Model):
     text: str  # what was said, as text; empty: nothing was heard
 
 
+class SlashChoice(Model):
+    id: str
+    name: str
+
+
+class SlashCommand(Model):
+    """A command typed in the assistant's drawer after a "/" (commands.py)."""
+    name: str  # without the "/"; the page has words for the cockpit's own
+    line: str = ""  # what one of the adapter's own actions does
+    arg: Literal["none", "choice", "text"] = "none"  # what follows it
+    optional: bool = False  # text: may be left out
+    choices: list[SlashChoice] = Field(default_factory=list)
+
+
+class SlashCommands(Model):
+    commands: list[SlashCommand]
+
+
 class AssistantTurn(Model):
     """A line of the conversation in the drawer."""
     at: float
@@ -1095,6 +1114,7 @@ class AssistantTurn(Model):
     text: str
     photo: str | None = None  # a photo the assistant looked at: /api/assistant/photos/<task>/<name>
     taken: float | None = None  # when that photo was taken (time.time())
+    opens: Literal["models"] | None = None  # the settings it is about, for an admin to go to
 
 
 class AssistantQuestion(Model):
@@ -1248,6 +1268,14 @@ class AssistantSayMsg(Model):
     lang: Literal["en", "zh-TW", "ja"] = "en"
 
 
+class AssistantCommandMsg(Model):
+    """A slash command: done at once as it says, no model asked (commands.py)."""
+    t: Literal["assistant_command"]
+    name: str = Field(min_length=1, max_length=60)
+    arg: str = Field("", max_length=200)  # a choice's id or name, or the text
+    lang: Literal["en", "zh-TW", "ja"] = "en"
+
+
 class AssistantStartMsg(Model):
     """Start the plan proposed, or the big change it waits for."""
     t: Literal["assistant_start"]
@@ -1283,7 +1311,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantCommandMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -2720,6 +2748,7 @@ class Protocol(Model):
     phone_scan: PhoneScan
     assistant_plan: AssistantPlan
     assistant_heard: AssistantHeard
+    slash_commands: SlashCommands
     step_report: StepReport
     assistant_models: AssistantModels
     place_notes: PlaceNotes

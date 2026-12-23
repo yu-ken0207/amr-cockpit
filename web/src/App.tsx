@@ -209,7 +209,8 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         <Alerts openIncidents={() => setIncidentsAt({ focus: null })} />
       </div>
       {panel === "talk" && <TalkPanel />}
-      {panel === "assistant" && <AssistantDrawer onClose={() => setPanel(null)} />}
+      {panel === "assistant" && <AssistantDrawer onClose={() => setPanel(null)}
+        openModels={hello?.user.role === "admin" ? () => setSettingsAt({ section: "models" }) : undefined} />}
       {panel === "shelf" && <ShelfPanel />}
       {panel === "follow" && <FollowPanel />}
       {panel === "cute" && <CutePanel />}

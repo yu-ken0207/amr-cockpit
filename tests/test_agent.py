@@ -3,6 +3,8 @@ B), and steps of their own run through the cockpit (stage C), a person always fi
 import json
 import time
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from amr_cockpit import protocol as P
@@ -82,6 +84,7 @@ def test_an_agent_sends_the_robot_to_a_point_and_back_home(tmp_path):
         ck.close()
 
 
+@pytest.mark.slow
 def test_an_agent_asks_a_driving_run_for_a_closer_look(tmp_path):
     ck, _, agent = setup(tmp_path, start=True)
     try:

@@ -15,7 +15,7 @@ def cockpit(tmp: Path) -> Cockpit:
     ck = Cockpit(Config(data_dir=tmp, web_dir=tmp / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     return ck
 

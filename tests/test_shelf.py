@@ -56,7 +56,7 @@ def cockpit(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     ck.zone_store.save("mock-office", ZONES)
     return ck, robot
@@ -76,6 +76,7 @@ def watch(ck, robot, until, timeout=150):
     raise AssertionError("timed out")
 
 
+@pytest.mark.slow
 def test_a_shelf_goes_to_a_place_and_back_home_without_entering_a_zone(tmp_path):
     ck, robot = cockpit(tmp_path)
     try:

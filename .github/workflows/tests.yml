@@ -16,7 +16,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev,kachaka,people,webrtc,report]"
-      - run: python -m pytest -q
+      - run: python -m pytest -q -n 4 --dist worksteal
 
   web:
     runs-on: ubuntu-latest

@@ -217,6 +217,7 @@ def test_patrol_routes_are_stored_and_a_run_needs_control(tmp_path):
     assert c.get("/api/patrol/routes").json() == []
 
 
+@pytest.mark.slow
 def test_a_patrol_with_the_simulated_robot(tmp_path):
     """End to end: two saved places, photos at each, back on the dock."""
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok")
@@ -225,7 +226,7 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
     ck.start()
     try:
         deadline = time.time() + 5
-        while ck.map is None and time.time() < deadline:
+        while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
             time.sleep(0.1)
         stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=0.5),
                  P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]
@@ -491,6 +492,7 @@ def test_a_stream_whose_loop_closed_does_not_stop_the_camera(tmp_path):
     assert store.get("front")[1] == b"jpg2" and store._waiting["front"] == []
 
 
+@pytest.mark.slow
 def test_a_patrol_that_loses_the_robot_mid_way_ends_and_the_robot_left_standing_is_sent_home(tmp_path, monkeypatch):
     """2026-11-25 22:02, end to end with the simulated robot: after the first stop the robot stops answering
     commands. The patrol ends by itself (it had stayed "running" all night); the robot stands off its dock with
@@ -504,7 +506,7 @@ def test_a_patrol_that_loses_the_robot_mid_way_ends_and_the_robot_left_standing_
     ck.autohome.tell = lambda kind, **what: told.append((kind, what.get("why")))
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=4.0),  # the link goes as it stands here
              P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.2)]

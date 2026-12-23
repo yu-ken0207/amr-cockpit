@@ -94,11 +94,12 @@ def test_a_plan_drives_its_turns_in_order_and_sectors_from_where_they_start():
     assert busy.dropped_share == pytest.approx(max(0.0, 1 - 1 / busy.mask_load), abs=0.01)
 
 
+@pytest.mark.slow
 def test_a_plan_with_the_simulated_robot(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     area = P.CaptureArea(x1=3.0, y1=0.5, x2=7.5, y2=6.0, lane_every_m=3.0, single_every_m=3.0)  # not the dock
     lay = ck.capture_layout(area)
@@ -137,7 +138,7 @@ def started_cockpit(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     ck.teleop.drove_at = 0.0  # nobody has driven lately
     area = P.CaptureArea(x1=0.5, y1=0.5, x2=7.5, y2=6.0)
@@ -250,7 +251,7 @@ def test_a_zigzag_drawn_on_the_map_comes_back_as_a_leg(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     leg = ck.capture_zigzag(P.CaptureZigzag(x1=1.0, y1=0.5, x2=7.5, y2=6.0, spacing_m=1.5))
     assert isinstance(leg, P.CaptureLeg) and len(leg.points) >= 6 and leg.issue is None

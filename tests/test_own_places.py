@@ -1,11 +1,12 @@
 """Places the cockpit keeps itself, on a robot whose own can only be read (own_places.py)."""
+import pytest
 from fastapi.testclient import TestClient
-
 
 from amr_cockpit.server import create_app
 from tests.test_modes import cockpit, step
 
 
+@pytest.mark.slow
 def test_a_place_of_the_cockpits_own_is_one_more_place_to_go(tmp_path):
     robot, ck = cockpit(tmp_path)
     sent = []

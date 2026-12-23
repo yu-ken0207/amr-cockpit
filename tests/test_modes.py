@@ -5,6 +5,8 @@ import threading
 import time
 from datetime import datetime
 
+import pytest
+
 from amr_cockpit import modes
 from amr_cockpit import assistant as A
 from amr_cockpit import protocol as P
@@ -25,7 +27,7 @@ def cockpit(tmp_path, **mock):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", voice=False), robot)
     ck.start()
     end = time.time() + 5
-    while ck.map is None and time.time() < end:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < end:
         time.sleep(0.1)
     return robot, ck
 
@@ -106,6 +108,7 @@ def test_a_stretch_already_on_takes_the_change_and_a_restart_goes_on(tmp_path):
     assert ck.sentry.store.once() is not None  # a restart is not its end
 
 
+@pytest.mark.slow
 def test_find_looks_round_the_saved_places_with_the_looking_model(tmp_path):
     robot, ck = cockpit(tmp_path)
     try:
@@ -133,6 +136,7 @@ def test_find_looks_round_the_saved_places_with_the_looking_model(tmp_path):
         ck.close()
 
 
+@pytest.mark.slow
 def test_saying_something_pauses_a_patrol_and_the_same_step_goes_on(tmp_path):
     robot, ck = cockpit(tmp_path)
     try:

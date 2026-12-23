@@ -8,6 +8,8 @@ import time
 import numpy as np
 import uvicorn
 
+import pytest
+
 from amr_cockpit import protocol as P
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
@@ -128,6 +130,7 @@ def wait_end(dr, timeout=90.0):
     raise AssertionError(f"the dry run did not end: {dr.state()}")
 
 
+@pytest.mark.slow
 def test_a_dry_run_drives_the_twin_and_tells_how_it_went_with_the_real_robot_left_alone(tmp_path):
     twin_robot = MockAdapter()
     twin = Cockpit(Config(data_dir=tmp_path / "twin", web_dir=tmp_path / "web", allow_networks=["127.0.0.0/8"]),

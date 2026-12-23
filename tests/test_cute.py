@@ -65,7 +65,7 @@ def started(tmp_path, caller, **settings):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     assert ck.teleop.take("me")
     ck.handle("me", P.DepartMsg(t="depart"))

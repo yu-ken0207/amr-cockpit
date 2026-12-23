@@ -99,7 +99,7 @@ def started(tmp_path, settings=QUICK, **mock):
     ck.guard.settings = lambda: (settings, P.SentrySettings())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     assert ck.teleop.take("me")
     return robot, ck, told
@@ -181,6 +181,7 @@ def test_while_it_guards_nobody_else_has_the_robot_and_the_emergency_stop_still_
         ck.close()
 
 
+@pytest.mark.slow
 def test_at_a_spot_it_faces_the_way_set_turns_to_somebody_and_goes_to_charge_and_back(tmp_path):
     robot, ck, told = started(tmp_path)
     spot = (3.0, 2.5, math.pi / 2)

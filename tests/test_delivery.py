@@ -2,6 +2,8 @@
 import math
 import time
 
+import pytest
+
 from amr_cockpit import delivery as dv
 from amr_cockpit import protocol as P
 from amr_cockpit.adapters.base import CommandResult
@@ -17,7 +19,7 @@ def started(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     assert ck.teleop.take("me")
     return robot, ck
@@ -41,6 +43,7 @@ def phase(ck):
     return live.phase if live else None
 
 
+@pytest.mark.slow
 def test_it_waits_there_with_the_shelf_until_someone_presses_received_then_takes_it_home(tmp_path):
     robot, ck = started(tmp_path)
     req = P.DeliveryRequest(shelf="cart", to="desk", wait_s=120, remind_s=0, lang="zh-TW")

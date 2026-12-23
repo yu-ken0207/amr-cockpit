@@ -30,11 +30,12 @@ Run against the simulated robot, no hardware needed:
 CI runs these on every pull request; please run them before you open one.
 
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest -n 16 --dist worksteal  # all of them; fewer than 16 on a small machine
+.venv/bin/python -m pytest -n 16 -m "not slow"       # without the longest drives
 (cd web && npm test && npm run typecheck)
 ```
 
-Some server tests drive the simulated robot and take a while. Add a test for each bug you fix and each behaviour you add.
+Many server tests drive the simulated robot in real time and mostly wait: side by side they take a few minutes, one after another over half an hour. Mark one that takes 40 s or more `@pytest.mark.slow`: those are spread over the workers. Add a test for each bug you fix and each behaviour you add.
 
 ## Changing the protocol
 

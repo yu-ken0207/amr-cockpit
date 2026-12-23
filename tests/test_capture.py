@@ -224,11 +224,12 @@ def test_the_lights_are_on_for_the_dark_and_off_otherwise():
     assert cap.light_levels(dark, ("front",), ["front", "back"]) == {"front": 255}  # only the lights it has
 
 
+@pytest.mark.slow
 def test_a_capture_run_with_the_simulated_robot(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=[
         P.PatrolStop(id="a", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]))

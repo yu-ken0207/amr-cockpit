@@ -40,7 +40,7 @@ webrtc = ["aiortc>=1.14"]  # cameras over WebRTC as well as MJPEG (see webrtc.py
 voice = ["faster-whisper>=1.1"]  # commands said instead of typed, turned into text on this machine (see hearing.py)
 onboard = ["cryptography>=41"]  # the agent on the robot, and sealing the channels for it (see docs/onboard.md)
 report = ["fpdf2>=2.8"]  # reports as PDF (see docs/reports.md); CSV needs nothing
-dev = ["pytest>=8", "httpx2>=2.15"]
+dev = ["pytest>=8", "pytest-xdist>=3.6", "httpx2>=2.15"]
 
 [project.urls]
 Homepage = "https://github.com/yu-ken0207/amr-cockpit"
@@ -59,3 +59,4 @@ amr_cockpit = ["web/index.html", "web/assets/*", "adapters/office/*", "adapters/
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: the simulated robot drives for 40 s or more"]

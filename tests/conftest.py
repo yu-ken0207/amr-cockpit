@@ -15,6 +15,17 @@ from amr_cockpit.server import Cockpit
 os.environ.setdefault("AMR_COCKPIT_FLAT_OFFICE", "1")
 
 
+def pytest_collection_modifyitems(items):
+    """The slow ones spread evenly among the rest: side by side (-n) each worker is given a stretch of the list, and
+    none gets several of them."""
+    slow = [i for i in items if i.get_closest_marker("slow")]
+    rest = [i for i in items if not i.get_closest_marker("slow")]
+    if not slow:
+        return
+    step = len(rest) / len(slow)
+    items[:] = [i for k, one in enumerate(slow) for i in (one, *rest[round(k * step):round((k + 1) * step)])]
+
+
 class FakeRobot(RobotAdapter):
     kind = "fake"
     body, lidar, dock = KachakaAdapter.body, KachakaAdapter.lidar, KachakaAdapter.dock

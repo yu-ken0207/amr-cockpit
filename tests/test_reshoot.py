@@ -4,6 +4,8 @@ import math
 import threading
 import time
 
+import pytest
+
 from amr_cockpit import capture as cap
 from amr_cockpit import capture_plans as cp
 from amr_cockpit import protocol as P
@@ -163,12 +165,13 @@ def test_a_re_shoot_stopped_short_still_joins_the_set(tmp_path):
     assert c.merges == [s.runs] and s.merged == "20261112-009999"  # its photos are in the set all the same
 
 
+@pytest.mark.slow
 def test_a_plan_and_a_re_shoot_with_the_simulated_robot(tmp_path, monkeypatch):
     monkeypatch.setattr(cap, "RESPIN_MAX", 2)
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     assert ck.teleop.take("me")
     area = P.CaptureArea(x1=3.0, y1=0.5, x2=7.5, y2=6.0, lane_every_m=3.0, single_every_m=3.0)

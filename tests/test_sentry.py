@@ -102,7 +102,7 @@ def started(tmp_path, walk_min=2, rest_min=1, **mock):
         walk_min=walk_min, rest_min=rest_min)))
     ck.start()
     deadline = time.time() + 5
-    while ck.map is None and time.time() < deadline:
+    while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
         time.sleep(0.1)
     assert ck.teleop.take("me")
     return robot, ck, told
@@ -132,6 +132,7 @@ def docked(robot):
     return robot.get("status")[1]["power"] in ("charging", "full")
 
 
+@pytest.mark.slow
 def test_it_walks_turns_round_rests_and_stops_on_stop(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=2, rest_min=1)
     try:
@@ -397,6 +398,7 @@ def test_somebody_lying_the_detectors_miss_is_found_asking_about_the_floor(tmp_p
         ck.close()
 
 
+@pytest.mark.slow
 def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
     agent(ck, lambda q: "yes" if "lying" in q or "real person" in q else "no")
@@ -406,7 +408,8 @@ def test_somebody_lying_down_is_guarded_from_three_metres(tmp_path, quick):
         ev = ck.sentry.state().event
         assert ev.kind == "person_down"
         _, pose = robot.get("pose")
-        assert abs(((pose[0] - 3.2) ** 2 + (pose[1] - 6.4) ** 2) ** 0.5 - 3.0) < 1.0 or ev.x is None
+        # from farther it stops 3 m away; seen from nearer on its walk, it stays where it is
+        assert 1.0 < math.hypot(pose[0] - 3.2, pose[1] - 6.4) < 4.0 or ev.x is None
         assert ck.handle("me", P.SentryMsg(t="sentry_home")) is None
         wait_for(lambda: phase(ck) == "resting" and docked(robot), 90, "home to rest")
     finally:
@@ -487,6 +490,7 @@ def test_what_lies_on_the_floor_in_a_part_but_not_in_the_whole_picture_is_not_gu
         ck.close()
 
 
+@pytest.mark.slow
 def test_guarding_nobody_answers_it_goes_home_and_tells(tmp_path, quick, monkeypatch):
     monkeypatch.setattr(sn, "GUARD_S", 3.0)
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1, caller=(3.2, 6.4))
@@ -595,6 +599,7 @@ def test_points_out_of_reach_round_it_send_it_home_to_rest_not_stuck(tmp_path, q
         ck.close()
 
 
+@pytest.mark.slow
 def test_a_point_out_of_reach_again_is_left_out_longer(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
     try:
@@ -613,6 +618,7 @@ def test_a_point_out_of_reach_again_is_left_out_longer(tmp_path, quick):
         ck.close()
 
 
+@pytest.mark.slow
 def test_home_but_not_on_the_dock_it_goes_home_again_and_does_not_walk(tmp_path, quick):
     robot, ck, told = started(tmp_path, walk_min=1, rest_min=1)
     try:

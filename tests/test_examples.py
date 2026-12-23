@@ -49,6 +49,7 @@ def test_a_reply_becomes_a_verdict_the_cockpit_takes():
         == ["look-1-back-2.jpg", "look-1-front-2.jpg"]
 
 
+@pytest.mark.slow
 def test_the_reviewer_asks_for_a_closer_look_when_it_cannot_tell(tmp_path):
     r = load("patrol_reviewer")
     cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", allow_networks=["127.0.0.0/8"])
@@ -56,7 +57,7 @@ def test_the_reviewer_asks_for_a_closer_look_when_it_cannot_tell(tmp_path):
     ck.start()
     try:
         deadline = time.time() + 5
-        while ck.map is None and time.time() < deadline:
+        while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
             time.sleep(0.1)
         stops = [P.PatrolStop(id="a", name="Desk", place="desk", x=3.3, y=5.6, dwell=0.5, note="is the drawer shut?"),
                  P.PatrolStop(id="b", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]

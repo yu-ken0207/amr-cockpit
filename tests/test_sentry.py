@@ -91,6 +91,12 @@ def quick(monkeypatch):
     monkeypatch.setattr(srv, "QUIET_S", 1.0)
 
 
+def hours_now(now=None) -> dict:
+    """Hours that end long after the test: with the usual ones, a stretch started at 05:59 is over at 06:00."""
+    now = time.time() if now is None else now
+    return {k: time.strftime("%H:%M", time.localtime(now + h * 3600)) for k, h in (("start", -1), ("end", 12))}
+
+
 def started(tmp_path, walk_min=2, rest_min=1, **mock):
     robot = MockAdapter(**mock)
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), robot)
@@ -99,7 +105,7 @@ def started(tmp_path, walk_min=2, rest_min=1, **mock):
     ck.sentry.alerts = told
     u = ck.patrol_settings.get()
     ck.patrol_settings.update(P.PatrolSettingsUpdate(events=u.events, sentry=P.SentrySettings(
-        walk_min=walk_min, rest_min=rest_min)))
+        walk_min=walk_min, rest_min=rest_min, **hours_now())))
     ck.start()
     deadline = time.time() + 5
     while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
@@ -130,6 +136,14 @@ def phase(ck):
 
 def docked(robot):
     return robot.get("status")[1]["power"] in ("charging", "full")
+
+
+def test_the_hours_of_these_tests_never_end_during_one():
+    day = t("2026-11-18 00:00")
+    for m in range(0, 24 * 60, 7):
+        now = day + m * 60
+        hours = P.SentrySettings(**hours_now(now))
+        assert sn.in_hours(now, hours, H) and sn.hours_end(now, hours, H) - now > 3600
 
 
 @pytest.mark.slow

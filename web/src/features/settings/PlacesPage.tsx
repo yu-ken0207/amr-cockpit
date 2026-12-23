@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { Card, Item, TextField } from "./parts";
 import s from "./settings.module.css";
+import { Hint } from "../../ui/Hint";
 
 /** Settings › Places: a line on each saved place, which the assistant's models are given (docs/assistant.md). */
 export function PlacesPage() {
@@ -31,7 +32,7 @@ export function PlacesPage() {
 
   return (
     <>
-      <p className={s.foot}>{t("places.intro")}</p>
+      <Hint className={s.foot} more={t("places.intro.more")}>{t("places.intro")}</Hint>
       {doc.places.length === 0 ? <p className={s.foot}>{t("places.none")}</p> : (
         <Card>
           {doc.places.map((p) => (
@@ -48,7 +49,7 @@ export function PlacesPage() {
         </Card>
       )}
       <Card>
-        <Item label={t("places.here")} hint={t("places.hereHint")} stack>
+        <Item label={t("places.here")} hint={t("places.hereHint")} more={t("places.hereHint.more")} stack>
           <form className={s.inline} onSubmit={async (e) => { e.preventDefault(); if (taken(await api.addPlace(name.trim()), t("patrol.set.saved"))) setName(""); }}>
             <input className={`field ${s.text}`} value={name} maxLength={40} aria-label={t("places.name")} placeholder={t("places.name")}
               onChange={(e) => setName(e.target.value)} />

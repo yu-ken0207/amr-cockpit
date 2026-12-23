@@ -7,6 +7,7 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
+import { Hint } from "../../ui/Hint";
 
 /** Look for something or someone: what, where (a capture plan's turns or a patrol route's stops), and what was found. */
 export function FindPanel() {
@@ -59,7 +60,7 @@ export function FindPanel() {
           <div className={styles.row}>
             <div className={styles.main}><div className={styles.name}>{t("find.kind")}</div></div>
             {(["thing", "person"] as const).map((k) => (
-              <button key={k} className={`btn ${kind === k ? "primary" : ""}`} style={{ height: 30 }} onClick={() => setKind(k)}>
+              <button key={k} className={`btn ${kind === k ? "primary" : ""}`} style={{ height: 34, paddingBlock: 0 }} onClick={() => setKind(k)}>
                 {t(`find.kind.${k}`)}
               </button>
             ))}
@@ -84,7 +85,7 @@ export function FindPanel() {
             {live ? t(`find.phase.${live.phase}`, { i: live.place + 1, n: live.places }) : t("find.idle")}
           </div>
           {live && <div className={styles.line}>{t("find.found", { n: live.found.length })}</div>}
-          {!live && <div className={styles.hint}>{t("find.howTo")}</div>}
+          {!live && <Hint className={styles.hint} more={t("find.howTo.more")}>{t("find.howTo")}</Hint>}
         </div>
         <div className={styles.acts}>
           {live ? (
@@ -142,7 +143,7 @@ export function FindBanner() {
       <div className={banner.bannerHead}>{t("find.banner", { what: live.what })}</div>
       <div className={banner.nowLine}>
         {t(`find.phase.${live.phase}`, { i: live.place + 1, n: live.places })}
-        <em> · {t("find.found", { n: live.found.length })}</em>
+        <em>{t("sep")}{t("find.found", { n: live.found.length })}</em>
       </div>
       <div className={banner.acts}>
         <button className={`btn ${styles.danger}`} onClick={() => link.send({ t: "find_stop" })}>{t("find.stop")}</button>

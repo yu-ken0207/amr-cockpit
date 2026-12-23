@@ -7,6 +7,7 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import styles from "../follow/follow.module.css";
 import banner from "../patrol/patrol.module.css";
+import { Hint } from "../../ui/Hint";
 
 type NumberKey = "max_range_m" | "cone_deg" | "crouch_height_m" | "claps" | "window_s" | "hold_s" | "approach_m" | "speed" |
   "tilt_deg" | "wag_deg" | "wags" | "wag_period_s" | "linger_s" | "cooldown_s";
@@ -111,7 +112,7 @@ export function CutePanel() {
           {line && <div className={styles.line}>{line}</div>}
           {live?.note && <div className={styles.line}>{note(live.note)}</div>}
           {live?.last && <div className={styles.line}>{t("cute.last", { at: new Date(live.last * 1000).toLocaleTimeString() })}</div>}
-          {!live?.person && <div className={styles.hint}>{t("cute.howTo")}</div>}
+          {!live?.person && <Hint className={styles.hint} more={t("cute.howTo.more")}>{t("cute.howTo")}</Hint>}
         </div>
         <div className={styles.acts}>
           {live?.state === "playing" ? (

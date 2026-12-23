@@ -30,6 +30,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - The look: light, dark or as the system has it (**Settings › Appearance and language**), orange, larger text, and icons. On computers the pages are in a menu on the left; at the top of the home screen are the battery, open incidents and the sentry, and on every page the emergency stop in the same place. The driving view stays dark and keeps only what is used while driving. Saved places are pins on the map and the way ahead is dotted. A task's panel opens in the middle of the page, has a close button and never covers the emergency stop.
+- Fewer words on the page: one short line where there was a paragraph, the rest behind **?**; settings seldom changed are folded under **Advanced**; the assistant starts with examples to press. The Traditional Chinese, also of notifications and reports, uses one word for one thing.
 - States are said in words: the coloured status dots, the glow and the page gradients are gone.
 
 - The protocol's `assistant_run` message and `/api/assistant/plan` are replaced by `assistant_say`, `assistant_start` and `assistant_answer`; the assistant's state in `AssistantLive` gained the conversation, a question and what it is doing; an agent's plan may have 30 steps.

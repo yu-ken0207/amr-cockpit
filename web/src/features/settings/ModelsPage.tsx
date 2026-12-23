@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { Card, Item, NumberField, TextField } from "./parts";
 import s from "./settings.module.css";
+import { Advanced, Hint } from "../../ui/Hint";
 
 type Job = "plan" | "decide" | "look";
 
@@ -36,23 +37,25 @@ export function ModelsPage() {
           placeholder={k === "look" ? t("models.lookNone") : k === "decide" ? doc.plan.model : "gemma4:31b"}
           onSave={(v) => job(k, { model: v.trim() })} />
       </Item>
+      <Advanced>
       <Item label={t("models.fallback")} hint={t("models.fallback.hint")} stack>
         <TextField label={t("models.fallback")} value={doc[k].fallback} maxLength={200} onSave={(v) => job(k, { fallback: v.trim() })} />
       </Item>
       <Item label={t("models.key")} hint={t(doc[k].key_set ? "models.key.set" : "models.key.hint")} stack>
         <input className={`field ${s.text}`} type="password" autoComplete="off" aria-label={t("models.key")}
-          placeholder={doc[k].key_set ? "••••••" : ""} maxLength={300}
+          placeholder={doc[k].key_set ? "********" : ""} maxLength={300}
           onBlur={(e) => { const v = e.target.value.trim(); if (v) { e.target.value = ""; job(k, { api_key: v }); } }} />
       </Item>
+      </Advanced>
     </>
   );
 
   return (
     <>
-      <p className={s.foot}>{t("models.intro")}</p>
+      <Hint className={s.foot} more={t("models.intro.more")}>{t("models.intro")}</Hint>
       <h4 className={s.group}>{t("models.plan")}</h4>
       <Card>
-        <Item label={t("models.planner")} hint={doc.claude_here ? t("models.planner.hint") : t("models.planner.none")} stack>
+        <Item label={t("models.planner")} hint={doc.claude_here ? t("models.planner.hint") : t("models.planner.none")} more={doc.claude_here ? t("models.planner.hint.more") : undefined} stack>
           <div className={s.seg} role="radiogroup" aria-label={t("models.planner")}>
             {(["model", "claude"] as const).map((v) => (
               <button key={v} role="radio" aria-checked={doc.planner === v} className={doc.planner === v ? s.segOn : ""}
@@ -66,10 +69,11 @@ export function ModelsPage() {
       </Card>
       <h4 className={s.group}>{t("models.decide")}</h4>
       <Card>{fields("decide")}</Card>
-      <p className={s.foot}>{t("models.decide.hint")}</p>
+      <Hint className={s.foot} more={t("models.decide.hint.more")}>{t("models.decide.hint")}</Hint>
       <h4 className={s.group}>{t("models.look")}</h4>
       <Card>{fields("look")}</Card>
-      <p className={s.foot}>{t("models.look.hint")}</p>
+      <Hint className={s.foot} more={t("models.look.hint.more")}>{t("models.look.hint")}</Hint>
+      <Advanced>
       <h4 className={s.group}>{t("models.limits")}</h4>
       <Card>
         <Item label={t("models.limit.steps")}>
@@ -86,12 +90,13 @@ export function ModelsPage() {
           <NumberField label={t("models.limit.answer")} value={doc.limits.answer_s} lo={10} hi={3600} step={10}
             unit={t("models.unit.s")} onSave={(v) => limit({ answer_s: v })} />
         </Item>
-        <Item label={t("models.limit.photo")} hint={t("models.limit.photo.hint")}>
+        <Item label={t("models.limit.photo")} hint={t("models.limit.photo.hint")} more={t("models.limit.photo.hint.more")}>
           <NumberField label={t("models.limit.photo")} value={doc.limits.photo_hours} lo={0} hi={720} step={1}
             unit={t("models.unit.h")} onSave={(v) => limit({ photo_hours: v })} />
         </Item>
       </Card>
-      <p className={s.foot}>{t("models.limits.hint")}</p>
+      <Hint className={s.foot} more={t("models.limits.hint.more")}>{t("models.limits.hint")}</Hint>
+      </Advanced>
     </>
   );
 }

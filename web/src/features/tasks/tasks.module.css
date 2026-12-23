@@ -5,8 +5,7 @@
 .now { display: flex; flex-direction: column; gap: 8px; }
 .now:empty { display: none; }
 .now > * { width: 100%; max-width: none; }
-.idle { padding: 0 4px; font-size: 15px; color: var(--ink-2); }
-.now:not(:empty) + .idle { display: none; }
+.nowTitle:has(+ .now:empty) { display: none; } /* nothing going on: nothing said */
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .task { min-height: 80px; padding: 13px 14px; display: flex; align-items: center; gap: 13px; text-align: left; cursor: pointer; }
 .task:hover { filter: var(--hover); }

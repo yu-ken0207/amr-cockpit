@@ -110,11 +110,11 @@ export function HistoryPage() {
           <div className={styles.pair}>
             <figure>
               {before?.photo ? <img src={api.patrolPhoto(before.run.id, before.photo)} alt={t("history.before")} /> : <div className={styles.noPhoto}>{t("history.noBefore")}</div>}
-              <figcaption>{t("history.before")}{before ? `・${fmt(before.run.started)}` : ""}</figcaption>
+              <figcaption>{t("history.before")}{before ? `${t("sep")}${fmt(before.run.started)}` : ""}</figcaption>
             </figure>
             <figure>
               {selected.photo && <img src={api.patrolPhoto(selected.run.id, selected.photo)} alt={t("history.this")} />}
-              <figcaption>{t("history.this")}・{fmt(selected.run.started)}</figcaption>
+              <figcaption>{t("history.this")}{t("sep")}{fmt(selected.run.started)}</figcaption>
             </figure>
           </div>
           {selected.verdict?.note && (

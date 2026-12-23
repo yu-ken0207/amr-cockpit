@@ -171,7 +171,7 @@ export function FleetPage() {
                 <div key={k.id} className={`${styles.task} ${over ? styles.over : ""}`}>
                   <div>
                     <b>{where}</b>
-                    <span className="dim">{t(`fleet.task.state.${k.state}`)} · {who}{k.then !== "stay" && ` · ${t(`fleet.then.${k.then}`)}`}</span>
+                    <span className="dim">{t(`fleet.task.state.${k.state}`)}{t("sep")}{who}{k.then !== "stay" && `${t("sep")}${t(`fleet.then.${k.then}`)}`}</span>
                     {k.state === "failed" && k.why && <span className={styles.why}>{whyText(k.why, t, note)}</span>}
                   </div>
                   {!over && mayRun && <button className="btn" onClick={() => void api.cancelFleetTask(k.id)}>{t("fleet.task.cancel")}</button>}

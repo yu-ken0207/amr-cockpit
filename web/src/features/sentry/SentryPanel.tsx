@@ -75,7 +75,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
                 s.phase === "resting" && s.next_walk ? t("sentry.next", { at: hhmm(s.next_walk) }) : "",
                 s.phase === "walking" && s.walk_until ? t("sentry.walkUntil", { at: hhmm(s.walk_until) }) : "",
                 t("sentry.seen", { seen: s.seen, points: s.points }), t("sentry.events", { n: s.events })]
-                .filter(Boolean).join(" · ")}
+                .filter(Boolean).join(t("sep"))}
             </div>
           )}
           {s && <ThisTime changed={s.changed} areas={s.areas} className={styles.hint} />}
@@ -103,7 +103,7 @@ export function SentryPanel({ focus, openSettings }: { focus: SentryFocus | null
                 <div className={styles.sub}>
                   {t("sentry.event", { time: hhmm(shown.ev.at), where: shown.ev.x != null && shown.ev.y != null
                     ? where(shown.ev.x, shown.ev.y) : where(shown.ev.from_x, shown.ev.from_y) })}
-                  {shown.ev.note ? ` · ${shown.ev.note}` : ""}
+                  {shown.ev.note ? `${t("sep")}${shown.ev.note}` : ""}
                 </div>
               </div>
             </div>
@@ -160,7 +160,7 @@ export function SentryBanner({ onOpen }: { onOpen: () => void }) {
       <div className={banner.bannerHead}>{t("mode.sentry", { phase: t(`sentry.phase.${s.phase}`) })}</div>
       <div className={banner.nowLine}>
         {[t("sentry.seen", { seen: s.seen, points: s.points }),
-          s.phase === "walking" && s.walk_until ? t("sentry.walkUntil", { at: hhmm(s.walk_until) }) : ""].filter(Boolean).join(" · ")}
+          s.phase === "walking" && s.walk_until ? t("sentry.walkUntil", { at: hhmm(s.walk_until) }) : ""].filter(Boolean).join(t("sep"))}
       </div>
       <div className={banner.acts}>
         <button className="btn" onClick={onOpen}>{t("sentry.open")}</button>

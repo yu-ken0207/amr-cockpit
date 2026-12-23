@@ -19,7 +19,7 @@ export function NavBanner() {
         <b>{t("nav.to", { name: nav.name })}</b>
         <span>
           {route ? summary(route) : "…"}
-          {nav.legs && nav.legs > 1 ? ` · ${t("nav.leg", { leg: nav.leg ?? 1, legs: nav.legs })}` : ""}
+          {nav.legs && nav.legs > 1 ? `${t("sep")}${t("nav.leg", { leg: nav.leg ?? 1, legs: nav.legs })}` : ""}
         </span>
       </div>
       <button className="btn" onClick={() => { if (!link.act({ t: "cancel" })) toast(t("toast.someoneElse"), true); }}>{t("nav.cancel")}</button>

@@ -70,7 +70,7 @@ def test_a_night_counts_its_stretches_together_and_the_time_on_its_own():
     assert n.unreached == [(1.0, 1.0), (5.0, 5.0)] and n.unseen_s == 1800.0
     assert n.own == [(at(3, "03:05"), at(3, "03:12"))]
     lines = [text for _, text in R.night_lines(n, ZH)]
-    assert lines[0] == "開始一段哨兵（排程）" and "這段結束：交給機器人自主" in lines and "回充電座失敗，稍後再試" in lines
+    assert lines[0] == "開始哨兵（排程）" and "哨兵結束：交給機器人自主" in lines and "回充電座失敗，稍後再試" in lines
 
 
 def test_availability_leaves_out_the_daily_restart_and_counts_errors_as_not_available():

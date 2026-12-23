@@ -8,6 +8,7 @@ import { useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
+import { Hint } from "../../ui/Hint";
 
 type NumberKey = "lead_m" | "wait_m" | "lost_after_s" | "give_up_s" | "start_range_m" | "start_cone_deg";
 type SwitchKey = "search" | "same_person" | "speak";
@@ -111,11 +112,11 @@ export function GuidePane() {
         {live && (
           <div className={styles.line}>
             {target ? t("guide.behind", { d: target.distance.toFixed(1) }) : t("guide.unseen")}
-            {live.left_m != null && ` · ${t("guide.left", { d: live.left_m.toFixed(1) })}`}
+            {live.left_m != null && `${t("sep")}${t("guide.left", { d: live.left_m.toFixed(1) })}`}
           </div>
         )}
         {live && <ThisTime changed={live.changed} className={styles.hint} />}
-        {!live && <div className={styles.hint}>{t("guide.howTo")}</div>}
+        {!live && <Hint className={styles.hint} more={t("guide.howTo.more")}>{t("guide.howTo")}</Hint>}
       </div>
       <div className={styles.acts}>
         {live ? (
@@ -169,8 +170,8 @@ export function GuideBanner() {
       <div className={banner.bannerHead}>{t("guide.banner", { name: live.to_name || t("guide.pin") })}</div>
       <div className={banner.nowLine}>
         {t(`guide.phase.${live.phase}`)}
-        <em> · {target ? t("guide.behind", { d: target.distance.toFixed(1) }) : t("guide.unseen")}</em>
-        {live.note && <em> · {note(live.note)}</em>}
+        <em>{t("sep")}{target ? t("guide.behind", { d: target.distance.toFixed(1) }) : t("guide.unseen")}</em>
+        {live.note && <em>{t("sep")}{note(live.note)}</em>}
       </div>
       <div className={banner.acts}>
         <button className={`btn ${styles.danger}`} onClick={() => link.send({ t: "guide_stop" })}>{t("guide.stop")}</button>

@@ -417,7 +417,7 @@ def test_a_robot_that_came_back_somewhere_else_and_cannot_get_home_is_told_as_lo
     al.autohome("home_failed", 80, tries=1)
     al.sentry_paused(s, "stuck")
     (c, e, _), = d.posts
-    assert c is True and "定位可能跑掉" in e["title"] and "4 分鐘" in e["description"] and "11.6 公尺" in e["description"]
+    assert c is True and "定位可能有誤" in e["title"] and "4 分鐘" in e["description"] and "11.6 公尺" in e["description"]
     jump = None  # on its dock again: a failure after that is a failure
     al.autohome("home_failed", 80, tries=1)
     assert "無法回充電座（已嘗試 1 次）" in d.posts[-1][1]["title"]

@@ -12,6 +12,7 @@ import mapStyles from "../map/map.module.css";
 import { dirKey, nextRun, routeStatus, shortWhen } from "./logic";
 import { newId, usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
+import { Hint } from "../../ui/Hint";
 
 const SAVE_MS = 500;
 const HIT_PX = 14;
@@ -282,10 +283,10 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
             <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => { setSelId(r.id); setSelStop(null); }}>
               <div className={styles.itemTitle}>{r.name}</div>
               <div className={styles.itemSub}>
-                {t("patrol.stopsCount", { n: r.stops.length })}{r.schedule.enabled && r.schedule.times.length ? ` · ${r.schedule.times.join("、")}` : ""}
+                {t("patrol.stopsCount", { n: r.stops.length })}{r.schedule.enabled && r.schedule.times.length ? `${t("sep")}${r.schedule.times.join("、")}` : ""}
               </div>
               <span className={`${styles.chip} ${styles[st.tone]}`}>
-                {t(st.key)}{next ? `・${t("patrol.next", { when: shortWhen(next) })}` : ""}
+                {t(st.key)}{next ? `${t("sep")}${t("patrol.next", { when: shortWhen(next) })}` : ""}
               </span>
             </button>
           );
@@ -396,8 +397,8 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                       onChange={(e) => patchStop(i, { name: e.target.value || s.name })} />
                     <div className={`${styles.sub} ${unreachable(i) ? styles.bad : ""}`}>
                       {s.place ? t("patrol.kind.place") : t("patrol.kind.point")}
-                      {!s.place && ` · ${s.yaw == null ? t("patrol.facingWay") : t("patrol.facing", { dir: t(dirKey(s.yaw)) })}`}
-                      {unreachable(i) && ` · ${t("patrol.unreachable")}`}
+                      {!s.place && `${t("sep")}${s.yaw == null ? t("patrol.facingWay") : t("patrol.facing", { dir: t(dirKey(s.yaw)) })}`}
+                      {unreachable(i) && `${t("sep")}${t("patrol.unreachable")}`}
                     </div>
                     <div className={styles.controls}>
                       {cameras.map((c) => {
@@ -508,7 +509,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                         edit((r) => ({ ...r, schedule: { ...r.schedule, skip: [...r.schedule.skip, newSkip].sort() } }));
                     }}>＋</button>
                   </div>
-                  <div className={styles.row}><p className={styles.hint}>{t("patrol.schedule.rules")}</p></div>
+                  <div className={styles.row}><Hint className={styles.hint} more={t("patrol.schedule.rules.more")}>{t("patrol.schedule.rules")}</Hint></div>
                 </div>
               </>
             )}

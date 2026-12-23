@@ -217,7 +217,7 @@ class Page:
         p.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
         p.set_font("tc", "", 10)
         p.set_text_color(*SUB)
-        p.cell(0, 6, f"{period}　·　{self.t['made'].format(at=datetime.now().strftime('%Y/%m/%d %H:%M'))}",
+        p.cell(0, 6, f"{period}　　{self.t['made'].format(at=datetime.now().strftime('%Y/%m/%d %H:%M'))}",
                new_x="LMARGIN", new_y="NEXT")
         p.ln(3)
 

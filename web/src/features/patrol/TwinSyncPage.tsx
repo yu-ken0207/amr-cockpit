@@ -3,6 +3,7 @@ import type { TwinSyncState } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import styles from "./patrol.module.css";
+import { Hint } from "../../ui/Hint";
 
 /** The robot's twin (a simulated copy) following the real robot: both front cameras side by side (docs/sim2real.md). */
 export function TwinSyncPage() {
@@ -41,7 +42,7 @@ export function TwinSyncPage() {
           <figcaption>{t("twin.twin")}</figcaption>
         </figure>
       </div>
-      <p className={styles.hint}>{t("twin.hint")}</p>
+      <Hint className={styles.hint} more={t("twin.hint.more")}>{t("twin.hint")}</Hint>
     </div>
   );
 }

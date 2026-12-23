@@ -12,6 +12,7 @@ import patrol from "../patrol/patrol.module.css";
 import styles from "../follow/follow.module.css";
 import own from "./guard.module.css";
 import { MARK_COLOR, UNTIL, untilOf, type UntilChoice } from "./guard";
+import { Hint } from "../../ui/Hint";
 
 const SPOT_COLOR = "#bf5af2";
 const GRAB_PX = 16; // the heading arrow's tip is grabbed within this (CSS pixels)
@@ -40,7 +41,7 @@ function useLine() {
     t("guard.told", { n: g.told }),
     g.until ? t("guard.untilAt", { at: hhmm(g.until) }) : t("guard.untilStop"),
     state?.status?.battery != null ? t("guard.battery", { n: state.status.battery }) : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(t("sep"));
 }
 
 /** The guard (guard.py): where to stand guard and until when, or how it is doing and a way to stop it. */
@@ -102,7 +103,7 @@ export function GuardPanel() {
           </div>
         ) : (
           <>
-            <p className={styles.hint}>{t("guard.about")}</p>
+            <Hint className={styles.hint} more={t("guard.about.more")}>{t("guard.about")}</Hint>
             <div className={styles.line}>{t("guard.where")}</div>
             <div className={patrol.seg} role="radiogroup" aria-label={t("guard.where")}>
               {(["dock", "spot"] as const).map((w) => (

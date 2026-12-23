@@ -6,6 +6,7 @@ import { en } from "../../i18n/en";
 import { useToast } from "../../ui/Toast";
 import { Card } from "./parts";
 import s from "./settings.module.css";
+import { Hint } from "../../ui/Hint";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const ACTIONS = ["", "login", "login_failed", "request", "command", "drive"] as const;
@@ -107,13 +108,13 @@ export function AuditPage() {
               <li key={`${e.at}-${e.action}-${e.what}`} className={e.ok ? "" : s.auditRefused}>
                 <span className="num dim">{when(e.at)}</span>
                 <span className={s.auditWhat}><b>{name(e)}</b>{what(e)}{!e.ok && <em>{t("audit.refused")}</em>}</span>
-                <span className="dim">{[e.ip, e.device].filter(Boolean).join("・")}</span>
+                <span className="dim">{[e.ip, e.device].filter(Boolean).join(t("sep"))}</span>
               </li>
             ))}
           </ul>
         </Card>
       )}
-      <p className={s.foot}>{t("audit.hint")}</p>
+      <Hint className={s.foot} more={t("audit.hint.more")}>{t("audit.hint")}</Hint>
     </>
   );
 }

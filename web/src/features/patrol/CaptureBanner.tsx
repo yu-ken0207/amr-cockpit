@@ -8,7 +8,7 @@ import styles from "./patrol.module.css";
 export function useSeriesLine(): (c: CaptureSeriesLive) => string {
   const { t } = useI18n();
   return (c) => `${c.round === 0 ? t("capture.series.first") : t("capture.series.round", { k: c.round, n: c.rounds })}`
-    + ` · ${t("capture.series.share", { pct: c.share == null ? "?" : Math.round(c.share * 100), target: Math.round(c.target * 100) })}`;
+    + `${t("sep")}${t("capture.series.share", { pct: c.share == null ? "?" : Math.round(c.share * 100), target: Math.round(c.target * 100) })}`;
 }
 
 /** While a capture runs: what it is doing, how much it has kept, and a way to end it; for an auto re-shoot, between
@@ -32,8 +32,8 @@ export function CaptureBanner() {
       {c ? (
         <div className={styles.nowLine}>
           {t(`capture.phase.${c.phase}`)}
-          <em> · {t("capture.banner.line", { n: c.photos, gb: (c.bytes / 1e9).toFixed(2), a: c.spins_done, b: c.spins_planned })}</em>
-          {left != null && <em> · {t("capture.banner.eta", { m: left })}</em>}
+          <em>{t("sep")}{t("capture.banner.line", { n: c.photos, gb: (c.bytes / 1e9).toFixed(2), a: c.spins_done, b: c.spins_planned })}</em>
+          {left != null && <em>{t("sep")}{t("capture.banner.eta", { m: left })}</em>}
           {c.dropped > 0 && <span className={styles.found}>{t("capture.banner.dropped", { n: c.dropped })}</span>}
         </div>
       ) : series && (

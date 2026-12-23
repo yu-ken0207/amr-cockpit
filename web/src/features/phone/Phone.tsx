@@ -54,7 +54,7 @@ export function Phone({ page, goTo, frames, banners, assistant, openMap, openHea
           : assistant && <button className={styles.icon} aria-label={t("menu.label")} aria-expanded={side} onClick={() => setSide(true)}><Icon path={mdiMenu} size={26} /><ToLook /></button>}
         <button className={styles.title} title={t("status.hint")} onClick={openHealth}>
           <b>{title}</b>
-          <span>{[hello?.robot.name, mode, battery != null && `${battery}%`].filter(Boolean).join(" · ")}</span>
+          <span>{[hello?.robot.name, mode, battery != null && `${battery}%`].filter(Boolean).join(t("sep"))}</span>
         </button>
         <StopButton />
       </header>

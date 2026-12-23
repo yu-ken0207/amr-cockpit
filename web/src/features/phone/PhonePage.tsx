@@ -61,7 +61,7 @@ export function PhonePage() {
         <div className={styles.tunnel} role="status">{t(`phone.tunnel.${links.tunnel}`)}</div>
       )}
       <Card>
-        <Item label={t("phone.once")} hint={t("phone.onceHint")} />
+        <Item label={t("phone.once")} hint={t("phone.onceHint")} more={t("phone.onceHint.more")} />
         {admin && (
           <Item label={t("phone.signOut")} hint={t("phone.signOutHint")}>
             <button className="btn" onClick={() => void api.signOutPhones().then(({ saved }) =>

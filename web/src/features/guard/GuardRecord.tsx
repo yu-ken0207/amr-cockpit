@@ -43,8 +43,8 @@ export function GuardRecord({ session: s }: { session: GuardSession }) {
       </div>
       <div className={styles.right}>
         <div className={styles.group}>
-          {t("guard.record.tag")}・{t(s.where === "dock" ? "guard.at.dock" : "guard.at.spot")}・
-          {hhmm(s.started)}–{s.ended ? hhmm(s.ended) : "--:--"}・{t(`guard.record.outcome.${s.outcome}` as UiKey)}
+          {t("guard.record.tag")}{t("sep")}{t(s.where === "dock" ? "guard.at.dock" : "guard.at.spot")}{t("sep")}
+          {hhmm(s.started)}–{s.ended ? hhmm(s.ended) : "--:--"}{t("sep")}{t(`guard.record.outcome.${s.outcome}` as UiKey)}
         </div>
         {s.charges > 0 && <p className={styles.hint}>{t("guard.record.charges", { n: s.charges })}</p>}
         <div className={styles.group}>{t("guard.record.sightings")}</div>
@@ -56,7 +56,7 @@ export function GuardRecord({ session: s }: { session: GuardSession }) {
             </div>
             <div className={styles.itemSub}>
               {[t(`guard.by.${g.by}` as UiKey), g.told ? t("guard.record.told") : "", g.quiet ? t("guard.record.quiet") : ""]
-                .filter(Boolean).join("・")}
+                .filter(Boolean).join(t("sep"))}
             </div>
             {g.photo && img(g.photo, t("guard.photo.dark"))}
             {g.lit_photo && img(g.lit_photo, t("guard.photo.lit"))}

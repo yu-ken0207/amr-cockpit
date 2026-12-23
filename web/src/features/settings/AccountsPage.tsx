@@ -141,7 +141,7 @@ function Everyone({ doc, setDoc, me }: { doc: AccountsDoc; setDoc: (d: AccountsD
         </Item>
       </Card>
       <Card>
-        <Item label={t("account.network")} hint={t("account.network.hint")}>
+        <Item label={t("account.network")} hint={t("account.network.hint")} more={t("account.network.hint.more")}>
           <RoleSelect role={doc.network_role} label={t("account.network")} onChange={(role) => void store(api.setNetworkRole(role))} />
         </Item>
       </Card>

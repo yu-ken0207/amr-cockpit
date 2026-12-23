@@ -130,7 +130,7 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
         <h3>{inc.title}</h3>
         <Chip inc={inc} />
       </div>
-      <p className="dim">{[when(inc.at, lang), inc.where].filter(Boolean).join("・")}</p>
+      <p className="dim">{[when(inc.at, lang), inc.where].filter(Boolean).join(t("sep"))}</p>
       {inc.photo && <img className={s.photo} src={inc.photo.replace(/^\//, "")} alt={inc.title} />}
       {inc.state === "closed" && inc.note && <p className={s.note}>{inc.note}</p>}
       <ul className={s.steps}>

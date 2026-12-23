@@ -59,9 +59,8 @@ export function TasksPage({ running, open, edit }: Props) {
   };
   return (
     <div className={styles.page}>
-      <h2>{t("tasks.now")}</h2>
+      <h2 className={styles.nowTitle}>{t("tasks.now")}</h2>
       <div className={styles.now}>{running}</div>
-      <p className={styles.idle}>{t("tasks.now.none")}</p>
       <h2>{t("tasks.start")}</h2>
       <div className={styles.grid}>
         {often.map(card)}

@@ -34,7 +34,7 @@ export function DeliveryStatus({ compact = false }: { compact?: boolean }) {
     <div className={compact ? "" : styles.delivery} role="status">
       <div className={compact ? banner.nowLine : styles.deliveryLine}>
         {t(`delivery.phase.${d.phase}`, { name: d.shelf_name, place: d.to_name })}
-        {waiting && d.until != null && <em> · {t("delivery.left", { t: left(Math.max(0, d.until - now)) })}</em>}
+        {waiting && d.until != null && <em>{t("sep")}{t("delivery.left", { t: left(Math.max(0, d.until - now)) })}</em>}
       </div>
       <ThisTime changed={d.changed} className={compact ? banner.nowLine : styles.hint} />
       <div className={banner.acts}>

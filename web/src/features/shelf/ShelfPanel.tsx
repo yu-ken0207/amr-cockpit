@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { useFeature, useLink, useRobot, useStatic } from "../../state/robot";
+import { Hint } from "../../ui/Hint";
 import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import { DeliveryStatus } from "./DeliveryBanner";
@@ -105,7 +106,7 @@ export function ShelfPanel() {
           {t("shelf.return")}
         </button>
       </div>
-      <p className={styles.hint}>{t(deliver ? "delivery.hint" : "shelf.hint")}</p>
+      <Hint className={styles.hint} more={t(deliver ? "delivery.hint.more" : "shelf.hint.more")}>{t(deliver ? "delivery.hint" : "shelf.hint")}</Hint>
     </Panel>
   );
 }

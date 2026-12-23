@@ -23,6 +23,7 @@ import { sectionsFor, toUpdate, type Section } from "./settings";
 import p from "../patrol/patrol.module.css";
 import { BUILTIN_EVENTS, isBuiltinEvent } from "../patrol/events";
 import s from "./settings.module.css";
+import { Advanced, Hint } from "../../ui/Hint";
 
 const SEVERITIES = ["low", "medium", "high"] as const;
 const REACTIONS = ["notify", "look_closer"] as const;
@@ -141,7 +142,7 @@ function Notify({ doc, save }: PageProps) {
         <Toggle label={t("patrol.set.foreign")} on={m.foreign} onChange={(v) => to({ foreign: v })} />
         <Toggle label={t("patrol.set.offline")} on={m.offline} onChange={(v) => to({ offline: v })} />
       </Card>
-      <p className={s.foot}>{t("patrol.set.messagesHint")}</p>
+      <Hint className={s.foot} more={t("patrol.set.messagesHint.more")}>{t("patrol.set.messagesHint")}</Hint>
     </>
   );
 }
@@ -164,7 +165,7 @@ function Incidents({ doc, save }: PageProps) {
             onChange={(on) => to({ kinds: on ? [...v.kinds, k.id] : v.kinds.filter((x) => x !== k.id) })} />
         ))}
       </Card>
-      <p className={s.foot}>{t("set.incidents.kindsHint")}</p>
+      <Hint className={s.foot} more={t("set.incidents.kindsHint.more")}>{t("set.incidents.kindsHint")}</Hint>
       <Card>
         <Item label={t("set.incidents.remind")}>
           <NumberField label={t("set.incidents.remind")} value={v.remind_min} lo={1} hi={120} step={1} unit={t("patrol.set.minutes")}
@@ -174,7 +175,7 @@ function Incidents({ doc, save }: PageProps) {
           <NumberField label={t("set.incidents.reminders")} value={v.reminders} lo={0} hi={10} step={1} unit={t("set.incidents.times")}
             onSave={(n) => to({ reminders: n })} />
         </Item>
-        <Item label={t("set.incidents.escalate")} hint={t("set.incidents.escalateHint")}>
+        <Item label={t("set.incidents.escalate")} hint={t("set.incidents.escalateHint")} more={t("set.incidents.escalateHint.more")}>
           <select className="field" value={v.escalate_to ?? ""} aria-label={t("set.incidents.escalate")}
             onChange={(e) => to({ escalate_to: (e.target.value || null) as ChannelKind | null })}>
             <option value="">{t("set.incidents.noEscalate")}</option>
@@ -198,7 +199,7 @@ function Hours({ doc, save }: PageProps) {
   return (
     <>
       <Card>
-        <Item label={t("patrol.set.hours")} hint={t("patrol.set.hoursHint")} stack>
+        <Item label={t("patrol.set.hours")} hint={t("patrol.set.hoursHint")} more={t("patrol.set.hoursHint.more")} stack>
           <div className={p.days}>
             {[0, 1, 2, 3, 4, 5, 6].map((d) => {
               const on = hours.days.includes(d);
@@ -220,7 +221,7 @@ function Hours({ doc, save }: PageProps) {
         </Item>
       </Card>
       <Card>
-        <Item label={t("patrol.set.holidays")} hint={t("patrol.set.holidaysHint")} stack>
+        <Item label={t("patrol.set.holidays")} hint={t("patrol.set.holidaysHint")} more={t("patrol.set.holidaysHint.more")} stack>
           <span className={s.inline}>
             <input type="date" className={p.picker} value={holiday} aria-label={t("patrol.set.holidays")}
               onChange={(e) => setHoliday(e.target.value)} />
@@ -265,6 +266,16 @@ function Sentry({ doc, save }: PageProps) {
         </Item>
       </Card>
       <Card>
+        <Toggle label={t("patrol.set.sentrySpeak")} on={v.speak} onChange={(on) => to({ speak: on })} />
+        <Item label={t("patrol.set.sentrySay")}>
+          <TextField label={t("patrol.set.sentrySay")} maxLength={200} placeholder={t("patrol.set.sentrySayDefault")} value={v.say}
+            disabled={!v.speak} onSave={(say) => to({ say })} />
+        </Item>
+        <Toggle label={t("patrol.set.sentryMask")} on={v.mask_sent} onChange={(on) => to({ mask_sent: on })} />
+      </Card>
+      <Hint className={s.foot} more={t("patrol.set.sentryHint.more")}>{t("patrol.set.sentryHint")}</Hint>
+      <Advanced>
+      <Card>
         <Item label={t("patrol.set.sentryWalk")}>
           <NumberField label={t("patrol.set.sentryWalk")} value={v.walk_min} lo={1} hi={120} step={1} unit={t("patrol.set.minutes")}
             onSave={(n) => to({ walk_min: n })} />
@@ -282,15 +293,7 @@ function Sentry({ doc, save }: PageProps) {
             onSave={(n) => to({ wall_m: n })} />
         </Item>
       </Card>
-      <Card>
-        <Toggle label={t("patrol.set.sentrySpeak")} on={v.speak} onChange={(on) => to({ speak: on })} />
-        <Item label={t("patrol.set.sentrySay")}>
-          <TextField label={t("patrol.set.sentrySay")} maxLength={200} placeholder={t("patrol.set.sentrySayDefault")} value={v.say}
-            disabled={!v.speak} onSave={(say) => to({ say })} />
-        </Item>
-        <Toggle label={t("patrol.set.sentryMask")} on={v.mask_sent} onChange={(on) => to({ mask_sent: on })} />
-      </Card>
-      <p className={s.foot}>{t("patrol.set.sentryHint")}</p>
+      </Advanced>
     </>
   );
 }
@@ -302,7 +305,27 @@ function Guard({ doc, save }: PageProps) {
   const m = t("patrol.set.metres"), sec = t("guard.set.seconds"), pct = t("guard.set.percent");
   return (
     <>
-      <p className={s.lead}>{t("guard.about")}</p>
+      <Hint className={s.lead} more={t("guard.about.more")}>{t("guard.about")}</Hint>
+      <Card>
+        <Toggle label={t("guard.set.follow")} on={g.follow} onChange={(on) => to({ follow: on })} />
+        <Toggle label={t("guard.set.lights")} on={g.lights} onChange={(on) => to({ lights: on })} />
+        <Toggle label={t("guard.set.speak")} hint={t("guard.set.speakHint")} on={g.speak} onChange={(on) => to({ speak: on })} />
+        <Toggle label={t("guard.set.mask")} on={g.mask_sent} onChange={(on) => to({ mask_sent: on })} />
+      </Card>
+      <Card>
+        <Toggle label={t("guard.set.tellUnsure")} on={g.tell_unsure} onChange={(on) => to({ tell_unsure: on })} />
+        <Toggle label={t("guard.set.mentionSure")} on={g.mention_sure} onChange={(on) => to({ mention_sure: on })} />
+        <Toggle label={t("guard.set.mentionUnsure")} on={g.mention_unsure} onChange={(on) => to({ mention_unsure: on })} />
+      </Card>
+      <Advanced>
+      <Card>
+        <Item label={t("guard.set.homeAt")}>
+          <NumberField label={t("guard.set.homeAt")} value={g.home_at} lo={15} hi={80} step={5} unit={pct} onSave={(n) => to({ home_at: n })} />
+        </Item>
+        <Item label={t("guard.set.backAt")}>
+          <NumberField label={t("guard.set.backAt")} value={g.back_at} lo={40} hi={100} step={5} unit={pct} onSave={(n) => to({ back_at: n })} />
+        </Item>
+      </Card>
       <Card>
         <Item label={t("guard.set.learn")}>
           <NumberField label={t("guard.set.learn")} value={g.learn_s} lo={10} hi={600} step={5} unit={sec} onSave={(n) => to({ learn_s: n })} />
@@ -327,25 +350,7 @@ function Guard({ doc, save }: PageProps) {
           <NumberField label={t("guard.set.same")} value={g.same_m} lo={0.3} hi={5} step={0.1} unit={m} onSave={(n) => to({ same_m: n })} />
         </Item>
       </Card>
-      <Card>
-        <Toggle label={t("guard.set.follow")} on={g.follow} onChange={(on) => to({ follow: on })} />
-        <Toggle label={t("guard.set.lights")} on={g.lights} onChange={(on) => to({ lights: on })} />
-        <Toggle label={t("guard.set.speak")} hint={t("guard.set.speakHint")} on={g.speak} onChange={(on) => to({ speak: on })} />
-        <Toggle label={t("guard.set.mask")} on={g.mask_sent} onChange={(on) => to({ mask_sent: on })} />
-      </Card>
-      <Card>
-        <Toggle label={t("guard.set.tellUnsure")} on={g.tell_unsure} onChange={(on) => to({ tell_unsure: on })} />
-        <Toggle label={t("guard.set.mentionSure")} on={g.mention_sure} onChange={(on) => to({ mention_sure: on })} />
-        <Toggle label={t("guard.set.mentionUnsure")} on={g.mention_unsure} onChange={(on) => to({ mention_unsure: on })} />
-      </Card>
-      <Card>
-        <Item label={t("guard.set.homeAt")}>
-          <NumberField label={t("guard.set.homeAt")} value={g.home_at} lo={15} hi={80} step={5} unit={pct} onSave={(n) => to({ home_at: n })} />
-        </Item>
-        <Item label={t("guard.set.backAt")}>
-          <NumberField label={t("guard.set.backAt")} value={g.back_at} lo={40} hi={100} step={5} unit={pct} onSave={(n) => to({ back_at: n })} />
-        </Item>
-      </Card>
+      </Advanced>
     </>
   );
 }
@@ -434,7 +439,7 @@ function Events({ doc, save, compact, goNotify }: PageProps & { compact: boolean
           onChange={(e) => setDraft({ ...draft, look_for: e.target.value })} />
         <button className="btn" disabled={!draft.name.trim() || !draft.look_for.trim()} onClick={add}>{t("patrol.set.add")}</button>
       </div>
-      <p className={s.foot}>{t("patrol.set.liveHint")}</p>
+      <Hint className={s.foot} more={t("patrol.set.liveHint.more")}>{t("patrol.set.liveHint")}</Hint>
     </>
   );
 }
@@ -445,7 +450,13 @@ function Compare({ doc, save }: PageProps) {
   const to = (upd: Partial<PatrolSettings["compare"]>) => save({ ...doc, compare: { ...c, ...upd } });
   return (
     <>
-      <p className={s.lead}>{t("patrol.set.compareHint")}</p>
+      <Hint className={s.lead} more={t("patrol.set.compareHint.more")}>{t("patrol.set.compareHint")}</Hint>
+      <Card>
+        <Toggle label={t("patrol.set.looks")} hint={t("patrol.set.looksHint")} more={t("patrol.set.looksHint.more")} on={c.looks} onChange={(on) => to({ looks: on })} />
+        <Toggle label={t("patrol.set.liveCmp")} hint={t("patrol.set.liveCmpHint")} more={t("patrol.set.liveCmpHint.more")} on={c.live} onChange={(on) => to({ live: on })} />
+        <Toggle label={t("patrol.set.persist")} hint={t("patrol.set.persistHint")} more={t("patrol.set.persistHint.more")} on={c.persist} onChange={(on) => to({ persist: on })} />
+      </Card>
+      <Advanced>
       <Card>
         <Item label={t("patrol.set.minSize")}>
           <NumberField label={t("patrol.set.minSize")} value={Math.round(c.min_size * 100)} lo={5} hi={200} step={5}
@@ -455,11 +466,7 @@ function Compare({ doc, save }: PageProps) {
           <NumberField label={t("patrol.set.judged")} value={c.judged} lo={0} hi={50} step={1} onSave={(n) => to({ judged: n })} />
         </Item>
       </Card>
-      <Card>
-        <Toggle label={t("patrol.set.looks")} hint={t("patrol.set.looksHint")} on={c.looks} onChange={(on) => to({ looks: on })} />
-        <Toggle label={t("patrol.set.liveCmp")} hint={t("patrol.set.liveCmpHint")} on={c.live} onChange={(on) => to({ live: on })} />
-        <Toggle label={t("patrol.set.persist")} hint={t("patrol.set.persistHint")} on={c.persist} onChange={(on) => to({ persist: on })} />
-      </Card>
+      </Advanced>
     </>
   );
 }
@@ -479,7 +486,7 @@ function Display() {
         </select>
       </Item>
       {hello?.webrtc && (
-        <Item label={t("video.label")} hint={t("video.hint")}>
+        <Item label={t("video.label")} hint={t("video.hint")} more={t("video.hint.more")}>
           <select className="field" value={transport} aria-label={t("video.label")}
             onChange={(e) => setTransport(e.target.value as Transport)}>
             <option value="mjpeg">{t("video.mjpeg")}</option>

@@ -8,6 +8,7 @@ import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
 import styles from "./follow.module.css";
 import { GuidePane } from "./GuidePane";
+import { Hint } from "../../ui/Hint";
 
 type NumberKey = "distance_m" | "max_speed" | "max_turn" | "start_range_m" | "start_cone_deg" | "lost_after_s" | "lidar_only_s";
 type SwitchKey = "search" | "same_person" | "back_camera" | "tof" | "speak";
@@ -122,7 +123,7 @@ export function FollowPanel({ start = "follow" }: { start?: "follow" | "guide" }
             </div>
           )}
           {live?.note && <div className={styles.line}>{note(live.note)}</div>}
-          {!live && <div className={styles.hint}>{t("follow.howTo")}</div>}
+          {!live && <Hint className={styles.hint} more={t("follow.howTo.more")}>{t("follow.howTo")}</Hint>}
         </div>
         <div className={styles.acts}>
           {live ? (
@@ -171,8 +172,8 @@ export function FollowBanner() {
       <div className={banner.bannerHead}>{t("follow.banner")}</div>
       <div className={banner.nowLine}>
         {t(`follow.phase.${live.phase}`)}
-        {target && <em> · {t("follow.where", { d: target.distance.toFixed(1), v: target.speed.toFixed(1) })}</em>}
-        {live.note && <em> · {note(live.note)}</em>}
+        {target && <em>{t("sep")}{t("follow.where", { d: target.distance.toFixed(1), v: target.speed.toFixed(1) })}</em>}
+        {live.note && <em>{t("sep")}{note(live.note)}</em>}
       </div>
       <div className={banner.acts}>
         <button className={`btn ${styles.danger}`} onClick={() => link.send({ t: "follow_stop" })}>{t("follow.stop")}</button>

@@ -26,7 +26,7 @@ export function EStopBanner() {
     <div className={styles.estopBanner} role="alert">
       <div className={styles.estopText}>
         <b>{t("estop.active")}</b>
-        <span>{t(mine ? "estop.byYou" : "estop.byOther")} · {t("estop.hint")}</span>
+        <span>{t(mine ? "estop.byYou" : "estop.byOther")}{t("sep")}{t("estop.hint")}</span>
       </div>
       {mayRun && <button className={`btn ${confirming ? "primary" : ""}`}
         onClick={() => { if (confirming) link.send({ t: "estop_release" }); else setConfirming(true); }}>

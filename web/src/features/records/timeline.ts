@@ -47,7 +47,7 @@ function patrol(r: PatrolRun, t: T): Entry {
   const shot = r.stops.flatMap((s) => s.photos)[0];
   return {
     group: "patrol", tag: "chip.patrol", id: r.id, at: r.started, title: t("records.patrol", { name: r.name, how }),
-    note: [r.trial && t("records.trial"), changes > 0 && t("records.changes", { n: changes })].filter(Boolean).join(" · "),
+    note: [r.trial && t("records.trial"), changes > 0 && t("records.changes", { n: changes })].filter(Boolean).join(t("sep")),
     photo: shot ? `api/patrol/runs/${enc(r.id)}/photos/${enc(shot)}` : null, look: lookAt(r) > 0,
   };
 }
@@ -58,7 +58,7 @@ export function timeline(k: Kept, t: T, since = 0): Entry[] {
     ...k.runs.map((r) => patrol(r, t)),
     ...(k.incidents ?? []).map((i): Entry => ({
       group: "incident", tag: "incident.title", id: i.id, at: i.at, title: i.title,
-      note: [i.where, i.state === "closed" && t(`incident.outcome.${i.outcome ?? "real"}` as UiKey)].filter(Boolean).join(" · "),
+      note: [i.where, i.state === "closed" && t(`incident.outcome.${i.outcome ?? "real"}` as UiKey)].filter(Boolean).join(t("sep")),
       photo: i.photo?.replace(/^\//, "") ?? null, look: i.state !== "closed",
     })),
     ...(k.sentries ?? []).map((s): Entry => {
@@ -84,7 +84,7 @@ export function timeline(k: Kept, t: T, since = 0): Entry[] {
     ...(k.drives ?? []).map((d): Entry => ({
       group: "drive", tag: "nav.drive", id: d.id, at: d.started,
       title: d.ended == null ? t("chip.drives.rec") : t("records.drive", { min: minutes(d.started, d.ended), m: Math.round(d.distance) }),
-      note: [d.by, d.estops > 0 && t("drive.estops", { n: d.estops })].filter(Boolean).join(" · "), photo: null, look: false,
+      note: [d.by, d.estops > 0 && t("drive.estops", { n: d.estops })].filter(Boolean).join(t("sep")), photo: null, look: false,
     })),
     ...(k.finds ?? []).map((f): Entry => ({
       group: "task", tag: "chip.find", id: f.id, at: f.started,

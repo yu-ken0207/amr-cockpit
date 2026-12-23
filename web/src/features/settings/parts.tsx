@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Hint } from "../../ui/Hint";
 import { within } from "./settings";
 import p from "../patrol/patrol.module.css";
 import s from "./settings.module.css";
@@ -9,13 +10,13 @@ export function Card({ children }: { children: ReactNode }) {
   return <div className={s.card}>{children}</div>;
 }
 
-/** One line of a card: what it is (and a word on it), then its control. */
-export function Item({ label, hint, children, stack, onLabel }: { label: string; hint?: string; children?: ReactNode; stack?: boolean;
+/** One line of a card: what it is (and a word on it, with more behind "?"), then its control. */
+export function Item({ label, hint, more, children, stack, onLabel }: { label: string; hint?: string; more?: string; children?: ReactNode; stack?: boolean;
   onLabel?: () => void }) {
   return (
     <div className={`${s.item} ${stack ? s.stack : ""}`}>
       <div className={`${s.label} ${onLabel ? s.pressable : ""}`} onClick={onLabel}>
-        <div>{label}</div>{hint && <div className={s.hint}>{hint}</div>}
+        <div>{label}</div>{hint && (more ? <Hint className={s.hint} more={more}>{hint}</Hint> : <div className={s.hint}>{hint}</div>)}
       </div>
       {children}
     </div>
@@ -28,9 +29,9 @@ export function Switch({ on, label, onChange, disabled }: { on: boolean; label: 
 }
 
 /** A line with a switch: the words switch it too, as on a phone. */
-export function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
+export function Toggle({ label, hint, more, on, onChange }: { label: string; hint?: string; more?: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <Item label={label} hint={hint} onLabel={() => onChange(!on)}>
+    <Item label={label} hint={hint} more={more} onLabel={() => onChange(!on)}>
       <Switch on={on} label={label} onChange={onChange} />
     </Item>
   );

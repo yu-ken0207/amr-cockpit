@@ -17,6 +17,7 @@ import {
 } from "./planPath";
 import { useSeriesLine } from "./CaptureBanner";
 import styles from "./patrol.module.css";
+import { Hint } from "../../ui/Hint";
 
 type Tool = "move" | "add" | "area" | "line" | "zigzag";
 const TOOLS: Tool[] = ["move", "add", "line", "zigzag", "area"];
@@ -498,7 +499,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
             <div className={styles.main}>
               <div className={styles.sub}>
                 {t("cplan.legsSummary", { n: draft.path.length, m: Math.round(legsM) })}
-                {" · "}{t("cplan.turnsSummary", { a: counts.full, b: counts.sector, c: counts.none })}
+                {t("sep")}{t("cplan.turnsSummary", { a: counts.full, b: counts.sector, c: counts.none })}
                 {counts.cut_off > 0 && <span className={styles.bad}>{t("cplan.cutOffCount", { n: counts.cut_off })}</span>}
               </div>
               {lanes && <div className={styles.sub}>{t("cplan.lanes", { a: Math.round(lanes[0]), b: Math.round(lanes[1]) })}</div>}
@@ -507,7 +508,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
           <div className={styles.row} style={{ gridColumn: "1 / -1", height: 92, flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 8 }}>
             {tool === "line" ? (
               <div className="row" style={{ gap: 8 }}>
-                <div className={`${styles.main} ${styles.sub}`}>{t("cplan.lineHint")} · {t("cplan.linePoints", { n: lineDraft.length })}</div>
+                <div className={`${styles.main} ${styles.sub}`}>{t("cplan.lineHint")}{t("sep")}{t("cplan.linePoints", { n: lineDraft.length })}</div>
                 <button className={styles.mini} disabled={!lineDraft.length} onClick={() => setLineDraft((l) => l.slice(0, -1))}>{t("cplan.lineUndo")}</button>
                 <button className={`${styles.mini} ${styles.on}`} disabled={lineDraft.length < 2} onClick={finishLine}>{t("cplan.lineDone")}</button>
               </div>
@@ -602,7 +603,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         <div className={styles.secHead}>
           <span>{t("cplan.name")}</span>
           <span>{draft.version ? t("cplan.version", { v: draft.version, at: hhmm(draft.saved) }) : t("cplan.notSaved")}
-            {dirty && draft.version ? ` · ${t("cplan.unsaved")}` : ""}</span>
+            {dirty && draft.version ? `${t("sep")}${t("cplan.unsaved")}` : ""}</span>
         </div>
         <div className={styles.card}>
           <div className={styles.row}>
@@ -705,7 +706,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
               if (/^\d{4}-\d\d-\d\d$/.test(skip) && !sch.skip.includes(skip)) setSchedule({ skip: [...sch.skip, skip].sort() });
             }}>＋</button>
           </div>
-          <div className={styles.row}><p className={styles.hint}>{t("cplan.scheduleRules")}</p></div>
+          <div className={styles.row}><Hint className={styles.hint} more={t("cplan.scheduleRules.more")}>{t("cplan.scheduleRules")}</Hint></div>
           {clashes.slice(0, 4).map((c) => (
             <div key={`${c.at}${c.patrol_at}${c.route}`} className={styles.row}>
               <div className={`${styles.sub} ${styles.bad}`}>
@@ -723,14 +724,14 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 <>
                   <div className={styles.name}>{t("capture.est.photos", { n: est.photos.toLocaleString() })}</div>
                   <div className={styles.sub}>
-                    {t("capture.est.size", { gb: gb(est.bytes) })} · {t("capture.est.time", { m: Math.round(est.seconds / 60) })}
-                    {" · "}{t("capture.est.spins", { n: est.spins })} · {t("capture.est.path", { m: est.path_m })}
-                    {est.tof_frames > 0 && <>{" · "}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
+                    {t("capture.est.size", { gb: gb(est.bytes) })}{t("sep")}{t("capture.est.time", { m: Math.round(est.seconds / 60) })}
+                    {t("sep")}{t("capture.est.spins", { n: est.spins })}{t("sep")}{t("capture.est.path", { m: est.path_m })}
+                    {est.tof_frames > 0 && <>{t("sep")}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
                   </div>
                   {est.mask_load != null && (
                     <div className={`${styles.sub} ${est.dropped_share ? styles.bad : ""}`}>
                       {t("cplan.est.mask", { pct: Math.round(est.mask_load * 100) })}
-                      {est.dropped_share ? ` · ${t("cplan.est.dropped", { pct: Math.round(est.dropped_share * 100) })}` : ""}
+                      {est.dropped_share ? `${t("sep")}${t("cplan.est.dropped", { pct: Math.round(est.dropped_share * 100) })}` : ""}
                     </div>
                   )}
                 </>
@@ -744,7 +745,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 <>
                   <div className={styles.sub}>
                     {t("cplan.fc.share", { pct: Math.round(fc.f.share * 100) })}
-                    {" · "}{t("cplan.fc.cells", { good: fc.f.good.length, weak: fc.f.weak.length, missed: fc.f.missed.length })}
+                    {t("sep")}{t("cplan.fc.cells", { good: fc.f.good.length, weak: fc.f.weak.length, missed: fc.f.missed.length })}
                   </div>
                   {fc.f.lonely.length > 0 && <div className={`${styles.sub} ${styles.bad}`}>{t("cplan.fc.lonely", { n: fc.f.lonely.length })}</div>}
                   {!fcFresh && <div className={styles.sub}>{t("cplan.fc.stale")}</div>}
@@ -764,7 +765,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
             <div className={styles.row}>
               <div className={styles.main}>
                 <div className={styles.name}>{t("cplan.auto.title")}</div>
-                <div className={styles.sub}>{t("cplan.auto.hint")}</div>
+                <Hint className={styles.sub} more={t("cplan.auto.hint.more")}>{t("cplan.auto.hint")}</Hint>
               </div>
             </div>
             {autoNum("target", 30, 100, 5, "%", 100)}

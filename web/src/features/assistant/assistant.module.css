@@ -75,3 +75,5 @@
 .full .theirs img { max-width: 100%; }
 .full .input :global(.field) { font-size: 18px; } /* smaller, and iOS zooms in on it */
 .full .slash { max-height: 45vh; }
+.tries { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.tries > button { height: auto; min-height: 38px; padding-block: 8px; text-align: left; white-space: normal; font-weight: 500; }

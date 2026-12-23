@@ -27,7 +27,7 @@ export function RobotCard({ robot }: { robot: FleetRobot }) {
         <div>
           <b>{robot.name}</b>
           <span className="dim" title={robot.reference ? t("fleet.reference") : undefined}>
-            {state}{robot.battery != null && ` · ${robot.battery}%`}
+            {state}{robot.battery != null && `${t("sep")}${robot.battery}%`}
           </span>
         </div>
         <a className="btn" href={`r/${id}/`}>{t("fleet.open")}</a>

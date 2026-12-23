@@ -47,7 +47,7 @@ export function DryRunBanner() {
   const sub = d.phase === "done"
     ? [d.ok ? "" : note(d.note), t("dry.summary", { distance: d.distance.toFixed(1), time: clock(d.seconds ?? 0) }),
       d.retries ? t("dry.retries", { n: d.retries }) : ""]
-      .filter(Boolean).join(" · ")
+      .filter(Boolean).join(t("sep"))
     : d.phase === "starting" ? t("dry.startingHint")
       : t("dry.summary", { distance: d.distance.toFixed(1), time: clock((now / 1000) - d.started) });
 

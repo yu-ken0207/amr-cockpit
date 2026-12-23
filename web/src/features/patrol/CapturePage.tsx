@@ -218,12 +218,12 @@ export function CapturePage({ start: first }: { start?: string | null }) {
             <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
               <div className={styles.itemTitle}>
                 {`${Number(r.id.slice(4, 6))}/${Number(r.id.slice(6, 8))} ${hhmm(r.started)}`}{" "}
-                <small>{r.name}{r.parent ? `・${t("capture.reshootTag")}` : ""}{r.merged.length ? `・${t("capture.mergedTag", { n: r.merged.length })}` : ""}{r.trigger === "schedule" ? `・${t("capture.trigger.schedule")}` : ""}</small>
+                <small>{r.name}{r.parent ? `${t("paren", { x: t("capture.reshootTag") })}` : ""}{r.merged.length ? `${t("sep")}${t("capture.mergedTag", { n: r.merged.length })}` : ""}{r.trigger === "schedule" ? `${t("sep")}${t("capture.trigger.schedule")}` : ""}</small>
               </div>
               {r.outcome !== "skipped" && r.outcome !== "missed" && (
                 <div className={styles.itemSub}>
                   {t("capture.result.photos", { n: r.photos, gb: gb(r.bytes), a: r.spins_done, b: r.spins_planned })}
-                  {r.quality && r.quality.targets ? ` · ${Math.round((r.quality.clear / r.quality.targets) * 100)}%` : ""}
+                  {r.quality && r.quality.targets ? `${t("sep")}${Math.round((r.quality.clear / r.quality.targets) * 100)}%` : ""}
                 </div>
               )}
               <span className={`${styles.chip} ${c.tone}`}>{t(c.key)}{r.note ? `：${note(r.note)}` : ""}</span>
@@ -263,7 +263,7 @@ export function CapturePage({ start: first }: { start?: string | null }) {
         </div>
         {run && (
           <div className={styles.toggles}>
-            <h4>{run.name}{run.parent ? `・${t("capture.reshootTag")}` : ""}{run.merged.length ? `・${t("capture.mergedTag", { n: run.merged.length })}` : ""}</h4>
+            <h4>{run.name}{run.parent ? `${t("paren", { x: t("capture.reshootTag") })}` : ""}{run.merged.length ? `${t("sep")}${t("capture.mergedTag", { n: run.merged.length })}` : ""}</h4>
             <div className={styles.row} style={{ gridColumn: "1 / -1" }}>
               {run.outcome === "skipped" || run.outcome === "missed" ? (
                 <div className={styles.main}>
@@ -280,9 +280,9 @@ export function CapturePage({ start: first }: { start?: string | null }) {
                 {run.summary && (
                   <div className={styles.sub}>
                     {t("capture.sum.usable", { n: run.summary.usable.toLocaleString() })}
-                    {" · "}{t("capture.sum.blurred", { pct: Math.round(run.summary.blurred * 100) })}
-                    {" · "}{t("capture.sum.masked", { pct: Math.round(run.summary.masked * 100) })}
-                    {run.summary.dark != null && <>{" · "}{t("capture.sum.dark", { pct: Math.round(run.summary.dark * 100) })}</>}
+                    {t("sep")}{t("capture.sum.blurred", { pct: Math.round(run.summary.blurred * 100) })}
+                    {t("sep")}{t("capture.sum.masked", { pct: Math.round(run.summary.masked * 100) })}
+                    {run.summary.dark != null && <>{t("sep")}{t("capture.sum.dark", { pct: Math.round(run.summary.dark * 100) })}</>}
                   </div>
                 )}
                 {run.summary && run.summary.dark != null && run.summary.dark > 0.2 && <div className={`${styles.sub} ${styles.bad}`}>{t("capture.sum.tooDark")}</div>}
@@ -291,7 +291,7 @@ export function CapturePage({ start: first }: { start?: string | null }) {
                 {q && q.targets ? (
                   <>
                     <div className={styles.sub}>{t("capture.result.clear", { pct: Math.round((q.clear / q.targets) * 100) })}
-                      {run.summary?.forecast != null && ` · ${t("capture.sum.forecast", { pct: Math.round(run.summary.forecast * 100) })}`}</div>
+                      {run.summary?.forecast != null && `${t("sep")}${t("capture.sum.forecast", { pct: Math.round(run.summary.forecast * 100) })}`}</div>
                     {q.blind.length > 0 && <div className={styles.sub}>{t("capture.result.unclear", { n: q.blind.length })}</div>}
                   </>
                 ) : <div className={styles.sub}>{t("capture.result.noQuality")}</div>}
@@ -390,9 +390,9 @@ export function CapturePage({ start: first }: { start?: string | null }) {
                     {est.patrol_photos ? `（${t("capture.est.times", { x: Math.round(est.photos / est.patrol_photos) })}）` : ""}
                   </div>
                   <div className={styles.sub}>
-                    {t("capture.est.size", { gb: gb(est.bytes) })} · {t("capture.est.time", { m: Math.round(est.seconds / 60) })}
-                    {" · "}{t("capture.est.spins", { n: est.spins })} · {t("capture.est.path", { m: est.path_m })}
-                    {est.tof_frames > 0 && <>{" · "}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
+                    {t("capture.est.size", { gb: gb(est.bytes) })}{t("sep")}{t("capture.est.time", { m: Math.round(est.seconds / 60) })}
+                    {t("sep")}{t("capture.est.spins", { n: est.spins })}{t("sep")}{t("capture.est.path", { m: est.path_m })}
+                    {est.tof_frames > 0 && <>{t("sep")}{t("capture.est.tof", { n: est.tof_frames.toLocaleString() })}</>}
                   </div>
                 </>
               ) : <div className={styles.sub}>…</div>}

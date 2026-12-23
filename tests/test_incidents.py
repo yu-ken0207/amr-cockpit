@@ -60,7 +60,7 @@ def test_taking_and_closing_tell_the_others_and_closing_says_what_it_was(tmp_pat
     assert desk.take(a.id, "someone else").taken_by == "王小明"  # once
     done = desk.resolve(a.id, "", "real", " 關掉了咖啡機 ")
     assert done.state == "closed" and done.outcome == "real" and done.note == "關掉了咖啡機"
-    assert ch.sent[-1][1]["title"] == "有人已結案：真的" and "關掉了咖啡機" in ch.sent[-1][1]["description"]
+    assert ch.sent[-1][1]["title"] == "有人已結案：屬實" and "關掉了咖啡機" in ch.sent[-1][1]["description"]
     assert desk.resolve(a.id, "x", "false_alarm") is None and desk.take(a.id, "x") is None
     b = desk.open("smoke_fire", "patrol", "r1", "stop1", "冒煙或火光")  # the same thing after it was closed: a new one
     assert b.id != a.id
@@ -202,7 +202,7 @@ def test_the_reports_count_incidents_by_outcome_and_how_soon_somebody_took_them(
     s = P.SentrySession(id="s1", trigger="schedule", started=0, until=1)
     e1 = P.SentryEvent(id="e1", kind="person_down", at=0, from_x=0, from_y=0, heading=0)
     e9 = P.SentryEvent(id="e9", kind="person", at=0, from_x=0, from_y=0, heading=0, standing=True)
-    assert R.event_verdict(s, e1, items, t) == "真的" and R.event_verdict(s, e9, items, t) == t["standing"]
+    assert R.event_verdict(s, e1, items, t) == "屬實" and R.event_verdict(s, e9, items, t) == t["standing"]
 
 
 def test_a_span_report_with_incidents_says_how_they_were_handled(tmp_path):

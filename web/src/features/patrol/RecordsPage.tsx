@@ -59,10 +59,10 @@ function Verdicts({ items }: { items: PatrolAnnotation[] }) {
   const { t } = useI18n();
   return items.map((a) => (
     <div key={a.by} className={`${styles.ai} ${a.verdict === "abnormal" ? styles.aiBad : ""}`}
-      title={`${a.by}・${hhmmss(a.at)}`}>
+      title={`${a.by}${t("sep")}${hhmmss(a.at)}`}>
       <b>AI</b>
       <span>
-        {t(`patrol.ai.${a.verdict}`)}{a.severity ? `・${t(`patrol.ai.sev.${a.severity}`)}` : ""}
+        {t(`patrol.ai.${a.verdict}`)}{a.severity ? `${t("sep")}${t(`patrol.ai.sev.${a.severity}`)}` : ""}
         {a.note ? `：${a.note}` : ""}
       </span>
     </div>
@@ -81,13 +81,13 @@ function Looks({ items, runId, caption, onPhoto }: {
     return (
       <div key={lk.at} className={styles.look}>
         <div className={styles.sub}>
-          <b>{t("patrol.look.title")}</b>・{t("patrol.look.by", { who: name })}・{t(`patrol.look.outcome.${lk.outcome}`)}
+          <b>{t("patrol.look.title")}</b>{t("sep")}{t("patrol.look.by", { who: name })}{t("sep")}{t(`patrol.look.outcome.${lk.outcome}`)}
           {lk.note ? `：${lk.note}` : ""}
         </div>
         {lk.photos.length > 0 && (
           <div className={styles.thumbs}>
             {lk.photos.map((p) => (
-              <button key={p} className={styles.thumb} onClick={(e) => { e.stopPropagation(); onPhoto(p, `${caption}・${t("patrol.look.title")}`); }}>
+              <button key={p} className={styles.thumb} onClick={(e) => { e.stopPropagation(); onPhoto(p, `${caption}${t("sep")}${t("patrol.look.title")}`); }}>
                 <img src={api.patrolPhoto(runId, p)} alt={`${caption} ${p}`} loading="lazy" />
               </button>
             ))}
@@ -227,7 +227,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
     if (!run || !c.photo || !c.ref_run || !c.ref_photo) return;
     setWipe(50);
     setCmp({ before: api.patrolPhoto(c.ref_run, c.ref_photo), after: api.patrolPhoto(run.id, c.photo),
-      caption: `${t(`patrol.change.${c.kind}`)}・${nearStop(c)}` });
+      caption: `${t(`patrol.change.${c.kind}`)}${t("sep")}${nearStop(c)}` });
   };
 
   const markNormal = (f: PatrolFinding) => {
@@ -272,12 +272,12 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
               const changed = r.changes.filter((c) => !c.normal).length;
               return (
                 <button key={r.id} className={`${styles.item} ${!sentrySel && !guardSel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
-                  <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `・${t("patrol.trialTag")}` : ""}{r.onboard ? `・${t("patrol.onboardTag")}` : ""}</small></div>
+                  <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `${t("paren", { x: t("patrol.trialTag") })}` : ""}{r.onboard ? `${t("paren", { x: t("patrol.onboardTag") })}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
                     <div className={styles.itemSub}>
-                      {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `・${t("patrol.findings")} ${found}` : ""}
-                      {changed ? `・${t("patrol.change.count", { n: changed })}` : ""}
-                      {bad ? <span className={styles.aiBadText}>・{t("patrol.ai.listAbnormal", { n: bad })}</span> : null}
+                      {t("patrol.records.reached", { a: gotTo, b: r.stops.length })}{found ? `${t("sep")}${t("patrol.findings")} ${found}` : ""}
+                      {changed ? `${t("sep")}${t("patrol.change.count", { n: changed })}` : ""}
+                      {bad ? <span className={styles.aiBadText}>{t("sep")}{t("patrol.ai.listAbnormal", { n: bad })}</span> : null}
                     </div>
                   )}
                   <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}</span>
@@ -339,7 +339,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
         {run && (
           <>
             <div>
-              <div style={{ fontSize: 19, fontWeight: 600 }}>{run.name}{run.trial ? `・${t("patrol.trialTag")}` : ""}{run.onboard ? `・${t("patrol.onboardTag")}` : ""}</div>
+              <div style={{ fontSize: 19, fontWeight: 600 }}>{run.name}{run.trial ? `${t("paren", { x: t("patrol.trialTag") })}` : ""}{run.onboard ? `${t("paren", { x: t("patrol.onboardTag") })}` : ""}</div>
               <div className={styles.hint} style={{ marginTop: 4 }}>
                 {t("patrol.records.summary", {
                   when: `${dayLabel(run.id.slice(0, 8))} ${hhmm(run.started)}${run.ended ? `–${hhmm(run.ended)}` : ""}`,
@@ -394,12 +394,12 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                       </span>
                       <div className={styles.main}>
                         <div className={styles.name}>
-                          {t(`patrol.change.${c.kind}`)}・{t("patrol.size", { m: c.size.toFixed(1) })}
-                          {c.in_way ? `・${t("patrol.change.inWay")}` : ""}
-                          {c.trial ? `・${t("patrol.change.trial")}` : ""}
-                          {c.live ? `・${t("patrol.change.live")}` : ""}
+                          {t(`patrol.change.${c.kind}`)}{t("sep")}{t("patrol.size", { m: c.size.toFixed(1) })}
+                          {c.in_way ? `${t("sep")}${t("patrol.change.inWay")}` : ""}
+                          {c.trial ? `${t("sep")}${t("patrol.change.trial")}` : ""}
+                          {c.live ? `${t("sep")}${t("patrol.change.live")}` : ""}
                         </div>
-                        <div className={styles.sub}>{nearStop(c)}{c.varies ? `・${t("patrol.change.varies")}` : ""}</div>
+                        <div className={styles.sub}>{nearStop(c)}{c.varies ? `${t("sep")}${t("patrol.change.varies")}` : ""}</div>
                         {c.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
                         <Verdicts items={run.annotations.filter((a) => a.target === c.id)} />
                         {(c.photo || c.ref_photo) && (
@@ -475,8 +475,8 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                         {kindMark(f.kind)}
                       </span>
                       <div className={styles.main}>
-                        <div className={styles.name}>{t(`patrol.kind.${f.kind}`)}{f.size ? `・${t("patrol.size", { m: f.size.toFixed(1) })}` : ""}</div>
-                        <div className={styles.sub}>{hhmmss(f.at)}・{t("patrol.leg", { a: place(f.after), b: place(f.before) })}</div>
+                        <div className={styles.name}>{t(`patrol.kind.${f.kind}`)}{f.size ? `${t("sep")}${t("patrol.size", { m: f.size.toFixed(1) })}` : ""}</div>
+                        <div className={styles.sub}>{hhmmss(f.at)}{t("sep")}{t("patrol.leg", { a: place(f.after), b: place(f.before) })}</div>
                         {f.stage === "candidate" && !f.normal && <div className={styles.sub}>{t("patrol.candidate")}</div>}
                         {f.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
                         <Verdicts items={run.annotations.filter((a) => a.target === f.id)} />

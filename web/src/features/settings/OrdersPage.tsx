@@ -6,6 +6,7 @@ import { useToast } from "../../ui/Toast";
 import { orderWhen, stepText, whyText } from "../assistant/steps";
 import { Card, Item, Switch } from "./parts";
 import s from "./settings.module.css";
+import { Hint } from "../../ui/Hint";
 
 /** Settings › Standing orders: what the assistant was told to do from now on (docs/assistant.md), to switch off or end. */
 export function OrdersPage() {
@@ -33,10 +34,10 @@ export function OrdersPage() {
 
   return (
     <>
-      <p className={s.foot}>{t("orders.intro")}</p>
+      <Hint className={s.foot} more={t("orders.intro.more")}>{t("orders.intro")}</Hint>
       {orders.length === 0 ? <p className={s.foot}>{t("orders.none")}</p> : orders.map((o) => (
         <Card key={o.id}>
-          <Item label={o.text} hint={[orderWhen(o.when, t, lang), o.once && t("orders.once"), o.by && t("orders.by", { who: o.by })].filter(Boolean).join(" · ")}>
+          <Item label={o.text} hint={[orderWhen(o.when, t, lang), o.once && t("orders.once"), o.by && t("orders.by", { who: o.by })].filter(Boolean).join(t("sep"))}>
             <Switch on={o.on ?? true} label={o.text} onChange={(on) => void turn(o, on)} />
           </Item>
           <Item label={o.steps.map((x) => stepText(x, t, lang)).join(t("changed.sep"))} hint={last(o)}>

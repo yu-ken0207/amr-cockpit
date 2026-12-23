@@ -118,6 +118,13 @@ export function AssistantDrawer({ onClose, openModels, full = false }: { onClose
       )}
       <div className={styles.talk} ref={talk}>
         {!turns && <p className={styles.hint}>{t(mayRun ? "assistant.examples" : "assistant.viewer")}</p>}
+        {!turns && mayRun && (
+          <div className={styles.tries}>
+            {(["assistant.try.1", "assistant.try.2", "assistant.try.3"] as const).map((k) => (
+              <button key={k} className="btn" onClick={() => { setText(t(k)); field.current?.focus(); }}>{t(k)}</button>
+            ))}
+          </div>
+        )}
         {live?.turns.map((m, i) => (
           <div key={i} className={m.who === "person" ? styles.mine : styles.theirs}>
             {m.who === "person" && m.by && <span className={styles.by}>{m.by}</span>}

@@ -92,7 +92,8 @@ function Autostart({ info }: { info: SetupInfo["autostart"] }) {
     <>
       <h4 className={s.group}>{t("autostart.title")}</h4>
       <Card>
-        <Item label={t(`autostart.${info.state}`)} hint={info.by_hand ? t("autostart.byHand") : t(`autostart.${info.state}.hint`)} />
+        <Item label={t(`autostart.${info.state}`)} hint={info.by_hand ? t("autostart.byHand") : t(`autostart.${info.state}.hint`)}
+          more={info.by_hand || info.state === "unsupported" ? undefined : t(`autostart.${info.state}.hint.more`)} />
         {info.state !== "unsupported" && info.state !== "on" && !info.by_hand && (
           <Item label={t("autostart.run")} stack>
             <code className={s.cmd}>{info.command}</code>

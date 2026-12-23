@@ -164,7 +164,7 @@ def test_its_time_comes_and_the_steps_run_without_a_model_and_what_was_seen_is_s
 def test_a_time_that_went_by_or_a_place_gone_is_told(ck):
     o = ck.orders.add("desk at nine", when(kind="time", times=["09:00"]), [step(do="goto", place="nowhere")], False, "ann", "zh-TW")
     assert ck.orders.run(o.id).ok
-    assert ck.posts[-1][0]["title"] == "沒有完成：desk at nine" and "已不存在" in ck.posts[-1][0]["description"]
+    assert ck.posts[-1][0]["title"] == "未完成：desk at nine" and "已不存在" in ck.posts[-1][0]["description"]
     ck.orders.skipped(o, datetime(2026, 3, 2, 9, 0), "skipped", "battery_low")
     assert ck.posts[-1][0]["description"] == "電量不足" and ck.orders.store.get(o.id).last_why == "battery_low"
 

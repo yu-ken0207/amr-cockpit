@@ -126,11 +126,11 @@ export function DrivesModal({ focus, onClose }: { focus: string | null; onClose:
                   <button key={d.id} className={`${styles.item} ${d.id === selId ? styles.on : ""}`} onClick={() => setSelId(d.id)}>
                     <div className={styles.itemTitle}>
                       {hhmm(d.started)}
-                      <small>{d.ended ? mss(d.ended - d.started) : t("drive.recording")}{d.distance ? `・${d.distance.toFixed(0)} m` : ""}</small>
+                      <small>{d.ended ? mss(d.ended - d.started) : t("drive.recording")}{d.distance ? `${t("sep")}${d.distance.toFixed(0)} m` : ""}</small>
                     </div>
                     <div className={styles.itemSub}>{d.by || t("drive.someone")}</div>
                     <div className={styles.tags}>
-                      {d.id === liveId && <span className={`${styles.tag} ${styles.rec}`}>● {t("drive.recording")}</span>}
+                      {d.id === liveId && <span className={`${styles.tag} ${styles.rec}`}>{t("drive.recording")}</span>}
                       {d.estops > 0 && <span className={`${styles.tag} ${styles.stop}`}>{t("drive.estops", { n: d.estops })}</span>}
                       {d.held > 0 && <span className={`${styles.tag} ${styles.held}`}>{t("drive.helds", { n: d.held })}</span>}
                       {d.keep && <span className={styles.tag}>{t("drive.kept")}</span>}
@@ -266,9 +266,9 @@ function Replay({ rec, at, setAt, playing, setPlaying, speed, setSpeed, start, e
           <div><dt>{t("drive.at")}</dt><dd className="num">{hhmmss(at)}</dd></div>
           <div><dt>{t("drive.keys")}</dt><dd>{arrows(sample?.keys) || "—"}
             {sample?.keys && (push[0] < 1 || push[1] < 1) ? <small> {t("drive.pushed", { v: Math.round(push[0] * 100), w: Math.round(push[1] * 100) })}</small> : null}</dd></div>
-          <div><dt>{t("drive.sent")}</dt><dd className="num">{sent[0].toFixed(2)} m/s・{sent[1].toFixed(2)} rad/s</dd></div>
-          <div><dt>{t("drive.odom")}</dt><dd className="num">{sample?.odom ? `${sample.odom[0].toFixed(2)} m/s・${sample.odom[1].toFixed(2)} rad/s` : "—"}</dd></div>
-          <div><dt>{t("drive.top")}</dt><dd className="num">{sample ? `${sample.top[0].toFixed(2)} m/s・${sample.top[1].toFixed(2)} rad/s` : "—"}</dd></div>
+          <div><dt>{t("drive.sent")}</dt><dd className="num">{sent[0].toFixed(2)} m/s{t("sep")}{sent[1].toFixed(2)} rad/s</dd></div>
+          <div><dt>{t("drive.odom")}</dt><dd className="num">{sample?.odom ? `${sample.odom[0].toFixed(2)} m/s${t("sep")}${sample.odom[1].toFixed(2)} rad/s` : "—"}</dd></div>
+          <div><dt>{t("drive.top")}</dt><dd className="num">{sample ? `${sample.top[0].toFixed(2)} m/s${t("sep")}${sample.top[1].toFixed(2)} rad/s` : "—"}</dd></div>
           <div><dt>{t("drive.safety")}</dt>
             <dd className={scale < 1 || sample?.note ? styles.warn : ""}>
               {scale >= 1 && !sample?.note ? t("drive.free")

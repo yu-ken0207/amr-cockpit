@@ -10,7 +10,7 @@
 
 前鏡頭是擋風玻璃，後鏡頭是後照鏡，要走的路直接畫在地上。在地圖上畫出不能去的地方，隨時按 W/A/S/D 接手；沒人在的時候，就讓它照排程自己巡檢。
 
-**支援** [Kachaka](https://kachaka.life/)・用 Nav2 導航的 ROS 2 機器人（在 Jazzy 上用 Isaac Sim 的 Nova Carter 測過）・內建的模擬機器人・你自己的機器人（寫一個 [adapter 類別](#接新的機器人)就能接）。
+**支援** [Kachaka](https://kachaka.life/)、用 Nav2 導航的 ROS 2 機器人（在 Jazzy 上用 Isaac Sim 的 Nova Carter 測過）、內建的模擬機器人、你自己的機器人（寫一個 [adapter 類別](#接新的機器人)就能接）。
 
 ## 一分鐘試用
 
@@ -64,7 +64,7 @@ amr-cockpit
    amr-cockpit
    ```
 
-3. 打開 <http://localhost:8960>，按「連接你的機器人」（之後從「設定 › 機器人」進去）。按「搜尋網路」會列出找到的 Kachaka，選你的那台、看一下鏡頭畫面，再按「儲存並重新啟動」。
+3. 打開 <http://localhost:8960>，按「連接你的機器人」（之後從「設定 > 機器人」進去）。按「搜尋網路」會列出找到的 Kachaka，選你的那台、看一下鏡頭畫面，再按「儲存並重新啟動」。
 
 選好的機器人存在 `~/.config/amr-cockpit/cockpit.toml`，駕駛台每次啟動都會讀它。其他設定也寫在這個檔案裡：可以從 [`cockpit.example.toml`](cockpit.example.toml) 複製，或用 `--config` 指定別的檔案。
 
@@ -82,7 +82,7 @@ Kachaka 的 API 沒有密碼，同一個網路上誰都能開這台機器人。�
 amr-cockpit --config cockpit.toml --install-service
 ```
 
-它會裝好一個用同樣選項執行的 systemd 使用者服務、馬上啟動，並設定成沒人登入也會跑；最後這步如果要管理員權限，會印出要執行的那一行。`--remove-service` 會移除，「設定 › 機器人」可以看到有沒有開。看輸出：`journalctl --user -u amr-cockpit -f`。用 Docker 的話，執行容器時改加 `--restart unless-stopped`。
+它會裝好一個用同樣選項執行的 systemd 使用者服務、馬上啟動，並設定成沒人登入也會跑；最後這步如果要管理員權限，會印出要執行的那一行。`--remove-service` 會移除，「設定 > 機器人」可以看到有沒有開。看輸出：`journalctl --user -u amr-cockpit -f`。用 Docker 的話，執行容器時改加 `--restart unless-stopped`。
 
 要重啟或換新網頁、又不想打斷機器人正在做的事，就等它停在充電座、沒有任務在跑再動手：`until python tools/idle_check.py; do sleep 60; done && systemctl --user restart amr-cockpit`。要把這樣運作的 clone 換到較新的 commit，用 `python tools/update_live.py --to origin/main --wait 3600`：它會等到機器人閒置、打包網頁、重啟，起不來就自動退回。手邊沒有網頁時，也能在那台電腦上叫機器人回充電座或暫停哨兵：`python tools/send.py home --take`、`python tools/send.py sentry_stop`。
 
@@ -97,7 +97,7 @@ python3 -m venv ~/amr-cockpit                 # 用 ROS 2 用的那個 Python，
 ~/amr-cockpit/bin/amr-cockpit
 ```
 
-在「設定 › 機器人」選「ROS 2（Nav2）」，按「讀取 topic」：光達、里程計、地圖、Nav2 和鏡頭的 topic 會依機器人發布的內容自動填好，有 `/clock` 時也會打開「使用模擬器時間」。選好車身（Nova Carter、TurtleBot 4，或自己填尺寸），按「儲存並重新啟動」。同樣的設定也可以寫在設定檔的 `[robot.ros2]`（參考 [`cockpit.example.toml`](cockpit.example.toml)）。鏡頭裝在哪裡從 tf 讀，tf 沒有那個座標時用 `mount` 寫明。存好的地點也寫在設定檔，id 是 `home` 的那個就是「回家」和巡檢結束時的終點。模擬器的光達常常一次只送一圈的一部分，adapter 會把 0.4 秒內收到的拼起來。用模擬器時要設 `use_sim_time = true`。
+在「設定 > 機器人」選「ROS 2（Nav2）」，按「讀取 topic」：光達、里程計、地圖、Nav2 和鏡頭的 topic 會依機器人發布的內容自動填好，有 `/clock` 時也會打開「使用模擬器時間」。選好車身（Nova Carter、TurtleBot 4，或自己填尺寸），按「儲存並重新啟動」。同樣的設定也可以寫在設定檔的 `[robot.ros2]`（參考 [`cockpit.example.toml`](cockpit.example.toml)）。鏡頭裝在哪裡從 tf 讀，tf 沒有那個座標時用 `mount` 寫明。存好的地點也寫在設定檔，id 是 `home` 的那個就是「回家」和巡檢結束時的終點。模擬器的光達常常一次只送一圈的一部分，adapter 會把 0.4 秒內收到的拼起來。用模擬器時要設 `use_sim_time = true`。
 
 ## 按鍵
 

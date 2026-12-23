@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { usePatrol } from "./patrolState";
 import styles from "./sim2real.module.css";
+import { Hint } from "../../ui/Hint";
 
 const POLL_MS = 1500;
 const BRIGHT_APART = 0.3; // the photos' brightness this far apart (as a share): the looks are not comparable
@@ -61,7 +62,7 @@ export function Sim2RealPage() {
   }
   return (
     <div className={styles.page}>
-      <p className={styles.hint}>{t("s2r.intro")}</p>
+      <Hint className={styles.hint} more={t("s2r.intro.more")}>{t("s2r.intro")}</Hint>
       {!route ? <p className={styles.hint}>{t("s2r.noRuns")}</p> : (
         <div className={styles.controls}>
           {withTwin.length > 1 && (
@@ -89,7 +90,7 @@ export function Sim2RealPage() {
             const r = info.reports.find((x) => x.id === e.target.value);
             if (r) setReport(r);
           }}>
-            {info.reports.map((r) => <option key={r.id} value={r.id}>{r.name} · {fmt(r.made)}</option>)}
+            {info.reports.map((r) => <option key={r.id} value={r.id}>{r.name}{t("sep")}{fmt(r.made)}</option>)}
           </select>
         </label>
       )}
@@ -145,7 +146,7 @@ function ReportView({ r, fmt }: { r: Sim2RealReport; fmt: (s: number) => string 
           <div className={styles.small}>{t("s2r.distLine", { real: r.distance_m[0] ?? 0, twin: r.distance_m[1] ?? 0, ruler: r.distance_m[2] ?? 0 })}</div>
         </div>
       </div>
-      <div className={styles.small}>{t("s2r.ratioHint")}</div>
+      <Hint className={styles.small} more={t("s2r.ratioHint.more")}>{t("s2r.ratioHint")}</Hint>
 
       <img className={styles.map} src={api.sim2realMap(r.id)} alt={t("s2r.map")} />
       <div className={styles.legend}>

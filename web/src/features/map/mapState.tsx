@@ -209,7 +209,7 @@ export function useMapState(): MapState {
   return v;
 }
 
-/** "12.4 m · about 45 s" for a route. */
+/** "12.4 m, about 45 s" for a route. */
 const ALMOST_S = 8; // less time left than this: "almost there"
 
 export function useRouteSummary(): (r: Route) => string {

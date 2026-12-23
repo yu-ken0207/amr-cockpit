@@ -110,10 +110,10 @@ HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assist
 HANDS_OFF = READS | {"ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
 
 
-TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "太暗，看不清楚。", "ja": "暗くて判断できません。"}
+TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "光線過暗，無法判斷。", "ja": "暗くて判断できません。"}
 FIND_SAY = {  # what came of a search, for the person: not found, found
     "en": ("Did not find: {what}", "{what} (seen from {where})"),
-    "zh-TW": ("沒有找到：{what}", "{what}（在{where}看到）"),
+    "zh-TW": ("未找到：{what}", "{what}（位於{where}）"),
     "ja": ("見つかりませんでした：{what}", "{what}（{where}から見えました）"),
 }
 ORDER_LINE = (

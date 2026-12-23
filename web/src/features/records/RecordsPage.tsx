@@ -102,7 +102,7 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
                       {e.look && <span className={styles.look}>{t("records.open")}</span>}
                     </span>
                     <b>{e.title}</b>
-                    <span className={styles.under}>{[hhmm(e.at), e.note].filter(Boolean).join(" · ")}</span>
+                    <span className={styles.under}>{[hhmm(e.at), e.note].filter(Boolean).join(t("sep"))}</span>
                   </button>
                 ))}
               </div>
@@ -112,7 +112,6 @@ export function RecordsPage({ open }: { open: (e: Entry) => void }) {
                 <span className={styles.thumb}>{e.photo ? <img src={e.photo} alt="" loading="lazy" /> : <IconBox path={ICONS[e.tag]!} />}</span>
                 <span className={styles.text}><b>{e.title}</b>{e.note && <span>{e.note}</span>}</span>
                 {e.look && <span className={styles.look}>{t(e.group === "incident" ? "records.open" : "records.look")}</span>}
-                <span className={styles.tag}>{t(e.tag)}</span>
                 <i aria-hidden>›</i>
               </button>
             ))}

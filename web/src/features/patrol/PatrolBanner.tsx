@@ -55,7 +55,7 @@ export function PatrolBanner() {
         <div className={`${styles.step} ${p.phase === "going_home" ? styles.now : ""}`}><b style={{ color: "var(--go-ink)" }}>⌂</b><span>{t("patrol.banner.home")}</span></div>
       </div>
       <div className={styles.nowLine}>
-        {line}{moving && ms.route ? <em> · {summary(ms.route)}</em> : null}
+        {line}{moving && ms.route ? <em>{t("sep")}{summary(ms.route)}</em> : null}
         {p.findings > 0 && <span className={styles.found}>{t("patrol.banner.found", { n: p.findings })}</span>}
       </div>
       <div className={styles.acts}>

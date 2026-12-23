@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { Card, Item } from "../settings/parts";
-import styles from "./phone.module.css";
+import styles from "./phonePage.module.css";
 
 /** Settings › Open on a phone: a QR code that opens the cockpit on a phone, signed in as whoever is here. */
 export function PhonePage() {

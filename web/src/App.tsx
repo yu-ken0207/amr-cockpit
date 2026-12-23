@@ -256,6 +256,8 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       running={<><AssistantBar open={false} />{running}</>} />
   );
   const records = <RecordsPage open={openEntry} />;
+  const taskPanel = panel && panel !== "assistant";
+  const taskPanelRecord = page === "records" && !panel ? taskRecord : null;
 
   return (
     <>
@@ -292,19 +294,22 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       )}
       {(driving || phone) && <EStopBanner />}
       {panel === "assistant" && driving && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
-      <ClosePanel.Provider value={() => setPanel(null)}>
-        {panel === "talk" && <TalkPanel />}
-        {panel === "shelf" && <ShelfPanel />}
-        {panel === "follow" && <FollowPanel />}
-        {panel === "guide" && <FollowPanel start="guide" />}
-        {panel === "cute" && <CutePanel />}
-        {panel === "find" && <FindPanel />}
-        {panel === "guard" && <GuardPanel />}
-        {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
-      </ClosePanel.Provider>
-      {taskRecord && page === "records" && !panel && (
-        <ClosePanel.Provider value={() => setTaskRecord(null)}><TaskRecord entry={taskRecord} /></ClosePanel.Provider>
-      )}
+      <div className={driving || phone ? undefined : styles.middle}>
+        {(taskPanel || taskPanelRecord) && <div className={styles.shade} onClick={() => { setPanel(null); setTaskRecord(null); }} />}
+        <ClosePanel.Provider value={() => setPanel(null)}>
+          {panel === "talk" && <TalkPanel />}
+          {panel === "shelf" && <ShelfPanel />}
+          {panel === "follow" && <FollowPanel />}
+          {panel === "guide" && <FollowPanel start="guide" />}
+          {panel === "cute" && <CutePanel />}
+          {panel === "find" && <FindPanel />}
+          {panel === "guard" && <GuardPanel />}
+          {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
+        </ClosePanel.Provider>
+        {taskPanelRecord && (
+          <ClosePanel.Provider value={() => setTaskRecord(null)}><TaskRecord entry={taskPanelRecord} /></ClosePanel.Provider>
+        )}
+      </div>
       <FollowEndToast />
       <GuideEndToast />
       {tofOn && driving && <TofCard />}

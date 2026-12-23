@@ -15,7 +15,7 @@
 .item > span { margin-left: auto; }
 .item:focus-visible, .robot:focus-visible, .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
 .space { flex: 1; }
-.head { flex: none; display: flex; align-items: center; gap: 10px; min-height: 62px; }
+.head { position: relative; z-index: 15; /* over a panel's shade (app.module.css) */ flex: none; display: flex; align-items: center; gap: 10px; min-height: 62px; }
 .head :global(.btn) { min-height: 44px; }
 .what { flex: 1; min-width: 0; height: 62px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; overflow: hidden; } /* what does not fit is on the hidden second line */
 .what h1 { line-height: 62px; font-size: 26px; font-weight: 700; }

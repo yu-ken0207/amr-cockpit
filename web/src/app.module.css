@@ -26,3 +26,8 @@
   position: absolute; z-index: 50; top: 0; left: 0; right: 0; padding: 8px 16px; text-align: center;
   background: var(--warn-fill); color: #000; font-weight: 600; font-size: 16px;
 }
+/* A task's panel on the pages of a computer: in the middle, the rest dimmed but for the top row, so the emergency
+   stop (Sidebar.tsx, PageHead) is never covered. While driving it stays at the side, clear of the camera's middle. */
+.shade { display: none; }
+.middle .shade { display: block; position: absolute; inset: 0; z-index: 14; background: rgba(0, 0, 0, .4); }
+.middle > section { top: 100px; left: 0; right: 0; margin: 0 auto; width: 460px; max-height: calc(100% - 120px); overflow-y: auto; }

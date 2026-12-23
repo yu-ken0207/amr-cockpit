@@ -21,7 +21,7 @@
 .hint { font-size: 14px; color: var(--ink-2); line-height: 1.55; }
 .acts { display: flex; gap: 8px; }
 .modes { display: flex; gap: 6px; }
-.modes > button { flex: 1; height: 32px; }
+.modes > button { flex: 1; height: 36px; padding-block: 0; }
 .acts > button { flex: 1; }
 .danger { background: rgba(255, 69, 58, .9) !important; color: #fff !important; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }

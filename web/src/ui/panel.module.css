@@ -1,6 +1,6 @@
 .panel {
   position: absolute; z-index: 15; top: 64px; right: 16px;
-  width: 372px; padding: 14px;
+  width: 372px; max-width: calc(100vw - 32px); padding: 14px;
   display: flex; flex-direction: column; gap: 10px;
   background: var(--glass-strong);
 }

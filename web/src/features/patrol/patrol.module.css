@@ -143,7 +143,7 @@
 .tag { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 7px; background: rgb(var(--tone) / .1); font-size: 15px; }
 .tag button { background: none; border: none; color: var(--ink-3); cursor: pointer; font-size: 14px; padding: 0 0 0 2px; }
 .wrap { flex-wrap: wrap; gap: 8px; }
-.picker { height: 26px; border-radius: 7px; border: 1px solid var(--edge); background: rgb(var(--tone) / .08); color: var(--ink); font: inherit; font-size: 14.5px; padding: 0 6px; color-scheme: dark; }
+.picker { height: 26px; border-radius: 7px; border: 1px solid var(--edge); background: rgb(var(--tone) / .08); color: var(--ink); font: inherit; font-size: 14.5px; padding: 0 6px; }
 
 .foot {
   margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 12px 0 14px; border-top: 1px solid var(--edge);

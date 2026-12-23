@@ -20,6 +20,7 @@ import json
 import math
 import threading
 import time
+import wave
 from pathlib import Path
 from typing import Callable
 
@@ -32,7 +33,7 @@ from PIL import Image
 from ..foreign import ForeignWatch
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
 from . import kachaka_find
-from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, Place, RobotAdapter, ShelfInfo
+from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, NotSupported, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
 
 # What SetRobotVelocity's ±1 means. Measured in an open corridor (2026-11-08): with the old 0.3 and 1.57,
@@ -56,6 +57,27 @@ LASER_BLIND = (math.radians(37), math.radians(156))
 
 def _lidar(x: float, yaw: float) -> LidarSpec:
     return LidarSpec(x=x, yaw=yaw, see_left=LASER_BLIND[0] + yaw, see_right=math.tau - LASER_BLIND[1] - yaw)
+
+
+# Reading the depth camera lights the front light by itself, and about 2.4 s after the last read puts it out, whatever
+# it was told meanwhile (2026-12-24: two photos in five taken just after a depth reading were dark).
+TOF_LIGHT_S = 3.0
+CHIME, CHIME_S = "cockpit chime", 0.9  # its name on the robot; seconds
+
+
+def chime() -> bytes:
+    """Two falling notes, as a WAV file."""
+    rate = 44100
+    t = np.arange(int(rate * CHIME_S)) / rate
+    second = np.clip(t - 0.28, 0, None)
+    tone = np.sin(2 * np.pi * 988 * t) * np.exp(-7 * t) + (t >= 0.28) * np.sin(2 * np.pi * 784 * second) * np.exp(-6 * second)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((tone / np.abs(tone).max() * 0.8 * 32767).astype("<i2").tobytes())
+    return out.getvalue()
 
 
 class KachakaAdapter(RobotAdapter):
@@ -98,6 +120,9 @@ class KachakaAdapter(RobotAdapter):
         self._depth: DepthCamera | None = None
         self._heard, self._searched = time.monotonic(), float("-inf")  # first look LOST_S after the last answer
         self._read_mounting()
+
+    _tof_at = _torch_at = float("-inf")  # when the depth camera was last read, and the front light last set (monotonic)
+    _torch = 0  # what the front light was set to
 
     # ---------- finding the robot ----------
     def _stub(self, host: str):
@@ -249,6 +274,7 @@ class KachakaAdapter(RobotAdapter):
                 for o in r.objects]
 
     def _on_tof(self, r):
+        self._tof_at = time.monotonic()
         if not r.is_available:
             return None
         return {"w": r.image.width, "h": r.image.height, "data": r.image.data}
@@ -322,6 +348,11 @@ class KachakaAdapter(RobotAdapter):
         # Never force it on the dock: on 2026-11-06 doing so for ~15 min ended in error 21004 (lidar fault).
         last = 0.0
         while not self.closed.is_set():
+            if self._torch and self._torch_at < self._tof_at + TOF_LIGHT_S < time.monotonic():
+                try:
+                    self.set_light("front", self._torch)  # it went out after the depth camera was read
+                except grpc.RpcError:
+                    pass
             _, status = self.get("status")
             on_dock = status is None or status["power"] in ON_DOCK
             scan_t, _ = self.get("scan")
@@ -395,6 +426,27 @@ class KachakaAdapter(RobotAdapter):
         # Said alongside whatever the robot does: it neither cancels its command nor waits for it.
         return self._start(pb2.Command(speak_command=pb2.SpeakCommand(text=text)), cancel_all=False)
 
+    def actions(self) -> list[dict]:
+        return [{"name": "chime", "line": "play a chime n times (1 to 3), to be noticed",
+                 "params": {"n": {"type": "integer", "minimum": 1, "maximum": 3}}}]
+
+    def do_action(self, name: str, args: dict) -> CommandResult:
+        if name != "chime":
+            raise NotSupported(name)
+        have = self.stub.GetSoundList(pb2.GetRequest(metadata=pb2.Metadata(cursor=0)), timeout=5).sounds
+        sound = next((s.id for s in have if s.name == CHIME), None)
+        if sound is None:  # kept on the robot from then on
+            added = self.stub.AddSound(pb2.AddSoundRequest(name=CHIME, data=chime()), timeout=10)
+            if not added.result.success:
+                return CommandResult(ok=False, code=added.result.error_code)
+            sound = added.sound_id
+        for _ in range(max(1, min(3, int(args.get("n", 1))))):
+            r = self.stub.PlaySound(pb2.PlaySoundRequest(sound_id=sound), timeout=5).result
+            if not r.success:
+                return CommandResult(ok=False, code=r.error_code)
+            time.sleep(CHIME_S + 0.2)
+        return CommandResult(ok=True)
+
     def move_shelf(self, shelf_id: str, location_id: str) -> CommandResult:
         # Without undock_on_destination the robot stops at the place with the shelf still on board (2026-11-09);
         # the SDK's move_shelf leaves it unset.
@@ -418,6 +470,9 @@ class KachakaAdapter(RobotAdapter):
 
     # ---------- static data ----------
     def map_id(self) -> str | None:
+            if intensity:  # set sooner, it would go out again
+                self.closed.wait(max(0.0, self._tof_at + TOF_LIGHT_S - time.monotonic()))
+            self._torch, self._torch_at = intensity, time.monotonic()
         return self.stub.GetCurrentMapId(pb2.GetRequest(), timeout=3).id or None
 
     def map(self) -> MapData | None:

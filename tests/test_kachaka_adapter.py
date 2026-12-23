@@ -3,6 +3,9 @@
 import json
 import math
 import pathlib
+import threading
+import time
+from types import SimpleNamespace
 
 import grpc
 from kachaka_api.generated import kachaka_api_pb2 as pb2
@@ -276,3 +279,49 @@ def test_the_depth_camera_is_read_once_the_robot_answers_though_it_did_not_at_st
     r.stub = back
     d = r.depth_camera()
     assert d.intrinsics.width == 160 and d.t[2] == approx(0.04, abs=0.02) and r._tree
+
+
+def test_the_front_light_waits_for_the_depth_camera_and_comes_back_after_it(monkeypatch):
+    monkeypatch.setattr(kachaka, "TOF_LIGHT_S", 0.3)
+    sent = []
+
+    class Stub:
+        def SetFrontTorchIntensity(self, req, timeout):  # noqa: N802
+            sent.append((req.intensity, time.monotonic()))
+
+    r = bare()
+    r.stub = Stub()
+    frame = SimpleNamespace(is_available=True, image=SimpleNamespace(width=1, height=1, data=b""))
+    r._on_tof(frame)
+    t0 = time.monotonic()
+    r.set_light("front", 0)
+    r.set_light("front", 255)
+    assert [i for i, _ in sent] == [0, 255] and sent[0][1] - t0 < 0.1 and sent[1][1] - t0 > 0.25
+    r._on_tof(frame)  # it puts the light out: it is lit again
+    threading.Thread(target=r._keep_laser_on, daemon=True).start()
+    time.sleep(1.3)
+    r.closed.set()
+    assert [i for i, _ in sent] == [0, 255, 255]
+
+
+def test_the_chime_is_put_on_the_robot_once(monkeypatch):
+    monkeypatch.setattr(kachaka, "CHIME_S", 0.01)
+    sounds, played = [], []
+
+    class Stub:
+        def GetSoundList(self, req, timeout):  # noqa: N802
+            return pb2.GetSoundListResponse(sounds=sounds)
+
+        def AddSound(self, req, timeout):  # noqa: N802
+            assert req.data[:4] == b"RIFF"
+            sounds.append(pb2.Sound(id="s1", name=req.name))
+            return pb2.AddSoundResponse(result=pb2.Result(success=True), sound_id="s1")
+
+        def PlaySound(self, req, timeout):  # noqa: N802
+            played.append(req.sound_id)
+            return pb2.PlaySoundResponse(result=pb2.Result(success=True))
+
+    r = bare()
+    r.stub = Stub()
+    assert r.do_action("chime", {"n": 2}).ok and r.do_action("chime", {}).ok
+    assert played == ["s1"] * 3 and len(sounds) == 1

@@ -1,5 +1,6 @@
 import type { KeepOut, Location, MapInfo, Pose, Rect, Shelf, Vec2, Zone } from "../../api/protocol";
 import type { MapView } from "./mapView";
+import { headingTip } from "./places";
 import type { Route } from "./mapState";
 import { grips, sizeText } from "./zoneEdit";
 
@@ -100,6 +101,7 @@ export interface MapLayers {
   overlay?: Vec2[]; // points to check against the map, in red: an old map's walls where an alignment puts them
   locations: Location[];
   place?: string | null; // the one tapped: ringed
+  turning?: boolean; // it is being changed: with its arrow, which turns it
   placesLeft?: { at: Vec2; to: Vec2; label: string }[]; // saved places to drag in the robot's app: from where, to where
   shelves: Shelf[];
   carrying?: string | null; // a shelf on board rides with the robot: not drawn where it stood
@@ -426,6 +428,17 @@ export function paintMap(g: CanvasRenderingContext2D, v: MapView, L: MapLayers) 
     g.fillStyle = "#8e5cf7";
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
     label(s.name, x, y);
+  }
+  const turned = L.turning && L.locations.find((l) => l.id === L.place);
+  if (turned) { // over the names, which would hide it
+    const l = turned, [x, y] = v.toCanvas(l.x, l.y);
+    g.strokeStyle = ROBOT; g.lineWidth = 3 * dpr;
+    const [tx, ty] = headingTip(v, l, dpr), a = Math.atan2(ty - y + 9 * dpr, tx - x);
+    g.fillStyle = ROBOT;
+    g.beginPath(); g.moveTo(x + Math.cos(a) * 17 * dpr, y - 9 * dpr + Math.sin(a) * 17 * dpr); g.lineTo(tx, ty); g.stroke();
+    g.beginPath(); g.moveTo(tx + Math.cos(a) * 9 * dpr, ty + Math.sin(a) * 9 * dpr);
+    for (const b of [a + 2.4, a - 2.4]) g.lineTo(tx + Math.cos(b) * 11 * dpr, ty + Math.sin(b) * 11 * dpr);
+    g.closePath(); g.fill();
   }
 
   for (const st of L.stops ?? []) {

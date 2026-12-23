@@ -70,6 +70,9 @@ function HomeMap({ openMap }: { openMap: () => void }) {
   const live = useLiveLayers();
   const mc = useMapCanvas({
     map: info, layers: live,
+    onGrab: (p, view) => ms.grabPlace(view, p),
+    onGrabMove: (p) => { ms.dragPlace(p); },
+    onGrabEnd: (_, moved) => { ms.dropPlace(moved); },
     onClick: (p) => {
       if (!canNavigate || ms.tapPlace(mc.view.current, p)) return;
       ms.setPin(p);

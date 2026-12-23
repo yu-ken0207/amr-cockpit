@@ -17,3 +17,17 @@ export function placeAt(view: Pick<MapView, "toCanvas">, p: Vec2, places: Locati
   }
   return best;
 }
+
+/** Where a place's heading arrow ends, in canvas pixels: the grip that turns it (paint.ts draws it there). */
+export function headingTip(view: Pick<MapView, "toCanvas" | "rot">, l: Location, dpr: number): Vec2 {
+  const [x, y] = view.toCanvas(l.x, l.y), a = l.theta + view.rot;
+  return [x + Math.cos(a) * 46 * dpr, y - 9 * dpr - Math.sin(a) * 46 * dpr];
+}
+
+/** What a press at `p` takes hold of, on the place being changed: its arrow, its mark, or nothing. */
+export function gripOf(view: Pick<MapView, "toCanvas" | "rot">, p: Vec2, l: Location, dpr: number): "turn" | "move" | null {
+  const [px, py] = view.toCanvas(p[0], p[1]), [tx, ty] = headingTip(view, l, dpr), [x, y] = view.toCanvas(l.x, l.y);
+  const turn = Math.hypot(px - tx, py - ty) / dpr, move = Math.hypot(px - x, py - y + 9 * dpr) / dpr;
+  if (move <= 22 && move <= turn) return "move";
+  return turn <= 20 ? "turn" : null;
+}

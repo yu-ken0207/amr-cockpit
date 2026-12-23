@@ -4,7 +4,7 @@ import type { DryRunRequest, KeepOut, Location, NoteCode, Rect, RoutePlan, Vec2 
 import { useI18n } from "../../i18n";
 import { useCaps, useLink, useRobot, useStatic } from "../../state/robot";
 import type { MapView } from "./mapView";
-import { placeAt } from "./places";
+import { gripOf, placeAt } from "./places";
 import { useZones } from "../../state/zones";
 import { useToast } from "../../ui/Toast";
 
@@ -31,9 +31,14 @@ interface MapState {
   setDest: (id: string) => void;
   place: string | null; // the saved place tapped on the map, to go to or change
   setPlace: (id: string | null) => void;
-  moving: boolean; // the next tap on the map is where that place goes
-  setMoving: (on: boolean) => void;
-  tapPlace: (view: MapView | null, p: Vec2) => boolean; // whether the tap was for a saved place, one tapped or the one moving
+  editing: boolean; // that place can be dragged on the map, and turned by its arrow
+  setEditing: (on: boolean) => void;
+  draft: Location | null;
+  tapPlace: (view: MapView | null, p: Vec2) => boolean; // whether the tap was for a saved place
+  facePlace: (yaw: number) => void;
+  grabPlace: (view: MapView, p: Vec2) => boolean; // a press: whether it took hold of the place being changed
+  dragPlace: (p: Vec2) => boolean;
+  dropPlace: (moved: boolean) => boolean;
   nav: (Target & { leg?: number; legs?: number }) | null; // where the robot is driving to by itself
   preview: Target | null; // what the next Go would drive to
   route: Route | null;
@@ -72,7 +77,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const { t, note } = useI18n();
   const { state } = useRobot();
-  const { map, locations } = useStatic();
+  const { map, locations, shelves } = useStatic();
   const { zones, add, update, remove, clear, set: setZones } = useZones();
   const [canDry, setCanDry] = useState(false);
   const [dry, setDryState] = useState(storedDry);
@@ -93,14 +98,18 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const [pin, setPin] = useState<Vec2 | null>(null);
   const [dest, setDest] = useState("");
   const [place, setPlaceId] = useState<string | null>(null);
-  const [moving, setMoving] = useState(false);
-  const setPlace = (id: string | null) => { setPlaceId(id); setMoving(false); setDest(id ?? ""); if (id) setPin(null); };
-  const movePlace = (l: Location, to: { x: number; y: number; theta: number }, undo: boolean) => {
-    void api.editPlace(l.id, to).then(({ saved, detail }) => {
-      if (!saved) { toast(detail === "in_wall" ? t("places.inWall") : t("patrol.set.saveFail", { detail }), true); return; }
-      setMoving(false);
-      toast(t(undo ? "places.moved" : "places.movedBack", { name: l.name }), false, undo ? { label: t("toast.undo"),
-        run: () => movePlace(l, { x: l.x, y: l.y, theta: l.theta }, false) } : undefined);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Location | null>(null); // the place being changed, as the finger has it
+  const held = useRef<{ grip: "move" | "turn"; dx: number; dy: number } | null>(null);
+  useEffect(() => setDraft(null), [locations]); // kept: the places came back with it
+  const setPlace = (id: string | null) => { setPlaceId(id); setEditing(false); setDest(id ?? ""); if (id) setPin(null); };
+  const putPlace = (l: Location, to: Location, undo = true) => {
+    setDraft(to);
+    void api.editPlace(l.id, { x: to.x, y: to.y, theta: to.theta }).then(({ saved, detail }) => {
+      if (!saved) {
+        setDraft(null);
+        toast(detail === "in_wall" ? t("places.inWall") : t("patrol.set.saveFail", { detail }), true);
+      } else if (undo) toast(t("patrol.set.saved"), false, { label: t("toast.undo"), run: () => putPlace(to, l, false) });
     });
   };
   const [planned, setPlanned] = useState<Route | null>(null);
@@ -196,15 +205,32 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
       setTrail([]);
       toast(t("toast.trailCleared"), false, { label: t("toast.undo"), run: () => setTrail((now) => [...before, ...now]) });
     },
-    pin, setPin: (p) => { setPin(p); if (p || place) setDest(""); setPlaceId(null); setMoving(false); },
-    dest, setDest: (id) => { setDest(id); setPlaceId(null); setMoving(false); if (id) setPin(null); },
-    place: locations.some((l) => l.id === place) ? place : null, setPlace, moving, setMoving,
+    pin, setPin: (p) => { setPin(p); if (p || place) setDest(""); setPlaceId(null); setEditing(false); },
+    dest, setDest: (id) => { setDest(id); setPlaceId(null); setEditing(false); if (id) setPin(null); },
+    place: locations.some((l) => l.id === place) ? place : null, setPlace, editing, setEditing, draft,
     tapPlace: (view, p) => {
-      const chosen = locations.find((l) => l.id === place);
-      if (moving && chosen) { movePlace(chosen, { x: p[0], y: p[1], theta: chosen.theta }, true); return true; }
       const hit = view && placeAt(view, p, locations, devicePixelRatio || 1);
-      if (hit) setPlace(hit.id);
-      return !!hit;
+      if (hit && hit.id !== place) setPlace(hit.id);
+      return !!hit || editing; // while one is changed, a tap beside it does not leave it
+    },
+    facePlace: (yaw) => { const l = locations.find((l) => l.id === place); if (l) putPlace(l, { ...l, theta: yaw }); },
+    grabPlace: (view, p) => {
+      const l = editing ? locations.find((l) => l.id === place) : undefined;
+      const grip = l && !shelves.some((s) => s.home === l.id) ? gripOf(view, p, l, devicePixelRatio || 1) : null;
+      held.current = grip && l ? { grip, dx: l.x - p[0], dy: l.y - p[1] } : null;
+      return !!grip;
+    },
+    dragPlace: (p) => {
+      const h = held.current, l = draft ?? locations.find((l) => l.id === place);
+      if (!h || !l) return false;
+      setDraft(h.grip === "move" ? { ...l, x: p[0] + h.dx, y: p[1] + h.dy } : { ...l, theta: Math.atan2(p[1] - l.y, p[0] - l.x) });
+      return true;
+    },
+    dropPlace: (moved) => {
+      const l = locations.find((l) => l.id === place), was = held.current;
+      held.current = null;
+      if (was && moved && l && draft) putPlace(l, draft);
+      return !!was;
     },
     nav, preview, route, routeMissing,
     goDest: () => {

@@ -129,19 +129,22 @@ export function MapModal({ onClose }: { onClose: () => void }) {
         setRangeDraft({ x1: p[0], y1: p[1], x2: p[0], y2: p[1] });
         return true;
       }
+      if (ms.grabPlace(view, p)) return true;
       const hit = chosen && gripAt(chosen, view, px, GRIP_PX * (devicePixelRatio || 1));
       if (!hit) return false;
       setEdit({ zone: normalized(chosen), grip: hit.grip, offset: [hit.at[0] - p[0], hit.at[1] - p[1]] });
       return true;
     },
     onGrabMove: (p) => {
+      if (ms.dragPlace(p)) return;
       setDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setRecordDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setPrioDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setRangeDraft((d) => d && { ...d, x2: p[0], y2: p[1] });
       setEdit((e) => e && { ...e, zone: resized(e.zone, e.grip, [p[0] + e.offset[0], p[1] + e.offset[1]]) });
     },
-    onGrabEnd: () => {
+    onGrabEnd: (_, moved) => {
+      if (ms.dropPlace(moved)) return;
       if (draft && Math.abs(draft.x2 - draft.x1) > 0.1 && Math.abs(draft.y2 - draft.y1) > 0.1) ms.addZone(draft);
       setDraft(null);
       const r = recordDraft;

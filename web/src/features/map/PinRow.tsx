@@ -5,7 +5,8 @@ import { useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useMapState, useRouteSummary } from "./mapState";
 import styles from "./map.module.css";
-import { arrivalYaw, SIDES } from "./pin";
+import { Facing } from "./Facing";
+import { arrivalYaw } from "./pin";
 
 /** What can be done with the spot picked on the map: go there, or keep it as a place (admins). */
 export function PinRow({ onGo }: { onGo?: () => void }) {
@@ -16,14 +17,14 @@ export function PinRow({ onGo }: { onGo?: () => void }) {
   const summary = useRouteSummary();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
-  const [side, setSide] = useState("");
+  const [side, setSide] = useState<number | null>(null); // null: as the robot arrives
   const [busy, setBusy] = useState(false);
   const pin = ms.pin;
   useEffect(() => { if (!pin) setNaming(false); }, [pin]);
   if (!pin) return null;
 
   const save = async () => {
-    const yaw = side ? Number(side) : arrivalYaw(ms.route?.points ?? []);
+    const yaw = side ?? arrivalYaw(ms.route?.points ?? []);
     setBusy(true);
     const { saved, detail } = await api.addPlace(name.trim(), { x: pin[0], y: pin[1], theta: yaw });
     setBusy(false);
@@ -32,7 +33,7 @@ export function PinRow({ onGo }: { onGo?: () => void }) {
       return;
     }
     toast(t("places.saved", { name: name.trim() }));
-    setName(""); setSide(""); ms.setPin(null);
+    setName(""); setSide(null); ms.setPin(null);
   };
 
   if (naming) {
@@ -41,10 +42,7 @@ export function PinRow({ onGo }: { onGo?: () => void }) {
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setNaming(false); } }}>
         <input className="field" autoFocus value={name} maxLength={40} placeholder={t("places.name")} aria-label={t("places.name")}
           onChange={(e) => setName(e.target.value)} />
-        <select className="field" value={side} aria-label={t("places.facing")} onChange={(e) => setSide(e.target.value)}>
-          <option value="">{t("places.facing.auto")}</option>
-          {SIDES.map((s) => <option key={s.key} value={s.yaw}>{t("places.facing.to", { side: t(`places.side.${s.key}`) })}</option>)}
-        </select>
+        <Facing auto value={side} onPick={setSide} />
         <button className="btn primary" type="submit" disabled={busy || !name.trim()}>{t("places.add")}</button>
         <button className="btn" type="button" onClick={() => setNaming(false)}>{t("map.pin.back")}</button>
       </form>

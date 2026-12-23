@@ -107,3 +107,13 @@
 .dryButtons { display: flex; gap: 8px; justify-content: flex-end; }
 .dryToggle { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .dryToggle input { accent-color: #8e5cf7; }
+
+/* which way to face, by arrows as on the map */
+.facing { display: flex; gap: 2px; flex-wrap: wrap; }
+.facing button {
+  min-width: 36px; height: 36px; padding: 0 6px; border: 0; border-radius: 9px; cursor: pointer; display: grid; place-items: center;
+  background: transparent; color: var(--ink); font: inherit; font-size: 14px;
+}
+.facing button:hover { background: rgb(var(--tone) / .08); }
+.facing button[aria-pressed="true"] { background: rgb(var(--tone) / .16); color: var(--accent, var(--ink)); }
+.placeEdit { display: grid; gap: 8px; min-width: 0; flex: 1 1 100%; }

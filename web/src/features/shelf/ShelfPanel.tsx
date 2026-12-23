@@ -26,6 +26,7 @@ export function ShelfPanel() {
   const [deliver, setDeliver] = useState(false);
   const [waitMin, setWaitMin] = useState(5);
   const [remindS, setRemindS] = useState(60);
+  const [shake, setShake] = useState(true);
   const [message, setMessage] = useState("");
 
   useEffect(reloadShelves, [reloadShelves]); // shelves move, so fetch again when the panel opens
@@ -42,7 +43,7 @@ export function ShelfPanel() {
   }
   const go = () => {
     if (deliver) {
-      const request = { shelf, to: dest, message: message.trim(), wait_s: waitMin * 60, remind_s: remindS, lang };
+      const request = { shelf, to: dest, message: message.trim(), wait_s: waitMin * 60, remind_s: remindS, shake, lang };
       if (link.act({ t: "delivery_start", request })) toast(t("delivery.toast", { name: name(shelf), place: placeName(dest) }));
       return;
     }
@@ -90,9 +91,14 @@ export function ShelfPanel() {
               onChange={(e) => setRemindS(Math.min(600, Math.max(0, Math.round(Number(e.target.value) || 0))))} />
             <span className={styles.unit}>s</span>
           </label>
+          <div className={styles.option}>
+            <div className={styles.optionText}>{t("delivery.shake")}</div>
+            <button type="button" className={`${styles.switch} ${shake ? styles.on : ""}`} role="switch" aria-checked={shake}
+              aria-label={t("delivery.shake")} onClick={() => setShake(!shake)} />
+          </div>
           <label className={styles.field}>
             {t("delivery.message")}
-            <input className="field" value={message} maxLength={200} placeholder={t("delivery.message.default")}
+            <input className="field" value={message} maxLength={200} placeholder={t(shake ? "delivery.message.shake" : "delivery.message.default")}
               onChange={(e) => setMessage(e.target.value)} />
           </label>
         </>

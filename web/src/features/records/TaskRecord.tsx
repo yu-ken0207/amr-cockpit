@@ -21,7 +21,7 @@ export function TaskRecord({ entry }: { entry: Entry }) {
   const clock = (at: number) => new Date(at * 1000).toTimeString().slice(0, 5);
   const steps: [UiKey, number | null | undefined, string][] = delivery ? [
     ["records.delivery.at.started", delivery.started, ""], ["records.delivery.at.arrived", delivery.arrived, delivery.to_name],
-    ["records.delivery.at.received", delivery.received, delivery.received_by ?? ""], ["records.delivery.at.ended", delivery.ended, ""],
+    ["records.delivery.at.received", delivery.received, delivery.received_by ?? t("records.delivery.byShake")], ["records.delivery.at.ended", delivery.ended, ""],
   ] : [];
   return (
     <Panel title={t(entry.tag)}>

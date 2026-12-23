@@ -1,6 +1,6 @@
 """Bring something to someone on a shelf (docs/delivery.md): the robot fetches the shelf, carries it to a saved place
 and stays there with it on board, says that the delivery is here and waits for someone to press Received on the page
-(anyone looking at it may). Then, or once `wait_s` is over without anyone pressing it, the shelf goes home and the
+(anyone looking at it may) or to rock the shelf from side to side (shake.py). Then, or once `wait_s` is over without either, the shelf goes home and the
 robot to its dock.
 
 Built on the cockpit's shelf moves (shelf_mover.py), so keep-out zones are kept clear of the whole way, the shelf's
@@ -14,11 +14,13 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import modes
+from . import modes, shake
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
 
 TICK_S = 0.2
+SETTLE_S = 2.0  # just arrived: the shelf still sways by itself
+HANDS_OFF_S = 3.0  # rocked: whoever did it still has a hand on the shelf
 HOME_S = 300.0  # the way home: given up after this long
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
 KEEP = 100  # deliveries kept on record
@@ -26,6 +28,9 @@ SAY = {
     "here": {"en": "Your delivery is here. Please take it, then press Received on the page.",
              "zh-TW": "您的物品已送達，取件後請在網頁上按「收到」。",
              "ja": "お届け物です。受け取ったら画面の「受け取りました」を押してください。"},
+    "here_shake": {"en": "Your delivery is here. Please take it, then rock the shelf gently from side to side, or press Received on the page.",
+                   "zh-TW": "您的物品已送達，取件後請左右輕晃家具，或在網頁上按「收到」。",
+                   "ja": "お届け物です。受け取ったら棚を左右に軽く揺らすか、画面の「受け取りました」を押してください。"},
     "thanks": {"en": "Thank you. I'll take the shelf back.", "zh-TW": "謝謝，家具將送回原位。",
                "ja": "ありがとうございます。棚を戻します。"},
     "unclaimed": {"en": "Nobody took it, so I'll take it back.", "zh-TW": "無人取件，家具將送回原位。",
@@ -80,6 +85,7 @@ class Delivery:
         self.run: P.DeliveryRun | None = None
         self.stop_flag = False
         self.received_by: str | None = None
+        self.taken: str | None = None  # "page" | "shake"
 
     def start(self, req: P.DeliveryRequest, shelf_name: str, to_name: str) -> CommandResult:
         """The shelf and place are known to be there (the server checks); the first shelf move is started here, so
@@ -99,7 +105,7 @@ class Delivery:
         _, status = self.robot.get("status")
         aboard = bool(status) and status["shelf"] == req.shelf
         with self.lock:
-            self.stop_flag, self.received_by, self.run = False, None, run
+            self.stop_flag, self.received_by, self.taken, self.run = False, None, None, run
             self.live = P.DeliveryLive(run=run.id, shelf_name=shelf_name, to_name=to_name,
                                        phase="carrying" if aboard else "fetching", since=now,
                                        changed=changed)
@@ -108,12 +114,14 @@ class Delivery:
         _log(f"{shelf_name} to {to_name}")
         return CommandResult(ok=True)
 
-    def received(self, run_id: str, by: str) -> CommandResult:
+    def received(self, run_id: str, by: str | None) -> CommandResult:
+        """`by`: the page's connection, None when the shelf was rocked."""
         with self.lock:
             if self.live is None or self.live.run != run_id or self.live.phase != "waiting":
                 return CommandResult(ok=False, detail="not_waiting")
-            self.received_by = by
-        _log(f"received ({by})")
+            if self.taken is None:
+                self.received_by, self.taken = by, "shake" if by is None else "page"
+        _log(f"received ({by or 'the shelf was rocked'})")
         return CommandResult(ok=True)
 
     def stop(self) -> None:
@@ -143,6 +151,9 @@ class Delivery:
             outcome = "received" if got else "not_received"
             self._phase("returning")
             self._say("thanks" if got else "unclaimed", req.lang)
+            if self.taken == "shake" and not self._hands_off():
+                outcome = "stopped"
+                return
             back = self.move_shelf(req.shelf, None, False)
             if not back.ok:
                 outcome, why = "failed", P.Note(code=back.detail if back.detail in ("no_route", "goal_in_zone",
@@ -191,15 +202,19 @@ class Delivery:
         now = time.time()
         with self.lock:
             self.run = self.run.model_copy(update={"arrived": now})
-            self.live = self.live.model_copy(update={"phase": "waiting", "since": now, "until": now + req.wait_s})
+            self.live = self.live.model_copy(update={"phase": "waiting", "since": now, "until": now + req.wait_s, "shake": req.shake})
             snapshot = self.run
         self.store.save(snapshot)
         _log(f"at {self.run.to_name}, waiting up to {req.wait_s:.0f} s")
-        said = now
-        self._say("here", req.lang, req.message)
+        said, words = now, "here_shake" if req.shake else "here"
+        if req.shake:
+            run = self.run.id
+            shake.watch(self.robot, lambda: (d := self.live) is None or d.run != run or d.phase != "waiting",
+                        lambda: self.received(run, None), SETTLE_S)
+        self._say(words, req.lang, req.message)
         while not self.stop_flag:
             now = time.time()
-            if self.received_by is not None:
+            if self.taken is not None:
                 with self.lock:
                     self.run = self.run.model_copy(update={"received": now, "received_by": self.received_by})
                 return True
@@ -207,9 +222,16 @@ class Delivery:
                 return False
             if req.remind_s > 0 and now - said >= req.remind_s:
                 said = now
-                self._say("here", req.lang, req.message)
+                self._say(words, req.lang, req.message)
             time.sleep(TICK_S)
         return None
+
+    def _hands_off(self) -> bool:
+        """Stand still until whoever rocked the shelf has let go; False when stopped meanwhile."""
+        until = time.time() + HANDS_OFF_S
+        while time.time() < until and not self.stop_flag:
+            time.sleep(TICK_S)
+        return not self.stop_flag
 
     def _phase(self, phase: str) -> None:
         with self.lock:

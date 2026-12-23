@@ -8,6 +8,8 @@ Data comes in through `put()` from the adapter's own threads and is read with `g
                  optionally remaining (float, m): how far the robot's own navigation still has to drive
     "scan"       np.ndarray Nx2, lidar points in base_link (x forward, y left), meters
     "odom"       {"pose": (x, y, yaw) in the odometry frame, "v": m/s, "w": rad/s}
+    "imu"        float, rad/s: how fast the body turns (left positive) by a gyroscope, if it has one; only while
+                 watched (viewers["imu"] > 0)
     "pose"       (x, y, yaw) in the map frame
     <camera id>  JPEG bytes
     "detection"  [{"label", "score", "dist", "camera", "x", "y", "w", "h"}]

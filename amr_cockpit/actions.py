@@ -134,7 +134,7 @@ MODE_LINES = {
             "looking for something or somebody; it stays by the first it finds, and goes home when there is none. Use it "
             "to find things; do not build it from goto and look",
     "deliver": '{"do": "deliver", "shelf": "<shelf id>", "place": "<place id>", "change": {...}}: bring a shelf to a place, '
-               "say so, wait there until somebody presses Received, then take the shelf back and go home. Use it when a "
+               "say so, wait there until somebody has taken it (they rock the shelf or press Received), then take the shelf back and go home. Use it when a "
                "person is to take something from the shelf",
     "guide": '{"do": "guide", "place": "<place id>", "change": {...}}: show the person standing in front of the robot the '
              "way to a place, waiting when they fall behind (a visitor, say)",
@@ -808,7 +808,7 @@ class Doer:
             return report("failed", run.why.code if run.why else "robot_error", "the delivery failed")
         at = time.strftime("%H:%M", time.localtime(run.received or run.ended or time.time()))
         said = (f"{run.shelf_name} was received at {run.to_name} at {at}; the shelf is back." if run.outcome == "received" else
-                f"Nobody pressed Received at {run.to_name} within {round(req.wait_s / 60, 1)} minutes; the shelf is back.")
+                f"Nobody took it at {run.to_name} within {round(req.wait_s / 60, 1)} minutes; the shelf is back.")
         return report("ok", note=said, found=said, new=run.outcome != "received")  # received: as asked, nothing to decide
 
     def _guide(self, page, step, stopped, task):

@@ -10,6 +10,7 @@ function useNow(on: boolean): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     if (!on) return;
+    setNow(Date.now() / 1000); // the first second too: it was last set before the wait began
     const id = window.setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => window.clearInterval(id);
   }, [on]);
@@ -33,7 +34,7 @@ export function DeliveryStatus({ compact = false }: { compact?: boolean }) {
   return (
     <div className={compact ? "" : styles.delivery} role="status">
       <div className={compact ? banner.nowLine : styles.deliveryLine}>
-        {t(`delivery.phase.${d.phase}`, { name: d.shelf_name, place: d.to_name })}
+        {t(waiting && d.shake ? "delivery.phase.waitingShake" : `delivery.phase.${d.phase}`, { name: d.shelf_name, place: d.to_name })}
         {waiting && d.until != null && <em>{t("sep")}{t("delivery.left", { t: left(Math.max(0, d.until - now)) })}</em>}
       </div>
       <ThisTime changed={d.changed} className={compact ? banner.nowLine : styles.hint} />

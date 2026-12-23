@@ -4375,6 +4375,11 @@
           "default": null,
           "title": "Until"
         },
+        "shake": {
+          "default": false,
+          "title": "Shake",
+          "type": "boolean"
+        },
         "changed": {
           "default": [],
           "items": {
@@ -4391,6 +4396,7 @@
         "phase",
         "since",
         "until",
+        "shake",
         "changed"
       ],
       "title": "DeliveryLive",
@@ -4454,6 +4460,11 @@
           "title": "Remind S",
           "type": "number"
         },
+        "shake": {
+          "default": true,
+          "title": "Shake",
+          "type": "boolean"
+        },
         "lang": {
           "default": "en",
           "enum": [
@@ -4471,6 +4482,7 @@
         "message",
         "wait_s",
         "remind_s",
+        "shake",
         "lang"
       ],
       "title": "DeliveryRequest",

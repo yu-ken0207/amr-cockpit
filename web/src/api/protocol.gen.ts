@@ -771,6 +771,7 @@ export interface DeliveryLive {
   phase: "fetching" | "carrying" | "waiting" | "returning";
   since: number;
   until: number | null;
+  shake: boolean;
   changed: ChangedSetting[];
 }
 /**
@@ -1721,6 +1722,7 @@ export interface DeliveryRequest {
   message: string;
   wait_s: number;
   remind_s: number;
+  shake: boolean;
   lang: "en" | "zh-TW" | "ja";
 }
 /**

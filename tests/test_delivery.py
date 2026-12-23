@@ -111,3 +111,31 @@ def test_nobody_presses_received_and_it_goes_back_all_the_same(tmp_path):
     assert moves == [("cart", "desk", True), ("cart", None, False)]  # there and kept on board, then home
     time.sleep(0.2)
     assert said.count("小明，你的包裹到了") == 3 and said[-1] == dv.SAY["unclaimed"]["en"]  # on arrival, 4 s, 8 s
+
+
+@pytest.mark.parametrize("rocks,outcome", [(True, "received"), (False, "not_received")])
+def test_rocking_the_shelf_is_as_good_as_received_unless_it_is_turned_off(tmp_path, monkeypatch, rocks, outcome):
+    monkeypatch.setattr(dv, "SETTLE_S", 0.2)
+    robot, back = MockAdapter(), []
+    robot.start()
+
+    def move(shelf, place, keep):
+        if place is None:
+            back.append(time.time())
+        return CommandResult(ok=True)
+    d = dv.Delivery(robot, dv.DeliveryStore(tmp_path), move, Mover(), go_home=lambda: CommandResult(ok=True),
+                    route_done=lambda timeout: "arrived", halt=lambda: None)
+    try:
+        assert d.start(P.DeliveryRequest(shelf="cart", to="desk", wait_s=10, shake=rocks), "Cart", "Desk area").ok
+        assert wait(lambda: d.live is not None and d.live.phase == "waiting", 5) and d.live.shake is rocks
+        time.sleep(1.5)
+        assert d.taken is None  # standing there is not enough
+        robot.rocked_until = time.time() + 5
+        assert wait(lambda: d.live is None, 25)
+        done = d.store.runs()[0]
+        assert done.outcome == outcome and done.received_by is None
+        if rocks:
+            assert back[0] - done.received >= dv.HANDS_OFF_S - 0.2  # whoever rocked it has let go
+            assert wait(lambda: robot.store.viewers["imu"] == 0, 2)
+    finally:
+        robot.close()

@@ -894,6 +894,7 @@ class DeliveryRequest(Model):
     message: str = Field("", max_length=200)  # said on arrival; empty: "Your delivery is here."
     wait_s: float = Field(300.0, ge=10.0, le=3600.0)  # nobody pressed Received this long: back it goes all the same
     remind_s: float = Field(60.0, ge=0.0, le=600.0)  # said again this often while it waits (0: only on arrival)
+    shake: bool = True  # rocking the shelf from side to side is as good as pressing Received (shake.py)
     lang: Literal["en", "zh-TW", "ja"] = "en"
 
 
@@ -906,7 +907,7 @@ class DeliveryRun(Model):
     started: float
     arrived: float | None = None
     received: float | None = None
-    received_by: str | None = None
+    received_by: str | None = None  # the page's connection; None: by rocking the shelf
     ended: float | None = None
     outcome: Literal["running", "received", "not_received", "stopped", "failed"]
     why: Note | None = None  # failed: what went wrong
@@ -919,6 +920,7 @@ class DeliveryLive(Model):
     phase: Literal["fetching", "carrying", "waiting", "returning"]  # fetching: going for the shelf
     since: float  # when this phase began
     until: float | None = None  # waiting: when it goes back without anyone pressing Received
+    shake: bool = False  # waiting: rocking the shelf counts too
     changed: list[ChangedSetting] = []  # different this time (not what a delivery does by itself)
 
 

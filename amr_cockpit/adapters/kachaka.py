@@ -199,6 +199,7 @@ class KachakaAdapter(RobotAdapter):
             ("back", call("GetBackCameraRosCompressedImage"), image, "back", taken),
             ("scan", call("GetRosLaserScan"), self._on_scan, None, None),
             ("odom", call("GetRosOdometry"), self._on_odom, None, None),
+            ("imu", call("GetRosImu"), lambda r: r.imu.angular_velocity.z, "imu", None),
             ("detection", call("GetObjectDetection"), self._on_detection, None, None),
             ("tof", call("GetTofCameraRosImage"), self._on_tof, "tof", None),
             ("pose", call("GetRobotPose"), lambda r: (r.pose.x, r.pose.y, r.pose.theta), None, None),

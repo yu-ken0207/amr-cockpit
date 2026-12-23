@@ -101,6 +101,7 @@ class MockAdapter(RobotAdapter):
         self.png = map_png(self.world.grid)
         self.follow_udp = _address(follow_udp) if follow_udp else None
         self.put_at = 0.0
+        self.rocked_until = 0.0  # somebody rocks it from side to side until then (shake.py)
 
     # ---------- simulation ----------
     def start(self) -> None:
@@ -210,6 +211,8 @@ class MockAdapter(RobotAdapter):
             self.store.put("scan", pts)
             self.store.put("odom", {"pose": (x, y, yaw), "v": v, "w": w})
             self.store.put("pose", (x, y, yaw))
+            rocking = time.time() < self.rocked_until  # by hand: the wheels stay where they are
+            self.store.put("imu", w + (0.5 * math.sin(2 * math.pi * 1.5 * time.time()) if rocking else 0.0))
             power = ("full" if battery >= 99.5 else "charging") if docked and abs(v) < 1e-3 else "discharging"
             self.store.put("status", {"battery": int(round(battery)), "power": power, "command": command,
                                       "manual": manual, "shelf": aboard, "errors": []})

@@ -66,7 +66,7 @@ REASONS = {
     "keep_out": "safety", "battery_low": "safety", "estop": "safety", "on_dock": "safety",
     "taken_over": "person", "cancelled": "person",
     "no_camera": "robot", "robot_error": "robot", "no_answer": "robot",
-    "not_supported": "cannot", "no_channel": "cannot",
+    "not_supported": "cannot", "no_channel": "cannot", "shelf_place": "cannot", "shelf_there": "cannot",
     "timeout": "time",
     "interrupted": "said",
     "too_dark": "view", "not_in_view": "view",
@@ -136,7 +136,7 @@ MODE_LINES = {
             "to find things; do not build it from goto and look",
     "deliver": '{"do": "deliver", "shelf": "<shelf id>", "place": "<place id>", "change": {...}}: bring a shelf to a place, '
                "say so, wait there until somebody has taken it (they rock the shelf or press Received), then take the shelf back and go home. Use it when a "
-               "person is to take something from the shelf",
+               "person is to take something from the shelf; only to have the shelf put somewhere, it is move_shelf",
     "guide": '{"do": "guide", "place": "<place id>", "change": {...}}: show the person standing in front of the robot the '
              "way to a place, waiting when they fall behind (a visitor, say)",
     "sentry": '{"do": "sentry", "start": "HH:MM", "until": "HH:MM", "change": {...}}: walk about by itself after hours and tell '
@@ -688,11 +688,11 @@ class Doer:
 
     def _move_shelf(self, page, step, stopped, task):
         return self._shelf(page, P.MoveShelfMsg(t="move_shelf", shelf=step.shelf or "", location=step.place or ""),
-                           stopped, f"carried {step.shelf} to {step.name or step.place}")
+                           stopped, f"carried {step.shelf_name or step.shelf} to {step.name or step.place}")
 
     def _return_shelf(self, page, step, stopped, task):
         return self._shelf(page, P.ReturnShelfMsg(t="return_shelf", shelf=step.shelf or ""), stopped,
-                           f"took {step.shelf} back home")
+                           f"took {step.shelf_name or step.shelf} back home")
 
     def _shelf(self, page, msg, stopped, note):
         ck = self.ck

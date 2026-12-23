@@ -192,6 +192,12 @@ Any saved place is put right in the cockpit: **Settings › Places** renames it 
 
 The assistant goes to the places saved on the robot. Some robots let only their own app save one (a Kachaka's API only reads them), so the cockpit can keep places too: tap the map and choose **Save as a place**, or **Settings › Places › Save where the robot stands** (admins both), or `POST /api/places/own` with `name`, and `x`, `y`, `theta` for a point on the map. They are offered everywhere a saved place is, by map, in `places/` in the data folder; the robot is sent to the point, around keep-out zones. A tapped place faces the way the robot would arrive from where it is now, unless a side of the map is chosen. A name is used once, and a spot closer than 35 cm to a wall is refused. A shelf cannot be brought to one, as the robot sets shelves down at its own places only.
 
+## Checked before it promises
+
+The model makes the plan; whether each step can be done is decided by the cockpit (`doable.py`), by the rules its own commands go by, before the person is told "I will": a shelf only to a place that takes one, nowhere inside a keep-out zone or without a way to it, no turning on the dock. When the model picked the place ("the nearest one") it is told why not and picks again, once. When the person named it, nothing is put in its place: the cockpit says what cannot be done and what can, and asks. The same check goes for what the decision model wants while a plan runs.
+
+The models are also given how far each place is, in a straight line, and whether a shelf can be set down there; and the last six lines of the conversation (15 minutes at most), so a short answer such as "the printer" means something.
+
 ## What each step reports
 
 Each step comes back in one form, which the drawer shows and the decision model reads:

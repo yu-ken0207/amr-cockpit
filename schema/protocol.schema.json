@@ -1311,6 +1311,12 @@
           "title": "Name",
           "type": "string"
         },
+        "shelf_name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Shelf Name",
+          "type": "string"
+        },
         "x": {
           "anyOf": [
             {
@@ -1404,6 +1410,7 @@
         "order",
         "change",
         "name",
+        "shelf_name",
         "x",
         "y",
         "yaw",
@@ -9317,6 +9324,7 @@
             "no_route",
             "estop_active",
             "shelf_other",
+            "shelf_place",
             "shelf_not_docked",
             "shelf_not_set_down",
             "place_missing",
@@ -13634,6 +13642,7 @@
                 "no_route",
                 "estop_active",
                 "shelf_other",
+                "shelf_place",
                 "shelf_not_docked",
                 "shelf_not_set_down",
                 "place_missing",

@@ -25,7 +25,7 @@ def test_a_place_of_the_cockpits_own_is_one_more_place_to_go(tmp_path):
             assert (r.status_code, r.json()["detail"]) == (409, why)
         assert own["id"] in [i for i, *_ in ck._assistant_context()["places"]]  # the assistant may go there
         assert own["id"] not in {p.id for p in ck.map_archive.places(ck.map_id) or []}  # not one the robot's app has to move
-        assert ck.move_shelf("cart", own["id"]).detail == "not_supported"
+        assert ck.move_shelf("cart", own["id"]).detail == "shelf_place"
         assert ck.teleop.take("me")
         rep = ck.assistant.do("me", step(do="goto", place=own["id"]), lambda: False, "20260101-000000")
         assert rep.result == "ok", rep
@@ -56,7 +56,7 @@ def test_the_robots_own_places_are_renamed_moved_and_removed_here(tmp_path):
         assert web.put("/api/places/own/printer", json={"x": x, "y": was.y, "theta": 0.0}).status_code == 200
         assert (at("printer")["name"], at("printer")["x"]) == ("Copier", x)
         assert next(p for p in robot.locations() if p.id == "printer") == was  # the robot keeps what it had
-        assert ck.move_shelf("cart", "printer").detail == "not_supported"  # it would go to the old spot
+        assert ck.move_shelf("cart", "printer").detail == "shelf_place"  # it would go to the old spot
         assert ck.teleop.take("me")
         assert ck.assistant.do("me", step(do="goto", place="printer"), lambda: False, "20260101-000000").result == "ok"
         assert abs(robot.get("pose")[1][0] - x) < 0.3 and sent == []  # sent to the point, not to the robot's own id

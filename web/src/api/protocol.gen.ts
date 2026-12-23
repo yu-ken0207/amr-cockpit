@@ -399,6 +399,7 @@ export interface Note {
     | "no_route"
     | "estop_active"
     | "shelf_other"
+    | "shelf_place"
     | "shelf_not_docked"
     | "shelf_not_set_down"
     | "place_missing"
@@ -1072,6 +1073,7 @@ export interface AssistantStep {
     [k: string]: unknown;
   };
   name: string;
+  shelf_name: string;
   x: number | null;
   y: number | null;
   yaw: number | null;
@@ -2834,6 +2836,7 @@ export interface SentryPoints {
         | "no_route"
         | "estop_active"
         | "shelf_other"
+        | "shelf_place"
         | "shelf_not_docked"
         | "shelf_not_set_down"
         | "place_missing"

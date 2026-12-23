@@ -40,7 +40,7 @@ NoteCode = Literal[
     "retrace_not_departed", "retrace_no_odom", "retrace_turned", "retrace_drifted", "retrace_too_far",
     "retrace_at_dock", "goal_in_zone", "goal_after_hours", "not_supported", "not_owner", "not_allowed", "route_failed", "route_blocked", "route_stuck",
     "dock_failed",
-    "no_route", "estop_active", "shelf_other", "shelf_not_docked", "shelf_not_set_down",
+    "no_route", "estop_active", "shelf_other", "shelf_place", "shelf_not_docked", "shelf_not_set_down",
     # patrols
     "place_missing", "patrol_skipped", "patrol_ended", "patrol_driver", "patrol_running", "battery_low",
     "server_restart", "home_failed", "no_frame", "trial_needed", "someone_driving", "server_down", "robot_unreachable", "wrong_map",
@@ -1027,6 +1027,7 @@ class AssistantStep(Model):
     order: str | None = Field(None, max_length=20)  # order_delete: its id
     change: dict = Field(default_factory=dict)  # sentry, guard, guide, deliver: different this time only (modes.py)
     name: str = Field("", max_length=200)  # the place's, route's or action's name, to show
+    shelf_name: str = Field("", max_length=200)
     x: float | None = None  # point: where on this robot's map
     y: float | None = None
     yaw: float | None = None

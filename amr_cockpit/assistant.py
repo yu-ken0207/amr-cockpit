@@ -28,8 +28,11 @@ from . import modes, orders
 from . import protocol as P
 from .models import ModelFailed, Models
 
+HISTORY_TURNS, HISTORY_S = 6, 900.0  # what of the conversation goes with a new sentence
+
 if TYPE_CHECKING:
     from .actions import Earlier
+    from .doable import Cannot
 
 Limits = P.AssistantLimits
 
@@ -53,7 +56,7 @@ The robot: {robot}
 Now: {time}. The robot now: {now}.
 The actions it has, and nothing else:
 {actions}
-Saved places (id: name, and a note on each where there is one): {places}
+Saved places (id: name, a note where there is one, how far it is in a straight line): {places}
 Patrol routes (id: name): {routes}
 Shelves (id: name): {shelves}
 Standing orders (id: what [when]): {orders}
@@ -63,7 +66,8 @@ a place they named that is not there (it would drive somewhere else); say in "re
 are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
 with no steps, from what is written above. A question about what happened before (last night, this week) needs a
 "records" step and nothing else: say in "reply" that you look it up; you are asked again with what they say. If the actions above cannot do the task, say so in "reply" with no steps;
-never put another action in its place. To find something out from the camera use "look"; when the answer decides
+never put another action in its place. When it cannot be done at the place they named, there are no steps and
+"reply" says only that it cannot be done there and at which places, by name, it can, and asks which. To find something out from the camera use "look"; when the answer decides
 what comes next, plan up to the look only. "change" of a mode holds for this time only. What it does not list (the top speed,
 keep-out zones, masking people, alerts, the battery it goes home at), and anything to be different from now on, you cannot
 change: say in "reply" that an administrator changes it in Settings, with no steps. At most {max_steps} steps.
@@ -71,7 +75,8 @@ change: say in "reply" that an administrator changes it in Settings, with no ste
 something is at one saved place ("is anybody by the printer?", "is the door open?", "are there boxes?"); false when it
 tells the robot to go, look or check, or says "now", and for everything else. The steps are the same either way: goto that
 place, one look, home.
-"reply" says what the steps do and no more: with no steps, it never says the robot is going anywhere.
+"reply" says what the steps do and no more: with no steps, it never says "I will" nor that the robot is going
+anywhere, also when you said so before.
 Write "reply" and any text to say, ask or send in {language}, places by their name, never their id. The page's words, to be
 used for these things: {terms}."""
 
@@ -80,6 +85,18 @@ If what they say next only agrees to that, answer {{"reply": "", "go": true, "st
 reply and no steps. Anything else is a new sentence, planned as
 ever: another question about how something is, this place or another, has "recent": true again.]
 They say: {text}"""
+
+# What goes with a new sentence, when something was said shortly before.
+HISTORY = """[Said before, the oldest first. It is over: do none of it again; it only tells what a short answer, "it" or "there" means.
+"The first", "the second", "the last" count along what you listed last, in that order, whatever numbers the names have in them:
+{turns}]
+They say now: {text}"""
+
+# A plan with a step that cannot be done: once more, when where to was left open.
+CANNOT = """{asked}
+[You planned: {steps}
+That cannot be done: {why} They did not name that place, so choose another that fits what they asked, the next nearest if they want
+the nearest. If none fits, no steps.]"""
 
 # After a question answered from a photo taken earlier: what it says, when that was, and whether to go now.
 EARLIER = {
@@ -136,12 +153,14 @@ class Assistant:
     def __init__(self, models: Models, do: Callable[[str, P.AssistantStep, Callable[[], bool], str], P.StepReport],
                  context: Callable[[], dict], data_dir: Path, limits: Limits | None = None,
                  ended: Callable[[str], None] = lambda page: None,
-                 earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None):
+                 earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None,
+                 cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
         answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
-        yes in words; False when it cannot set off."""
+        yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py)."""
+        self.cannot = cannot
         self.earlier, self.go = earlier, go
         self.models, self.do, self.context, self.ended = models, do, context, ended
         self.limits = limits or Limits()  # the server sets the saved ones (Settings › Models)
@@ -286,11 +305,30 @@ class Assistant:
             return P.AssistantPlan(reply="", steps=[], problem="no_model")
         ctx = self.context()
         system = PLAN.format(language=LANGUAGES.get(lang, "English"), terms=TERMS.get(lang, TERMS["en"]), max_steps=self.limits.max_steps, **_lines(ctx))
+        asked = self._with_history(text)
         try:
-            answer = self.models.ask("plan", system, text)
+            got = checked(self.models.ask("plan", system, asked), ctx, self.limits.max_steps)
+            bad = self.cannot(got.steps) if not got.problem else None
+            if bad is None:
+                return got
+            if bad.place and bad.place.casefold() not in text.casefold():  # it chose the place, not they: it may choose again
+                again = CANNOT.format(asked=asked, steps=[_step_json(s) for s in got.steps], why=bad.said("en"))
+                got = checked(self.models.ask("plan", system, again), ctx, self.limits.max_steps)
+                if not got.problem and got.steps and self.cannot(got.steps) is None:
+                    return got
         except (ModelFailed, OSError, ValueError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
-        return checked(answer, ctx, self.limits.max_steps)
+        return P.AssistantPlan(reply=bad.said(lang), steps=[])  # in the cockpit's words, which promise nothing
+
+    def _with_history(self, text: str) -> str:
+        """What they say now, after the last few lines of the conversation: "the printer" may answer a question."""
+        turns = list(self.live.turns) if self.live is not None else []
+        while turns and turns[-1].who == "person" and turns[-1].text == text[:1000]:
+            turns.pop()  # what they say now
+        turns = [t for t in turns if time.time() - t.at < HISTORY_S][-HISTORY_TURNS:]
+        if not turns or text.startswith("[You were asked:"):
+            return text
+        return HISTORY.format(turns="\n".join(f"{'they' if t.who == 'person' else 'you'}: {t.text[:200]}" for t in turns), text=text)
 
     # ---------- running ----------
     def start(self, page: str, by: str) -> str | None:
@@ -476,6 +514,10 @@ class Assistant:
         if plan.problem == "model_failed" or plan.problem == "bad_answer":
             self._end("failed", "bad_answer")
             return False
+        if plan.steps and (bad := self.cannot(plan.steps)):  # said as it is, and the plan ends: never "I will" and then not
+            self._say(bad.said(self.lang))
+            self._end("failed", bad.why)
+            return False
         step, rep = reports[-1] if reports else (None, None)  # a thing found is shown with what is said about it
         self._say(plan.reply, photo=f"{live.task}/{rep.photo}" if step and step.do == "find" and rep.photo else None)
         live = self.live
@@ -637,7 +679,9 @@ def _modes() -> set[str]:
 
 
 def _lines(ctx: dict) -> dict:
-    places = ", ".join(f"{i}: {n}" + (f" ({note})" if note else "") for i, n, note in ctx.get("places", [])) or "none"
+    facts = ctx.get("facts", {})
+    places = ", ".join(f"{i}: {n}" + (f" ({'; '.join(x for x in (note, facts.get(i)) if x)})" if note or facts.get(i) else "")
+                       for i, n, note in ctx.get("places", [])) or "none"
     return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
             "now": ctx.get("now", "unknown"), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
             "places": places, "routes": ", ".join(f"{i}: {n}" for i, n in ctx.get("routes", [])) or "none",
@@ -673,7 +717,7 @@ def _estimate(steps: list[P.AssistantStep]) -> float:
 
 
 def _step_json(s: P.AssistantStep) -> str:
-    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "x", "y", "yaw"}, exclude_defaults=True),
+    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "shelf_name", "x", "y", "yaw"}, exclude_defaults=True),
                       ensure_ascii=False)
 
 
@@ -715,7 +759,8 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
                 (i for i, n in names[key].items() if n.casefold() == given.casefold()), None)
             if found is None:
                 return P.AssistantPlan(reply="", steps=[], problem="unknown_place", detail=f"no {key} {given!r}")
-            step = step.model_copy(update={key: found, "name": step.name or names[key][found]})
+            step = step.model_copy(update={key: found, **({"shelf_name": names[key][found]} if key == "shelf" else {}),
+                                           "name": step.name or names[key][found]})
         need = {"goto": "place", "patrol": "route", "move_shelf": "shelf", "return_shelf": "shelf",
                 "deliver": "shelf", "guide": "place", "find": "what"}.get(step.do)
         if need and getattr(step, need) is None or (step.do in ("move_shelf", "deliver") and not step.place):

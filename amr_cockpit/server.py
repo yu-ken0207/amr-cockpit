@@ -30,7 +30,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, audit, commands, connect, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
+from . import access, audit, commands, connect, doable, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -99,7 +99,7 @@ CAPTURE_NOTES = {"capture_running", "capture_nothing", "carrying_shelf", "unknow
                  "unknown_plan", "follow_me_running", "find_running", "delivery_running", "guide_running"}
 FOLLOW_NOTES = {"follow_me_running", "follow_me_unavailable", "patrol_running", "capture_running", "carrying_shelf",
                 "estop_active", "robot_error"}
-DELIVERY_NOTES = {"delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other", "shelf_astray"}
+DELIVERY_NOTES = {"shelf_place", "delivery_running", "no_map", "no_route", "goal_in_zone", "place_missing", "shelf_other", "shelf_astray"}
 GUIDE_NOTES = {"guide_running", "guide_unavailable"}
 PATROL_CONTROL = {"patrol_pause", "patrol_resume", "patrol_skip", "patrol_end"}
 AGENT = "agent:"  # how an agent's plan holds the controls: "agent:<its name>"
@@ -336,7 +336,8 @@ class Cockpit:
         doer = Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang)
         self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
-                                   ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go)
+                                   ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
+                                   cannot=lambda steps: doable.cannot(self, steps))
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
@@ -936,7 +937,7 @@ class Cockpit:
     # ---------- commands in a sentence (assistant.py) ----------
     def _assistant_context(self) -> dict:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
-        return actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
+        return {"facts": doable.facts(self)} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
                                    self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready(),
                                    self.assistant_modes(), [(o.id, orders_mod.in_words(o)) for o in self.orders.store.all()])
@@ -1089,7 +1090,7 @@ class Cockpit:
         shelf_mover.py). Without a map the robot's own command does it all. `keep`: it stays on board at the place
         (a delivery), which needs the map."""
         if place_id is not None and self.own_places.by_point(self.map_id, place_id):
-            return CommandResult(ok=False, detail="not_supported")  # the robot sets shelves down at its own places only
+            return CommandResult(ok=False, detail="shelf_place")  # the robot sets shelves down at its own places only
         self.shelves = {s.id: s for s in self.robot.shelves()}  # shelves move: where they are now
         shelf = self.shelves.get(shelf_id)
         if shelf is None:
@@ -2201,7 +2202,7 @@ class Cockpit:
             t.hand_over(me)
         if kind in ("move_shelf", "return_shelf"):
             result = self.move_shelf(msg.shelf, msg.location if kind == "move_shelf" else None)
-            if result.detail in ("goal_in_zone", "no_route", "place_missing", "shelf_other"):
+            if result.detail in ("goal_in_zone", "no_route", "place_missing", "shelf_other", "shelf_place"):
                 return self._fail(kind, note=result.detail)
             return self._result(kind, result)
         if kind in ("home", "goto", "goto_pose"):

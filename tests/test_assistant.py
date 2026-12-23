@@ -21,6 +21,7 @@ from amr_cockpit import models as M
 from amr_cockpit import protocol as P
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.config import Config
+from amr_cockpit.doable import Cannot
 from amr_cockpit.server import Cockpit, create_app
 
 CTX = {"places": [("meeting", "Meeting room", "door shut after hours"), ("desk", "Desk area", "")],
@@ -252,6 +253,32 @@ def test_the_same_failure_again_ends_it_whatever_was_tried_in_between(tmp_path):
     proposed(a)
     a.start("p1", "ann")
     assert until(lambda: a.live.state == "failed") and a.live.why == "on_dock" and robot.done == ["turn", "home", "turn"]
+
+
+def test_what_cannot_be_done_is_said_before_it_is_promised(tmp_path):
+    def cannot(steps):
+        bad = next((s for s in steps if s.do == "goto" and s.place == "desk"), None)
+        return Cannot(bad, "shelf_place", "Desk area", ["Meeting room"]) if bad else None
+    desk, meeting = (plan([{"do": "goto", "place": p}], f"I go to {p}.") for p in ("desk", "meeting"))
+    models = Scripted([desk, meeting, desk, desk, desk])
+    a = make(models, Robot(), tmp_path)
+    a.cannot = cannot
+    assert a.plan("go to the nearest place", "en").steps[0].place == "meeting"  # it chose the place: it chooses again, told why
+    assert "cannot be set down at Desk area" in models.asked[1][2]
+    got = a.plan("go to the desk area", "en")  # they named it: never another in its place
+    assert got.steps == [] and got.reply == "A shelf cannot be set down at Desk area. It can go to: Meeting room. Which one?"
+    assert len(models.asked) == 3
+    assert a.plan("the nearest", "zh-TW").reply.startswith("「Desk area」不能放架子") and len(models.asked) == 5  # no better the second time
+
+
+def test_a_short_answer_is_heard_with_what_was_said_before(tmp_path):
+    models = Scripted([plan([], "Which one?"), plan([], "OK")])
+    a = make(models, Robot(), tmp_path)
+    proposed(a, "bring the shelf")
+    assert models.asked[0][2] == "bring the shelf"
+    proposed(a, "the meeting room")
+    said = models.asked[1][2]
+    assert "they: bring the shelf\nyou: Which one?" in said and said.endswith("They say now: the meeting room")
 
 
 def test_an_agents_plan_runs_as_given_and_a_failure_ends_it(tmp_path):

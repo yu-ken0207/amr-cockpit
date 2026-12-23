@@ -18,7 +18,7 @@ Alerts of the other kinds are told as before, and are not incidents. An alert of
 
 ## Taking and closing one
 
-The message of an incident ends with *Open the link to take it*; the link opens the cockpit on it (set **Settings › Notifications › Link in messages**, or the message has no link). Open incidents are also on the home screen (*2 open incidents*) and in **Menu › Incidents**.
+The message of an incident ends with *Open the link to take it*; the link opens the cockpit on it (set **Settings › Notifications › Link in messages**, or the message has no link). Open incidents are also on the home screen (*2 open incidents*) and in **Records**.
 
 - **I'm on it** says somebody is on it. The channels are told who, so nobody else goes.
 - **Close** asks what it was:

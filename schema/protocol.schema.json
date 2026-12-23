@@ -12026,6 +12026,70 @@
       "title": "PingMsg",
       "type": "object"
     },
+    "PlaceEdit": {
+      "additionalProperties": false,
+      "description": "Another name, or another spot (x, y and theta), for a saved place, the robot's or the cockpit's own.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "theta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Theta"
+        }
+      },
+      "required": [
+        "name",
+        "x",
+        "y",
+        "theta"
+      ],
+      "title": "PlaceEdit",
+      "type": "object"
+    },
     "PlaceLeftBehind": {
       "additionalProperties": false,
       "description": "A place saved on the robot that kept its old coordinates when the map was moved under it: someone drags it to\n`to` in the robot's own app (the dock comes right when the robot next docks).",
@@ -12098,9 +12162,9 @@
           "title": "Note",
           "type": "string"
         },
-        "own": {
+        "fixed": {
           "default": false,
-          "title": "Own",
+          "title": "Fixed",
           "type": "boolean"
         }
       },
@@ -12108,7 +12172,7 @@
         "id",
         "name",
         "note",
-        "own"
+        "fixed"
       ],
       "title": "PlaceNote",
       "type": "object"
@@ -12122,10 +12186,19 @@
           },
           "title": "Places",
           "type": "array"
+        },
+        "removed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlaceNote"
+          },
+          "title": "Removed",
+          "type": "array"
         }
       },
       "required": [
-        "places"
+        "places",
+        "removed"
       ],
       "title": "PlaceNotes",
       "type": "object"
@@ -16556,6 +16629,9 @@
     "own_place_new": {
       "$ref": "#/$defs/OwnPlaceNew"
     },
+    "place_edit": {
+      "$ref": "#/$defs/PlaceEdit"
+    },
     "standing_order_switch": {
       "$ref": "#/$defs/StandingOrderSwitch"
     },
@@ -16705,6 +16781,7 @@
     "assistant_models",
     "place_notes",
     "own_place_new",
+    "place_edit",
     "standing_order_switch",
     "standing_orders",
     "upcoming",

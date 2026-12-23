@@ -25,7 +25,7 @@ OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/hear|agent/plan|
                              r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
                              r"|sentry/.+|orders/[^/]+|(follow|guide|cute)/settings|drives/[^/]+/keep|onboard/take-back)")
 ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"
-                          r"|assistant/models|places/notes|places/own(/[^/]+)?"  # the assistant's models, a line on each place
+                          r"|assistant/models|places/notes|places/own(/.+)?"  # the assistant's models, a line on each place
                           r"|drives/[^/]+)")  # deleting a recorded drive
 
 VIEWER_MESSAGES = {"ping", "tof", "estop", "delivery_received", "assistant_stop"}  # over the WebSocket; the rest drives the robot

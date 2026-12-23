@@ -1191,7 +1191,7 @@ class PlaceNote(Model):
     id: str
     name: str
     note: str = Field("", max_length=200)  # one line on the place, given to the model
-    own: bool = False  # kept by the cockpit, not on the robot (own_places.py)
+    fixed: bool = False  # a shelf's home: the robot takes the shelf there, so it can be renamed but not moved or removed
 
 
 class OwnPlaceNew(Model):
@@ -1202,8 +1202,17 @@ class OwnPlaceNew(Model):
     theta: float | None = None
 
 
+class PlaceEdit(Model):
+    """Another name, or another spot (x, y and theta), for a saved place, the robot's or the cockpit's own."""
+    name: str | None = Field(None, min_length=1, max_length=40)
+    x: float | None = None
+    y: float | None = None
+    theta: float | None = None
+
+
 class PlaceNotes(Model):
     places: list[PlaceNote]
+    removed: list[PlaceNote] = []  # places the robot still has, taken off the list here
 
 
 class FleetRobot(Model):
@@ -2769,6 +2778,7 @@ class Protocol(Model):
     assistant_models: AssistantModels
     place_notes: PlaceNotes
     own_place_new: OwnPlaceNew
+    place_edit: PlaceEdit
     standing_order_switch: StandingOrderSwitch
     standing_orders: StandingOrders
     upcoming: Upcoming

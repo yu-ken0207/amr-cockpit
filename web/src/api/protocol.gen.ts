@@ -125,6 +125,7 @@ export interface Protocol {
   assistant_models: AssistantModels;
   place_notes: PlaceNotes;
   own_place_new: OwnPlaceNew;
+  place_edit: PlaceEdit;
   standing_order_switch: StandingOrderSwitch;
   standing_orders: StandingOrders;
   upcoming: Upcoming;
@@ -3658,6 +3659,7 @@ export interface AssistantLimits {
  */
 export interface PlaceNotes {
   places: PlaceNote[];
+  removed: PlaceNote[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3667,7 +3669,7 @@ export interface PlaceNote {
   id: string;
   name: string;
   note: string;
-  own: boolean;
+  fixed: boolean;
 }
 /**
  * A place to keep in the cockpit; without x and y, where the robot stands.
@@ -3677,6 +3679,18 @@ export interface PlaceNote {
  */
 export interface OwnPlaceNew {
   name: string;
+  x: number | null;
+  y: number | null;
+  theta: number | null;
+}
+/**
+ * Another name, or another spot (x, y and theta), for a saved place, the robot's or the cockpit's own.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PlaceEdit".
+ */
+export interface PlaceEdit {
+  name: string | null;
   x: number | null;
   y: number | null;
   theta: number | null;

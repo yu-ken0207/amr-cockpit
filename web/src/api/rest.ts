@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceEdit, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, SlashCommands, Upcoming, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -59,6 +59,8 @@ export const api = {
   savePlaceNotes: (n: PlaceNotes) => saved<PlaceNotes>("api/places/notes", json("PUT", n)),
   /** Where the robot stands, or `at` a point on the map. */
   addPlace: (name: string, at?: { x: number; y: number; theta: number }) => saved<PlaceNotes>("api/places/own", json("POST", { name, ...at })),
+  editPlace: (id: string, edit: Partial<PlaceEdit>) => saved<PlaceNotes>(`api/places/own/${encodeURIComponent(id)}`, json("PUT", edit)),
+  restorePlace: (id: string) => saved<PlaceNotes>(`api/places/own/${encodeURIComponent(id)}/restore`, { method: "POST" }),
   removePlace: (id: string) => saved<PlaceNotes>(`api/places/own/${encodeURIComponent(id)}`, { method: "DELETE" }),
   standingOrders: () => request<StandingOrders>("api/orders"),
   upcoming: () => request<Upcoming>("api/upcoming"),

@@ -150,15 +150,17 @@ def test_after_a_map_is_moved_the_page_is_told_which_saved_places_to_drag_and_ro
     assert {p.id for p in ck.map_archive.places(mid)} == {p.id for p in ck.places}
     stops = [P.PatrolStop(id="a", name="Printer", place="printer", x=13.5, y=2.0)]
     ck.patrol_store.save_route(P.PatrolRoute(id="r", name="Night", map_id=mid, stops=stops))
+    ck.own_places.add(mid, "Door", 12.0, 2.0, 0.0)
     ck._map_redrawn(first, shifted(first, 20, "v2"))  # 1 m over; the robot keeps its places where they were
     key = f"{mid}.vv1"
     assert {p.id for p in ck.map_archive.places(key)} == {p.id for p in ck.places}
     ck.map = shifted(first, 20, "v2")
     ck.move_maps(P.MapMoveRequest(from_map=key, x=1.0, y=0.0, theta=0.0))
     stop = ck.patrol_store.route("r").stops[0]
-    assert stop.place is None and (stop.x, stop.y) == (14.5, 2.0)  # where the printer belongs, not where it was left
+    assert stop.place == "printer" and (stop.x, stop.y) == (14.5, 2.0)  # where the printer belongs, not where it was left
+    door = next(p for p in ck.places if p.name == "Door")
+    assert (door.x, door.y) == (13.0, 2.0) and ck.own_places.get(key) == []  # the cockpit's own came along
     left = {p.id: p for p in ck.state().places_left}
-    assert set(left) == {p.id for p in ck.places} and left["printer"].at == (13.5, 2.0) and left["printer"].to == (14.5, 2.0)
-    ck.places = [Place(p.id, p.name, p.x + 1.0, p.y, p.theta) if p.id == "printer" else p for p in ck.places]
-    ck.places_loaded(mid)  # the printer dragged in the robot's app
-    assert "printer" not in {p.id for p in ck.places_left} and len(ck.places_left) == len(ck.places) - 1
+    # put right in the cockpit by itself, but for where the robot itself goes: the dock and the shelves' homes
+    assert left and all(ck.fixed_place(i) for i in left) and "home" in left
+    assert ck.own_places.by_point(mid, "printer") and next(p for p in ck.robot_places if p.id == "printer").x == 13.5

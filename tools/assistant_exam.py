@@ -65,6 +65,12 @@ def as_text(s: P.AssistantStep, keys: dict[str, str]) -> str:
         words.append(keys.get(s.place, s.place))
     if s.do == "lights":
         words += [s.light or "", "on" if s.on else "off"]
+    if s.do in ("move", "check_way") and s.meters:
+        words.append("forward" if s.meters > 0 else "back")
+    if s.do == "turn" and s.degrees:
+        words.append("left" if s.degrees > 0 else "right")
+    if s.camera == "back":
+        words.append("behind")
     if s.do == "sentry" and s.until:
         words.append(f"{s.start or 'now'}-{s.until}")
     return " ".join(words)

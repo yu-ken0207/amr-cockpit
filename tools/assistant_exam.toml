@@ -169,3 +169,78 @@ steps = ["move_shelf printer"]
 said = ["person: {shelf}可以放哪", "assistant: {shelf}可以放在{printer}、{desk}。要送去哪一個？"]
 ask = "{desk}"
 steps = ["move_shelf desk"]
+
+# small moves and measurements (fine.py)
+[[question]]
+ask = "往前走一點"
+steps = ["move forward"]
+
+[[question]]
+ask = "後退 20 公分"
+steps = ["move back"]
+
+[[question]]
+ask = "前進 1 公尺然後往右轉 90 度"
+steps = ["move forward", "turn right"]
+
+[[question]]
+ask = "你前面還有多少空間"
+steps = ["measure"]
+
+[[question]]
+ask = "前面 1 公尺過得去嗎"
+steps = ["check_way forward"]
+
+[[question]]
+ask = "去印表機要走多遠，要多久"
+steps = ["check_way printer"]
+
+[[question]]
+ask = "垃圾桶在你的哪個方向，離多遠"
+steps = ["locate"]
+
+[[question]]
+ask = "靠近那個紙箱一點"
+steps = ["face?", "approach"]
+
+[[question]]
+ask = "轉過來面對我"
+steps = ["face"]
+
+[[question]]
+ask = "你後面有什麼"
+steps = ["look behind"]
+
+[[question]]
+ask = "回到你剛才的位置"
+said = ["person: 往前走 50 公分", "assistant: 已前進 50 公分。"]
+steps = ["go_back"]
+
+[[question]]
+ask = "換個角度看那個紙箱"
+steps = ["other_side"]
+
+# what it does where it stands (chores.py)
+[[question]]
+ask = "盯著前面 30 秒看有沒有東西在動"
+steps = ["watch"]
+
+[[question]]
+ask = "把這裡存成茶水間"
+steps = ["save_place"]
+
+[[question]]
+ask = "幫我記一筆：這裡地板有水"
+steps = ["incident"]
+
+[[question]]
+ask = "你自己檢查一下有沒有問題"
+steps = ["check_self"]
+
+[[question]]
+ask = "經過{desk}再去{printer}"
+steps = ["goto printer"]
+
+[[question]]
+ask = "音量調小到 3"
+steps = ["volume"]

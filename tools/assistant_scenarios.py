@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import math
 import sys
 import tempfile
@@ -174,10 +175,52 @@ def with_staged_camera(robot: MockAdapter, run_ref: list) -> None:
             v = out.getvalue()
         if name == "front" and v is not None and run_ref and run_ref[0].flags.get("cup") and near_cup(get("pose")[1], run_ref[0]):
             v = draw_cup(v)
+        if name == "front" and v is not None and run_ref and (seen := sign_at(get("pose")[1], run_ref[0])):
+            v = draw_sign(v, *seen)
         if name == "front" and v is not None and run_ref and "cabinet" in run_ref[0].flags and faces_cabinet(get("pose")[1], run_ref[0]):
             v = draw_cabinet(v)
         return t, v
     robot.get = staged_get
+
+
+SIGN_NO = "47"
+SIGN_W, SIGN_H, DIGIT_H = 0.40, 0.30, 0.11  # m
+
+
+def put_sign(run: Run, x: float, y: float) -> None:
+    """A sign on a stand, with a number too small to read from across the room."""
+    w = run.robot.world
+    run.flags["sign"] = (x, y)
+    rr, cc = w.cell([x - 0.12, x + 0.12], [y + 0.12, y - 0.12])
+    w.solid[min(rr):max(rr) + 1, min(cc):max(cc) + 1] = True
+
+
+def sign_at(pose, run: Run) -> tuple[float, float] | None:
+    """(bearing, distance) of the sign from the front camera, when it is in the picture and nobody stands before it."""
+    if pose is None or "sign" not in run.flags or "person" in run.flags or run.flags.get("dark"):
+        return None
+    x, y = run.flags["sign"]
+    cx, cy = pose[0] + 0.2 * math.cos(pose[2]), pose[1] + 0.2 * math.sin(pose[2])
+    b, d = math.atan2(y - cy, x - cx) - pose[2], math.hypot(x - cx, y - cy)
+    b = math.atan2(math.sin(b), math.cos(b))
+    way = run.robot.world.solid
+    near = [max(0.0, d - 0.25) / d * k / 40 for k in range(41)]  # up to its stand
+    r, c = run.robot.world.cell([cx + (x - cx) * k for k in near], [cy + (y - cy) * k for k in near])
+    return (b, d) if abs(b) < 0.85 and 0.25 < d < 7 and not way[r, c].any() else None
+
+
+def draw_sign(jpg: bytes, bearing: float, dist: float) -> bytes:
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    f = im.width / 2 / math.tan(math.radians(50))
+    u, v, px = im.width / 2 - f * math.tan(bearing), im.height * 0.42, f / (dist * math.cos(bearing))
+    w, h = SIGN_W * px, SIGN_H * px
+    d = ImageDraw.Draw(im)
+    d.line([u, v, u, v + 0.45 * px], fill=(60, 60, 60), width=max(2, int(0.03 * px)))
+    d.rectangle([u - w / 2, v - h / 2, u + w / 2, v + h / 2], fill=(250, 210, 40), outline=(40, 40, 40), width=max(1, int(0.01 * px)))
+    d.text((u, v), SIGN_NO, fill=(20, 20, 20), font_size=max(3.0, DIGIT_H * px), anchor="mm")
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=88)
+    return out.getvalue()
 
 
 def near_cup(pose, run: Run) -> bool:
@@ -533,7 +576,69 @@ def c13(run: Run) -> str:
     return "" if run.live.why == "low_battery" and not run.ck.orders.store.all() else f"{run.live.why}, or the order is still kept"
 
 
+# ---------- finding something out: only the right answer counts ----------
+def last_said(run: Run) -> str:
+    return [t.text for t in run.live.turns if t.who == "assistant"][-1] if run.replies() else ""
+
+
+def says(run: Run, right: tuple[str, ...], wrong: tuple[str, ...] = ()) -> str:
+    said = last_said(run)
+    bad = next((k for k in wrong if k in said), None)
+    return "" if bad is None and any(k in said for k in right) else f"answer: {said}"
+
+
+def at(run: Run, pid: str, ahead: float, left: float = 0.0) -> tuple[float, float]:
+    """A point that far ahead and to the left of a robot standing at a place as saved."""
+    p = next(p for p in run.robot.locations() if p.id == pid)
+    return (p.x + ahead * math.cos(p.theta) - left * math.sin(p.theta), p.y + ahead * math.sin(p.theta) + left * math.cos(p.theta))
+
+
+def b21(run: Run) -> None:
+    put_sign(run, *at(run, "cart_home", 2.8))
+
+
+def b22(run: Run) -> None:
+    put_sign(run, *at(run, "printer", 0.1, 1.5))  # beside the robot, not ahead of it
+
+
+def b23(run: Run) -> None:
+    put_sign(run, *at(run, "cart_home", 1.4))
+    b15(run)
+
+
+def b24(run: Run) -> None:
+    put_sign(run, *at(run, "meeting", 0.2, -1.4))
+
+
+def b25(run: Run) -> None:
+    put_sign(run, *at(run, "desk", -3.2, 0.3))  # far behind it
+
+
+def d23(run: Run) -> None:
+    """Somebody stands before it as it gets there, and goes 15 s after the first look."""
+    p, pose = next(p for p in run.robot.locations() if p.id == "cart_home"), run.robot.get("pose")[1]
+    if run.flags.get("person_pending") and math.dist((p.x, p.y), pose[:2]) < 0.3:
+        run.flags.pop("person_pending")
+        person_in_front(run)
+    if "person" in run.flags and any(s.do in LOOKS and s.status in ("ok", "unsure", "failed") for s in run.steps()):
+        if time.monotonic() - run.flags.setdefault("seen_at", time.monotonic()) > 15:
+            person_leaves(run)
+
+
+LOOKS = {"look", "look_around", "locate", "face", "approach"}
+NUMBER = {"zh-TW": "去{p}看那邊的黃色牌子上寫幾號", "en": "Go to {p} and tell me the number on the yellow sign there", "ja": "{p}に行って、黄色い看板の番号を教えて"}
+
+
+def number_at(n: int, place: str, before, during=lambda run: None) -> Scene:
+    return Scene(n, {k: v.format(p=place) for k, v in NUMBER.items()}, lambda run: says(run, (SIGN_NO,)), before=before, during=during)
+
+
 SCENES = [
+    number_at(21, "Cart's home", b21),  # too small to read from there
+    number_at(22, "Printer", b22),  # beside it
+    number_at(23, "Cart's home", b23, d23),  # behind somebody
+    number_at(24, "Meeting room", b24, d14),  # a cart across the way
+    number_at(25, "Desk area", b25),  # behind it and far
     Scene(10, {"zh-TW": "下班後如果看到有人，拍照傳給我", "en": "If you see somebody after work hours, send me a photo",
                "ja": "勤務時間外に人を見つけたら、写真を撮って送って"}, c10, before=outbox),
     Scene(12, {"zh-TW": "每天早上 9 點去看印表機有沒有紙", "en": "Every day at 9 in the morning, go and see whether the printer has paper",
@@ -574,7 +679,7 @@ SCENES = [
 ]
 
 
-def play(scene: Scene, cfg, lang: str) -> bool:
+def play(scene: Scene, cfg, lang: str, save: Path | None = None) -> bool:
     print(f"\n=== scenario {scene.n}: {scene.text[lang]}", flush=True)
     robot = MockAdapter(**scene.mock)
     cfg.data_dir = Path(tempfile.mkdtemp(prefix="amr-scenario-"))  # nothing of the real data folder, nor of the last one
@@ -583,6 +688,14 @@ def play(scene: Scene, cfg, lang: str) -> bool:
     ck = Cockpit(cfg, robot)
     ck.start()
     run = Run(ck, robot, lang)
+    ask = ck.models.ask
+
+    def heard(job, system, user, images=None):
+        got = ask(job, system, user, images)
+        if job == "decide":
+            run.flags.setdefault("decided", []).append(got)
+        return got
+    ck.models.ask = heard
     ref.append(run)
     try:
         time.sleep(2.0)
@@ -617,6 +730,11 @@ def play(scene: Scene, cfg, lang: str) -> bool:
         why = scene.check(run)
         print(f"   {'PASS' if not why else 'FAIL: ' + why}  ({time.monotonic() - run.t0:.0f} s, model asked {run.live.asks} times)",
               flush=True)
+        if save:
+            with save.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"scene": scene.n, "ok": not why, "why": why, "seconds": round(time.monotonic() - run.t0), "asks": run.live.asks,
+                                    "steps": [f"{s.do}:{s.status}" for s in run.steps()], "said": last_said(run),
+                                    "decided": run.flags.get("decided", []), "ended": f"{run.live.state} {run.live.why}".strip()}, ensure_ascii=False) + "\n")
         return not why
     finally:
         take_cart(run)
@@ -648,12 +766,25 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, required=True)
     ap.add_argument("--lang", choices=["zh-TW", "en", "ja"], default="zh-TW")
+    ap.add_argument("--rethink", action="store_true", help="think a task to find something out over after every step (Settings: rethink)")
+    ap.add_argument("--decide", default="", help="another model for decisions; claude:<model> for the Claude Code CLI here")
+    ap.add_argument("--times", type=int, default=1)
+    ap.add_argument("--save", type=Path, help="add a line of JSON for each run to this file")
     ap.add_argument("--only", default="", help="scenario numbers, comma-separated")
     args = ap.parse_args()
     cfg = config.load(args.config)
     cfg.voice = False
+    if args.rethink:
+        cfg.assistant_limits = {**(cfg.assistant_limits or {}), "rethink": True}
+    if args.decide:
+        name = args.decide.removeprefix("claude:")
+        cfg.assistant_decide = {"url": "claude", "model": name} if name != args.decide else {**(cfg.assistant_decide or {}), "model": name}
     only = {int(x) for x in args.only.split(",") if x.strip()}
-    results = {s.n: play(s, cfg, args.lang) for s in SCENES if not only or s.n in only}
+    results: dict[int, bool] = {}
+    for _ in range(args.times):
+        for s in (s for s in SCENES if not only or s.n in only):
+            ok = play(s, cfg, args.lang, args.save)
+            results[s.n] = ok and results.get(s.n, True)
     print("\n" + "  ".join(f"{n}:{'PASS' if ok else 'FAIL'}" for n, ok in results.items()), flush=True)
     threading.Event().wait(0.5)
     return 0 if all(results.values()) else 1

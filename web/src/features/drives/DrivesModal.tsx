@@ -18,12 +18,12 @@ const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max
 
 /** Manual drives, recorded on their own: each by day, and one replayed with its cameras, its path on the map, what
  *  the driver pressed and what the robot was sent, and what anyone did meanwhile. */
-export function DrivesModal({ onClose }: { onClose: () => void }) {
+export function DrivesModal({ focus, onClose }: { focus: string | null; onClose: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const { state, hello, mayRun } = useRobot();
   const [list, setList] = useState<DriveList | null>(null);
-  const [selId, setSelId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(focus);
   const [rec, setRec] = useState<DriveRecord | null>(null);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);

@@ -29,13 +29,13 @@ export function phaseDot(live: FollowLive | null | undefined): string {
 
 /** Follow the person in front, or show them the way (GuidePane): start and stop, what it sees of them now, and how
  * it does it (kept on the server). */
-export function FollowPanel() {
+export function FollowPanel({ start = "follow" }: { start?: "follow" | "guide" }) {
   const { t, lang, note } = useI18n();
   const link = useLink();
   const toast = useToast();
   const { state, hello, canAct } = useRobot();
   const canGuide = useFeature("guide");
-  const [mode, setMode] = useState<"follow" | "guide">(state?.guide ? "guide" : "follow");
+  const [mode, setMode] = useState<"follow" | "guide">(state?.guide ? "guide" : start);
   const hasTof = useFeature("depth_camera");
   const hasSpeech = useFeature("speech");
   const hasBack = !!hello?.robot.capabilities.cameras.some((c) => c.role === "back");

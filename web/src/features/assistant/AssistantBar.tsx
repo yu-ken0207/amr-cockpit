@@ -4,8 +4,9 @@ import { useLink, useRobot } from "../../state/robot";
 import styles from "./assistant.module.css";
 import { stepText } from "./steps";
 
-/** While the assistant has a plan, proposed or running: what it is doing, a tap opens the drawer, and Stop. */
-export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+/** While the assistant has a plan, proposed or running: what it is doing, a tap opens the drawer, and Stop. Without
+ *  `onToggle` the conversation is beside it already. */
+export function AssistantBar({ open, onToggle }: { open: boolean; onToggle?: () => void }) {
   const { t, lang } = useI18n();
   const link = useLink();
   const { state } = useRobot();
@@ -35,7 +36,7 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle: () =
         <span className={styles.barGoal}>{t("assistant.bar.title", { goal: live.goal })}</span>
         <span className={styles.barNow}>{doing}</span>
       </button>
-      <button className="btn" onClick={onToggle}>{t(open ? "assistant.hide" : "assistant.open")}</button>
+      {onToggle && <button className="btn" onClick={onToggle}>{t(open ? "assistant.hide" : "assistant.open")}</button>}
       {live.state !== "planning" && <button className={`btn ${live.offer ? "" : "danger"}`} onClick={() => link.send({ t: "assistant_stop" })}>{t(live.offer ? "assistant.offer.no" : live.state === "proposed" ? "assistant.cancel" : "assistant.stop")}</button>}
     </div>
   );

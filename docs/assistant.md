@@ -265,7 +265,7 @@ Planning can be done by the Claude Code CLI on the cockpit's machine, signed in 
 ## On the screen
 
 - **The status bar**, under the top bar while a plan is proposed or running: *Assistant: see whether the printer has jammed · step 2 of 3: look at the output tray*, with **Stop**, and a tap opens the drawer. It shows *Waiting for Start*, *Thinking…* or *Question: 1:42 left* when that is what it is doing.
-- **On the home screen** the conversation is a column on the right, always there, and there is no status bar.
+- **On the home, tasks and records pages** the conversation is a column on the right, always there, and there is no status bar.
 - **The drawer**, while driving, on the right, opened from the **Assistant** button in the top bar or the status bar, closed with **Hide**; it does not cover the camera on a wide screen. From the top:
   - the conversation: what you said and what it answered, with the photos it looked at. They are kept 30 days, people masked as in patrol photos: those the robot saw and those the cockpit's own detector finds in the photo and in each tile of it, so someone seated further off is masked too;
   - the plan running: each step done, running or to come, and each change with why;

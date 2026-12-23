@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { CapturePlan, FindRequest, FindRun, PatrolRoute } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
-import { useLink, useRobot } from "../../state/robot";
+import { useLink, useRobot, useStatic } from "../../state/robot";
 import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import banner from "../patrol/patrol.module.css";
@@ -94,29 +94,40 @@ export function FindPanel() {
             <button className="btn primary" disabled={!canAct || !what.trim() || !where} onClick={start}>{t("find.start")}</button>
           )}
         </div>
-        {last && (
-          <>
-            <div className={styles.secHead}>{t("find.last", { what: last.request.what, outcome: t(`find.outcome.${last.outcome}`) })}</div>
-            <div className={styles.card}>
-              {last.found.length === 0 && <div className={styles.row}><div className={styles.sub}>{t("find.none")}</div></div>}
-              {last.found.map((h) => (
-                <div key={h.photo} className={styles.row}>
-                  <a href={api.findPhoto(last.id, h.photo)} target="_blank" rel="noreferrer">
-                    <img src={api.findPhoto(last.id, h.photo)} alt={h.by === "detector" ? t("find.byDetector") : h.note} style={{ width: 96, borderRadius: 8 }} loading="lazy" />
-                  </a>
-                  <div className={styles.main}>
-                    <div className={styles.name}>{h.by === "detector" ? t("find.byDetector") : h.note}</div>
-                    <div className={styles.sub}>
-                      {h.x != null && h.y != null ? t("find.at", { x: h.x.toFixed(1), y: h.y.toFixed(1) }) : t("find.atUnknown")}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        {last && <FindResult run={last} title={t("find.last", { what: last.request.what, outcome: t(`find.outcome.${last.outcome}`) })} />}
       </div>
     </Panel>
+  );
+}
+
+/** What a look round came to: the pictures it was found in, or that it was not. */
+export function FindResult({ run, title }: { run: FindRun; title: string }) {
+  const { t } = useI18n();
+  const { locations } = useStatic();
+  const near = (x: number, y: number) => { // said by the nearest saved place
+    const best = locations.map((l) => ({ l, d: Math.hypot(l.x - x, l.y - y) })).sort((a, b) => a.d - b.d)[0];
+    return best ? t("find.at", { name: best.l.id === "home" ? t("label.charger") : best.l.name, d: best.d.toFixed(1) }) : t("find.atUnknown");
+  };
+  return (
+    <>
+      <div className={styles.secHead}>{title}</div>
+      <div className={styles.card}>
+        {run.found.length === 0 && <div className={styles.row}><div className={styles.sub}>{t("find.none")}</div></div>}
+        {run.found.map((h) => (
+          <div key={h.photo} className={styles.row}>
+            <a href={api.findPhoto(run.id, h.photo)} target="_blank" rel="noreferrer">
+              <img src={api.findPhoto(run.id, h.photo)} alt={h.by === "detector" ? t("find.byDetector") : h.note} style={{ width: 96, borderRadius: 8 }} loading="lazy" />
+            </a>
+            <div className={styles.main}>
+              <div className={styles.name}>{h.by === "detector" ? t("find.byDetector") : h.note}</div>
+              <div className={styles.sub}>
+                {h.x != null && h.y != null ? near(h.x, h.y) : t("find.atUnknown")}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

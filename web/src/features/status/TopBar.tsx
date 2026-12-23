@@ -8,15 +8,15 @@ import { netLine } from "./net";
 import { robotTurns, videoStats } from "../cameras/frames";
 import styles from "./status.module.css";
 
-export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "assistant" | null;
+export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "guide" | "assistant" | null;
 type Task = { panel: Exclude<PanelName, null>; name: UiKey; live: UiKey | null; hint: UiKey };
 
-export type Page = "home" | "drive";
+export const PAGES = ["home", "tasks", "records"] as const;
+export type Page = (typeof PAGES)[number] | "drive";
 
 interface Props {
-  page: Page; // the home screen (HomePage.tsx), or driving by hand
+  page: Page; // home, tasks and records (App.tsx), or driving by hand
   goTo: (p: Page) => void;
-  openRecords: () => void; // the patrols' records
   panel: PanelName;
   setPanel: (p: PanelName) => void;
   tofOn: boolean;
@@ -36,12 +36,12 @@ interface Props {
 }
 
 /** The top bar: status (it opens the health page) and, while someone holds it, who drives; the stop button always at
- *  the right end. On the home screen the way to the tasks, the records and the settings; driving, only what is used
+ *  the right end. At home, on the tasks and on the records, the way between them and to the settings; driving, only what is used
  *  while driving. On a phone all but the status and the stop button are in a menu. */
-export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
+export function TopBar({ page, goTo, panel, setPanel, tofOn, toggleTof, takePhoto, toggleLights, openPatrol, openHealth, openIncidents,
   openSettings, openConnect, openPhotos, openDrives, signIn, drive, compact }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState<"menu" | "tasks" | "records" | null>(null);
+  const [open, setOpen] = useState<"menu" | "tasks" | null>(null);
   const [menuPage, setMenuPage] = useState<"main" | "tasks">("main");
   useEffect(() => {
     if (!open) return;
@@ -220,7 +220,7 @@ export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggle
   const settingsButton = (
     <button className={`chip glass ${styles.keep}`} onClick={() => { close(); openSettings(); }}>{t("menu.settings")}</button>
   );
-  const popover = (which: "menu" | "tasks" | "records", button: ReactNode, inside: ReactNode) => (
+  const popover = (which: "menu" | "tasks", button: ReactNode, inside: ReactNode) => (
     <span className={styles.anchor}>
       {button}
       {open === which && (
@@ -273,40 +273,18 @@ export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggle
       {t("estop.button")}
     </button>
   );
-  const row = (name: string, hint: string, on: boolean, run: () => void) => (
-    <button key={name} className={`${styles.menuRow} ${on ? styles.rowOn : ""}`} onClick={() => { close(); run(); }}>
-      <b>{name}</b><span className="dim">{hint}</span>
-    </button>
-  );
-  const opener = (which: "tasks" | "records", on: boolean, label: ReactNode, hint: string) => (
-    <button className={`chip glass ${styles.opener} ${on || open === which ? "on" : ""}`} aria-expanded={open === which} title={hint}
-      onClick={() => setOpen(open === which ? null : which)}>{label} ▾</button>
-  );
+  // what is going on, where the tasks are
   const liveNow = state?.patrol ? t("chip.patrol.live") : state?.sentry ? t("chip.sentry.live") : liveTask ? t(liveTask.live!) : null;
-  const openIncidentsN = state?.incidents?.open ?? 0;
+  const toLook = unseen || (state?.incidents?.open ?? 0) > 0;
   const nav = (
     <nav className={styles.group}>
       {slow}
-      <button className="chip glass on" aria-current="page" title={t("nav.home.hint")}>{t("nav.home")}</button>
-      {(canPatrol || tasks.length > 0) && popover("tasks", opener("tasks", !!liveNow, liveNow ?? t("nav.tasks"), t("nav.tasks.hint")), (
-        <>
-          {canPatrol && (
-            <div className={styles.menuList}>
-              {row(t(state?.patrol ? "chip.patrol.live" : "chip.patrol"), t("chip.patrol.hint"), !!state?.patrol, openPatrol)}
-              {row(t(state?.sentry ? "chip.sentry.live" : "chip.sentry"), t("chip.sentry.hint"), !!state?.sentry, () => toggle("sentry"))}
-            </div>
-          )}
-          {taskRows}
-          {hasSpeech && <div className={styles.menuList}>{row(t("chip.talk"), t("chip.talk.hint"), panel === "talk", () => toggle("talk"))}</div>}
-        </>
-      ))}
-      {popover("records", opener("records", false, <>{t("nav.records")}{(unseen || openIncidentsN > 0) && <span className={styles.alertDot} />}</>, t("nav.records.hint")), (
-        <div className={styles.menuList}>
-          {row(t("incident.title"), t(openIncidentsN ? "incident.banner" : "nav.incidents.hint", { n: openIncidentsN }), openIncidentsN > 0, openIncidents)}
-          {canPatrol && row(t("nav.patrolRecords"), t("nav.patrolRecords.hint"), unseen, openRecords)}
-          {row(t("chip.photos"), t("chip.photos.hint"), false, openPhotos)}
-          {row(t("chip.drives"), t("chip.drives.hint"), !!state?.drive, openDrives)}
-        </div>
+      {PAGES.map((p) => (
+        <button key={p} className={`chip glass ${page === p ? "on" : ""}`} aria-current={page === p ? "page" : undefined}
+          title={t(`nav.${p}.hint`)} onClick={() => goTo(p)}>
+          {p === "tasks" && liveNow ? `${t("nav.tasks")} · ${liveNow}` : t(`nav.${p}`)}
+          {p === "records" && toLook && <span className={styles.alertDot} />}
+        </button>
       ))}
       {settingsButton}
       {stopButton}
@@ -317,7 +295,7 @@ export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggle
     <div className={[styles.topbar, compact && styles.compact, open && styles.raised].filter(Boolean).join(" ")}>
       <div className={styles.group}>
         {!compact && page === "drive" && <button className={`chip glass ${styles.keep}`} title={t("nav.home.hint")} onClick={() => goTo("home")}>{t("nav.back")}</button>}
-        {!compact && page === "home" && fleetLink}
+        {!compact && page !== "drive" && fleetLink}
         {status}
         {compact && stopButton}
         {!compact && ownerButton}
@@ -328,7 +306,7 @@ export function TopBar({ page, goTo, openRecords, panel, setPanel, tofOn, toggle
         <div className={styles.group}>
           {popover("menu", menuButton, phoneMenu)}
         </div>
-      ) : page === "home" ? nav : (
+      ) : page !== "drive" ? nav : (
         <div className={styles.group}>
           {slow}
           {lightsAndDepth}

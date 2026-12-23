@@ -13,11 +13,12 @@ import styles from "./patrol.module.css";
 
 const MAIN = ["routes", "records", "history"] as const;
 const MORE = ["capture", "sim2real", "sync"] as const; // used now and then: under "More"
-type Tab = (typeof MAIN)[number] | (typeof MORE)[number];
+export type Tab = (typeof MAIN)[number] | (typeof MORE)[number];
 
 /** Patrol: routes (stops, options, schedule), the records of past runs and the stops over time; under "More",
- *  capturing a place for a twin and comparing with it. What patrols watch for is in Settings. */
-export function PatrolModal({ onClose, start = "routes" }: { onClose: () => void; start?: Tab }) {
+ *  capturing a place for a twin and comparing with it. What patrols watch for is in Settings. `record`: the one to
+ *  open the records (or the captures) on. */
+export function PatrolModal({ onClose, start = "routes", record = null }: { onClose: () => void; start?: Tab; record?: string | null }) {
   const { t } = useI18n();
   const pd = usePatrol();
   const [tab, setTab] = useState<Tab>(start);
@@ -69,8 +70,8 @@ export function PatrolModal({ onClose, start = "routes" }: { onClose: () => void
           <div className={styles.spacer} />
           <button className="btn" onClick={onClose}>{t("map.close")}</button>
         </header>
-        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage />
-          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage /> : tab === "sim2real" ? <Sim2RealPage /> : <TwinSyncPage />}
+        {tab === "routes" ? <RoutesPage onStarted={onClose} /> : tab === "records" ? <RecordsPage start={record} />
+          : tab === "history" ? <HistoryPage /> : tab === "capture" ? <CapturePage start={record} /> : tab === "sim2real" ? <Sim2RealPage /> : <TwinSyncPage />}
       </div>
     </div>
   );

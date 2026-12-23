@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Slash commands in the assistant's drawer: `/` lists what this robot can do (`/go`, `/home`, `/stop`, `/patrol`, `/sentry`, `/photo`, `/look`, `/say`, `/status`, `/clear`, `/model`, and the adapter's own actions), done at once without a model or Start. `/api/assistant/commands`, the `assistant_command` message. See docs/assistant.md, Slash commands.
 
 - A home screen on computers: the map, both cameras, what comes next (`/api/upcoming`: patrols, capture plans, timed standing orders and the sentry's next stretch) and the assistant as a column. Driving by hand is its own view (`#drive`), one button away; no key drives from the home screen.
+- A page for the tasks (`#tasks`): what is going on, what can be started, and everything that starts by itself (patrol times, the sentry's hours, standing orders, capture plans) with a switch each.
+- A page for the records (`#records`): incidents, patrols, the sentry and the guard, evidence photos, drives, finds, deliveries and captures in one list by day, by kind and span; a row opens the record itself.
 - Several robots: a card for each with its front camera, and **Stop all**, the emergency stop of every robot at once (`POST /api/fleet/estop`).
 
 ### Changed

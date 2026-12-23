@@ -54,16 +54,26 @@ export function ReportButtons({ path, label }: { path: string; label: string }) 
   );
 }
 
-/** A span of days: from and to (both included), then PDF or CSV. */
-export function PeriodReport() {
+/** A span of days: from and to (both included), then PDF or CSV. With `onClose` it is open, on one line, and that puts it away. */
+export function PeriodReport({ onClose }: { onClose?: () => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onClose);
   const today = new Date();
   const [to, setTo] = useState(iso(new Date(today.getTime() - 86400_000)));
   const [from, setFrom] = useState(iso(new Date(today.getTime() - 30 * 86400_000)));
   const ok = from && to && from <= to;
   if (!open) {
     return <button className="btn" style={{ width: "100%", marginBottom: 8 }} onClick={() => setOpen(true)}>{t("report.period")}</button>;
+  }
+  if (onClose) {
+    return (
+      <div className="glass" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "8px 14px", fontSize: 14 }}>
+        <label>{t("report.from")} <input className="field" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>{t("report.to")} <input className="field" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+        {ok && <ReportButtons path={`period?from=${from}&to=${to}`} label="" />}
+        <button className="btn" style={{ marginLeft: "auto" }} onClick={onClose}>{t("report.close")}</button>
+      </div>
+    );
   }
   return (
     <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 10, marginBottom: 8 }}>

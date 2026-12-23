@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { UpcomingItem } from "../../api/protocol";
-import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { useCaps, useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -10,24 +9,27 @@ import { DockButtons, GoRow } from "../map/GoRow";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapState } from "../map/mapState";
 import { useMapCanvas } from "../map/useMapCanvas";
+import { useUpcoming } from "../tasks/TasksPage";
 import map from "../map/map.module.css";
 import styles from "./home.module.css";
 import { whenShort } from "./when";
 
-const NEXT_EVERY_MS = 60_000;
-
 interface Props {
   frames: CameraFrames;
-  assistant: ReactNode; // its column, when there is one
   banners: ReactNode; // what is going on and what needs a look, over the map
   drive: () => void;
   openMap: () => void;
   openNext: (kind: UpcomingItem["kind"]) => void;
 }
 
-/** The home screen: the map the largest, under it the cameras and what comes next, the assistant on the right. Nothing
- *  here drives by hand: that is the driving view, one button away. */
-export function HomePage({ frames, assistant, banners, drive, openMap, openNext }: Props) {
+/** What the home, tasks and records pages are in: the page itself, and the assistant's column when there is one. */
+export function Shell({ assistant, children }: { assistant: ReactNode; children: ReactNode }) {
+  return <main className={styles.page}><div className={styles.main}>{children}</div>{assistant}</main>;
+}
+
+/** The home screen: the map the largest, under it the cameras and what comes next. Nothing here drives by hand: that
+ *  is the driving view, one button away. */
+export function HomePage({ frames, banners, drive, openMap, openNext }: Props) {
   const { t } = useI18n();
   const caps = useCaps();
   const { mayRun } = useRobot();
@@ -42,20 +44,17 @@ export function HomePage({ frames, assistant, banners, drive, openMap, openNext 
     </section>
   );
   return (
-    <main className={styles.page}>
-      <div className={styles.main}>
-        <div className={styles.top}>
-          {hasMap ? <HomeMap openMap={openMap} /> : front && camera(front.id, t("home.front"), go)}
-          <div className={styles.banners}>{banners}</div>
-        </div>
-        <div className={styles.cards}>
-          {hasMap && front && camera(front.id, t("home.front"), go)}
-          {back && camera(back.id, t("home.rear"))}
-          <Next open={openNext} more={!front && go} />
-        </div>
+    <>
+      <div className={styles.top}>
+        {hasMap ? <HomeMap openMap={openMap} /> : front && camera(front.id, t("home.front"), go)}
+        <div className={styles.banners}>{banners}</div>
       </div>
-      {assistant}
-    </main>
+      <div className={styles.cards}>
+        {hasMap && front && camera(front.id, t("home.front"), go)}
+        {back && camera(back.id, t("home.rear"))}
+        <Next open={openNext} more={!front && go} />
+      </div>
+    </>
   );
 }
 
@@ -101,16 +100,7 @@ function HomeMap({ openMap }: { openMap: () => void }) {
 /** What the robot does next by itself (upcoming.py on the server). */
 function Next({ open, more }: { open: (kind: UpcomingItem["kind"]) => void; more: ReactNode }) {
   const { t, lang } = useI18n();
-  const { state } = useRobot();
-  const [items, setItems] = useState<UpcomingItem[] | null>(null);
-  // again when something started or ended, a route or an order changed, and as time goes by
-  const key = [state?.patrol?.run, state?.sentry?.session, state?.sentry_once?.at, state?.records_rev, state?.assistant?.state].join("|");
-  useEffect(() => {
-    const load = () => void api.upcoming().then((got) => { if (got) setItems(got.items); });
-    load();
-    const id = setInterval(load, NEXT_EVERY_MS);
-    return () => clearInterval(id);
-  }, [key]);
+  const items = useUpcoming();
   const until = (i: UpcomingItem) => (i.until ? t("sentry.until", { at: whenShort(i.until, t("home.tomorrow"), lang) }) : "");
   return (
     <section className={`glass ${styles.card}`} aria-label={t("home.next")}>

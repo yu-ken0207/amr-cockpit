@@ -109,14 +109,15 @@ function poseAt(track: PatrolTrack | null, t: number): Pose | null {
   return [a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, k < 0.5 ? a.yaw : b.yaw];
 }
 
-/** Patrol records: each run by day, the path it drove, how each stop went, what it found, and a replay. */
-export function RecordsPage() {
+/** Patrol records: each run by day, the path it drove, how each stop went, what it found, and a replay. `start`: a run's id, or
+ *  "sentry:<id>" or "guard:<id>", to begin with. */
+export function RecordsPage({ start: first = null }: { start?: string | null }) {
   const { t, note } = useI18n();
   const toast = useToast();
   const { map, locations } = useStatic();
   const ms = useMapState();
   const pd = usePatrol();
-  const [selId, setSelId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(first);
   const [big, setBig] = useState<{ src: string; caption: string } | null>(null);
   const [cmp, setCmp] = useState<{ before: string; after: string; caption: string } | null>(null);
   const [wipe, setWipe] = useState(50);

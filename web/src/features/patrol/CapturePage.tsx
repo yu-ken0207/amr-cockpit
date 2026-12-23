@@ -51,7 +51,7 @@ function outcomeKey(run: CaptureRun): { key: UiKey; tone: string } {
 
 /** Capture runs: drive a route only to photograph it for a 3D reconstruction, with every setting on screen, what
  * it will come to, and afterwards which surfaces are photographed clearly and where to turn again. */
-export function CapturePage() {
+export function CapturePage({ start: first }: { start?: string | null }) {
   const { t, note } = useI18n();
   const hasDepth = useFeature("depth_camera");
   const toast = useToast();
@@ -69,7 +69,7 @@ export function CapturePage() {
   const [fresh, setFresh] = useState<CapturePlan | null>(null); // a new plan not saved yet
   const [extra, setExtra] = useState<{ plan: string; points: [number, number][] } | null>(null); // re-shoot points to add
   const [est, setEst] = useState<CaptureEstimate | null | "none">(null);
-  const [selId, setSelId] = useState<string>(PLAN);
+  const [selId, setSelId] = useState<string>(first ?? PLAN);
   const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
   const [track, setTrack] = useState<PatrolTrack | null>(null);
   const [busy, setBusy] = useState(false);

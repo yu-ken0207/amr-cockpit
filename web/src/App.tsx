@@ -7,7 +7,7 @@ import { KeyPad } from "./features/drive/KeyPad";
 import { TouchStick } from "./features/drive/TouchStick";
 import { useDriveKeys } from "./features/drive/useDriveKeys";
 import { useLayout } from "./ui/useLayout";
-import { HomePage } from "./features/home/HomePage";
+import { HomePage, Shell } from "./features/home/HomePage";
 import { Gauges } from "./features/gauges/Gauges";
 import { MapModal } from "./features/map/MapModal";
 import { MapStateProvider, useMapState } from "./features/map/mapState";
@@ -24,7 +24,7 @@ import { DeliveryBanner } from "./features/shelf/DeliveryBanner";
 import { CaptureBanner } from "./features/patrol/CaptureBanner";
 import { PatrolBanner } from "./features/patrol/PatrolBanner";
 import { HealthModal } from "./features/health/HealthModal";
-import { PatrolModal } from "./features/patrol/PatrolModal";
+import { PatrolModal, type Tab } from "./features/patrol/PatrolModal";
 import { PatrolProvider } from "./features/patrol/patrolState";
 import { outcomeChip } from "./features/patrol/RecordsPage";
 import { PhotosModal } from "./features/photos/PhotosModal";
@@ -36,6 +36,10 @@ import type { Section } from "./features/settings/settings";
 import { ShelfPanel } from "./features/shelf/ShelfPanel";
 import { Alerts } from "./features/status/Alerts";
 import { EStopBanner } from "./features/status/EStopBanner";
+import { RecordsPage } from "./features/records/RecordsPage";
+import { TaskRecord } from "./features/records/TaskRecord";
+import type { Entry } from "./features/records/timeline";
+import { TasksPage } from "./features/tasks/TasksPage";
 import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
@@ -67,16 +71,16 @@ export function App() {
   );
 }
 
-/** Which page is open, in the address (#drive), so the browser's back button and a reload keep to it. */
+/** Which page is open, in the address (#tasks), so the browser's back button and a reload keep to it. */
 function usePage(): [Page, (p: Page) => void] {
-  const read = (): Page => (location.hash === "#drive" ? "drive" : "home");
+  const read = (): Page => (["tasks", "records", "drive"] as const).find((p) => location.hash === `#${p}`) ?? "home";
   const [page, setPage] = useState(read);
   useEffect(() => {
     const onHash = () => setPage(read());
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
-  return [page, (p) => { location.hash = p === "drive" ? "drive" : ""; }];
+  return [page, (p) => { location.hash = p === "home" ? "" : p; }];
 }
 
 function Cockpit({ signIn }: { signIn: () => void }) {
@@ -86,24 +90,25 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const { state, hello, canAct, connected, mayRun } = useRobot();
   const caps = useCaps();
   const [mapOpen, setMapOpen] = useState(false);
-  const [patrolOpen, setPatrolOpen] = useState<"routes" | "records" | null>(null);
+  const [patrolOpen, setPatrolOpen] = useState<{ tab: Tab; record?: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [settingsAt, setSettingsAt] = useState<{ section?: Section } | null>(null);
   const [photosAt, setPhotosAt] = useState<{ focus: string | null } | null>(null);
-  const [drivesOpen, setDrivesOpen] = useState(false);
+  const [drivesAt, setDrivesAt] = useState<{ focus: string | null } | null>(null);
   const [incidentsAt, setIncidentsAt] = useState<{ focus: string | null } | null>(null);
   const [touring, setTouring] = useState(false); // the first-drive tour is open (tips/Tips.tsx)
   const [panel, setPanel] = useState<PanelName>(null);
+  const [taskRecord, setTaskRecord] = useState<Entry | null>(null); // a find or a delivery, out of the records
   const [sentryFocus, setSentryFocus] = useState<SentryFocus | null>(null);
   const [tofOn, setTofOn] = useState(false);
   const [flash, setFlash] = useState(false);
   const [reversing, setReversing] = useState(false);
-  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || drivesOpen || !!incidentsAt;
+  const modal = mapOpen || !!patrolOpen || healthOpen || !!settingsAt || !!photosAt || !!drivesAt || !!incidentsAt;
   const { compact, narrow, touch } = useLayout();
   const [wanted, goTo] = usePage();
-  const page = compact || narrow ? "drive" : wanted; // the home screen needs the room
-  const home = page === "home";
-  const drive = useDriveKeys(!home && !modal && !touring); // on the home screen no key moves the robot
+  const page = compact || narrow ? "drive" : wanted; // the other pages need the room
+  const driving = page === "drive";
+  const drive = useDriveKeys(driving && !modal && !touring); // on the other pages no key moves the robot
   const frames = useCameraFrames();
   const ms = useMapState();
   const features = caps?.features ?? [];
@@ -164,7 +169,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       if (!run || run.outcome === "running") return;
       const how = outcomeChip(run);
       toast(t(run.trial ? "patrol.endedTrial" : "patrol.ended", { name: run.name, how: t(how.key, { n: how.n ?? 0 }) }),
-        run.outcome !== "completed", { label: t("patrol.viewRecord"), run: () => setPatrolOpen("records") });
+        run.outcome !== "completed", { label: t("patrol.viewRecord"), run: () => setPatrolOpen({ tab: "records" }) });
     });
   }, [runNow, toast, t]);
 
@@ -189,11 +194,11 @@ function Cockpit({ signIn }: { signIn: () => void }) {
       if ((e.target as HTMLElement).closest("input, select, textarea") || e.repeat) return;
       const k = e.key.toLowerCase();
       if (modal) return;
-      if (home && e.code === "Space" && !(e.target as HTMLElement).closest("button, a, summary, [tabindex]")) { e.preventDefault(); drive.brake(); return; }
-      if (k === "escape") { if (panel) setPanel(null); else ms.setPin(null); return; }
+      if (!driving && e.code === "Space" && !(e.target as HTMLElement).closest("button, a, summary, [tabindex]")) { e.preventDefault(); drive.brake(); return; }
+      if (k === "escape") { if (panel) setPanel(null); else if (taskRecord) setTaskRecord(null); else ms.setPin(null); return; }
       if (k === "enter" && ms.pin && ms.route && !ms.nav) { ms.goPin(); return; }
       if (k === "p" && mayRun) takePhoto();
-      else if (k === "t" && !home && features.includes("depth_camera")) setTofOn((v) => !v);
+      else if (k === "t" && driving && features.includes("depth_camera")) setTofOn((v) => !v);
       else if (k === "m" && features.includes("map")) setMapOpen(true);
       else if (k === "l" && (features.includes("lights_front") || features.includes("lights_back"))) toggleLights();
     };
@@ -213,56 +218,79 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const openIncidents = () => setIncidentsAt({ focus: null });
   const openModels = hello?.user.role === "admin" ? () => setSettingsAt({ section: "models" }) : undefined;
   const hasAssistant = !!(hello?.assistant || state?.assistant);
-  const banners = (
+  const running = (
     <>
-      {!(home && hasAssistant) && <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />}
       {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
         : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
       <DryRunBanner />
+    </>
+  );
+  const banners = (
+    <>
+      {(driving || !hasAssistant) && <AssistantBar open={panel === "assistant"} onToggle={() => setPanel(panel === "assistant" ? null : "assistant")} />}
+      {running}
       <Alerts openIncidents={openIncidents} />
     </>
   );
-  const openNext = (kind: UpcomingItem["kind"]) => {
-    if (kind === "sentry") setPanel("sentry");
+  const openSchedule = (kind: UpcomingItem["kind"]) => {
+    if (kind === "sentry") { if (hello?.user.role === "admin") setSettingsAt({ section: "sentry" }); else setPanel("sentry"); }
     else if (kind === "order") setSettingsAt({ section: "orders" });
-    else setPatrolOpen("routes");
+    else setPatrolOpen({ tab: kind === "capture" ? "capture" : "routes" });
+  };
+  const openEntry = (e: Entry) => {
+    if (e.group === "incident") setIncidentsAt({ focus: e.id });
+    else if (e.group === "photo") setPhotosAt({ focus: e.id });
+    else if (e.group === "drive") setDrivesAt({ focus: e.id });
+    else if (e.tag === "patrol.tab.capture") setPatrolOpen({ tab: "capture", record: e.id });
+    else if (e.group === "task") { setPanel(null); setTaskRecord(e); }
+    else setPatrolOpen({ tab: "records", record: e.tag === "chip.sentry" ? `sentry:${e.id}` : e.tag === "chip.guard" ? `guard:${e.id}` : e.id });
   };
 
   return (
     <>
-      {home ? (
-        <HomePage frames={frames} banners={banners} drive={() => { setPanel(null); goTo("drive"); }} openMap={() => setMapOpen(true)} openNext={openNext}
-          assistant={hasAssistant && <AssistantDrawer openModels={openModels} />} />
-      ) : (
+      {driving ? (
         <>
           <Windshield reversing={reversing} frames={frames} />
           <div className={styles.leftStack}>{banners}</div>
         </>
+      ) : (
+        <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} />}>
+          {page === "tasks" ? (
+            <TasksPage edit={openSchedule} open={(what) => { if (what === "patrol") setPatrolOpen({ tab: "routes" }); else setPanel(what); }}
+              running={<><AssistantBar open={false} />{running}</>} />
+          ) : page === "records" ? <RecordsPage open={openEntry} /> : (
+            <HomePage frames={frames} banners={banners} drive={() => { setPanel(null); goTo("drive"); }} openMap={() => setMapOpen(true)} openNext={openSchedule} />
+          )}
+        </Shell>
       )}
       <div className={`${styles.flash} ${flash ? styles.flashOn : ""}`} />
-      <TopBar page={page} goTo={(p) => { setPanel(null); goTo(p); }} openRecords={() => setPatrolOpen("records")}
+      <TopBar page={page} goTo={(p) => { setPanel(null); goTo(p); }}
         panel={panel} setPanel={setPanel} tofOn={tofOn} toggleTof={() => setTofOn(!tofOn)}
-        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen("routes")}
+        takePhoto={takePhoto} toggleLights={toggleLights} openPatrol={() => setPatrolOpen({ tab: "routes" })}
         openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})}
         signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}
-        openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesOpen(true)}
+        openPhotos={() => setPhotosAt({ focus: null })} openDrives={() => setDrivesAt({ focus: null })}
         openIncidents={openIncidents}
         drive={drive} compact={compact || narrow} />
       <EStopBanner />
-      {panel === "assistant" && !home && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
+      {panel === "assistant" && driving && <AssistantDrawer onClose={() => setPanel(null)} openModels={openModels} />}
       <ClosePanel.Provider value={() => setPanel(null)}>
         {panel === "talk" && <TalkPanel />}
         {panel === "shelf" && <ShelfPanel />}
         {panel === "follow" && <FollowPanel />}
+        {panel === "guide" && <FollowPanel start="guide" />}
         {panel === "cute" && <CutePanel />}
         {panel === "find" && <FindPanel />}
         {panel === "guard" && <GuardPanel />}
         {panel === "sentry" && <SentryPanel focus={sentryFocus} openSettings={hello?.user.role === "admin" ? () => setSettingsAt({ section: "sentry" }) : undefined} />}
       </ClosePanel.Provider>
+      {taskRecord && page === "records" && !panel && (
+        <ClosePanel.Provider value={() => setTaskRecord(null)}><TaskRecord entry={taskRecord} /></ClosePanel.Provider>
+      )}
       <FollowEndToast />
       <GuideEndToast />
-      {tofOn && !home && <TofCard />}
-      {home ? null : compact ? (
+      {tofOn && driving && <TofCard />}
+      {!driving ? null : compact ? (
         <div className={`${styles.cluster} ${styles.compactCluster}`}>
           {features.includes("map") ? <MiniMapCard onOpen={() => setMapOpen(true)} compact /> : <div />}
           <Gauges drive={drive} compact />
@@ -276,13 +304,13 @@ function Cockpit({ signIn }: { signIn: () => void }) {
         </div>
       )}
       {mapOpen && <MapModal onClose={() => setMapOpen(false)} />}
-      {patrolOpen && <PatrolModal start={patrolOpen} onClose={() => setPatrolOpen(null)} />}
+      {patrolOpen && <PatrolModal start={patrolOpen.tab} record={patrolOpen.record} onClose={() => setPatrolOpen(null)} />}
       {healthOpen && <HealthModal onClose={() => setHealthOpen(false)} />}
       {settingsAt && <SettingsModal start={settingsAt.section} signIn={signIn} onClose={() => setSettingsAt(null)} />}
       {photosAt && <PhotosModal focus={photosAt.focus} onClose={() => setPhotosAt(null)} />}
-      {drivesOpen && <DrivesModal onClose={() => setDrivesOpen(false)} />}
+      {drivesAt && <DrivesModal focus={drivesAt.focus} onClose={() => setDrivesAt(null)} />}
       {incidentsAt && <IncidentsModal focus={incidentsAt.focus} onClose={() => setIncidentsAt(null)} />}
-      {!home && <Tips drive={drive} modal={modal} onTour={setTouring} />}
+      {driving && <Tips drive={drive} modal={modal} onTour={setTouring} />}
     </>
   );
 }

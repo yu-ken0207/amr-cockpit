@@ -1052,9 +1052,20 @@ class AssistantStep(Model):
     x: float | None = None  # point: where on this robot's map
     y: float | None = None
     yaw: float | None = None
+    item: int | None = Field(None, ge=1, le=99)  # the thing on the task's list it is for, counted from 1
     status: StepStatus = "todo"
     reason: str = Field("", max_length=40)  # failed, stopped: the report's reason code, shown in words
     note: str = Field("", max_length=300)  # what it found, in the person's language (a look's answer, a person's)
+
+
+class AssistantItem(Model):
+    """A thing on the list of a task with two or more (todo.py)."""
+    what: str = Field(max_length=200)
+    state: Literal["todo", "ok", "failed", "dropped", "undone"] = "todo"  # dropped: no longer wanted; undone: the task ended before it
+    result: str = Field("", max_length=300)  # what was found or done, or why not
+    reason: str = Field("", max_length=40)  # failed: the last step's reason code
+    photo: str | None = None  # what shows it: its name in the task's folder
+    at: float | None = None  # when (time.time())
 
 
 class StepReport(Model):
@@ -1121,6 +1132,7 @@ class AssistantPlan(Model):
     go: bool = False  # agrees to go and look now, as was offered
     find_out: str = ""  # what the task is to find out by looking or measuring; empty for any other
     remember: str = ""  # what they want kept for every later conversation
+    items: list[AssistantItem] = Field(default_factory=list)  # the things asked for, when there are two or more
 
 
 class AssistantHeard(Model):
@@ -1161,6 +1173,7 @@ class AssistantCard(Model):
     state: Literal["proposed", "running", "done", "stopped", "failed"]
     why: str = ""
     by: str = ""
+    items: list[AssistantItem] = Field(default_factory=list)
 
 
 class AssistantTurn(Model):
@@ -1278,7 +1291,7 @@ class AssistantLive(Model):
     chat: str = ""  # the conversation it belongs to; empty: none (an order, an agent)
     turns: list[AssistantTurn] = Field(default_factory=list)  # in a state message only the last two
     question: AssistantQuestion | None = None
-    change: str = ""  # waiting_start: the big change it waits for Start for
+    change: str = ""  # the big change that waits for Start: now (waiting_start), or once the step running is over
     offer: bool = False  # proposed: to go and look now, after an answer from a photo taken earlier (or none to answer from)
     hands_off: bool = False  # proposed, waiting_start: Start needs no controls, no step waiting for it moves the robot
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
@@ -1287,6 +1300,7 @@ class AssistantLive(Model):
     asks: int = 0  # times a model was asked in this task
     find_out: str = ""  # what it is to find out (AssistantLimits.rethink)
     known: str = ""  # its notes on that so far
+    items: list[AssistantItem] = Field(default_factory=list)  # the task's list, when it has two or more things to do
 
 
 class AssistantModel(Model):

@@ -86,7 +86,7 @@ class Situation:
     @property
     def waits(self) -> bool:
         """It waits for a person: for Start, or for an answer."""
-        return self.live is not None and (self.live.state == "proposed" or self.running and self.live.phase in ("asking", "waiting_start"))
+        return self.live is not None and (self.live.state == "proposed" or self.running and (self.live.phase == "asking" or bool(self.live.change)))
 
 
 def bare(text: str) -> str:
@@ -169,7 +169,7 @@ def described(text: str, now: Situation) -> str:
         doing = f'{"a task" if now.running else "a plan is on the page, waiting to be started"}: "{live.goal}". Still to do: {steps or "nothing"}.'
         if live.question is not None:
             doing += f' It has just asked: "{live.question.text}" ({" / ".join(live.question.options)}).'
-        elif live.phase == "waiting_start" and now.running:
+        elif live.change and now.running:
             doing += " It waits for somebody to say it may go on."
     return "\n".join([f"The robot's name: {now.name}. {named}", f"The robot is doing: {doing}", f"Places it knows: {', '.join(now.places) or 'none'}",
                       f"The utterance: {text}"])

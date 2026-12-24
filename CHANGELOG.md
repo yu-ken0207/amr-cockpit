@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- The assistant keeps a list for a task with two or more things: what came of each, when, and the photo that shows it. The task does not end while one has no result, and one that cannot be done does not end the others. See docs/assistant.md, The list.
+- Something said to the assistant while a step runs no longer stops the robot when that step stays as it is; "stop", "wait" and the like stop it at once.
 - The assistant's conversations are kept: a page for them (`#chat`), new ones, a list with search, renaming, pinning, export and deleting with undo; 90 days unless pinned. The models get the whole conversation, the older part summed up; the last sentence can be edited or tried again; a photo can be sent; `@` picks a place. A task's result goes to the conversation it was asked in, and to the notification channels when nobody looks. `/api/assistant/chats`. See docs/assistant.md, Conversations.
 - **Keep listening**: with it on, an open page hears what is said to the robot, called by its name, without pressing anything; people talking to each other are told apart and left alone, and a stop word stops the robot at once. `/api/assistant/overhear`, a listening model and the robot's name in **Settings › Models**, `tools/addressed_exam.py`. See docs/assistant.md, Listening all the time.
 - The assistant's plans can start by themselves (**Automatic**), without notifications, for the conversation it is chosen in; otherwise saying "go" or "OK" does as Start. Standing orders, the sentry and a guard always wait for Start.

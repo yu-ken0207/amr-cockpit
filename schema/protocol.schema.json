@@ -468,6 +468,13 @@
           "default": "",
           "title": "By",
           "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantItem"
+          },
+          "title": "Items",
+          "type": "array"
         }
       },
       "required": [
@@ -475,7 +482,8 @@
         "steps",
         "state",
         "why",
-        "by"
+        "by",
+        "items"
       ],
       "title": "AssistantCard",
       "type": "object"
@@ -726,6 +734,75 @@
       "title": "AssistantHeard",
       "type": "object"
     },
+    "AssistantItem": {
+      "additionalProperties": false,
+      "description": "A thing on the list of a task with two or more (todo.py).",
+      "properties": {
+        "what": {
+          "maxLength": 200,
+          "title": "What",
+          "type": "string"
+        },
+        "state": {
+          "default": "todo",
+          "enum": [
+            "todo",
+            "ok",
+            "failed",
+            "dropped",
+            "undone"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "result": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Result",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Reason",
+          "type": "string"
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        }
+      },
+      "required": [
+        "what",
+        "state",
+        "result",
+        "reason",
+        "photo",
+        "at"
+      ],
+      "title": "AssistantItem",
+      "type": "object"
+    },
     "AssistantLimits": {
       "additionalProperties": false,
       "description": "Where a task stops (docs/assistant.md, Limits).",
@@ -925,6 +1002,13 @@
           "default": "",
           "title": "Known",
           "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantItem"
+          },
+          "title": "Items",
+          "type": "array"
         }
       },
       "required": [
@@ -946,7 +1030,8 @@
         "task",
         "asks",
         "find_out",
-        "known"
+        "known",
+        "items"
       ],
       "title": "AssistantLive",
       "type": "object"
@@ -1263,6 +1348,13 @@
           "default": "",
           "title": "Remember",
           "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantItem"
+          },
+          "title": "Items",
+          "type": "array"
         }
       },
       "required": [
@@ -1273,7 +1365,8 @@
         "recent",
         "go",
         "find_out",
-        "remember"
+        "remember",
+        "items"
       ],
       "title": "AssistantPlan",
       "type": "object"
@@ -2021,6 +2114,20 @@
           "default": null,
           "title": "Yaw"
         },
+        "item": {
+          "anyOf": [
+            {
+              "maximum": 99,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item"
+        },
         "status": {
           "default": "todo",
           "enum": [
@@ -2094,6 +2201,7 @@
         "x",
         "y",
         "yaw",
+        "item",
         "status",
         "reason",
         "note"

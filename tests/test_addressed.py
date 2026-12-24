@@ -47,6 +47,7 @@ def test_what_nobody_called_it_for_is_let_go_without_a_model():
 def test_a_nod_is_for_it_only_when_it_waits_and_was_called():
     assert rule("好", called_s=5) == rule("對啊", live=RUNNING) == "nothing"
     assert rule("好", called_s=5, live=PROPOSED) == "ask"
+    assert rule("好", live=RUNNING.model_copy(update={"change": "也去會議室"})) == "ask"
     assert rule("機器人，開始", live=PROPOSED) == "order" and rule("機器人，開始") is None
 
 

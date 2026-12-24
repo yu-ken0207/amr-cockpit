@@ -48,7 +48,7 @@ def start(cfg, names: dict[str, str]) -> tuple[Cockpit, dict[str, str], dict[str
     ck = Cockpit(cfg, robot(names))
     ck.start()
     end = time.monotonic() + 30
-    while (ck.map_id is None or not ck.places) and time.monotonic() < end:
+    while (ck.map_id is None or not ck.places or ck.robot.get("pose")[1] is None) and time.monotonic() < end:
         time.sleep(0.2)
     x, y = next((SPOT[0] + i / 10, SPOT[1]) for i in range(20) if ck.clear_at(SPOT[0] + i / 10, SPOT[1]))
     spot = ck.own_places.add(ck.map_id, names["spot"], x, y, 0.0)

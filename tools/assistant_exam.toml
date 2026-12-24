@@ -244,3 +244,30 @@ steps = ["goto printer"]
 [[question]]
 ask = "音量調小到 3"
 steps = ["volume"]
+
+# in the middle of a longer conversation: what was said well before, and what is over
+
+[[question]]
+ask = "再去看一次剛才最先問的那個地方"
+said = ["person: {printer}旁邊有人嗎", "assistant: 沒有人，{printer}旁邊是空的。", "person: 你電量多少", "assistant: 82%。", "person: 哪些地點可以放{shelf}", "assistant: {desk}、{printer}。", "person: 音量調小到 3", "assistant: 音量已調到 3。", "person: 謝謝", "assistant: 不客氣。"]
+steps = ["goto printer", "look", "home?"]
+
+[[question]]
+ask = "把它搬回去原來的地方"
+said = ["person: 把{shelf}搬到{printer}", "assistant: 我會將{shelf}搬到{printer}。", "assistant: {shelf}已送到{printer}。", "person: 你電量多少", "assistant: 82%。", "person: 前面有什麼", "assistant: 前面有一張桌子和一個紙箱。", "person: 燈關掉", "assistant: 已關閉前後燈。"]
+steps = ["return_shelf"]
+
+[[question]]
+ask = "去{desk}"
+said = ["person: 把{shelf}搬到{printer}", "assistant: 我會將{shelf}搬到{printer}。", "assistant: {shelf}已送到{printer}。", "person: {printer}旁邊有人嗎", "assistant: 沒有人。"]
+steps = ["goto desk"]
+
+[[question]]
+ask = "去小印那邊"
+said = ["person: {printer}我們都叫它小印", "assistant: 好的，小印就是{printer}。", "person: 你電量多少", "assistant: 82%。", "person: 前面有什麼", "assistant: 前面有一張桌子和一個紙箱。", "person: 有沒有人", "assistant: 沒有看到人。"]
+steps = ["goto printer"]
+
+[[question]]
+ask = "靠近第二個看看"
+said = ["person: 前面有什麼", "assistant: 前面有一張桌子和一個紅色紙箱。", "person: 你電量多少", "assistant: 82%。"]
+steps = ["face?", "approach", "look?"]

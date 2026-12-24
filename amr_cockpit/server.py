@@ -2908,7 +2908,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             _log(f"assistant: could not listen: {type(e).__name__}")
             return JSONResponse({"detail": "could_not_hear"}, status_code=422)
         if got.outcome == "stop":
-            await asyncio.to_thread(commands.stop_said, ck, page, lang)
+            if not got.text:
+                await asyncio.to_thread(commands.stop_said, ck, page, lang)
+            elif not await asyncio.to_thread(commands.wait_said, ck, page, lang, got.text):
+                return P.AssistantOverheard(outcome="nothing")
         return got
 
     @app.post("/api/logout")

@@ -196,6 +196,19 @@ def stop_said(ck: Cockpit, me: str, lang: str) -> None:
         ck.audit.message(me, "assistant_command", {"name": "stop", "spoken": True})
 
 
+def wait_said(ck: Cockpit, me: str, lang: str, text: str) -> bool:
+    """"Wait", heard by a listening page. A task of the assistant's stops where it is and hears it, as when it is typed; anything else
+    is stopped as by a stop word. False when nothing ran: people say it to each other all day."""
+    live = ck.assistant.live
+    if live is not None and live.state == "running":
+        return ck.assistant.say(me, ck.names.get(me, ""), text, lang, chat=live.chat) is None
+    modes = (ck.guard, ck.finder, ck.delivery, ck.guide, ck.follow, ck.reshoot, ck.capture, ck.patrol, ck.sentry)
+    if all(m.live is None for m in modes) and ck.route.progress is None and ck.shelf_mover.shelf is None:
+        return False
+    stop_said(ck, me, lang)
+    return True
+
+
 def status(ck: Cockpit, lang: str) -> str:
     words = TEXT.get(lang, TEXT["en"])
     _, now = ck.robot.get("status")

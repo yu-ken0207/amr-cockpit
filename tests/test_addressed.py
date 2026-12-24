@@ -26,15 +26,21 @@ def rule(text, **now):
 
 
 @pytest.mark.parametrize("text", ["停", "停！", "停下", "停下來。", "停下来", "停止", "別動", "不要動！", "停停停", "機器人停", "機器人，停下來！", "停下來，機器人", "雞器人停下來", "快停", "先停一下",
-                                  "欸停停", "暫停", "站住", "叫它停", "聽", "廷下來", "Stop.", "stop stop", "Stop it!", "Robot, stop", "please stop now", "Don't move", "止まれ", "止まってください", "ストップ！"])
+                                  "欸停停", "先結束任務", "結束任務", "取消任務吧", "機器人先結束", "暫停", "站住", "叫它停", "聽", "廷下來", "Stop.", "stop stop", "Stop it!", "Robot, stop", "please stop now", "Don't move", "止まれ", "止まってください", "ストップ！"])
 def test_nothing_but_a_stop_word_stops_name_or_not(text):
     assert A.is_stop(text, ZH if "obot" not in text else "robot") and (rule(text) == "stop" or "obot" in text)
     assert "obot" in text or rule(text, own="請停下來") == "stop"  # also while it speaks itself: better one too many
 
 
-@pytest.mark.parametrize("text", ["把計時器停掉", "停車場在哪", "停電了", "不要停", "聽說他走了", "聽得到嗎", "他停在門口", "會議停開一次", "stop by the printer", "nonstop", "", "機器人"])
+@pytest.mark.parametrize("text", ["把計時器停掉", "停車場在哪", "停電了", "不要停", "聽說他走了", "結束了", "會議結束了", "結束後回充電座", "聽得到嗎", "他停在門口", "會議停開一次", "stop by the printer", "nonstop", "", "機器人"])
 def test_a_sentence_with_a_stop_word_in_it_is_no_stop(text):
     assert not A.is_stop(text, ZH)
+
+
+@pytest.mark.parametrize("text,waits", [("等一下", True), ("機器人，等一下！", True), ("等等等等", True), ("先等一下啦", True), ("Wait!", True), ("等一下去吃飯", False),
+                                        ("你等一下要不要一起去", False), ("等等見", False)])
+def test_wait_and_nothing_else_is_a_wait(text, waits):
+    assert A.is_wait(text, ZH) is waits and not A.is_stop(text, ZH) and (rule(text) == "wait") is waits
 
 
 def test_what_nobody_called_it_for_is_let_go_without_a_model():
@@ -210,6 +216,28 @@ def test_a_spoken_stop_pauses_a_patrol_and_the_sentry_and_ends_neither(ck, monke
     assert called == [("patrol", "patrol_driver"), ("sentry", "someone")]
     called.clear()
     assert commands.stop(ck, "p1") and called == [("patrol", "ended"), ("sentry", "ended")]  # /stop, typed
+
+
+def test_wait_stops_a_task_at_once_and_does_not_end_it(ck):
+    assert not commands.wait_said(ck, "p1", "zh-TW", "等一下") and ck.assistant.chats.listing() == []  # nothing runs: people's talk
+    robot = Robot(slow={"goto"})
+    robot.let_go, robot.robot_now = lambda *a: None, lambda: "on its dock"
+    waits = P.AssistantStep(do="wait", seconds=1).model_dump(exclude_defaults=True)
+    ck.assistant.do, ck.assistant.models = robot, Scripted([plan([{"do": "goto", "place": "printer"}])], [plan([waits], "Waiting.")])
+    ck.assistant.say("p1", "ann", "Go to the printer", "en")
+    assert until(lambda: ck.assistant.live.state == "proposed")
+    ck.assistant.start("p1", "ann")
+    assert until(lambda: robot.done == ["goto"])
+    assert commands.wait_said(ck, "p1", "zh-TW", "等一下")
+    assert until(lambda: ck.assistant.live.state == "done") and robot.done == ["goto", "wait"]
+    assert ck.assistant.live.steps[0].reason == "interrupted"
+
+
+def test_wait_pauses_a_patrol(ck, monkeypatch):
+    called = []
+    monkeypatch.setattr(ck.patrol, "live", SimpleNamespace(phase="driving"))
+    monkeypatch.setattr(ck.patrol, "pause", called.append)
+    assert commands.wait_said(ck, "p1", "zh-TW", "等一下") and called == ["patrol_driver"]
 
 
 def test_a_question_about_it_is_answered_and_never_acted_upon(ck):

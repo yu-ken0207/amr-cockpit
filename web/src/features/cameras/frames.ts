@@ -94,6 +94,15 @@ export function openFrames(url: string, onFrame: (f: Frame) => void, seen?: (str
   return () => { stopped = true; ctl.abort(); };
 }
 
+/** A camera's last picture, however old; null when there is none. */
+export async function fetchStill(url: string): Promise<Frame | null> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    return { bitmap: await createImageBitmap(await r.blob()), taken: Number(r.headers.get("X-Taken") ?? NaN) };
+  } catch { return null; }
+}
+
 /** The robot's turn from the odometry in state messages: yaw added up (rad, left positive) by server time. */
 export class Turns {
   private h: [number, number][] = [];

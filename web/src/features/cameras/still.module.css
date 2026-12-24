@@ -1,0 +1,4 @@
+.look {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 9px 16px; border-radius: 10px;
+  font-style: normal; font-size: 15px; font-weight: 600; white-space: nowrap; color: #1f2126; background: rgba(255, 255, 255, .92);
+}

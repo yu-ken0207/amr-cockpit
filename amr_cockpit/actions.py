@@ -518,19 +518,10 @@ class Doer(Fine, Chores, Finding):
         return privacy.mask(got[0], boxes) if boxes else got[0]
 
     def _frame(self, camera: str = "front") -> tuple[bytes, tuple] | None:
-        """The camera's picture now and where the robot is; a camera that only sends while watched is watched for it."""
-        t0 = time.time()
-        t, jpg = self.ck.robot.get(camera)
-        if camera != "front" and (jpg is None or t0 - t > FRAME_OLD_S):
-            store = self.ck.robot.store
-            store.watch(camera, +1)
-            try:
-                wait_while(lambda: self.ck.robot.get(camera)[0] <= t0, lambda: False, 5.0)
-            finally:
-                store.watch(camera, -1)
-            t, jpg = self.ck.robot.get(camera)
+        """The camera's picture now and where the robot is; a camera that rests or only sends while watched is watched for it."""
+        _, jpg = self.ck.robot.fresh(camera, FRAME_OLD_S)
         _, pose = self.ck.robot.get("pose")
-        if jpg is None or time.time() - t > FRAME_OLD_S:
+        if jpg is None:
             return None
         return jpg, tuple(pose) if pose is not None else ()
 

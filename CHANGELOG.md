@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- With `rest_on_dock`, an open page no longer wakes a robot at rest on its charger, so its lidar stays quiet: the page shows each camera's last picture and when it was taken, and **Show live** streams it for a minute.
 - The assistant's look round ends facing the way that answered, else the way it stood before.
 - "Go to the shelf" goes up to the shelf where it stands and faces it: its place, with the shelf on it, had no way to it.
 - A photo that does not show what was asked about says what it shows instead, and what hides the rest. A decision that cannot be used, or that did not come, is asked for once more.

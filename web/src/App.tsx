@@ -113,7 +113,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const driving = page === "drive";
   useLayoutEffect(() => { setOverCamera(driving); return () => setOverCamera(false); }, [driving]);
   const drive = useDriveKeys(driving && !modal && !touring); // on the other pages no key moves the robot
-  const frames = useCameraFrames();
+  const cameras = useCameraFrames(driving);
   const ms = useMapState();
   const features = caps?.features ?? [];
 
@@ -263,11 +263,11 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     <>
       {driving ? (
         <>
-          <Windshield reversing={reversing} frames={frames} />
+          <Windshield reversing={reversing} cameras={cameras} />
           <div className={styles.leftStack}>{banners}</div>
         </>
       ) : phone ? (
-        <Phone page={page} goTo={openPage} frames={frames} openMap={() => setMapOpen(true)} openHealth={() => setHealthOpen(true)}
+        <Phone page={page} goTo={openPage} cameras={cameras} openMap={() => setMapOpen(true)} openHealth={() => setHealthOpen(true)}
           openSettings={() => setSettingsAt({})} signIn={signIn} banners={page === "tasks" ? <Alerts openIncidents={openIncidents} /> : banners}
           assistant={hasAssistant && <AssistantDrawer full openModels={openModels} />}>
           {page === "tasks" ? tasks : records}
@@ -282,7 +282,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
             </PageHead>
           )}>
           {page === "tasks" ? tasks : page === "records" ? records : (
-            <HomePage frames={frames} banners={banners} drive={() => openPage("drive")} openMap={() => setMapOpen(true)} openNext={openSchedule} />
+            <HomePage cameras={cameras} banners={banners} drive={() => openPage("drive")} openMap={() => setMapOpen(true)} openNext={openSchedule} />
           )}
         </Shell>
       )}

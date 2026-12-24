@@ -220,10 +220,14 @@ def test_sensors_rest_only_when_the_robot_is_left_alone_on_its_charger():
     assert not _left_alone(power="discharging")._resting()
     assert not _left_alone(power="unknown")._resting()
     assert not _left_alone(command="move_to_location_command")._resting()
-    for watcher in ("page", "front", "back"):  # a page, a camera stream without a page, a patrol (it adds "page")
+    for watcher in ("page", "front"):  # a patrol, the sentry or the guard (they add "page"); somebody looking at the front camera
         r = _left_alone()
         r.store.watch(watcher, +1)
         assert not r._resting()
+    for watcher in ("tab", "back"):  # a page that is only open; the back camera by itself
+        r = _left_alone()
+        r.store.watch(watcher, +1)
+        assert r._resting()
     r = _left_alone()
     r.rest_on_dock = False
     assert not r._resting()
@@ -325,3 +329,37 @@ def test_the_chime_is_put_on_the_robot_once(monkeypatch):
     r.stub = Stub()
     assert r.do_action("chime", {"n": 2}).ok and r.do_action("chime", {}).ok
     assert played == ["s1"] * 3 and len(sounds) == 1
+
+
+def test_at_rest_does_not_depend_on_who_looks_at_a_camera_only_on_what_the_robot_does():
+    r = _left_alone()
+    assert r.at_rest()
+    for watcher in ("tab", "front", "back", "tof"):  # or a page showing it live would take the robot for awake, and never stop
+        r.store.watch(watcher, +1)
+    assert r.at_rest() and not r._resting()
+    r.store.watch("page", +1)  # a patrol
+    assert not r.at_rest()
+    assert not _left_alone(command="undock_command").at_rest() and not _left_alone(power="discharging").at_rest()
+
+
+def test_a_picture_taken_at_rest_wakes_the_camera_for_it_and_lets_it_rest_again():
+    import threading
+    import time
+    r = _left_alone()
+    r.closed = threading.Event()
+    r.store.put("front", b"old")
+    r.store.drop("front")
+    assert r.store.last("front")[1] == b"old" and r.get("front")[1] is None
+
+    def camera():
+        while not r.closed.is_set():
+            if not r._resting():
+                r.store.put("front", b"new")
+            time.sleep(0.02)
+
+    threading.Thread(target=camera, daemon=True).start()
+    assert r.fresh("front")[1] == b"new" and r._resting()
+    r.closed.set()
+    time.sleep(0.05)
+    r.store.drop("front")
+    assert r.fresh("front", wait=0.1)[1] is None  # none came: never the old one for a new one

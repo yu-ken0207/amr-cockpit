@@ -52,3 +52,10 @@
   font-size: 14.5px; font-weight: 700; letter-spacing: .12em;
   background: rgb(var(--warn-rgb) / .18); border: 1px solid rgb(var(--warn-rgb) / .5); color: var(--warn);
 }
+
+/* at rest on its charger: its last picture, until somebody wants to see it live */
+.lookLive {
+  position: absolute; z-index: 4; left: 50%; top: 46%; transform: translate(-50%, -50%); display: grid; gap: 2px; padding: 12px 22px;
+  border: none; border-radius: 14px; background: rgba(20, 20, 24, .78); color: #fff; font-size: 17px; cursor: pointer;
+}
+.lookLive span { font-size: 14px; opacity: .8; }

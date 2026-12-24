@@ -133,7 +133,7 @@ class Fleet:
         return P.FleetRobot(id=rid, name=ck.cfg.robot_name or rid, online=online, battery=battery, state=state, busy=busy,
                             pose=tuple(round(v, 3) for v in pose) if pose else None, task=task,
                             reference=rid == self.reference,
-                            camera=next((c.id for c in ck.robot.cameras if c.role == "front"), ""))
+                            camera=next((c.id for c in ck.robot.cameras if c.role == "front"), ""), at_rest=ck.robot.at_rest())
 
     def _state(self, ck: Cockpit, online: bool, battery: int | None, task: str) -> tuple[str, str]:
         if not online:

@@ -12,7 +12,8 @@ import {
   coverTransform, decodeGrid, densify, occluder, project, toMapFrame, toRobotFrame, uncoverTransform, unproject, wallBetween,
   type Px,
 } from "./projection";
-import type { CameraFrames } from "./useCameraFrames";
+import type { Cameras } from "./useCameraFrames";
+import { clock } from "./Still";
 import styles from "./windshield.module.css";
 
 const LINE_RESPONSE = 0.45; // seconds: how quickly the drawn path follows the steering
@@ -42,14 +43,15 @@ function routeInRobotFrame(route: Route | null, pose: Pose | null): Px[] | null 
  * Front camera fills the screen like a windshield, the rear camera is the mirror; reversing swaps them.
  * Clicking the floor drops a pin there; "Go here" (or Enter) drives to it along the planned route.
  */
-export function Windshield({ reversing, frames }: { reversing: boolean; frames: CameraFrames }) {
+export function Windshield({ reversing, cameras }: { reversing: boolean; cameras: Cameras }) {
+  const { frames, still, look } = cameras;
   const link = useLink();
   const toast = useToast();
   const { state, canAct } = useRobot();
   const caps = useCaps();
   const { camInfo, map } = useStatic();
   const grid = useMemo(() => (map ? decodeGrid(map) : null), [map]);
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const ms = useMapState();
   const summary = useRouteSummary();
   const hasMap = useFeature("map");
@@ -193,6 +195,11 @@ export function Windshield({ reversing, frames }: { reversing: boolean; frames: 
       )}
       {mirror && <div className={styles.mirrorTag}>{t(mirror.role === "back" ? "cam.rear" : "cam.front")}</div>}
       <div className={styles.vignette} />
+      {main && main.id in still && (
+        <button className={styles.lookLive} onClick={() => look([main.id, ...(mirror ? [mirror.id] : [])])}>
+          <b>{t("cam.live")}</b>{still[main.id] != null && <span>{t("assistant.taken", { at: clock(still[main.id]!, lang) })}</span>}
+        </button>
+      )}
       {reversing && back && <div className={styles.reverseBadge}>{t("cam.reversing")}</div>}
     </>
   );

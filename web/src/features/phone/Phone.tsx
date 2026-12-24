@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { useI18n } from "../../i18n";
 import { useCaps, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
 import { CameraView } from "../cameras/CameraView";
-import type { CameraFrames } from "../cameras/useCameraFrames";
+import { LookLive, clock } from "../cameras/Still";
+import type { Cameras } from "../cameras/useCameraFrames";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapCanvas } from "../map/useMapCanvas";
 import { useMode } from "../status/mode";
@@ -18,7 +19,7 @@ const SWIPE_PX = 60;
 interface Props {
   page: Exclude<Page, "drive">;
   goTo: (p: Page) => void;
-  frames: CameraFrames;
+  cameras: Cameras;
   banners: ReactNode; // what is going on and what needs a look, above the page
   assistant: ReactNode; // the conversation, what a phone opens on; none: it opens on the overview
   openMap: () => void;
@@ -30,7 +31,7 @@ interface Props {
 
 /** On a phone or in a narrow window: the conversation over the whole screen, and in a sidebar (☰, or a swipe to the
  *  right) the map, the camera and the way to the tasks, the records, driving by hand and the settings. */
-export function Phone({ page, goTo, frames, banners, assistant, openMap, openHealth, openSettings, signIn, children }: Props) {
+export function Phone({ page, goTo, cameras, banners, assistant, openMap, openHealth, openSettings, signIn, children }: Props) {
   const { t } = useI18n();
   const { state, hello } = useRobot();
   const mode = useMode();
@@ -45,7 +46,7 @@ export function Phone({ page, goTo, frames, banners, assistant, openMap, openHea
     return () => removeEventListener("keydown", onKey);
   }, [side]);
   const leave = (then: () => void) => () => { setSide(false); then(); };
-  const overview = <Overview frames={frames} goTo={(p) => leave(() => goTo(p))()} openMap={leave(openMap)} openSettings={leave(openSettings)} signIn={leave(signIn)} />;
+  const overview = <Overview cameras={cameras} goTo={(p) => leave(() => goTo(p))()} openMap={leave(openMap)} openSettings={leave(openSettings)} signIn={leave(signIn)} />;
   const title = home ? t(assistant ? "assistant.title" : "nav.home") : t(`nav.${page}`);
   return (
     <main className={styles.phone} {...swipe}>
@@ -71,10 +72,10 @@ export function Phone({ page, goTo, frames, banners, assistant, openMap, openHea
 }
 
 /** The map, the front camera, who drives, and the way to the rest. */
-function Overview({ frames, goTo, openMap, openSettings, signIn }: {
-  frames: CameraFrames; goTo: (p: Page) => void; openMap: () => void; openSettings: () => void; signIn: () => void;
+function Overview({ cameras: { frames, still, look }, goTo, openMap, openSettings, signIn }: {
+  cameras: Cameras; goTo: (p: Page) => void; openMap: () => void; openSettings: () => void; signIn: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const link = useLink();
   const caps = useCaps();
   const { state, hello, mayRun, isOwner } = useRobot();
@@ -89,8 +90,9 @@ function Overview({ frames, goTo, openMap, openSettings, signIn }: {
       {hello?.fleet && <a className={styles.row} href="../../"><b>{t("fleet.back")}</b></a>}
       {hasMap && <SmallMap open={openMap} />}
       {front && (
-        <button className={styles.view} aria-label={t("nav.watch")} onClick={() => goTo("drive")}>
-          <CameraView latest={() => frames.current[front.id]} /><span>{t("home.front")}</span>
+        <button className={styles.view} aria-label={t(front.id in still ? "cam.live" : "nav.watch")} onClick={() => (front.id in still ? look([front.id]) : goTo("drive"))}>
+          <CameraView latest={() => frames.current[front.id]} /><span>{t("home.front")}{still[front.id] != null && ` ${clock(still[front.id]!, lang)}`}</span>
+          {front.id in still && <LookLive />}
         </button>
       )}
       {owner && (

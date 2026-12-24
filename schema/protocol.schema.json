@@ -6379,6 +6379,11 @@
           "default": "",
           "title": "Camera",
           "type": "string"
+        },
+        "at_rest": {
+          "default": false,
+          "title": "At Rest",
+          "type": "boolean"
         }
       },
       "required": [
@@ -6391,7 +6396,8 @@
         "busy",
         "task",
         "reference",
-        "camera"
+        "camera",
+        "at_rest"
       ],
       "title": "FleetRobot",
       "type": "object"
@@ -15190,6 +15196,11 @@
           ],
           "title": "Clearance"
         },
+        "at_rest": {
+          "default": false,
+          "title": "At Rest",
+          "type": "boolean"
+        },
         "odom": {
           "anyOf": [
             {
@@ -15533,6 +15544,7 @@
         "scan",
         "blind",
         "clearance",
+        "at_rest",
         "odom",
         "detection",
         "fps",

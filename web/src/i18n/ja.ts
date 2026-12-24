@@ -202,6 +202,7 @@ export const ja: Messages = {
   "tile.battery": "バッテリー",
   "tile.incidents": "イベント {n} 件",
   "home.front": "前方カメラ",
+  "cam.live": "ライブ映像を見る",
   "home.rear": "後方カメラ",
   "home.next": "次の予定",
   "home.next.none": "予定はありません",

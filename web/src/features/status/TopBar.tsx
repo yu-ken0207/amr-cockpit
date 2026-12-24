@@ -54,7 +54,7 @@ export function TopBar({ goHome, panel, setPanel, tofOn, toggleTof, takePhoto, t
   const net = netLine({
     connected, rtt, fps: videoStats.fps(camId, now) ?? (state && hello ? (state.fps[camId] ?? 0) : 0),
     frameMs: state?.frame_ms[camId], ageMs: videoStats.age(camId, robotTurns.serverTime(now) + (rtt ?? 0) / 2000),
-    hasCamera: !!hello?.robot.capabilities.cameras.length,
+    hasCamera: !!hello?.robot.capabilities.cameras.length && !state?.at_rest, // at rest it need not send any
   }, t);
   const battery = state?.status?.battery;
   const lightsOn = !!(state?.lights.front || state?.lights.back);

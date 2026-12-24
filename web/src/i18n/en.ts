@@ -202,6 +202,7 @@ export const en = {
   "tile.battery": "Battery",
   "tile.incidents": "{n} incidents",
   "home.front": "Front camera",
+  "cam.live": "Show live",
   "home.rear": "Rear camera",
   "home.next": "Next",
   "home.next.none": "Nothing is planned",

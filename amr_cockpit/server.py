@@ -34,7 +34,7 @@ from . import access, audit, commands, connect, doable, incidents, look, pacing,
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
-from .adapters.base import CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
+from .adapters.base import TAB, CommandResult, MapData, NotSupported, RobotAdapter, ShelfInfo
 from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
@@ -632,6 +632,7 @@ class Cockpit:
             status=P.Status(**{k: v for k, v in status.items() if k != "command_at"}) if status else None,  # when it was read: for the route only
             teleop=teleop.model_copy(update={"owner_name": self.names.get(teleop.owner or "", "")}),
             scan=np.round(near, 3).tolist(),
+            at_rest=r.at_rest(),
             blind=np.round(blind, 3).tolist(),
             clearance=safety.clearance(np.vstack([near, blind]), r.body),
             odom=P.Odom(v=round(odom["v"], 3), w=round(odom["w"], 3)) if odom else None,
@@ -3669,6 +3670,14 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         return StreamingResponse(camera_frames(cam, request), media_type="application/octet-stream",
                                  headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
+    @app.get("/stream/{camera_id}/still")
+    async def stream_still(camera_id: str):
+        """The camera's last picture, however old (X-Taken says): what a page shows while the robot rests on its dock."""
+        t, jpg = robot.store.last(camera_id) if any(c.id == camera_id for c in robot.cameras) else (0.0, None)
+        if jpg is None:
+            return PlainTextResponse("no picture yet", status_code=404)
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Taken": f"{t:.3f}"})
+
     # ---------- live connection ----------
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
@@ -3690,7 +3699,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         # ?listen=events (an agent taking patrol events): no state messages, and it is not a page watching the robot
         page = sock.query_params.get("listen") != "events"
         if page:
-            robot.store.watch("page", +1)
+            robot.store.watch(TAB, +1)
         ck.open_pages.add(me)
         if asks.may("admin"):
             ck.admins.add(me)
@@ -3784,7 +3793,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             ck.open_pages.discard(me)
             ck.admins.discard(me)
             if page:
-                robot.store.watch("page", -1)
+                robot.store.watch(TAB, -1)
             if agent:
                 ck.asks.agents(-1)
             if tof["on"]:

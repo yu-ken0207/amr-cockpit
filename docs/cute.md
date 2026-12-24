@@ -30,7 +30,7 @@ After a greeting it rests for the set time before it answers again. On the dock 
 
 Anything else asked of the robot ends a greeting at once: a drive key, Stop or Space, a command (go somewhere, patrol, capture, follow), the emergency stop, a command of the robot's own or a robot error. While it plays, scheduled patrols and captures wait as for someone driving, and auto home leaves it alone. It watches only while the robot is idle: nobody driving for the last three seconds, no patrol, capture, following, route, shelf move or command of the robot's own.
 
-On the dock with nothing open, a Kachaka rests its front camera (`rest_on_dock`), and then cute mode sees nothing: open a page, or call it while it is off the dock.
+On the dock with nothing open, a Kachaka rests its front camera (`rest_on_dock`), and then cute mode sees nothing: press **Show live** on the front camera, or call it while it is off the dock.
 
 ## Settings
 

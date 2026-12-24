@@ -202,6 +202,7 @@ export const zhTW: Messages = {
   "tile.battery": "電量",
   "tile.incidents": "{n} 件事件",
   "home.front": "前鏡頭",
+  "cam.live": "看即時畫面",
   "home.rear": "後鏡頭",
   "home.next": "接下來",
   "home.next.none": "目前沒有安排",

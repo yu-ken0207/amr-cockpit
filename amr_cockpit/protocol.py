@@ -485,6 +485,7 @@ class StateMsg(Model):
     scan: list[Vec2]  # base_link, meters
     blind: list[Vec2]  # what stands in the lidar blind spot: points seen lately and walls on the map
     clearance: float | None  # body to nearest obstacle (m)
+    at_rest: bool = False  # on its charger with nothing to do, its lidar and front camera resting: a page asks before it streams
     odom: Odom | None
     detection: list[Detection]
     fps: dict[str, float]
@@ -1245,6 +1246,7 @@ class FleetRobot(Model):
     task: str = ""  # the fleet task it is doing
     reference: bool = False  # its map is the one the others are aligned to
     camera: str = ""  # the id of its front camera, for its card
+    at_rest: bool = False  # as StateMsg.at_rest: its card shows the last picture
 
 
 class FleetGoal(Model):

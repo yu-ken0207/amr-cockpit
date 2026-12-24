@@ -20,7 +20,7 @@ def take(robot: RobotAdapter, data_dir: Path, map_id: str | None) -> tuple[str, 
     folder.mkdir(parents=True, exist_ok=True)
     saved = []
     for cam in robot.cameras:
-        _, jpg = robot.get(cam.id)
+        _, jpg = robot.fresh(cam.id)  # taken now, also when it rests
         if jpg is not None:
             (folder / f"{cam.id}.jpg").write_bytes(jpg)
             saved.append(cam.id)

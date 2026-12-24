@@ -4,8 +4,8 @@ Every data stream runs in its own thread using the API's cursor to wait for new 
 the latest value. All calls have timeouts: some SDK calls have none and hang when the robot drops off.
 
 With rest_on_dock, the lidar, the front camera and object detection are not read while the robot is left alone on
-its charger: running no command, and nothing in the cockpit watching (no page, camera stream or patrol). Anything that
-starts watching wakes them within 0.2 s. On 2026-11-10 the lidar kept spinning on the charger day and night while the
+its charger: running no command, and nothing in the cockpit watching (no front camera stream or patrol; a page that is
+only open is not). Anything that starts watching wakes them within 0.2 s. On 2026-11-10 the lidar kept spinning on the charger day and night while the
 cockpit read it, and stopped when the cockpit was stopped. The same day, with rest_on_dock on, it went quiet within
 seconds of the last page closing and spun up again when a page opened (heard on the robot).
 Resting only the lidar's own stream is not enough: on 2026-11-11, on the charger, reading only the front camera for
@@ -33,7 +33,7 @@ from PIL import Image
 from ..foreign import ForeignWatch
 from ..safety import Body, DockSpec, LidarSpec, scan_to_points
 from . import kachaka_find
-from .base import Camera, CommandResult, DepthCamera, Intrinsics, MapData, NotSupported, Place, RobotAdapter, ShelfInfo
+from .base import TAB, Camera, CommandResult, DepthCamera, Intrinsics, MapData, NotSupported, Place, RobotAdapter, ShelfInfo
 from .tf import mount_camera, pose_in_base
 
 # What SetRobotVelocity's ±1 means. Measured in an open corridor (2026-11-08): with the old 0.3 and 1.57,
@@ -47,6 +47,7 @@ NOTHING_NEW = {grpc.StatusCode.CANCELLED, grpc.StatusCode.DEADLINE_EXCEEDED}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 ON_DOCK = {"charging", "full"}
 RESTING = {"front", "scan", "detection"}  # the streams rest_on_dock stops reading
+QUIET = {"back"}  # watched alone, these leave the others resting
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
 LOST_S = 30.0  # silent this long, the robot is looked for at other addresses (kachaka_find.py)...
@@ -281,7 +282,7 @@ class KachakaAdapter(RobotAdapter):
 
     def _resting(self) -> bool:
         """rest_on_dock, and the robot is left alone on its charger (see the top of this module)."""
-        if not self.rest_on_dock or self.store.watched():
+        if not self.rest_on_dock or self.store.watched(but=QUIET):
             return False
         _, status = self.get("status")
         return status is not None and status["power"] in ON_DOCK and status["command"] is None
@@ -306,7 +307,7 @@ class KachakaAdapter(RobotAdapter):
                                   "unknown")
                 if codes != last_codes:
                     print(f"{time.strftime('%H:%M:%S')} error codes {last_codes} -> {codes} "
-                          f"(power {power}, pages open {self.store.viewers['page']})", flush=True)
+                          f"(power {power}, pages open {self.store.viewers[TAB]})", flush=True)
                     last_codes = codes
                 if power != last_power:
                     print(f"{time.strftime('%H:%M:%S')} power {last_power} -> {power}", flush=True)
@@ -357,7 +358,7 @@ class KachakaAdapter(RobotAdapter):
             on_dock = status is None or status["power"] in ON_DOCK
             scan_t, _ = self.get("scan")
             now = time.time()
-            if self.store.viewers["page"] > 0 and not on_dock and (now - last > 4 or now - scan_t > 1):
+            if (self.store.viewers["page"] > 0 or self.store.viewers[TAB] > 0) and not on_dock and (now - last > 4 or now - scan_t > 1):
                 try:
                     self.stub.ActivateLaserScan(pb2.ActivateLaserScanRequest(duration_sec=10), timeout=2)
                     last = now

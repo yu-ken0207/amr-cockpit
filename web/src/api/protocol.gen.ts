@@ -272,6 +272,7 @@ export interface StateMsg {
   scan: [number, number][];
   blind: [number, number][];
   clearance: number | null;
+  at_rest: boolean;
   odom: Odom | null;
   detection: Detection[];
   fps: {
@@ -3819,6 +3820,7 @@ export interface FleetRobot {
   task: string;
   reference: boolean;
   camera: string;
+  at_rest: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

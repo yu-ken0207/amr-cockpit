@@ -657,7 +657,7 @@ class DarkRoom:
         self.late, self.settle, self.reach, self.day, self.level, self.at = late, settle, reach, day, 0, 0.0
         self.set, self.asked, self.yaw = [], [], 0.0
         models = SimpleNamespace(ask=lambda job, system, q, images: self.asked.append(actions.brightness(images[0])) or answer)
-        robot = SimpleNamespace(get=self.get, features={"lights_front"} if lights else set(), cameras=[SimpleNamespace(role="front", x=0.1, y=0.0, z=0.3, yaw=0.0)])
+        robot = SimpleNamespace(get=self.get, fresh=lambda cam, age: self.get(cam), features={"lights_front"} if lights else set(), cameras=[SimpleNamespace(role="front", x=0.1, y=0.0, z=0.3, yaw=0.0)])
         self.ck = SimpleNamespace(robot=robot, places=[], place_notes=SimpleNamespace(all=dict), assistant=SimpleNamespace(models=models),
                                   people=None, map_id=None, cfg=SimpleNamespace(assistant_dark=40.0), _light=self.light)
         self.d = actions.Doer(self.ck, tmp_path, lambda: "en")

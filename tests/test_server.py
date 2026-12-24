@@ -48,17 +48,17 @@ def test_a_page_counts_as_watching_the_robot_and_an_events_listener_does_not(tmp
 
     def pages_after_a_moment():
         deadline = time.time() + 2
-        while ck.robot.store.viewers["page"] and time.time() < deadline:
+        while ck.robot.store.viewers["tab"] and time.time() < deadline:
             time.sleep(0.05)
-        return ck.robot.store.viewers["page"]
+        return ck.robot.store.viewers["tab"]
 
     with c.websocket_connect("/ws") as ws:
         ws.receive_text()
-        assert ck.robot.store.viewers["page"] == 1
+        assert ck.robot.store.viewers["tab"] == 1 and not ck.robot.store.watched()  # and wakes nothing by itself
     assert pages_after_a_moment() == 0
     with c.websocket_connect("/ws?listen=events") as ws:
         assert json.loads(ws.receive_text())["t"] == "hello"
-        assert ck.robot.store.viewers["page"] == 0
+        assert ck.robot.store.viewers["tab"] == 0
         ws.send_text(json.dumps({"t": "ping", "ts": 1.0}))
         assert json.loads(ws.receive_text())["t"] == "pong"  # and no state messages in between
     assert pages_after_a_moment() == 0
@@ -237,7 +237,7 @@ def test_a_patrol_with_the_simulated_robot(tmp_path):
         agent = TestClient(app, client=("127.0.0.1", 50000))  # on an agent host
         with agent.websocket_connect("/ws?listen=events") as ws:  # events only: not a page watching the robot
             assert json.loads(ws.receive_text())["t"] == "hello"
-            assert robot.store.viewers["page"] == 0
+            assert robot.store.viewers["tab"] == 0
             assert ck.start_patrol("r").ok
             events, raw, deadline = [], None, time.time() + 120
             while time.time() < deadline:
@@ -617,8 +617,25 @@ def test_a_photo_says_which_map_its_place_is_on(tmp_path):
         def get(self, what):
             return 0.0, {"front": b"jpg", "pose": [1.0, 2.0, 0.0], "status": {"battery": 50}, "detection": []}[what]
 
+        def fresh(self, camera):
+            return self.get(camera)
+
     from amr_cockpit import photos
     path, saved = photos.take(Robot(), tmp_path, "map-1")
     assert saved == ["front"]
     got = photos.listing(tmp_path)[0]
     assert f"photos/{got.id}" == path and (got.map_id, got.x, got.y, got.battery) == ("map-1", 1.0, 2.0, 50)
+
+
+def test_the_last_picture_of_a_resting_camera_is_there_with_its_time_and_wakes_nothing(tmp_path):
+    ck, c = make(tmp_path)
+    assert c.get("/stream/front/still").status_code == 401
+    c.post("/api/login", json={"password": "tok"})
+    ck.robot.store.drop("front")
+    ck.robot.store._kept.clear()
+    assert c.get("/stream/front/still").status_code == 404 and c.get("/stream/nose/still").status_code == 404
+    ck.robot.store.put("front", b"\xff\xd8last")
+    ck.robot.store.drop("front")
+    got = c.get("/stream/front/still")
+    assert got.content == b"\xff\xd8last" and abs(float(got.headers["x-taken"]) - time.time()) < 5
+    assert not ck.robot.store.watched()

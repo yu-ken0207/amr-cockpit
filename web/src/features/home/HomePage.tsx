@@ -4,7 +4,8 @@ import { useI18n } from "../../i18n";
 import { useCaps, useFeature, useRobot, useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { CameraView } from "../cameras/CameraView";
-import type { CameraFrames } from "../cameras/useCameraFrames";
+import type { Cameras } from "../cameras/useCameraFrames";
+import { LookLive, clock } from "../cameras/Still";
 import { DockButtons, GoRow } from "../map/GoRow";
 import { PinRow } from "../map/PinRow";
 import { PlaceRow } from "../map/PlaceRow";
@@ -19,7 +20,7 @@ import styles from "./home.module.css";
 import { whenShort } from "./when";
 
 interface Props {
-  frames: CameraFrames;
+  cameras: Cameras;
   banners: ReactNode; // what is going on and what needs a look, over the map
   drive: () => void;
   openMap: () => void;
@@ -34,16 +35,17 @@ export function Shell({ side, head, assistant, children }: { side: ReactNode; he
 
 /** The home screen: the map the largest, under it the cameras and what comes next. Nothing here drives by hand: a
  *  camera opens the driving view. */
-export function HomePage({ frames, banners, drive, openMap, openNext }: Props) {
-  const { t } = useI18n();
+export function HomePage({ cameras: { frames, still, look }, banners, drive, openMap, openNext }: Props) {
+  const { t, lang } = useI18n();
   const caps = useCaps();
   const { mayRun } = useRobot();
   const hasMap = useFeature("map");
   const front = caps?.cameras.find((c) => c.role === "front");
   const back = caps?.cameras.find((c) => c.role === "back");
   const camera = (id: string, name: string) => (
-    <button className={styles.view} aria-label={`${name}, ${t(mayRun ? "nav.drive" : "nav.watch")}`} onClick={drive}>
-      <CameraView latest={() => frames.current[id]} /><span>{name}</span>
+    <button className={styles.view} aria-label={`${name}, ${t(id in still ? "cam.live" : mayRun ? "nav.drive" : "nav.watch")}`} onClick={id in still ? () => look([id]) : drive}>
+      <CameraView latest={() => frames.current[id]} /><span>{name}{still[id] != null && ` ${clock(still[id]!, lang)}`}</span>
+      {id in still && <LookLive />}
     </button>
   );
   return (

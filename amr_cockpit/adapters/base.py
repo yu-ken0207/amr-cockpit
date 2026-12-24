@@ -105,11 +105,15 @@ class DepthCamera:
     t: np.ndarray
 
 
+TAB = "tab"  # the watcher an open page is
+
+
 @dataclass
 class StreamStore:
     """Thread-safe 'latest value' store with frame-rate tracking, and how old frames are when they arrive."""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _latest: dict = field(default_factory=dict, repr=False)
+    _kept: dict = field(default_factory=dict, repr=False)  # the last value of those dropped
     _times: dict = field(default_factory=dict, repr=False)
     _ages: dict = field(default_factory=dict, repr=False)
     errors: dict = field(default_factory=dict)
@@ -145,6 +149,11 @@ class StreamStore:
         with self._lock:
             return self._latest.get(name, (0.0, None))
 
+    def last(self, name: str) -> tuple[float, object]:
+        """The latest value, or the last one there was before it was dropped."""
+        with self._lock:
+            return self._latest.get(name) or self._kept.get(name, (0.0, None))
+
     def fps(self, name: str) -> float:
         with self._lock:
             ts = self._times.get(name)
@@ -170,15 +179,17 @@ class StreamStore:
         with self._lock:
             self.viewers[name] += delta
 
-    def watched(self) -> bool:
-        """Whether anything is watching: a page, a camera stream, a patrol."""
+    def watched(self, but: frozenset[str] | set[str] = frozenset()) -> bool:
+        """Whether anything is watching, other than those in `but`: a camera stream, a patrol. An open page alone is not
+        (TAB): it asks for the streams it shows."""
         with self._lock:
-            return any(n > 0 for n in self.viewers.values())
+            return any(n > 0 for k, n in self.viewers.items() if k != TAB and k not in but)
 
     def drop(self, name: str) -> None:
         """Forget the latest value of `name`, as if none had come: for a source that stops sending on purpose."""
         with self._lock:
-            self._latest.pop(name, None)
+            if (last := self._latest.pop(name, None)) is not None:
+                self._kept[name] = last
             self._times.pop(name, None)
             self._ages.pop(name, None)
 
@@ -197,6 +208,7 @@ class RobotAdapter(ABC):
     # Notices commands and manual control that are not this cockpit's (foreign.py), on robots that others can
     # command too; None where nobody else can.
     foreign = None
+    rest_on_dock = False  # stop reading the sensors on the charger while nothing needs them (adapters/kachaka.py)
 
     def __init__(self) -> None:
         self.store = StreamStore()
@@ -215,6 +227,28 @@ class RobotAdapter(ABC):
     @abstractmethod
     def start(self) -> None:
         """Start background threads that fill the store."""
+
+    def at_rest(self) -> bool:
+        """On its charger with nothing to do, where its sensors may rest (`rest_on_dock`), whoever looks at a camera."""
+        if not self.rest_on_dock or self.store.watched(but={c.id for c in self.cameras} | {"tof"}):
+            return False
+        _, status = self.get("status")
+        return status is not None and status["power"] in ("charging", "full") and status["command"] is None
+
+    def fresh(self, camera: str, max_age: float = 2.0, wait: float = 5.0) -> tuple[float, bytes | None]:
+        """A camera's picture (when, JPEG) no older than `max_age`: one that rests, or sends only while watched, is watched
+        until it has sent one."""
+        t0 = time.time()
+        t, jpg = self.get(camera)
+        if jpg is None or t0 - t > max_age:
+            self.store.watch(camera, +1)
+            try:
+                while self.get(camera)[0] <= t0 and time.time() - t0 < wait and not self.closed.is_set():
+                    time.sleep(0.05)
+            finally:
+                self.store.watch(camera, -1)
+            t, jpg = self.get(camera)
+        return (t, jpg) if jpg is not None and time.time() - t <= max_age else (t, None)
 
     def close(self) -> None:
         """End the threads start() began, within a round of theirs (the server's shutdown, and tests)."""

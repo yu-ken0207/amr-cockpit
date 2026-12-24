@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 TICK_S = 0.25
 STILL_S = 5.0  # the same view again: asked about it this often
 YIELD_S = 10.0  # it gives way to the assistant's own questions, but not for longer than this
-NO_DOWN_M = 1.5  # somebody lying: after a no, not asked again from within this of there, looking that way
+NO_DOWN_M = 1.0  # somebody lying: after a no, not asked again from within this of there, looking that way
 LYING_M = 1.0  # somebody lying reaches this far from their middle
 NEARER_M, LEGS = 2.0, 3  # it goes this much nearer to somebody lying at a time, and looks where they are again
 LATE_M = 1.0  # the answer took so long that the robot is this far from where the picture was taken
@@ -264,8 +264,9 @@ class Lookout:
         return self._hold("smoke", jpg, pose, None, note or s.note)
 
     def _down(self, s: Seen, page: str) -> str:
-        """Of the same part of a still picture first (on the move they are blurred), then of the whole picture from GUARD_M:
-        the sentry has taken shoes and bags by a wall for somebody in a part of one, and not in the whole."""
+        """Of the same part of a still picture first (on the move they are blurred; a no: once more, facing it), then of the
+        whole picture from GUARD_M: the sentry has taken shoes and bags by a wall for somebody in a part of one, and not in
+        the whole."""
         if _moved(s.pose, self._pose() or s.pose, LATE_M, math.inf) and self._mine(page) and not self._loaded():
             self._drive(*s.pose)
         self._turn(wrap(s.pose[2] - (self._pose() or s.pose)[2]))
@@ -273,6 +274,10 @@ class Lookout:
         if jpg is not None:
             part, box = floor_halves(jpg)[s.side]
             said, note = self._ask(DOWN_Q, part, pose)
+            if said == "no" and not self._loaded():  # at the edge, or half behind something: facing that part, the whole picture
+                self._turn(sighting.bearing(self.ck.robot, jpg, box))
+                box, (jpg, at) = None, self._picture()
+                said, note = self._ask(DOWN_Q, jpg, at) if jpg is not None else (None, "")
             if said == "no":
                 return self._none(s, pose)
             s.note = note or s.note

@@ -145,11 +145,12 @@ def test_smoke_is_told_at_once_and_the_task_goes_on_when_told_to(cockpit):
     assert not tell(ck, "continue").ok  # nothing waits any more
 
 
-def test_a_no_on_the_still_picture_lets_the_drive_go_on_by_itself(cockpit):
+@pytest.mark.parametrize("what", ["smoke", "down"])
+def test_a_no_on_the_still_picture_lets_the_drive_go_on_by_itself(cockpit, what):
     yes = []
 
     def sees(kind, whole):
-        if kind == "smoke" and not yes:
+        if kind == what and not yes:
             yes.append(1)
             return "yes"
         return "no"
@@ -199,6 +200,19 @@ def test_somebody_lying_is_faced_from_three_metres(cockpit, monkeypatch):
     assert (live.state, live.why) == ("stopped", "sent_home") and ck._on_dock()
     assert [(s.do, s.status) for s in live.steps] == [("goto", "stopped"), ("home", "skipped"), ("home", "ok")]
     assert "0 of 2 steps" in said(ck)
+
+
+def test_somebody_at_the_edge_is_looked_at_again_facing_them(cockpit):
+    seen = []
+
+    def sees(kind, whole):  # yes in passing, not in the same part standing still, but yes once it faces them
+        if kind == "down":
+            seen.append(whole)
+        return "yes" if kind == "down" and (whole or len(seen) == 1) else "no"
+    ck = cockpit(sees)
+    go(ck)
+    assert until(lambda: ck.assistant.live.hold is not None), said(ck)
+    assert ck.assistant.live.hold.kind == "person_down" and seen[:3] == [False, False, True]
 
 
 def test_not_sure_after_the_second_look_is_told_as_perhaps_and_it_goes_on(cockpit):

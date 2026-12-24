@@ -64,7 +64,7 @@ export function Conversation({ openModels, wide = false }: { openModels?: () => 
     else if (!link.act({ t: "assistant_start" })) toast(t("toast.someoneElse"), true);
   };
   const stop = () => link.send({ t: "assistant_stop" });
-  const retry = (m: AssistantTurn) => link.send({ t: "assistant_say", text: m.text, lang, chat: id, opened, photo: m.uploaded ? m.photo ?? "" : "", replaces: m.id });
+  const retry = (m: AssistantTurn) => link.send({ t: "assistant_say", text: m.text, lang, chat: id, opened, photo: m.uploaded ? m.photo ?? "" : "", replaces: m.id, about: false });
   const planning = live?.state === "planning" || !!state?.assistant?.asides.includes(id);
 
   const line = (m: AssistantTurn) => (

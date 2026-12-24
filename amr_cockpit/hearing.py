@@ -13,6 +13,7 @@ from pathlib import Path
 MAX_BYTES = 4 * 1024 * 1024  # what a page may send: about a minute of compressed speech
 # Whisper writes Chinese in simplified characters unless told otherwise; a line in the script asked for steers it.
 PROMPTS = {"zh-TW": "以下是繁體中文的句子，請用繁體字。", "ja": "以下は日本語の文です。", "en": ""}
+WINDOW_S = 10.0  # overheard: the model listens through so much at least, not the 30 s it takes by itself, which is 3 times as quick
 CODES = {"zh-TW": "zh", "ja": "ja", "en": "en"}
 
 
@@ -32,11 +33,11 @@ class Ears:
 
     def _load(self):
         if self._model is None:
-            from faster_whisper import WhisperModel
+            Whisper = _whisper()
             try:
-                self._model = WhisperModel(self.name, device="auto", compute_type="default", download_root=str(self.folder))
+                self._model = Whisper(self.name, device="auto", compute_type="auto", download_root=str(self.folder))
             except (RuntimeError, ValueError):  # no usable GPU after all
-                self._model = WhisperModel(self.name, device="cpu", compute_type="int8", download_root=str(self.folder))
+                self._model = Whisper(self.name, device="cpu", compute_type="int8", download_root=str(self.folder))
         return self._model
 
     def hear(self, audio: bytes, lang: str) -> str:
@@ -46,6 +47,37 @@ class Ears:
             segments, _ = model.transcribe(samples(audio), language=CODES.get(lang), vad_filter=True,
                                            initial_prompt=PROMPTS.get(lang) or None, beam_size=5)
             return "".join(s.text for s in segments).strip()
+
+    def warm(self) -> None:
+        """Load the model, so that the first sentence does not wait for it."""
+        with self._lock:
+            self._load()
+
+    def overhear(self, audio: bytes, lang: str, name: str) -> list[tuple[str, float]]:
+        """The parts of what a listening page heard, each with how likely it is no speech at all (0 to 1). Quicker than `hear`,
+        for sentences of some seconds; `name`: a word to expect. What it makes of music is often its own prompt: left out."""
+        prompt = PROMPTS.get(lang, "")
+        with self._lock:
+            model, sound = self._load(), samples(audio)
+            seconds = len(sound) / 16000
+            model.frames = int(100 * min(30.0, max(WINDOW_S, seconds + 4.0)))
+            try:
+                segments, _ = model.transcribe(sound, language=CODES.get(lang), vad_filter=True, initial_prompt=prompt or None,
+                                               hotwords=name, beam_size=5, condition_on_previous_text=False)
+                return [(s.text.strip(), s.no_speech_prob) for s in segments if not prompt or s.text.strip(" ，。") not in prompt]
+            finally:
+                model.frames = None
+
+
+def _whisper() -> type:
+    from faster_whisper import WhisperModel
+
+    class Whisper(WhisperModel):
+        frames: int | None = None  # of 10 ms: how much of the 30 s it is given is listened through
+
+        def encode(self, features):
+            return super().encode(features if self.frames is None else features[..., :self.frames])
+    return Whisper
 
 
 def samples(audio: bytes):

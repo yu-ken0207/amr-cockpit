@@ -1,4 +1,5 @@
-"""The models the assistant asks (docs/assistant.md, Models): one for planning, one for decisions, one for looking.
+"""The models the assistant asks (docs/assistant.md, Models): one for planning, one for decisions, one for looking,
+one for telling whether what a listening page heard was said to the robot (addressed.py).
 
 Each job has an OpenAI-compatible server and model ([assistant], [assistant.decide], [assistant.look], or Settings ›
 Models, kept in the data folder and winning over the config), and may have a fallback model, tried when the first
@@ -12,6 +13,7 @@ import json
 import shutil
 import subprocess
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,7 +23,7 @@ from . import protocol as P
 ASK_S = 90.0  # a model that takes longer than this has failed
 CLAUDE_S = 180.0  # the CLI starts slower
 WARM_S = 240.0  # Ollama unloads a model idle for 5 minutes
-JOBS = ("plan", "decide", "look")
+JOBS = ("plan", "decide", "look", "listen")
 
 
 @dataclass
@@ -97,7 +99,7 @@ class Models:
                  planner: str = "model", limits: dict | None = None):
         self.path = Path(data_dir) / "assistant" / "models.json"
         self.base = {"planner": planner, "plan": _dict(plan), "decide": decide or {}, "look": look or {},
-                     "limits": limits or {}}
+                     "listen": {}, "limits": limits or {}}
         self.lock = threading.Lock()
         self.saved: dict = {}
         if self.path.exists():
@@ -106,6 +108,7 @@ class Models:
             except (OSError, ValueError):
                 self.saved = {}
         self._warm_stop = threading.Event()
+        self._listen_kept = -WARM_S  # when the listening model was last kept loaded (time.monotonic())
 
     # ---------- settings ----------
     def _raw(self) -> dict:
@@ -147,18 +150,19 @@ class Models:
 
     def job(self, name: str) -> Model | None:
         """The model for job `name`; decisions and looking left empty take planning's server, and its model for
-        decisions. None when there is none (no planning model; looking without a model of its own)."""
+        decisions; listening left empty takes planning's fallback, the smaller and quicker one. None when there is none
+        (no planning model; looking without a model of its own)."""
         s = self._raw()
         plan, j = s["plan"], s[name]
         if name == "look" and not j.get("model"):
             return None
-        url, model = j.get("url") or plan.get("url", ""), j.get("model") or plan.get("model", "")
+        url, model = j.get("url") or plan.get("url", ""), j.get("model") or name == "listen" and plan.get("fallback") or plan.get("model", "")
         if not url or not model:
             return None
         own_server = bool(j.get("url")) and j.get("url") != plan.get("url")
         return Model(url=url, model=model, api_key=j.get("api_key") or ("" if own_server else plan.get("api_key", "")),
                      extra=dict(j.get("extra") or plan.get("extra") or {}),
-                     fallback=j.get("fallback") or ("" if j.get("model") else plan.get("fallback", "")))
+                     fallback=j.get("fallback") or ("" if j.get("model") or name == "listen" else plan.get("fallback", "")))
 
     @property
     def ready(self) -> bool:
@@ -194,12 +198,19 @@ class Models:
         while not self._warm_stop.wait(wait):
             wait = WARM_S
             seen = set()
-            for name in JOBS:
+            for name in ("plan", "decide", "look"):  # the listening one only while a page listens
                 m = self.job(name)
                 if m is None or (m.url, m.model) in seen or ":11434" not in m.url:
                     continue  # only Ollama unloads models by itself
                 seen.add((m.url, m.model))
                 _keep_loaded(m)
+
+    def listening(self) -> None:
+        """A page listens: keep that job's model loaded too."""
+        m = self.job("listen")
+        if m is not None and ":11434" in m.url and time.monotonic() - self._listen_kept > WARM_S:
+            self._listen_kept = time.monotonic()
+            threading.Thread(target=_keep_loaded, args=(m,), daemon=True, name="models-listen").start()
 
 
 def _keep_loaded(m: Model) -> None:

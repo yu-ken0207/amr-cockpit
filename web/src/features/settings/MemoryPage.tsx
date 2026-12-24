@@ -65,7 +65,7 @@ export function MemoryPage() {
           <Hint className={s.foot} more={t("ways.intro.more")}>{t("ways.intro")}</Hint>
           <Card>
             {ways.map((w) => (
-              <Item key={w.place} stack label={t("ways.line", { place: w.name ?? "", part: w.part ? t(`ways.part.${w.part}` as const) : "", went: w.went, missed: w.missed.length })}
+              <Item key={w.place} label={t("ways.line", { place: w.name ?? "", part: w.part ? t(`ways.part.${w.part}` as const) : "", went: w.went, missed: w.missed.length })}
                 hint={`${whyText(w.reason, t, note)}${t("sep")}${w.missed.map(when).join(t("changed.sep"))}`}>
                 <button className="btn" onClick={() => void change(api.forgetWay(w.place ?? ""), t("memory.gone"), () => api.forgetWay(w.place ?? "", true))}>{t("patrol.set.remove")}</button>
               </Item>

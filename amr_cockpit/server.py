@@ -30,7 +30,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, audit, commands, connect, doable, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
+from . import access, addressed, audit, commands, connect, doable, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -351,6 +351,8 @@ class Cockpit:
         self._idle_owner, self._used_at = None, time.time()
         robot.left_alone = self._idle
         self.ears = shared.ears
+        self.overhearing = addressed.Overhearing(self.models, lambda: self.assistant.live, lambda: [p.name for p in self.places])
+        robot.speak = self.overhearing.speaking(robot.speak)  # its own voice is no command
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
         self.places_version: str | None = None
@@ -2087,7 +2089,7 @@ class Cockpit:
             if msg.photo and not PHOTO.fullmatch(msg.photo):
                 return self._fail(kind, detail="bad photo")
             chat = self.assistant.chats.pick(msg.chat, msg.opened)
-            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces):
+            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces, msg.about):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True, chat=chat)
         elif kind == "assistant_view":
@@ -2892,6 +2894,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             _log(f"assistant: could not hear: {type(e).__name__}: {e}")
             return JSONResponse({"detail": "could_not_hear"}, status_code=422)
         return P.AssistantHeard(text=text)
+
+    @app.post("/api/assistant/overhear")
+    async def assistant_overhear(request: Request, page: str, lang: str = "en"):
+        """What a page that listens all the time heard (addressed.py); no audio: it has begun to."""
+        came = time.monotonic()
+        audio = await request.body()
+        if ck.ears is None or len(audio) > hearing.MAX_BYTES or page not in ck.open_pages or ck.names.get(page, "") != name_of(request):
+            return JSONResponse({"detail": "cannot_listen"}, status_code=409)
+        try:
+            got = await asyncio.to_thread(ck.overhearing.hear, ck.ears, page, audio, lang, came)
+        except Exception as e:  # noqa: BLE001  audio it cannot read, or a model that would not load
+            _log(f"assistant: could not listen: {type(e).__name__}")
+            return JSONResponse({"detail": "could_not_hear"}, status_code=422)
+        if got.outcome == "stop":
+            await asyncio.to_thread(commands.stop_said, ck, page, lang)
+        return got
 
     @app.post("/api/logout")
     async def logout():
@@ -3977,6 +3995,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             ck.names.pop(me, None)
             ck.open_pages.discard(me)
             ck.assistant.gone(me)
+            ck.overhearing.gone(me)
             ck.admins.discard(me)
             if page:
                 robot.store.watch(TAB, -1)

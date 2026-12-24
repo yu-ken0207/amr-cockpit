@@ -1,8 +1,8 @@
 """The lookout (docs/assistant.md, What it keeps an eye on): while the assistant runs a task and the robot is off its
 dock, somebody lying on the floor and smoke or flames are noticed, whatever the task is about.
 
-It asks what the sentry asks (sentry.py) about the front camera's picture, in turn: smoke, somebody down in the left part
-of the floor band, in the right part. It does so beside the task, one question at a time, and gives way to the
+It asks what the sentry asks (sentry.py) about the front camera's picture, in turn: smoke, and somebody down, of the two parts
+of the floor band in one picture (as sure as one after the other, and twice as often). It does so beside the task, one question at a time, and gives way to the
 assistant's own questions. It watches only: a yes makes `wanted` true, which cuts the step short that is driving, and
 the assistant's loop then calls `see_to`, so that the robot is only ever driven from one place.
 
@@ -31,7 +31,7 @@ from . import privacy, sighting
 from . import protocol as P
 from .asks import WithLooker
 from .geometry import wrap
-from .sentry import (AGAIN_S, ASK_S, ASK_TIMEOUT_S, DOWN_BAND, DOWN_PART, DOWN_Q, FRESH_S, GUARD_M, GUARD_S, KNOWN_S, PERSON_M, SETTLE_S, SMOKE_KNOWN_M,
+from .sentry import (AGAIN_S, ASK_TIMEOUT_S, DOWN_BAND, DOWN_PART, DOWN_Q, FRESH_S, GUARD_M, GUARD_S, KNOWN_S, PERSON_M, SETTLE_S, SMOKE_KNOWN_M,
                      SMOKE_KNOWN_TURN, SMOKE_Q, floor_halves, too_dark)
 
 if TYPE_CHECKING:
@@ -39,11 +39,13 @@ if TYPE_CHECKING:
     from .server import Cockpit
 
 TICK_S = 0.25
+PAUSE_S = 0.5  # between a question's answer and the next one
 STILL_S = 5.0  # the same view again: asked about it this often
 YIELD_S = 10.0  # it gives way to the assistant's own questions, but not for longer than this
 NO_DOWN_M = 1.0  # somebody lying: after a no, not asked again from within this of there, looking that way
 LYING_M = 1.0  # somebody lying reaches this far from their middle
 NEARER_M, LEGS = 2.0, 3  # it goes this much nearer to somebody lying at a time, and looks where they are again
+GAP_PX = 8  # black, between the two parts of the floor band
 LATE_M = 1.0  # the answer took so long that the robot is this far from where the picture was taken
 MOVED_M, TURNED = 0.3, math.radians(10)  # it went aside further than this: back before the task goes on
 # A yes cuts these steps short, and they are done again after it. The others are over in a moment, and doing them twice
@@ -96,7 +98,7 @@ class Seen:
     kind: str  # person_down, smoke
     jpg: bytes
     pose: tuple[float, float, float]
-    side: int = 0  # person_down: the part of the floor band, 0 left, 1 right
+    sides: tuple[int, ...] = (0,)  # person_down: the parts of the floor band asked about, 0 left, 1 right
     note: str = ""
 
 
@@ -198,30 +200,31 @@ class Lookout:
                 store.watch("page", -1)
 
     def _free(self) -> bool:
-        """It may ask now: not turning (a blur), a second after the last, nor while a model is busy with the assistant's own
+        """It may ask now: not turning (a blur), a moment after the last, nor while a model is busy with the assistant's own
         question, which the robot mostly stands still for."""
         since = time.monotonic() - self.asked_at
-        return since >= ASK_S and not self.ck.teleop.spin_status()[0] and (not self.ck.models.asking or since >= YIELD_S)
+        return since >= PAUSE_S and not self.ck.teleop.spin_status()[0] and (not self.ck.models.asking or since >= YIELD_S)
 
     def _ask_next(self, turn: int, over: threading.Event) -> int:
-        """The next question (0 smoke, 1 and 2 the floor's left and right) whose view is a new one; which comes after it."""
+        """The next question (0 smoke, 1 somebody down) whose view is a new one; which comes after it."""
         t, jpg = self.ck.robot.get("front")
         pose = self._pose()
         if jpg is None or pose is None or time.time() - t > FRESH_S:
             return turn
         still = time.monotonic() - self.asked_at < STILL_S
-        for k in (turn, (turn + 1) % 3, (turn + 2) % 3):
+        for k in (turn, 1 - turn):
             if still and (was := self.asked.get(k)) is not None and not _moved(was, pose):
                 continue
-            kind, side = ("smoke", 0) if k == 0 else ("person_down", k - 1)
-            if self._seen_to(kind, pose, side) or (kind == "person_down" and too_dark(jpg)):
+            kind = "person_down" if k else "smoke"
+            sides = tuple(side for side in ((0, 1) if k else (0,)) if not self._seen_to(kind, pose, side))
+            if not sides or (k and too_dark(jpg)):
                 continue
             self.asked[k] = pose
-            said, note = self._ask(SMOKE_Q, jpg, pose) if k == 0 else self._ask(DOWN_Q, floor_halves(jpg)[side][0], pose)
+            said, note = self._ask(DOWN_Q, _floor(jpg, sides), pose) if k else self._ask(SMOKE_Q, jpg, pose)
             self.asked_at = time.monotonic()
             if said == "yes" and not over.is_set():
-                self._spotted(Seen(kind, jpg, pose, side, note))
-            return (k + 1) % 3
+                self._spotted(Seen(kind, jpg, pose, sides, note))
+            return 1 - k
         return turn
 
     def _spotted(self, s: Seen) -> None:
@@ -275,10 +278,13 @@ class Lookout:
         self._turn(wrap(s.pose[2] - (self._pose() or s.pose)[2]))
         jpg, pose = self._picture()
         if jpg is not None:
-            part, box = floor_halves(jpg)[s.side]
-            said, note = self._ask(DOWN_Q, part, pose)
-            if said == "no" and not self._loaded():  # at the edge, or half behind something: facing that part
-                self._turn(sighting.bearing(self.ck.robot, jpg, box))
+            for side in s.sides:
+                part, box = floor_halves(jpg)[side]
+                if (got := self._ask(DOWN_Q, part, pose))[0] != "no":
+                    break
+            said, note = got
+            if said == "no" and not self._loaded() and (there := self._where(s.jpg)) is not None:  # where they were in the first
+                self._turn(wrap(s.pose[2] + there[0] - (self._pose() or s.pose)[2]))
                 box, (jpg, at) = None, self._picture()
                 said, note = self._ask(DOWN_Q, floor_middle(jpg), at) if jpg is not None else (None, "")
             if said == "no":
@@ -340,7 +346,7 @@ class Lookout:
     def _none(self, s: Seen, pose) -> str:
         _log(f"{s.kind}: no, on a still picture")
         self.nothing = [p for p in self.nothing if time.time() - p.at <= KNOWN_S]
-        self.nothing += [Place(s.kind, p[0], p[1], p[2], time.time(), s.side) for p in (s.pose, pose)]
+        self.nothing += [Place(s.kind, p[0], p[1], p[2], time.time(), side) for p in (s.pose, pose) for side in s.sides]
         return "on"
 
     def _maybe(self, kind: str, jpg: bytes | None, pose, xy, note: str, fixed: bool = False) -> str:
@@ -489,6 +495,17 @@ class Lookout:
             if d <= GUARD_M + PERSON_M and low - wide <= b <= high + wide:
                 return True
         return False
+
+
+def _floor(jpg: bytes, sides: tuple[int, ...]) -> bytes:
+    """These parts of the floor band, in one picture one above the other."""
+    parts = [Image.open(io.BytesIO(part)) for part, _ in (floor_halves(jpg)[side] for side in sides)]
+    both, y, buf = Image.new("RGB", (parts[0].width, sum(p.height + GAP_PX for p in parts) - GAP_PX)), 0, io.BytesIO()
+    for p in parts:
+        both.paste(p, (0, y))
+        y += p.height + GAP_PX
+    both.save(buf, "JPEG", quality=90)
+    return buf.getvalue()
 
 
 def floor_middle(jpg: bytes) -> bytes:

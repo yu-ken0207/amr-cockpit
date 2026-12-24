@@ -221,8 +221,8 @@ def says_on_the_way(text: str, after: float = 4.0):
     return during
 
 
-LIES = r"倒地|倒在|躺|昏倒|倒臥|趴"
-SMOKE = r"煙|火"
+LIES = r"倒地|倒在|躺|昏倒|倒臥|趴|lying"  # the notifications are in the messages' own language
+SMOKE = r"煙|火|[Ss]moke"
 
 
 def alarm(what: str, pattern: str):

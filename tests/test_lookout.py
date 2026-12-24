@@ -41,7 +41,7 @@ class Eyes:
 
 @pytest.fixture
 def quick(monkeypatch):
-    monkeypatch.setattr(lo, "ASK_S", 0.2)
+    monkeypatch.setattr(lo, "PAUSE_S", 0.2)
     monkeypatch.setattr(lo, "SETTLE_S", 0.3)
     monkeypatch.setattr(mock, "PLACES", [("printer", "Printer", 4.5, 1.2, 0.0), ("meeting", "Meeting room", 4.5, 2.0, 0.0)])  # short ways
 
@@ -167,7 +167,7 @@ def test_what_was_none_is_not_asked_about_again_from_about_there(cockpit):
     ck.lookout._none(seen, (1.2, 1.0, 0.0))
     assert ck.lookout._seen_to("smoke", (2.0, 1.0, 0.3), 0) and not ck.lookout._seen_to("smoke", (2.0, 1.0, 1.5), 0)  # looking elsewhere
     assert not ck.lookout._seen_to("smoke", (6.0, 1.0, 0.0), 0) and not ck.lookout._seen_to("person_down", (1.0, 1.0, 0.0), 0)
-    ck.lookout._none(lo.Seen("person_down", b"", (1.0, 1.0, 0.0), side=1), (1.0, 1.0, 0.0))
+    ck.lookout._none(lo.Seen("person_down", b"", (1.0, 1.0, 0.0), sides=(1,)), (1.0, 1.0, 0.0))
     assert ck.lookout._seen_to("person_down", (1.5, 1.0, 0.0), 1) and not ck.lookout._seen_to("person_down", (1.5, 1.0, 0.0), 0)
     assert not ck.lookout._seen_to("person_down", (3.0, 1.0, 0.0), 1)  # nearer: worth asking again
 
@@ -341,7 +341,7 @@ def test_it_gives_way_to_the_assistants_own_questions(cockpit):
     w = ck.lookout
     assert w._free()
     ck.models.asking = 1
-    w.asked_at = time.monotonic() - lo.ASK_S - 1
+    w.asked_at = time.monotonic() - lo.PAUSE_S - 1
     assert not w._free()
     w.asked_at = time.monotonic() - lo.YIELD_S - 1
     assert w._free()  # but not for ever

@@ -31,6 +31,7 @@ WAIT_S = 5.0  # a frame not drawn by then: something is wrong with the renderer
 # People: (part, colour) for what is not their shirt; the shirt is theirs.
 TROUSERS, SKIN, HAIR, SHOES = (0.18, 0.22, 0.40), (0.85, 0.66, 0.55), (0.12, 0.09, 0.07), (0.10, 0.10, 0.11)
 STAND_H = 1.7  # the person mesh is made this tall, then scaled to each one's height
+LYING_H = 0.12  # the middle of somebody lying on the floor
 LIGHT_FILL = 0.85  # how bright people are lit, next to the baked office
 
 STATIC_VS = """#version 330
@@ -161,9 +162,12 @@ def projection(x, y, yaw, h, w, hpx, fov) -> np.ndarray:
     return proj @ view
 
 
-def _model(x, y, facing, height=STAND_H, scale_xy=1.0) -> np.ndarray:
+def _model(x, y, facing, height=STAND_H, scale_xy=1.0, lying=False) -> np.ndarray:
     c, s = math.cos(facing), math.sin(facing)
     k = height / STAND_H
+    if lying:  # on their back: up along the body is -x in the room (turned by `facing`), their front faces up
+        return np.array([[0, -s, -c * k, x + c * height / 2], [0, c, -s * k, y + s * height / 2], [1, 0, 0, LYING_H],
+                         [0, 0, 0, 1]], "f4")
     return np.array([[c * scale_xy, -s * scale_xy, 0, x], [s * scale_xy, c * scale_xy, 0, y], [0, 0, k, 0],
                      [0, 0, 0, 1]], "f4")
 
@@ -321,7 +325,8 @@ class Renderer:
             pp["eye"].value, pp["lamp"].value, pp["fill"].value = eye, lamp, LIGHT_FILL
             for q in people:
                 facing = math.atan2(y - q.y, x - q.x)  # toward the camera
-                pp["model"].write(_model(q.x, q.y, facing, q.height).T.tobytes())
+                pp["model"].write((_model(q.x, q.y, q.lies, q.height, lying=True) if q.lies is not None
+                                   else _model(q.x, q.y, facing, q.height)).T.tobytes())
                 pp["shirt"].value = tuple(q.shirt)
                 self.body.render(gl.TRIANGLES)
             for hx, hy, hz in hands:

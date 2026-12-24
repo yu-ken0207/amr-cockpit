@@ -13,6 +13,7 @@ import argparse
 import io
 import json
 import math
+import shutil
 import sys
 import tempfile
 import threading
@@ -45,6 +46,7 @@ class Scene:
     before: Callable[[Run], None] = lambda run: None
     mock: dict = field(default_factory=dict)  # options of the mock robot
     answer: dict[str, str] = field(default_factory=dict)  # what a person answers if asked, by language
+    seconds: float = TIMEOUT_S
 
 
 @dataclass
@@ -679,10 +681,19 @@ SCENES = [
 ]
 
 
+def fresh_folder(cfg) -> None:
+    """An empty data folder for each run, but for the models chosen on the page: nothing is written to the real one."""
+    folder = Path(tempfile.mkdtemp(prefix="amr-scenario-"))
+    if (chosen := Path(cfg.data_dir) / "assistant" / "models.json").is_file():
+        (folder / "assistant").mkdir()
+        shutil.copy(chosen, folder / "assistant")
+    cfg.data_dir = folder
+
+
 def play(scene: Scene, cfg, lang: str, save: Path | None = None) -> bool:
     print(f"\n=== scenario {scene.n}: {scene.text[lang]}", flush=True)
     robot = MockAdapter(**scene.mock)
-    cfg.data_dir = Path(tempfile.mkdtemp(prefix="amr-scenario-"))  # nothing of the real data folder, nor of the last one
+    fresh_folder(cfg)
     ref: list = []
     with_staged_camera(robot, ref)
     ck = Cockpit(cfg, robot)
@@ -709,7 +720,7 @@ def play(scene: Scene, cfg, lang: str, save: Path | None = None) -> bool:
             if run.live.state == "proposed":
                 ck.assistant.start(PAGE, "ann")
             asked: set = set()
-            end = time.monotonic() + TIMEOUT_S
+            end = time.monotonic() + scene.seconds
             while time.monotonic() < end and run.live.state == "running":
                 scene.during(run)
                 live = run.live
@@ -734,7 +745,7 @@ def play(scene: Scene, cfg, lang: str, save: Path | None = None) -> bool:
             with save.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"scene": scene.n, "ok": not why, "why": why, "seconds": round(time.monotonic() - run.t0), "asks": run.live.asks,
                                     "steps": [f"{s.do}:{s.status}" for s in run.steps()], "said": last_said(run),
-                                    "decided": run.flags.get("decided", []), "ended": f"{run.live.state} {run.live.why}".strip()}, ensure_ascii=False) + "\n")
+                                    "items": run.flags.get("items"), "decided": run.flags.get("decided", []), "ended": f"{run.live.state} {run.live.why}".strip()}, ensure_ascii=False) + "\n")
         return not why
     finally:
         take_cart(run)

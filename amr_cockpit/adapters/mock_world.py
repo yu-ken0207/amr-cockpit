@@ -31,6 +31,7 @@ class Person:
     shirt: tuple[float, float, float] = (0.80, 0.22, 0.20)
     height: float = PERSON_H  # crouching: about 1 m
     clap_hz: float = 0.0  # claps a second, hands in front of them at mid height (cute.py)
+    lies: float | None = None  # lying on the floor, their feet that way (map angle); drawn in the 3D office only
 
 
 HAND_M = 0.07  # half a hand across, as the cameras see it

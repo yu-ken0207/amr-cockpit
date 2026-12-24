@@ -196,7 +196,7 @@ def _title(text: str) -> str:
 
 def _tag(c: P.AssistantChat, live: P.AssistantLive | None) -> str:
     if live is not None and live.chat == c.id:
-        if live.state == "proposed" or (live.state == "running" and live.phase in ("asking", "waiting_start")):
+        if live.state == "proposed" or (live.state == "running" and live.phase in ("asking", "waiting_start", "held")):
             return "waiting"
         if live.state in ("running", "planning"):
             return "running"

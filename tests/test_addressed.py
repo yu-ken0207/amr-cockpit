@@ -222,15 +222,14 @@ def test_wait_stops_a_task_at_once_and_does_not_end_it(ck):
     assert not commands.wait_said(ck, "p1", "zh-TW", "等一下") and ck.assistant.chats.listing() == []  # nothing runs: people's talk
     robot = Robot(slow={"goto"})
     robot.let_go, robot.robot_now = lambda *a: None, lambda: "on its dock"
-    waits = P.AssistantStep(do="wait", seconds=1).model_dump(exclude_defaults=True)
-    ck.assistant.do, ck.assistant.models = robot, Scripted([plan([{"do": "goto", "place": "printer"}])], [plan([waits], "Waiting.")])
+    ck.assistant.do, ck.assistant.models = robot, Scripted([plan([{"do": "goto", "place": "printer"}])])
     ck.assistant.say("p1", "ann", "Go to the printer", "en")
     assert until(lambda: ck.assistant.live.state == "proposed")
     ck.assistant.start("p1", "ann")
     assert until(lambda: robot.done == ["goto"])
     assert commands.wait_said(ck, "p1", "zh-TW", "等一下")
-    assert until(lambda: ck.assistant.live.state == "done") and robot.done == ["goto", "wait"]
-    assert ck.assistant.live.steps[0].reason == "interrupted"
+    assert until(lambda: ck.assistant.live.phase == "held") and robot.done == ["goto"] and ck.assistant.live.state == "running"
+    assert rule("繼續", live=ck.assistant.live) == "order" and rule("繼續", live=RUNNING) is None
 
 
 def test_wait_pauses_a_patrol(ck, monkeypatch):

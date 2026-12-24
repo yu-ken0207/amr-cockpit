@@ -1337,7 +1337,7 @@ class AssistantLive(Model):
     steps: list[AssistantStep]
     at: int  # the step running (0-based); len(steps) once done
     state: Literal["idle", "planning", "proposed", "running", "done", "stopped", "failed"]
-    phase: Literal["step", "thinking", "asking", "waiting_start"] = "step"  # while running
+    phase: Literal["step", "thinking", "asking", "waiting_start", "held"] = "step"  # while running
     why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", a limit, or the reason of what failed
     by: str = ""  # who started it (an account's name; empty for none)
     chat: str = ""  # the conversation it belongs to; empty: none (an order, an agent)

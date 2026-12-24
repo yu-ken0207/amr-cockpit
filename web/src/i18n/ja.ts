@@ -1527,6 +1527,8 @@ export const ja: Messages = {
   "chat.plan.replaced": "言い直しました",
   "chat.plan.restarted": "操作画面の再起動で終了しました",
   "chat.stopTask": "作業を止める",
+  "chat.held": "停止中。「続けて」を待っています",
+  "chat.goOn": "続けて",
   "chat.waiting": "開始待ち",
   "chat.shelf": "棚が動きます。通り道に人がいないか確認してください",
   "chat.elsewhere": "別の会話が実行中：{goal}",

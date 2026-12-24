@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Callable
 from pydantic import ValidationError
 
 from . import chats as C
-from . import modes, orders, todo
+from . import holding, modes, orders, todo
 from . import protocol as P
 from .models import ModelFailed, Models
 
@@ -900,6 +900,7 @@ class Assistant:
         self._talk.clear()
         self._reports: todo.Reports = []
         self._ready: tuple[int, list, str] | None = None  # an answer that waits for the step running to stop: (step, what was said, answer)
+        self._holding = False  # told to wait: it stands until somebody says to go on, or says something else to do
         self._due = ""  # a change made while a step ran that waits for Start once that step is over
         self._decides = False
         self._wake.clear()
@@ -1006,6 +1007,12 @@ class Assistant:
             if self._stopped():
                 return self._end("stopped", self._stop_why)
             self._decides = decide
+            if self._said and holding.is_wait(self._said[-1][1]) or self._holding and not self._said:
+                since = time.monotonic()
+                if not self._hold(reports):
+                    return
+                t0 += time.monotonic() - since  # not the task's own time
+                continue
             live = self.live
             assert live is not None
             if self._said and command:
@@ -1156,6 +1163,8 @@ class Assistant:
             self._end("stopped", self._stop_why)
             return False
         if self._said:  # something was said while it thought: decided once, with that
+            with self._lock:
+                self._said[:0] = heard
             return True
         plan = checked(answer, ctx, self._most(live)[0])
         cut = _cut(live)
@@ -1165,10 +1174,12 @@ class Assistant:
             if (items or heard) and not finished and json.loads(answer).get("same") is True:
                 again = [live.steps[cut - 1].model_copy(update={"status": "todo", "reason": "", "note": ""})] if heard and reports and reports[-1][1].reason == "interrupted" else []
                 plan = plan.model_copy(update={"steps": [*again, *live.steps[cut:]]})  # what stopped only to hear it goes on
+            if heard and self._holding:  # an answer to a question only: it stands on
+                self._holding = json.loads(answer).get("same") is True and json.loads(answer).get("go_on") is not True
             if live.find_out:
                 self._set(known=str(json.loads(answer).get("known") or live.known)[:1500])
         except (ValueError, AttributeError):
-            finished, items = False, live.items
+            finished, items, self._holding = False, live.items, False
         if items and not live.items:  # one thing became two
             plan = plan.model_copy(update={"steps": [s if s.item else s.model_copy(update={"item": 1}) for s in plan.steps]})
         if finished and any(s.item in todo.without_step(items, plan.steps) for s in live.steps[cut:]):
@@ -1247,6 +1258,42 @@ class Assistant:
         if self.live is not None and self.live.find_out:
             return extra > 600  # finding it out is what they started
         return extra > 600 or (extra > 60 and extra > 0.5 * self._planned_s)
+
+    def _hold(self, reports: list) -> bool:
+        """Somebody said to wait: stand still, for as long as it takes, until they say to go on (then on with the step it was at) or say
+        something else (the model decides with that). False when the plan has ended."""
+        with self._lock:
+            first = not self._holding
+            rest = [s for s in self._said if not holding.is_wait(s[1])]  # said before it, not dealt with yet
+            self._said.clear()
+            self._holding = True
+        words = holding.SAID.get(self.lang, holding.SAID["en"])
+        self._set(phase="held", change="", until=None)
+        if first:
+            self._say(words["holds"])
+        while not self._stopped():
+            self._wake.wait(1.0)
+            self._wake.clear()
+            with self._lock:
+                said, self._said = list(self._said), []
+                if said and holding.is_go_on(said[-1][1]):
+                    self._holding, self._said = False, [*rest, *said[:-1]]
+                elif any(not holding.is_wait(t) for _, t in said):
+                    self._said = [*rest, *said]
+                else:
+                    continue
+            self._set(phase="step")
+            if self._holding or self._said:
+                return True
+            self._say(words["goes_on"])
+            live = self.live
+            if self._needs_start(live.steps[live.at:]):  # it had not been started yet
+                self._due = self._due or live.goal
+            if live.at < len(live.steps) and live.steps[live.at].status in ("ok", "unsure", "failed") and self._decides:
+                return self._decide(reports)  # that step was over, and was being thought about
+            return True
+        self._end("stopped", self._stop_why)
+        return False
 
     def _wait_start(self, why: str) -> bool:
         """Wait for Start, as long as for an answer: the robot stands somewhere on the way meanwhile, and what is
@@ -1386,6 +1433,9 @@ class Assistant:
             lines.append(f"While it ran, {who or 'the person'} said: {text}")
         if heard:
             lines.append(HEARD)
+            if self._holding:
+                lines.append('[The robot stands still because they told it to wait. When what they say now only asks something, answer it in "reply" with '
+                             '"same": true: it stands on. "go_on": true when they mean that it may go on.]')
         return "\n".join(lines)
 
     def _said_during(self, live: P.AssistantLive, new: int) -> str:

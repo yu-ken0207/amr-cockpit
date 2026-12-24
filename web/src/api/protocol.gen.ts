@@ -1012,7 +1012,7 @@ export interface AssistantLive {
   steps: AssistantStep[];
   at: number;
   state: "idle" | "planning" | "proposed" | "running" | "done" | "stopped" | "failed";
-  phase: "step" | "thinking" | "asking" | "waiting_start";
+  phase: "step" | "thinking" | "asking" | "waiting_start" | "held";
   why: string;
   by: string;
   chat: string;

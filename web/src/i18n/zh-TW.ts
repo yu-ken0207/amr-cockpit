@@ -1527,6 +1527,8 @@ export const zhTW: Messages = {
   "chat.plan.replaced": "已改用新的說法",
   "chat.plan.restarted": "駕駛台重新啟動，任務已結束",
   "chat.stopTask": "停止任務",
+  "chat.held": "已停下，等候「繼續」",
+  "chat.goOn": "繼續",
   "chat.waiting": "等你按開始",
   "chat.shelf": "搬架子會移動物品，請先確認路上沒有人",
   "chat.elsewhere": "另一個對話執行中：{goal}",

@@ -242,6 +242,7 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
   const { t } = useI18n();
   const now = useNow();
   if (live.state === "running" && live.phase === "asking" && live.question) return <Question q={live.question} mayRun={mayRun} />;
+  if (live.state === "running" && live.phase === "held") return <Held live={live} mayRun={mayRun} stop={stop} />;
   const waits = live.phase === "waiting_start";
   const change = live.state === "running" && (waits || !!live.change); // a change while a step runs: Start may be pressed before that is over
   if (!change && live.state !== "proposed") return null;
@@ -257,6 +258,24 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
           <button className="btn" onClick={stop}>{t(live.offer ? "assistant.offer.no" : change ? "chat.stopTask" : "assistant.cancel")}</button>
           <button className="btn primary" disabled={!canAct} title={canAct ? undefined : t("keys.hint.notOwner")} onClick={start}>
             {t(live.offer ? "assistant.offer.go" : "assistant.start")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Told to wait: it stands until somebody says to go on, or presses it. */
+function Held({ live, mayRun, stop }: { live: AssistantLive; mayRun: boolean; stop: () => void }) {
+  const { t, lang } = useI18n();
+  const link = useLink();
+  const goOn = () => link.send({ t: "assistant_say", text: t("chat.goOn"), lang, chat: live.chat ?? "", opened: false, photo: "", replaces: null, about: false });
+  return (
+    <div className={styles.needs}>
+      <p><b>{t("chat.held")}</b></p>
+      {mayRun && (
+        <div className={styles.pair}>
+          <button className="btn" onClick={stop}>{t("chat.stopTask")}</button>
+          <button className="btn primary" onClick={goOn}>{t("chat.goOn")}</button>
         </div>
       )}
     </div>

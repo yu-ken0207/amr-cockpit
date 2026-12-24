@@ -240,3 +240,50 @@ def test_photos_of_the_conversation_are_all_looked_at_before_it_answers(tmp_path
     assert until(lambda: a.live.state == "done")
     assert robot.done == ["see_photo"] * 3 and len(models.asked) == 2  # the plan, then one answer for all
     assert all(x in models.asked[1][2] for x in ("3 bins", "1 bin", "Drive nowhere"))
+
+
+def held(tmp_path, decided=(SAME, SAME, OVER), first="Wait"):
+    a, models, robot = on_the_way(tmp_path, listed(ROUND), list(decided), auto=True)
+    a.say("p1", "ann", first, "en")
+    assert until(lambda: a.live.phase == "held") and a.live.state == "running"
+    robot.arrive.set()  # the next drive arrives
+    return a, models, robot
+
+
+def test_told_to_wait_it_stands_until_told_to_go_on(tmp_path):
+    a, models, robot = held(tmp_path)
+    a.say("p1", "ann", "wait", "en")
+    assert not until(lambda: a.live.phase != "held", 1.5) and len(models.asked) == 1 and robot.done == ["goto"]
+    a.say("p1", "ann", "Go on", "en")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "goto", "look", "goto", "look", "home"]  # the step it was at, once more, then the rest
+    assert [i.state for i in a.live.items] == ["ok", "ok"] and "Going on." in [t.text for t in a.live.turns]
+
+
+def test_a_question_while_it_waits_is_answered_and_it_stands_on(tmp_path):
+    a, models, robot = held(tmp_path, [json.dumps({"reply": "On the way to the meeting room.", "same": True}), SAME, SAME, OVER])
+    a.say("p1", "ann", "Where are you?", "en")
+    assert until(lambda: len(models.asked) == 2 and a.live.phase == "held") and "because they told it to wait" in models.asked[1][2]
+    assert robot.done == ["goto"] and a.live.turns[-1].text == "On the way to the meeting room."
+    a.say("p1", "ann", "continue", "en")
+    assert until(lambda: a.live.state == "done") and robot.done[-1] == "home"
+
+
+def test_something_else_said_while_it_waits_is_done(tmp_path):
+    a, models, robot = held(tmp_path, [json.dumps({"reply": "Going home.", "steps": [{"do": "home"}],
+                                                   "items": [{"item": n, "state": "dropped", "result": "not wanted"} for n in (1, 2)]})])
+    a.say("p1", "ann", "Leave it, go home", "en")
+    assert until(lambda: a.live.state == "done") and robot.done == ["goto", "home"]
+
+
+def test_a_stop_while_it_waits_ends_the_task(tmp_path):
+    a, models, robot = held(tmp_path)
+    a.stop()
+    assert until(lambda: a.live.state == "stopped") and robot.done == ["goto"]
+
+
+@pytest.mark.parametrize("text,on", [("繼續", True), ("繼續吧", True), ("好，繼續", True), ("可以繼續了", True), ("你可以繼續了", True), ("好了", True), ("機器人，繼續", True), ("go on", True), ("You can continue now", True),
+                                     ("好", False), ("繼續等", False), ("不要繼續", False), ("繼續往會議室", False), ("ok", False)])
+def test_what_counts_as_going_on(text, on):
+    from amr_cockpit import holding
+    assert holding.is_go_on(text) is on

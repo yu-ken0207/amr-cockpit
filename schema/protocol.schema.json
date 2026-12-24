@@ -911,7 +911,8 @@
             "step",
             "thinking",
             "asking",
-            "waiting_start"
+            "waiting_start",
+            "held"
           ],
           "title": "Phase",
           "type": "string"

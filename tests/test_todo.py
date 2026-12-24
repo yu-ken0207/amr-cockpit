@@ -287,3 +287,52 @@ def test_a_stop_while_it_waits_ends_the_task(tmp_path):
 def test_what_counts_as_going_on(text, on):
     from amr_cockpit import holding
     assert holding.is_go_on(text) is on
+
+
+def test_a_way_that_is_shut_is_shown_and_a_photo_taken_too(tmp_path):
+    shut = seen("", "ahead.jpg", "failed", "blocked")
+    models = Scripted([listed([{"do": "goto", "place": "meeting"}, {"do": "photo"}, {"do": "home"}], items=[])],
+                      [json.dumps({"reply": "Not that way.", "steps": [{"do": "photo"}, {"do": "home"}]})])
+    a = make(models, Robot({"goto": shut, "photo": P.StepReport(result="ok", note="took a photo", photo="b.jpg")}), tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done")
+    shown = [(t.text, t.photo.split("/")[-1]) for t in a.live.turns if t.photo]
+    assert shown[0][0].startswith("No way to") and [p for _, p in shown] == ["ahead.jpg", "b.jpg"]
+
+
+def test_a_question_the_photos_answer_does_not_stop_the_robot(tmp_path, monkeypatch):
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "see_photo"])
+    monkeypatch.setattr(A, "checked", lambda answer, ctx, most, real=A.checked: real(answer, ctx | {"photos": ["t/1.jpg"]}, most))
+    monkeypatch.setattr(A.Assistant, "_told", lambda self, chat, upto=0, real=A.Assistant._told: real(self, chat, upto) | {"photos": ["s/1.jpg", "t/1.jpg"]})
+    a, models, robot = on_the_way(tmp_path, listed(ROUND), [json.dumps({"reply": "Three bins."}), SAME, SAME, OVER], auto=True)
+    robot.outcomes["see_photo"] = seen("3")
+    a.say("p1", "ann", "How many bins did you see?", "en")
+    assert until(lambda: a.live.turns[-1].text == "Three bins.")
+    assert a.live.steps[0].status == "running" and "photo 2: 3" in models.asked[1][2] and "photo 1:" not in models.asked[1][2] and not a.live.asides
+    robot.arrive.set()
+    assert until(lambda: a.live.state == "done") and [i.state for i in a.live.items] == ["ok", "ok"]
+
+
+def test_an_answer_that_cannot_be_used_is_asked_for_once_more(tmp_path):
+    models = Scripted(["no json", json.dumps({"reply": "Here I am.", "steps": []})])
+    a = make(models, Robot(), tmp_path)
+    a.say("p1", "ann", "Where are you?", "en")
+    assert until(lambda: a.live.turns[-1].text == "Here I am.") and "could not be used" in models.asked[1][2]
+
+
+def test_a_place_heard_wrong_is_asked_back_by_its_sound(tmp_path):
+    none = json.dumps({"reply": "“Meatinc rum” is not saved.", "not_saved": True, "steps": []})
+    for place, says in (("Meeting room", "Do you mean “Meeting room”?"), ("", "“Meatinc rum” is not saved."), ("The moon", "“Meatinc rum” is not saved.")):
+        models = Scripted([none])
+        models.script["listen"] = [json.dumps({"place": place})]
+        a = make(models, Robot(), tmp_path / (place or "none"))
+        a.say("p1", "ann", "Go to the meatinc rum", "en")
+        assert until(lambda: a.live.state == "idle" and a.live.turns[-1].who == "assistant") and a.live.turns[-1].text == says
+        assert not a.live.steps and "Meeting room" in models.asked[-1][1]
+
+
+@pytest.mark.parametrize("text,seen_it", [("你剛剛看到幾個垃圾桶", True), ("你看到幾個垃圾桶", True), ("有看到人嗎", True), ("How many bins did you see?", True), ("去看有沒有人", False),
+                                          ("去會議室看到幾個人回來跟我說", False), ("繼續", False), ("印表機還有多遠", False)])
+def test_what_asks_about_things_seen(text, seen_it):
+    assert bool(A.SEEN.search(text) and not A.SEEN_NOT.search(text)) is seen_it

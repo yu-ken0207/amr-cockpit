@@ -21,7 +21,7 @@ Reports = list[tuple[P.AssistantStep, P.StepReport]]
 PLAN_LIST = """
 Give also "items": when they ask for two or more things, each as one short line in {language}, in the order to do them, with where
 ("Read the sign at the printer"); [] when it is one thing. Going there, coming back and telling the answers are no items of their
-own: at the end you are asked once more, and then tell what was found from the list, so plan no "speak" and no "ask" for that. Every step
+own (when all they ask is to go to several places, each place is one; one only passed on the way, 經過, is "via" as ever, and no item): at the end you are asked once more, and then tell what was found from the list, so plan no "speak" and no "ask" for that. Every step
 for an item, the way to it as well, has "item": its number, counted from 1. Do everything at one place before going on to the next.
 With items there may be up to {each} steps for each of them."""
 
@@ -32,7 +32,7 @@ planned, and a thing whose steps are done is marked so by itself. Every step you
 same for all its steps. Give in the JSON also, when there is something to change:
 "items": what changes on the list, [] for nothing: {{"item": 2, "state": "ok", "result": "<short: what was found or done>"}} only when a step for
 it showed or did it; "failed" with why, when it was tried and does not work; "dropped" with why, when they no longer want it or what it
-depended on is not so; {{"add": "<one short line>"}} for a new thing they ask for, which gets the number {next}.
+depended on is not so; {{"add": "<one short line>"}} for a new thing they ask for, which gets the number {next}; two places are two things, each added.
 What cannot be made out in a picture, or is small and was seen from afar: approach it once and look again; still not: "failed", and on to the next. A way that is
 blocked: once more after a short wait, then "failed" and on to the next. One thing that fails never ends the others. Give no "done": true
 while a thing has no result."""
@@ -46,6 +46,7 @@ CLOSED = """
 CLOSING = """
 [Every step of the plan has been done. If a thing on the list has no result and can still be done, give its steps. Otherwise give "done": true
 and in "reply" the answer to all they asked: what came of each thing, by its place or name, and what could not be done and why.
+Say what was found itself (the number, who, what), never only that it was done. Leave out what they no longer wanted.
 Nothing else, and nothing that is not on the list or in the reports.]"""
 
 

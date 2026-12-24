@@ -43,6 +43,7 @@ TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "s
          "zh-TW": "a standing order is 長期指令 (never 訂單 or 命令), the Start button 「開始」, the dock 充電座 (never 基地), a patrol 巡檢, the "
                   "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
+WAY_SAID = {"en": "No way to {name}. This is what is ahead.", "zh-TW": "到不了「{name}」，前方是這樣。", "ja": "{name}へ行けません。前方の様子です。"}
 PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しました。"}  # /photo
 TURNS_KEPT = 40  # lines of the conversation in `live`; all of them are in chats.py
 GOAL_HISTORY = 1500  # characters of what was said before a task that go with each decision in it
@@ -69,7 +70,7 @@ Standing orders (id: what [when]): {orders}
 Answer with JSON only: {{"reply": "<one or two short sentences to the person>", "recent": true or false, "steps": [...]}}.
 Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
 a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
-are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
+are, with no steps, and give "not_saved": true. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
 with no steps, from what is written here. A question about what happened before (last night, this week) needs a
 "records" step and nothing else: say in "reply" that you look it up; you are asked again with what they say. If the actions above cannot do the task, say so in "reply" with no steps;
 never put another action in its place. When it cannot be done at the place they named, there are no steps and
@@ -102,9 +103,25 @@ or "turn" step.]"""
 # And when the robot has not stopped for it.
 BESIDE = """
 [The robot has not stopped: step {n}, {step}, is still going on. Give in the JSON first "go_on": true when that step stays as it is: they want something
-more, something later changed or left out, or only ask something, which "reply" answers ("same": true then). "steps" is then only what comes after
+more, something later changed or left out, or only ask something, which "reply" answers ("same": true then; when it is about what was seen, and what
+is written above does not tell it, give the "see_photo" steps for it instead). "steps" is then only what comes after
 step {n}, and not "done": true. Give "go_on": false when step {n} itself is no longer wanted or has to be done another way: the robot then stops where
 it is, and the rest of the JSON is what it does from there.]"""
+SOUNDS = """Speech recognition or a typing slip turned a sentence for a robot into other words of nearly the same sound. The places it knows: {places}.
+Read the sentence aloud, syllable by syllable (Mandarin: write its pinyin without tones), and do the same for each place. Is a part of the sentence nearly \
+the same sound as one of the places? Only sound counts, not meaning.
+Answer JSON only: {{"sounds": "<how the sentence sounds>", "place": "<the place exactly as written above, or empty when none is close>"}}"""
+MEANT = {"en": "Do you mean “{name}”?", "zh-TW": "是指「{name}」嗎？", "ja": "「{name}」のことですか？"}
+# Asks what was seen: answered from the latest task's photos. A model asked first says it has looked at them, and has not.
+SEEN = re.compile(r"(剛剛?|剛才|之前|你|有).{0,4}(看到|看見|拍到).*(幾|多少|什麼|啥|誰|嗎|沒有|[?？])|\b(did|have) you (just )?(see|seen)\b|how many .*\b(see|saw|seen)\b"
+                  r"|(何|誰|いくつ|何人).*見(え|まし|た)|見えましたか", re.I)
+SEEN_NOT = re.compile(r"去|回來|再|然後|\bgo\b|\bthen\b|行って", re.I)  # there is something to do in it too
+SEEN_MOST = 8  # photos
+LOOKED = """
+[You have looked at the photos, the robot goes on meanwhile:
+{found}
+Give only {{"reply": "..."}}: what they asked for itself (the number, yes or no, which), by place when there were several. The same thing may be in two
+photos of one place.]"""
 # Said while it moves, these stop it before anything is thought over.
 HOLD = re.compile(r"\s*(機器人)?[\s,，]*(停|先?結束(?!後|之後|以後)|取消任務|算了|等等|等一下|等下|慢著|先別|先不要|別動|不要動|不要再|別再|stop\b|cancel (it|that|the task)|never ?mind|wait\b|hold on|hang on|don't move|止ま|止め|待って|ストップ)", re.I)
 
@@ -135,7 +152,9 @@ order" does. Something wrong to be written down for somebody to see to is an "in
 Only the page keeps it: do not say in "reply" that you have. A sentence that is only that has no steps."""
 SEE_PHOTO = ('{{"do": "see_photo", "photo": <1 to {n}>, "question": "<about it>"}}: look once more at a photo of this conversation, by its number; '
              "for a question about a photo already there, and for one about what it has seen in this conversation (\"how many bins did you see?\"): one "
-             "step for each photo that may show it, and it drives nowhere again. The robot does not move, and the photo shows how it was then")
+             "step for each photo that may show it, and it drives nowhere again. \"Just now\" means the photos of the latest task: {k} to {n}. "
+             "With \"question\": \"\" the photo is only shown to them: when they want to see one (\"let me see\", 「我看」; the last one when they do not say which, without asking), or why it could not get "
+             "somewhere. The robot does not move, and the photo shows how it was then")
 SENT = """{text}
 [With it they sent photo {n}. It shows: {about}. To find or reach that thing, say what it is, with how it looks, in "what" or "question"; a
 question about the photo itself is a "see_photo".]"""
@@ -387,6 +406,15 @@ class Assistant:
                     self.live = live.model_copy(update={"asks": live.asks + 1})
                 heard = [(by, text) for _, by, text, _ in talk]
                 got = self._beside(live, heard) if live.asks < self._most(live)[1] else None
+                if isinstance(got, str):
+                    with self._lock:
+                        if got:
+                            self._turn("assistant", got, chat=chat)
+                        del self._talk[:len(talk)]
+                        if self._talk:
+                            continue
+                        self._considered(chat)
+                        return
                 with self._lock:
                     now = self.live
                     if now.state != "running" or self._stopped():
@@ -422,16 +450,26 @@ class Assistant:
         self.live = self.live.model_copy(update={"asides": asides})
         self._wake.set()
 
-    def _beside(self, live: P.AssistantLive, heard: list[tuple[str, str]]) -> tuple[str, P.AssistantPlan] | None:
+    def _beside(self, live: P.AssistantLive, heard: list[tuple[str, str]]) -> tuple[str, P.AssistantPlan] | str | None:
         """The decision model's answer to `heard`, and its plan, when the step running goes on; None when it does not, or nothing can
-        be made of the answer."""
+        be made of the answer; only what to say when it was a question the photos answer."""
         ctx = self._told(live.chat)
         system, situation = self._prompt(live, list(self._reports), heard, ctx)
+        asked, shots = heard[-1][1], ctx.get("photos", [])
+        latest = [n for n, s in enumerate(shots, 1) if s.split("/")[0] == shots[-1].split("/")[0]][-SEEN_MOST:]
+        if len(heard) == 1 and latest and SEEN.search(asked) and not SEEN_NOT.search(asked):
+            try:
+                return self._from_photos(live, [P.AssistantStep(do="see_photo", photo=n, shot=shots[n - 1], question=asked) for n in latest], system, situation)
+            except (ModelFailed, OSError, ValueError, AttributeError):
+                return None
         situation += BESIDE.format(n=live.at + 1, step=_step_json(live.steps[live.at]))
         try:
             answer = self.models.ask("decide", system, situation)
             doc = json.loads(answer)
             plan = checked(answer, ctx, self._most(live)[0])
+            looks = [s for s in plan.steps if s.do == "see_photo"]
+            if looks and not plan.problem and all(s.do in ("see_photo", "home") for s in plan.steps):  # nothing the robot has to stop for
+                return self._from_photos(live, looks, system, situation)
             if doc.get("go_on") is not True and not plan.problem and (plan.steps or doc.get("done") is True):
                 self._ready = (live.at, heard, answer)
             if doc.get("go_on") is not True or plan.problem or plan.steps and self.cannot(plan.steps):
@@ -439,6 +477,21 @@ class Assistant:
             return answer, plan
         except (ModelFailed, OSError, ValueError, AttributeError):
             return None
+
+    def _from_photos(self, live: P.AssistantLive, looks: list[P.AssistantStep], system: str, situation: str) -> str | None:
+        """What the conversation's photos answer, while the robot goes on with its step."""
+        found = []
+        for s in looks:
+            if self._stopped():
+                return None
+            rep = self.do(self._page, s, self._stopped, live.task)
+            if not s.question and rep.result == "ok":
+                self._say("", photo=s.shot)
+            found.append(f"photo {s.photo}: {rep.found or rep.note}")
+        if not any(s.question for s in looks):
+            return ""
+        doc = json.loads(self.models.ask("decide", system, situation + LOOKED.format(found="\n".join(found))))
+        return str(doc.get("reply") or "")
 
     def _change_ahead(self, answer: str, plan: P.AssistantPlan) -> bool:
         """With the lock held: put `answer` into the plan after the step running."""
@@ -688,7 +741,7 @@ class Assistant:
         shots = C.photos([t for t in c.turns if not upto or t.id <= upto]) if c is not None else []
         if shots and self.models.can_look():
             ctx = ctx | {"photos": shots, "dos": [*ctx.get("dos", ()), "see_photo"],
-                         "actions": [*ctx.get("actions", ()), SEE_PHOTO.format(n=len(shots))]}
+                         "actions": [*ctx.get("actions", ()), SEE_PHOTO.format(n=len(shots), k=next(i for i, s in enumerate(shots, 1) if s.split("/")[0] == shots[-1].split("/")[0]))]}
         return ctx
 
     def _remembered(self) -> str:
@@ -819,7 +872,12 @@ class Assistant:
         system += NOW.format(**_now(ctx))
         asked = self._with_history(text, chat, line)
         try:
-            got = checked(self.models.ask("plan", system, asked), ctx, self.limits.max_steps)
+            answer = self.models.ask("plan", system, asked)
+            got = checked(answer, ctx, self.limits.max_steps)
+            if not got.problem and not got.steps and json.loads(answer).get("not_saved") is True and (name := self._sounds_like(text, ctx)):
+                return P.AssistantPlan(reply=MEANT.get(lang, MEANT["en"]).format(name=name), steps=[])
+            if got.problem == "bad_answer":
+                got = checked(self.models.ask("plan", system, asked + UNUSABLE.format(why=got.detail or got.problem)), ctx, self.limits.max_steps)
             bad = self.cannot(got.steps) if not got.problem else None
             if bad is None:
                 return got
@@ -831,6 +889,15 @@ class Assistant:
         except (ModelFailed, OSError, ValueError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
         return P.AssistantPlan(reply=bad.said(lang), steps=[])  # in the cockpit's words, which promise nothing
+
+    def _sounds_like(self, text: str, ctx: dict) -> str:
+        """The saved place whose name sounds like what was heard or typed as another; "" for none."""
+        names = [n for _, n, _ in ctx.get("places", [])]
+        try:
+            got = str(json.loads(self.models.ask("listen", SOUNDS.format(places=", ".join(names)), text)).get("place") or "")
+        except (ModelFailed, OSError, ValueError, AttributeError):
+            return ""
+        return got if got in names and got not in text else ""
 
     def _with_history(self, text: str, chat: str = "", line: int = 0) -> str:
         """What they say now, after the conversation so far: "the printer" may answer a question."""
@@ -1059,7 +1126,11 @@ class Assistant:
             if step.do in ("look", "look_around", "locate") and rep.note:
                 self._say(rep.note if rep.photos else rep.found.split("\n")[0], photo=f"{live.task}/{rep.photo}" if rep.photo else None,
                           **({"photos": [f"{live.task}/{p}" for p in rep.photos]} if len(rep.photos) > 1 else {}))
-            if step.do == "photo" and command and rep.photo:
+            if step.do == "goto" and rep.result == "failed" and rep.photo:
+                self._say(WAY_SAID.get(self.lang, WAY_SAID["en"]).format(name=step.name or step.place), photo=f"{live.task}/{rep.photo}")
+            if step.do == "see_photo" and not step.question and rep.result == "ok":
+                self._say("", photo=step.shot)
+            if step.do == "photo" and rep.photo:
                 self._say(PHOTO_SAID.get(self.lang, PHOTO_SAID["en"]), photo=f"{live.task}/{rep.photo}")
             if step.do == "find" and rep.result == "ok" and not decide:  # no model to say what came of it
                 self._say(rep.note, photo=f"{live.task}/{rep.photo}" if rep.photo else None)
@@ -1419,8 +1490,9 @@ class Assistant:
                                     ensure_ascii=False))
         if newest is not None and sum(s.do in ("look", "look_around") for s, _ in reports) > 1:
             lines.append("What is there now is what the newest look shows: put nothing in the answer that only an earlier one had, unless they ask to compare.")
-        if reports and not heard and all(s.do == "see_photo" for s in live.steps):
-            lines.append("They asked about what was seen already: answer from what the photos show, with \"done\": true, also when none of them shows it "
+        if reports and not heard and reports[-1][0].do == "see_photo":
+            lines.append("They asked about what was seen already: say in \"reply\" what they asked for itself (the number, yes or no, which), by place when there "
+                         "were several, never only that you looked; the same thing may be in two photos of one place. Answer from what the photos show, also when none of them shows it "
                          "(say so, and that you can go and look if they want). Drive nowhere for it, unless they asked for something that depends on it.")
         since = [s.do for s, r in reversed(reports)]
         looked = next((i for i, do in enumerate(since) if do in ("look", "look_around")), None)

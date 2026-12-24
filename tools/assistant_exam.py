@@ -9,6 +9,7 @@ answer has. The config's models are asked; the robot is the mock, in this proces
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import re
@@ -20,6 +21,7 @@ import tomllib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -134,6 +136,7 @@ def main() -> int:
     ap.add_argument("--lang", choices=["zh-TW", "en", "ja"], default="zh-TW", help="the language of the questions")
     ap.add_argument("--times", type=int, default=10, help="how often each is asked")
     ap.add_argument("--only", default="", help="question numbers, comma-separated")
+    ap.add_argument("--clock", default="", help="times of the day it takes it for, in turn, comma-separated: 09:10,14:35 (default: the time it is)")
     ap.add_argument("--save", type=Path, help="keep the counts in this file")
     ap.add_argument("--compare", type=Path, help="counts kept earlier, shown next to these")
     args = ap.parse_args()
@@ -150,6 +153,9 @@ def main() -> int:
             (cfg.data_dir / "assistant").mkdir()
             shutil.copy(models, cfg.data_dir / "assistant")
         ck, keys, far = start(cfg, names)
+        if clock := [x.strip() for x in args.clock.split(",") if x.strip()]:  # an answer may hang on the minute it is asked in
+            real, turn = ck.assistant.context, itertools.cycle(clock)
+            ck.assistant.context = lambda: real() | {"time": datetime.now().strftime("%Y-%m-%d (%A) ") + next(turn)}
         try:
             for n, q in enumerate(questions, 1):
                 if only and n not in only:

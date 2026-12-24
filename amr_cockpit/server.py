@@ -973,7 +973,7 @@ class Cockpit:
     # ---------- commands in a sentence (assistant.py) ----------
     def _assistant_context(self) -> dict:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
-        return {"facts": doable.facts(self), "shelf_at": {s.id: p.id for s in self.shelves.values() if (p := place_of(s, self.robot_places))}, "shelf_spots": [p.name for p in doable.shelf_places(self)]} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
+        return {"facts": doable.facts(self), "far": doable.far(self), "shelf_at": {s.id: p.id for s in self.shelves.values() if (p := place_of(s, self.robot_places))}, "shelf_spots": [p.name for p in doable.shelf_places(self)]} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
                                    (self.assistant.do.robot_now() or "unknown") + self._charge_left(), self.alerts.channels.ready(),
                                    self.assistant_modes(), [(o.id, orders_mod.in_words(o)) for o in self.orders.store.all()])
@@ -1540,7 +1540,7 @@ class Cockpit:
         acts = [a for a in actions_mod.catalog(self.robot, self.models.can_look(), self.alerts.channels.ready(), self.assistant_modes())
                 if a.do not in ("order", "order_delete")]
         one = {a.do: a for a in acts}  # the adapter's own share "robot"
-        return {"robot": ctx["robot"], "now": ctx["now"], "places": [{"id": i, "name": n, "note": "; ".join(x for x in (note, ctx["facts"].get(i)) if x)} for i, n, note in ctx["places"]],
+        return {"robot": ctx["robot"], "now": ctx["now"], "places": [{"id": i, "name": n, "note": "; ".join(x for x in (note, ctx["facts"].get(i), f"{ctx['far'][i]:.1f} m from the robot" if i in ctx["far"] else "") if x)} for i, n, note in ctx["places"]],
                 "routes": [{"id": i, "name": n} for i, n in ctx["routes"]], "shelves": [{"id": i, "name": n} for i, n in ctx["shelves"]],
                 "shelf_spots": ctx["shelf_spots"],
                 "actions": [{"do": do, "line": "\n".join(x.line for x in acts if x.do == do) if do == "robot" else a.line,

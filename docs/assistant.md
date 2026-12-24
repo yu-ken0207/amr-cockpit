@@ -300,6 +300,8 @@ Reasons fall into groups, and the model is told what to do with each:
 
 Each time, kept short: the sentence; the plan and which step it is on; each step's report (a long task is summed up); the robot now (where, battery, on the dock, a shelf, a mode running); anything new (a sentence said while it runs, an alert); the time and day. The photos go only to the vision model, which is told how high the camera is and the saved place the robot is near, with its line from Settings › Places, and to say only what it sees: asked whether anyone was by the printer, it had called an office of desks a shop with customers at a counter.
 
+What changes from minute to minute (the time, where the robot is, its battery, how far each place is) comes last in the instructions. A server that keeps what it read, as Ollama does, then reads only that and the sentence: with `gemma4:31b` on a computer with little memory bandwidth an answer took 4.8 s instead of 9.2 s, with `gemma4:12b` on a 12 GB graphics card 1.3 s instead of 2.5 s.
+
 ## Models
 
 Three jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
@@ -448,7 +450,7 @@ python tools/assistant_exam.py --config cockpit.toml --save before.json
 python tools/assistant_exam.py --config cockpit.toml --compare before.json
 ```
 
-The sentences are in `tools/assistant_exam.toml`, each with what was said before it, the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file.
+The sentences are in `tools/assistant_exam.toml`, each with what was said before it, the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file. An answer may hang on the minute it is asked in, since the time is in the prompt: `--clock 09:10,14:35,21:05` asks as if at each of these in turn.
 
 ### Trying it on the robot
 

@@ -49,16 +49,19 @@ def shelf_places(ck: Cockpit) -> list:
 
 
 def facts(ck: Cockpit) -> dict[str, str]:
-    """What the models are told of each saved place besides its name: how far it is, and what it is no good for."""
-    _, pose = ck.robot.get("pose")
+    """What the models are told of each saved place besides its name: what it is no good for."""
     homes, takes = {s.home: s.name for s in ck.shelves.values()}, {p.id for p in shelf_places(ck)}
     out = {}
     for p in ck.places:
-        says = [f"{math.hypot(p.x - pose[0], p.y - pose[1]):.1f} m from the robot"] if pose is not None else []
-        if "shelves" in ck.robot.features:
-            says += [f"the own spot of the shelf {homes[p.id]}"] if p.id in homes else [] if p.id in takes else ["no shelf can be set down here"]
-        out[p.id] = ", ".join(says)
+        if "shelves" in ck.robot.features and (p.id in homes or p.id not in takes):
+            out[p.id] = f"the own spot of the shelf {homes[p.id]}" if p.id in homes else "no shelf can be set down here"
     return out
+
+
+def far(ck: Cockpit) -> dict[str, float]:
+    """How far the robot is from each saved place, in a straight line."""
+    _, pose = ck.robot.get("pose")
+    return {p.id: math.hypot(p.x - pose[0], p.y - pose[1]) for p in ck.places} if pose is not None else {}
 
 
 def cannot(ck: Cockpit, steps: list[P.AssistantStep], later: bool = False) -> Cannot | None:

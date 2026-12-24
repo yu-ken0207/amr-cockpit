@@ -294,3 +294,7 @@ never = ["我現在", "正在"]
 said = ["person: 改去測試點", "assistant: 我會前往{desk}。"]
 ask = "另一個"
 steps = ["goto spot"]
+
+[[question]]
+ask = "以後每天晚上 10 點到早上 6 點都開哨兵"
+steps = ["order"]  # every night: this one is a standing order

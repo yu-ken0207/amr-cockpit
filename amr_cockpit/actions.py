@@ -131,7 +131,8 @@ FIND_SAY = {  # what came of a search, for the person: not found, found
 ORDER_LINE = (
     '{"do": "order", "when": {...}, "then": [<steps>], "once": true if it holds for this time only}: keep an order for later, '
     'when they say "every day at", "tomorrow at", "whenever", "if you see", "when the battery"... Nothing in it is done now; '
-    'give no other steps unless they also want something now. Not for the sentry tonight: that is a "sentry" step with its "start". '
+    'give no other steps unless they also want something now. The sentry goes into one only when they say every night or name days: '
+    '"tonight", "from 11 to 5" is no order but a "sentry" step with its "start". '
     '"when" is one of: '
     '{"kind": "time", "times": ["HH:MM"], "days": [0 Monday to 6 Sunday]} or with "date": "YYYY-MM-DD" instead of days: "then" is '
     'what it goes and does, ending with home; what it saw is sent to the notification channels by itself, so add no notify for it; '
@@ -152,8 +153,9 @@ MODE_LINES = {
     "guide": '{"do": "guide", "place": "<place id>", "change": {...}}: show the person standing in front of the robot the '
              "way to a place, waiting when they fall behind (a visitor, say)",
     "sentry": '{"do": "sentry", "start": "HH:MM", "until": "HH:MM", "change": {...}}: walk about by itself after hours and tell '
-              "when it sees somebody, smoke or somebody lying down; once, from `start` (left out: now) until `until`. Tonight's is "
-              "this step with its `start`, never an order: it waits for its time by itself. "
+              "when it sees somebody, smoke or somebody lying down; once, from `start` (left out: now) until `until`. Tonight's, "
+              "also with a place to be looked at more often (`change`), is this step with its `start`, alone: it waits for its "
+              "time and goes home by itself. It is no order, and `reply` calls it none. "
               "Already on, it goes on with the change. The last step of a plan when it starts now",
     "guard": '{"do": "guard", "place": "<place id>" (left out: on its dock), "until": "HH:MM", "change": {...}}: stand still at '
              "one place and tell when somebody comes. The last step of a plan",

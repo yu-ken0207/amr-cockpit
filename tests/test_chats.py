@@ -137,8 +137,8 @@ def test_automatic_starts_by_itself_but_not_what_goes_on_alone(tmp_path):
     say(a, "be the sentry", cid)
     time.sleep(0.3)
     assert a.live.state == "proposed" and robot.done == ["goto"]
-    a.say("p1", "ann", "ok", "en", cid)  # not by a word either: planned as a sentence
     a.view("p1", a.chats.new())  # another conversation opened: Start each time again
+    a.say("p1", "ann", "ok", "en", cid)  # not by a word either: planned as a sentence
     time.sleep(0.3)
     assert a.live.state == "proposed" and robot.done == ["goto"]
 
@@ -298,3 +298,15 @@ class Hold(Robot):
 
     def let_go(self):
         pass
+
+
+def test_what_changes_from_minute_to_minute_comes_last_in_the_prompt(tmp_path):
+    """A model server reads again only from the first difference on."""
+    a = make(models := Scripted([SAY, SAY], [json.dumps({"reply": "", "done": True})] * 2), Robot(), tmp_path)
+    a.context = lambda: CTX | {"time": "09:00", "now": "battery 80%", "far": {"desk": 1.0}}
+    say(a, "hello")
+    a.context = lambda: CTX | {"time": "09:41", "now": "battery 60%", "far": {"desk": 4.2}}
+    say(a, "hello")
+    one, two = (s for j, s, _ in models.asked if j == "plan")
+    same = next(i for i, (x, y) in enumerate(zip(one, two)) if x != y)
+    assert len(one) - same < 200 and "09:41" in two[same - 5:] and "4.2 m" in two[same:]

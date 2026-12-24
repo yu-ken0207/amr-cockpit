@@ -59,10 +59,9 @@ ESTIMATE = {"goto": 60.0, "home": 60.0, "point": 60.0, "patrol": 900.0, "move_sh
 
 PLAN = """You are the assistant of a mobile robot. You turn what a person asks into steps, or answer their question.
 The robot: {robot}
-Now: {time}. The robot now: {now}.
 The actions it has, and nothing else:
 {actions}
-Saved places (id: name, a note where there is one, how far it is in a straight line): {places}
+Saved places (id: name, a note where there is one): {places}
 Patrol routes (id: name): {routes}
 Shelves (id: name): {shelves}
 Standing orders (id: what [when]): {orders}
@@ -70,7 +69,7 @@ Answer with JSON only: {{"reply": "<one or two short sentences to the person>", 
 Use only the places, routes and shelves above, and only one whose name means what they said: never put another in for
 a place they named that is not there (it would drive somewhere else); say in "reply" that it is not saved and which
 are, with no steps. A question that is not a task (where it is, its battery, what it can do) is answered in "reply"
-with no steps, from what is written above. A question about what happened before (last night, this week) needs a
+with no steps, from what is written here. A question about what happened before (last night, this week) needs a
 "records" step and nothing else: say in "reply" that you look it up; you are asked again with what they say. If the actions above cannot do the task, say so in "reply" with no steps;
 never put another action in its place. When it cannot be done at the place they named, there are no steps and
 "reply" says only that it cannot be done there and at which places, by name, it can, and asks which. To find something out from the camera use "look"; when the answer decides
@@ -107,6 +106,12 @@ They say now: {text}"""
 # Lines of it only where they have something to explain: with the photos' always there, "the first" of two places became the second.
 OLD_LINES = 'A line with a time is from then: what was seen then may be different now.\n'
 PHOTO_LINES = '"The second photo" is [photo 2]; that number counts photos only.\n'
+
+# How things are this minute, for both prompts, as their last part: a model server need not read again what is the same as in the prompt before
+# it, but only up to the first difference (on a slow one, seconds of each answer).
+NOW = """
+Now: {time}. The robot now: {now}.
+From the robot to each saved place, in a straight line: {far}."""
 
 # What people asked it to remember (chats.Memory), for both prompts.
 MEMORY = """
@@ -173,7 +178,6 @@ EARLIER = {
 
 DECIDE = """You run a mobile robot's plan. Something came up and you decide what the robot does now.
 The robot: {robot}
-Now: {time}.
 The actions it has, and nothing else:
 {actions}
 Saved places (id: name, note): {places}
@@ -670,6 +674,7 @@ class Assistant:
         system += (FIND_PLAN if self.limits.rethink else "") + self._remembered()
         if TOLD_TO.search(text) or LASTING.search(text):
             system += REMEMBER
+        system += NOW.format(**_now(ctx))
         asked = self._with_history(text, chat, line)
         try:
             got = checked(self.models.ask("plan", system, asked), ctx, self.limits.max_steps)
@@ -929,6 +934,7 @@ class Assistant:
             system += FIND_DECIDE.format(find_out=live.find_out, known=live.known or "none yet")
             tried = Counter(s.do for s, _ in reports if s.do not in ("goto", "home"))
             situation += "\nDone so far in this task: " + (", ".join(f"{do} {n} times" if n > 1 else do for do, n in tried.items()) or "nothing yet")
+        system += NOW.format(**_now(ctx))
         last = bool(live.find_out) and live.asks >= FIND_ASKS
         if last:
             situation += FIND_LAST
@@ -1134,7 +1140,6 @@ class Assistant:
         if looked and set(since[:looked]) & {"move", "turn", "goto", "approach", "other_side", "go_back"}:
             lines.append("The robot has moved since its last look and has not looked again: that answer was given already, and is not how it is from here. "
                          "Do not give it again; look again when they want to know.")
-        lines.append(f"The robot now: {ctx.get('now', '')}")
         if heard and (during := self._said_during(live, len(heard))):
             lines.append(f"[Said since this task began, the oldest first; it is dealt with:\n{during}]")
         for who, text in heard:
@@ -1236,12 +1241,18 @@ def _modes() -> set[str]:
     return MODES
 
 
+def _now(ctx: dict) -> dict:
+    far, spots = ctx.get("far", {}), ctx.get("shelf_spots") if ctx.get("shelves") else None
+    return {"time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"), "now": ctx.get("now", "unknown"),
+            "far": ", ".join(f"{n} {far[i]:.1f} m" + (" (no shelf can be set down there)" if spots and n not in spots else "")
+                             for i, n, _ in ctx.get("places", []) if i in far) or "unknown"}
+
+
 def _lines(ctx: dict) -> dict:
     facts = ctx.get("facts", {})
     places = ", ".join(f"{i}: {n}" + (f" ({'; '.join(x for x in (note, facts.get(i)) if x)})" if note or facts.get(i) else "")
                        for i, n, note in ctx.get("places", [])) or "none"
-    return {"robot": ctx.get("robot", ""), "time": ctx.get("time") or datetime.now().strftime("%Y-%m-%d (%A) %H:%M"),
-            "now": ctx.get("now", "unknown"), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
+    return {"robot": ctx.get("robot", ""), "actions": "\n".join(f"- {a}" for a in ctx.get("actions", [])),
             "places": places, "routes": ", ".join(f"{i}: {n}" for i, n in ctx.get("routes", [])) or "none",
             "shelves": (", ".join(f"{i}: {n}" for i, n in ctx.get("shelves", [])) or "none") + (
                 f". The only places a shelf can be set down at: {', '.join(ctx['shelf_spots'])}" if ctx.get("shelves") and ctx.get("shelf_spots") else ""),

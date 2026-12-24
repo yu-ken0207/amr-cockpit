@@ -28,7 +28,7 @@ def test_the_cockpits_own_rules_say_what_a_plan_cannot_do(tmp_path):
         later = P.OrderWhen(kind="time", times=["09:00"], days=[0])
         assert why(step("order", when=later, then=[step("goto", place="printer"), step("home")])) is None  # the zone may be gone by then
         facts = doable.facts(ck)
-        assert "m from the robot" in facts["printer"] and "no shelf" in facts[door.id] and "no shelf" not in facts["printer"]
+        assert doable.far(ck)["printer"] > 1 and "no shelf" in facts[door.id] and "printer" not in facts
         assert "own spot of the shelf Cart" in facts["cart_home"]
     finally:
         ck.close()

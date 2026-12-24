@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Leaving the dock no longer moves the buttons under the map: the button itself says it is leaving, one dock button shows at a time, and messages appear over the map, not over the buttons.
 - With `rest_on_dock`, an open page no longer wakes a robot at rest on its charger, so its lidar stays quiet: the page shows each camera's last picture and when it was taken, and **Show live** streams it for a minute. A camera that wakes nothing (`quiet`, the Kachaka's back one) streams all the time. A robot standing off its charger rests them too, after a minute with nobody driving and nothing running; a drive key then waits a moment for the lidar.
 - The assistant's look round ends facing the way that answered, else the way it stood before.
 - "Go to the shelf" goes up to the shelf where it stands and faces it: its place, with the shelf on it, had no way to it.

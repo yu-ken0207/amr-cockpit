@@ -105,7 +105,7 @@
 .dry_pending { opacity: .7; }
 .dryCam { width: 100%; max-width: 320px; border-radius: 10px; background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
 .dryButtons { display: flex; gap: 8px; justify-content: flex-end; }
-.dryToggle { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.dryToggle { display: flex; white-space: nowrap; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .dryToggle input { accent-color: #8e5cf7; }
 
 /* which way to face, by arrows as on the map */

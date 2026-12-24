@@ -1,6 +1,6 @@
+import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { isCharging, useFeature, useLink, useRobot, useStatic } from "../../state/robot";
-import { useToast } from "../../ui/Toast";
 import { useMapState, useRouteSummary } from "./mapState";
 import styles from "./map.module.css";
 
@@ -42,23 +42,33 @@ export function GoRow() {
   );
 }
 
-/** Leaving the dock, and going back to it the way the robot came. */
+const LEAVING_MS = 15_000; // the button says it is leaving no longer than this
+
+/** Leaving the dock, or going back to it the way the robot came: one button at a time, so the row keeps its place. */
 export function DockButtons() {
   const { t } = useI18n();
   const link = useLink();
-  const toast = useToast();
   const { state, canAct } = useRobot();
   const canDock = useFeature("docking");
   const canRetrace = useFeature("retrace_dock");
   const tp = state?.teleop;
   const charging = isCharging(state?.status?.power);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving) return;
+    if (!charging) { setLeaving(false); return; }
+    const timer = setTimeout(() => setLeaving(false), LEAVING_MS);
+    const off = link.onResult((m) => { if (m.what === "depart" && !m.ok) setLeaving(false); });
+    return () => { clearTimeout(timer); off(); };
+  }, [leaving, charging, link]);
+  const depart = canDock && charging && !tp?.retrace.active;
   return (
     <>
-      {canDock && charging && !tp?.retrace.active && (
-        <button className="btn go" disabled={!canAct} data-tip="depart"
-          onClick={() => { if (link.act({ t: "depart" })) toast(t("toast.depart")); }}>{t("map.depart")}</button>
+      {depart && (
+        <button className="btn go" disabled={!canAct || leaving} data-tip="depart"
+          onClick={() => setLeaving(link.act({ t: "depart" }))}>{t(leaving ? "map.departing" : "map.depart")}</button>
       )}
-      {canRetrace && tp && (tp.retrace.ready || tp.retrace.active) && (
+      {!depart && canRetrace && tp && (tp.retrace.ready || tp.retrace.active) && (
         <button className="btn" disabled={!canAct} onClick={() => link.act({ t: tp.retrace.active ? "cancel_retrace" : "retrace" })}>
           {t(tp.retrace.active ? "map.retrace.cancel" : "map.retrace")}
         </button>

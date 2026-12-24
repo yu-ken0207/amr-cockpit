@@ -17,6 +17,8 @@
   background: rgb(var(--tone) / .14); color: var(--deep); font: inherit; font-weight: 700;
 }
 .action:hover { background: rgb(var(--tone) / .22); }
+/* on the pages (not over the camera) above the row of buttons under the map (home.module.css: .cards and .foot) */
+:global(:root:not([data-theme="drive"])) .toast { bottom: calc(clamp(190px, 26vh, 300px) + 115px); }
 @media (max-width: 760px) { .toast { max-width: calc(100vw - 32px); } }
 /* over a dialog (settings, photos) it sits at the very bottom, off the field just changed */
 :global(body:has([role="dialog"])) .toast { bottom: max(20px, env(safe-area-inset-bottom)); }

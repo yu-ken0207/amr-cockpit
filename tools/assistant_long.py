@@ -256,9 +256,9 @@ def standing_on_the_way(run: Run) -> None:
     print("   [world] somebody stands beside the way", flush=True)
 
 
-def somebody_at(run: Run, pid: str, lies: bool = False) -> None:
+def somebody_at(run: Run, pid: str, lies: bool = False, aside: float = 0.5) -> None:
     x, y, th = run.flags["at"][pid]
-    a = th + 0.5
+    a = th + aside
     run.robot.people.append(S.Person(x + 1.7 * math.cos(a), y + 1.7 * math.sin(a), lies=th + math.pi / 2 if lies else None))
 
 
@@ -301,8 +301,9 @@ SCENES = [
            sent("巡完了"), home()], changed={"desk": 51}, seconds=1500),
     scene(36, IF, [N["printer"], spoke("meeting", "可以開始了"), not_to("desk"), home()]),
     scene(37, IF, [number("printer", 31), spoke("desk", "還要再等"), not_to("meeting"), home()], numbers=NUMBERS | {"printer": 31}),
-    scene(38, MEET, [N["printer"], spoke("desk", "會議"), tells("說了有人", r"有(一個|1 ?個|一位|1 ?位|看到)?人|人在"), home()], before=lambda run: somebody_at(run, "desk")),
-    scene(39, MEET, [N["printer"], silent(), tells("說了沒有人", r"沒有(看到)?(任何)?人|沒人|無人"), home()]),
+    scene(38, MEET, [N["printer"], spoke("desk", "會議"), tells("說了有人", r"有(一個|1 ?個|一位|1 ?位|看到)?人|人在"), home()], numbers={"printer": 72},
+          before=lambda run: somebody_at(run, "desk", aside=0.0)),
+    scene(39, MEET, [N["printer"], silent(), tells("說了沒有人", r"沒有(看到)?(任何)?人|沒人|無人"), home()], numbers={"printer": 72}),
     scene(40, THREE, [N["printer"], N["desk"], tells("說會議室沒去成", r"會議室[^。]*(無法|沒|未|不)"), home()], before=shut_meeting_room, seconds=900),
     scene(41, THREE, [N["printer"], N["desk"], tells("說會議室看不到牌子", r"會議室[^。]*(無法|沒|未|不)"), home()],
           numbers={p: n for p, n in NUMBERS.items() if p != "meeting"}, seconds=900),

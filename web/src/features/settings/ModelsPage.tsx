@@ -7,9 +7,9 @@ import { Card, Item, NumberField, TextField, Toggle } from "./parts";
 import s from "./settings.module.css";
 import { Advanced, Hint } from "../../ui/Hint";
 
-type Job = "plan" | "decide" | "look";
+type Job = "plan" | "decide" | "look" | "listen";
 
-/** Settings › Models (docs/assistant.md, Models): the assistant's three jobs, each a server, a model and a fallback;
+/** Settings › Models (docs/assistant.md, Models): the assistant's jobs, each a server, a model and a fallback;
  *  planning may be the cloud CLI instead; and where a task stops. Saved as soon as a field is left. */
 export function ModelsPage() {
   const { t } = useI18n();
@@ -34,7 +34,7 @@ export function ModelsPage() {
       </Item>
       <Item label={t("models.model")} stack>
         <TextField label={t("models.model")} value={doc[k].model} maxLength={200}
-          placeholder={k === "look" ? t("models.lookNone") : k === "decide" ? doc.plan.model : "gemma4:31b"}
+          placeholder={k === "look" ? t("models.lookNone") : k === "decide" ? doc.plan.model : k === "listen" ? doc.plan.fallback || doc.plan.model : "gemma4:31b"}
           onSave={(v) => job(k, { model: v.trim() })} />
       </Item>
       <Advanced>
@@ -73,6 +73,15 @@ export function ModelsPage() {
       <h4 className={s.group}>{t("models.look")}</h4>
       <Card>{fields("look")}</Card>
       <Hint className={s.foot} more={t("models.look.hint.more")}>{t("models.look.hint")}</Hint>
+      <h4 className={s.group}>{t("models.listen")}</h4>
+      <Card>
+        <Item label={t("models.callName")} hint={t("models.callName.hint")} stack>
+          <TextField label={t("models.callName")} value={doc.limits.call_name} maxLength={20} placeholder={t("models.callName.none")}
+            onSave={(v) => limit({ call_name: v.trim() })} />
+        </Item>
+        {fields("listen")}
+      </Card>
+      <p className={s.foot}>{t("models.listen.hint")}</p>
       <Advanced>
       <h4 className={s.group}>{t("models.limits")}</h4>
       <Card>

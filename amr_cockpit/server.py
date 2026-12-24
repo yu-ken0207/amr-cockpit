@@ -30,7 +30,7 @@ from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import coverage as cv
-from . import access, audit, commands, connect, doable, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
+from . import access, addressed, audit, commands, connect, doable, incidents, look, pacing, people, photos, privacy, reports, safety, service, tunnel, upcoming
 from . import protocol as P
 from . import webrtc as rtc
 from . import zones as zone_ops
@@ -38,6 +38,7 @@ from .adapters.base import TAB, CommandResult, MapData, NotSupported, RobotAdapt
 from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
+from . import ways as ways_mod
 from . import orders as orders_mod
 from .own_places import OwnPlaces, is_own
 from . import hearing
@@ -341,15 +342,19 @@ class Cockpit:
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.own_places = OwnPlaces(cfg.data_dir)
         doer = Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang)
+        self.ways = ways_mod.Ways(cfg.data_dir)
         self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
-                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell)
+                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell,
+                                   ways=self._ways_ahead)
         self.lookout = self.assistant.lookout = Lookout(self, doer)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self._idle_owner, self._used_at = None, time.time()
         robot.left_alone = self._idle
         self.ears = shared.ears
+        self.overhearing = addressed.Overhearing(self.models, lambda: self.assistant.live, lambda: [p.name for p in self.places])
+        robot.speak = self.overhearing.speaking(robot.speak)  # its own voice is no command
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
         self.places_version: str | None = None
@@ -1110,6 +1115,32 @@ class Cockpit:
 
     def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
            reach: bool | None = None, via: list[tuple[float, float]] = ()) -> CommandResult:
+        """`_drive`, and for a saved place what came of it is noted (ways.py)."""
+        result = self._drive(x, y, finish, name, half_width, reach, via)
+        if finish.kind == "place" and finish.place and self.map is not None:
+            if result.ok:
+                threading.Thread(target=self._note_way, args=(self.route.run_id, self.map_id, finish.place), daemon=True, name="note-way").start()
+            elif actions_mod.is_way(result.detail) and not any(  # under a shelf there is no way to, and nothing wrong with it
+                    (p := place_of(s, self.robot_places)) is not None and p.id == finish.place for s in self.shelves.values()):
+                self.ways.went(self.map_id, finish.place, actions_mod.reason_of(result.detail))
+        return result
+
+    def _note_way(self, run: int, map_id: str, place: str) -> None:
+        outcome, why = self.route.wait(run, actions_mod.GO_S)
+        if outcome == "arrived":
+            self.ways.went(map_id, place)
+        elif outcome == "failed" and actions_mod.is_way(code := why.code if why else "route_failed"):
+            self.ways.went(map_id, place, actions_mod.reason_of(code))
+
+    def ways_often(self) -> list[P.WayOften]:
+        return self.ways.often(self.map_id, {p.id: p.name for p in self.places})
+
+    def _ways_ahead(self, steps: list[P.AssistantStep], lang: str) -> str:
+        to = {s.place for s in steps if s.do == "goto"}
+        return ways_mod.said([w for w in self.ways_often() if w.place in to], lang)
+
+    def _drive(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
+               reach: bool | None = None, via: list[tuple[float, float]] = ()) -> CommandResult:
         """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
         avoided. Without a map there is nothing to plan on and the robot's own command goes straight there.
         `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin). `via`: points to
@@ -2066,7 +2097,7 @@ class Cockpit:
             if msg.photo and not PHOTO.fullmatch(msg.photo):
                 return self._fail(kind, detail="bad photo")
             chat = self.assistant.chats.pick(msg.chat, msg.opened)
-            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces):
+            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces, msg.about):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True, chat=chat)
         elif kind == "assistant_view":
@@ -2791,8 +2822,19 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.get("/api/assistant/memory")
     async def assistant_memory() -> P.AssistantMemories:
-        """Settings > Remembered: what the assistant was asked to remember."""
-        return P.AssistantMemories(items=ck.assistant.memory.all())
+        """Settings > Remembered: what the assistant was asked to remember, and what it found out by itself."""
+        return P.AssistantMemories(items=ck.assistant.memory.all(), ways=await asyncio.to_thread(ck.ways_often))
+
+    @app.delete("/api/assistant/ways/{place}")
+    async def assistant_way_forget(place: str):
+        await asyncio.to_thread(ck.ways.forget, ck.map_id, place, time.time())
+        return {"ok": True}
+
+    @app.put("/api/assistant/ways/{place}")
+    async def assistant_way_put_back(place: str):
+        """Takes the deletion back."""
+        await asyncio.to_thread(ck.ways.forget, ck.map_id, place, None)
+        return {"ok": True}
 
     @app.post("/api/assistant/memory")
     async def assistant_memory_add(body: P.AssistantMemoryEdit, request: Request):
@@ -2862,6 +2904,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             _log(f"assistant: could not hear: {type(e).__name__}: {e}")
             return JSONResponse({"detail": "could_not_hear"}, status_code=422)
         return P.AssistantHeard(text=text)
+
+    @app.post("/api/assistant/overhear")
+    async def assistant_overhear(request: Request, page: str, lang: str = "en"):
+        """What a page that listens all the time heard (addressed.py); no audio: it has begun to."""
+        came = time.monotonic()
+        audio = await request.body()
+        if ck.ears is None or len(audio) > hearing.MAX_BYTES or page not in ck.open_pages or ck.names.get(page, "") != name_of(request):
+            return JSONResponse({"detail": "cannot_listen"}, status_code=409)
+        try:
+            got = await asyncio.to_thread(ck.overhearing.hear, ck.ears, page, audio, lang, came)
+        except Exception as e:  # noqa: BLE001  audio it cannot read, or a model that would not load
+            _log(f"assistant: could not listen: {type(e).__name__}")
+            return JSONResponse({"detail": "could_not_hear"}, status_code=422)
+        if got.outcome == "stop":
+            await asyncio.to_thread(commands.stop_said, ck, page, lang)
+        return got
 
     @app.post("/api/logout")
     async def logout():
@@ -3947,6 +4005,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             ck.names.pop(me, None)
             ck.open_pages.discard(me)
             ck.assistant.gone(me)
+            ck.overhearing.gone(me)
             ck.admins.discard(me)
             if page:
                 robot.store.watch(TAB, -1)

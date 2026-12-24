@@ -917,6 +917,12 @@
           "title": "Lookout",
           "type": "boolean"
         },
+        "call_name": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Call Name",
+          "type": "string"
+        },
         "rethink": {
           "default": false,
           "title": "Rethink",
@@ -931,6 +937,7 @@
         "photo_hours",
         "tell",
         "lookout",
+        "call_name",
         "rethink"
       ],
       "title": "AssistantLimits",
@@ -1121,10 +1128,18 @@
           },
           "title": "Items",
           "type": "array"
+        },
+        "ways": {
+          "items": {
+            "$ref": "#/$defs/WayOften"
+          },
+          "title": "Ways",
+          "type": "array"
         }
       },
       "required": [
-        "items"
+        "items",
+        "ways"
       ],
       "title": "AssistantMemories",
       "type": "object"
@@ -1288,6 +1303,17 @@
             "fallback": ""
           }
         },
+        "listen": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        },
         "limits": {
           "$ref": "#/$defs/AssistantLimits",
           "default": {
@@ -1298,6 +1324,7 @@
             "photo_hours": 24.0,
             "tell": true,
             "lookout": true,
+            "call_name": "",
             "rethink": false
           }
         }
@@ -1308,9 +1335,50 @@
         "plan",
         "decide",
         "look",
+        "listen",
         "limits"
       ],
       "title": "AssistantModels",
+      "type": "object"
+    },
+    "AssistantOverheard": {
+      "additionalProperties": false,
+      "description": "What a page that listens all the time heard (addressed.py). What was not for the robot comes back as nothing.",
+      "properties": {
+        "outcome": {
+          "enum": [
+            "nothing",
+            "called",
+            "stop",
+            "said",
+            "ask"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "about": {
+          "default": false,
+          "title": "About",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "text",
+        "about",
+        "name"
+      ],
+      "title": "AssistantOverheard",
       "type": "object"
     },
     "AssistantPlan": {
@@ -1485,6 +1553,11 @@
           ],
           "default": null,
           "title": "Replaces"
+        },
+        "about": {
+          "default": false,
+          "title": "About",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1494,7 +1567,8 @@
         "chat",
         "opened",
         "photo",
-        "replaces"
+        "replaces",
+        "about"
       ],
       "title": "AssistantSayMsg",
       "type": "object"
@@ -16951,6 +17025,59 @@
       "title": "VolumeMsg",
       "type": "object"
     },
+    "WayOften": {
+      "additionalProperties": false,
+      "description": "A place the robot has often not got to lately.",
+      "properties": {
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "went": {
+          "title": "Went",
+          "type": "integer"
+        },
+        "missed": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Missed",
+          "type": "array"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "part": {
+          "default": "",
+          "enum": [
+            "",
+            "night",
+            "morning",
+            "afternoon",
+            "evening"
+          ],
+          "title": "Part",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "name",
+        "went",
+        "missed",
+        "reason",
+        "part"
+      ],
+      "title": "WayOften",
+      "type": "object"
+    },
     "WebRTCAnswer": {
       "additionalProperties": false,
       "properties": {
@@ -17594,6 +17721,9 @@
     "assistant_heard": {
       "$ref": "#/$defs/AssistantHeard"
     },
+    "assistant_overheard": {
+      "$ref": "#/$defs/AssistantOverheard"
+    },
     "slash_commands": {
       "$ref": "#/$defs/SlashCommands"
     },
@@ -17774,6 +17904,7 @@
     "phone_scan",
     "assistant_plan",
     "assistant_heard",
+    "assistant_overheard",
     "slash_commands",
     "step_report",
     "assistant_models",

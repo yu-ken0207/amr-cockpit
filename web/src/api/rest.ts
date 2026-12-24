@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, AssistantChat, AssistantChatEdit, AssistantChats, AssistantHeard, AssistantMemories, AssistantMemory, AssistantModels, AssistantShortcut, AssistantShortcuts, AssistantUploaded, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceEdit, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, AssistantChat, AssistantChatEdit, AssistantChats, AssistantHeard, AssistantOverheard, AssistantMemories, AssistantMemory, AssistantModels, AssistantShortcut, AssistantShortcuts, AssistantUploaded, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceEdit, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, SlashCommands, Upcoming, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -67,6 +67,7 @@ export const api = {
   /** Without `id` a new one. */
   saveMemory: (text: string, id = "") => saved<AssistantMemory>(`api/assistant/memory${id && `/${id}`}`, json(id ? "PUT" : "POST", { text })),
   removeMemory: (id: string) => saved<{ ok: boolean }>(`api/assistant/memory/${id}`, { method: "DELETE" }),
+  forgetWay: (place: string, undo = false) => saved<{ ok: boolean }>(`api/assistant/ways/${encodeURIComponent(place)}`, { method: undo ? "PUT" : "DELETE" }),
   shortcuts: () => request<AssistantShortcuts>("api/assistant/shortcuts"),
   saveShortcut: (name: string, text: string, id = "") => saved<AssistantShortcut>(`api/assistant/shortcuts${id && `/${id}`}`, json(id ? "PUT" : "POST", { name, text })),
   removeShortcut: (id: string) => saved<{ ok: boolean }>(`api/assistant/shortcuts/${id}`, { method: "DELETE" }),
@@ -84,6 +85,8 @@ export const api = {
   slashCommands: () => request<SlashCommands>("api/assistant/commands"),
   assistantHear: (audio: Blob, lang: string) => saved<AssistantHeard>(`api/assistant/hear?lang=${encodeURIComponent(lang)}`,
     { method: "POST", headers: { "Content-Type": audio.type || "application/octet-stream" }, body: audio }),
+  assistantOverhear: (audio: Blob | null, page: string, lang: string) => saved<AssistantOverheard>(`api/assistant/overhear?page=${encodeURIComponent(page)}&lang=${encodeURIComponent(lang)}`,
+    { method: "POST", headers: { "Content-Type": "audio/wav" }, body: audio }),
   map: () => request<MapInfo>("api/map"),
   fleet: () => request<FleetState>("api/fleet"),
   fleetMap: (robot: string) => request<MapInfo>(`r/${encodeURIComponent(robot)}/api/map`),

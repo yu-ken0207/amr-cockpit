@@ -1139,6 +1139,14 @@ class AssistantHeard(Model):
     text: str  # what was said, as text; empty: nothing was heard
 
 
+class AssistantOverheard(Model):
+    """What a page that listens all the time heard (addressed.py). What was not for the robot comes back as nothing."""
+    outcome: Literal["nothing", "called", "stop", "said", "ask"]  # stop: done already; ask: not sure it was for the robot
+    text: str = ""  # said, ask: the sentence for the assistant
+    about: bool = False  # it only asks about the robot: to be answered, never acted upon
+    name: str = ""  # to a page that begins to listen: what the robot answers to
+
+
 class SlashChoice(Model):
     id: str
     name: str
@@ -1229,8 +1237,58 @@ class AssistantMemory(Model):
     at: float
 
 
+class WayDrive(Model):
+    """A drive to a saved place (ways.py)."""
+    at: float
+    map: str
+    place: str
+    reason: str = ""  # why it did not get there; empty: it did
+
+
+class WayLog(Model):
+    """The drives to saved places, as they are kept."""
+    drives: list[WayDrive] = Field(default_factory=list)
+    forgotten: dict[str, float] = Field(default_factory=dict)  # "map/place": what was found was deleted then
+
+
+class WayOften(Model):
+    """A place the robot has often not got to lately."""
+    place: str = ""
+    name: str = ""
+    went: int  # times it set off for it, since the first of `missed`
+    missed: list[float]  # when it did not get there
+    reason: str  # why, mostly
+    part: Literal["", "night", "morning", "afternoon", "evening"] = ""  # when all of them were then
+
+
+class WayDrive(Model):
+    """A drive to a saved place (ways.py)."""
+    at: float
+    map: str
+    place: str
+    reason: str = ""  # why it did not get there; empty: it did
+
+
+class WayLog(Model):
+    """The drives to saved places, as they are kept."""
+    drives: list[WayDrive] = Field(default_factory=list)
+    forgotten: dict[str, float] = Field(default_factory=dict)  # "map/place": what was found was deleted then
+
+
+class WayOften(Model):
+    """A place the robot has often not got to lately."""
+    place: str = ""
+    name: str = ""
+    went: int  # times it set off for it, since the first of `missed`
+    missed: list[float]  # when it did not get there
+    reason: str  # why, mostly
+    part: Literal["", "night", "morning", "afternoon", "evening"] = ""  # when all of them were then
+
+
 class AssistantMemories(Model):
     items: list[AssistantMemory]
+    ways: list[WayOften] = Field(default_factory=list)  # what it found out by itself
+    ways: list[WayOften] = Field(default_factory=list)  # what it found out by itself
 
 
 class AssistantMemoryEdit(Model):
@@ -1324,6 +1382,7 @@ class AssistantLimits(Model):
     photo_hours: float = Field(24, ge=0, le=720)  # a question is answered first from a photo no older; 0: never
     tell: bool = True  # notify when a task is over or waits, and nobody has its conversation open
     lookout: bool = True  # while a task runs: notice somebody lying on the floor, and smoke or flames (lookout.py)
+    call_name: str = Field("", max_length=20)  # what it answers to when a page listens all the time; empty: the language's word for robot
     rethink: bool = False  # a task to find something out is thought over after every step, and not given up while a way is untried
 
 
@@ -1333,6 +1392,7 @@ class AssistantModels(Model):
     plan: AssistantModel = AssistantModel()
     decide: AssistantModel = AssistantModel()
     look: AssistantModel = AssistantModel()
+    listen: AssistantModel = AssistantModel()  # whether what a listening page heard was said to the robot
     limits: AssistantLimits = AssistantLimits()
 
 
@@ -1445,6 +1505,7 @@ class AssistantSayMsg(Model):
     opened: bool = False  # they chose it from the list: it goes on, however old
     photo: str = Field("", max_length=40)  # one they sent with it (/api/assistant/chats/photo)
     replaces: int | None = None  # the number of the line it is said instead of
+    about: bool = False  # it only asks about the robot (overheard): answered, never acted upon
 
 
 class AssistantCommandMsg(Model):
@@ -2954,6 +3015,7 @@ class Protocol(Model):
     phone_scan: PhoneScan
     assistant_plan: AssistantPlan
     assistant_heard: AssistantHeard
+    assistant_overheard: AssistantOverheard
     slash_commands: SlashCommands
     step_report: StepReport
     assistant_models: AssistantModels

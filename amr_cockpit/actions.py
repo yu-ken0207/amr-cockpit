@@ -355,6 +355,11 @@ def reason_of(code: str) -> str:
     return code if code in REASONS else NOTE_REASON.get(code, "robot_error" if code else "")
 
 
+def is_way(code: str) -> bool:
+    """It did not get there because of the way: blocked, stuck, none to be found."""
+    return REASONS.get(reason_of(code)) == "way"
+
+
 def _grey(jpg: bytes) -> np.ndarray:
     return np.asarray(Image.open(io.BytesIO(jpg)).convert("L").resize((64, 36)), dtype=float)
 

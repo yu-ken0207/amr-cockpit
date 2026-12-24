@@ -1274,7 +1274,6 @@ class AssistantLive(Model):
     offer: bool = False  # proposed: to go and look now, after an answer from a photo taken earlier (or none to answer from)
     hands_off: bool = False  # proposed, waiting_start: Start needs no controls, no step waiting for it moves the robot
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
-    start_at: float | None = None  # proposed, waiting_start: it starts by itself then (automatic)
     asides: list[str] = Field(default_factory=list)  # other conversations a sentence is being answered in meanwhile
     task: str = ""  # the task's id (its photos)
     asks: int = 0  # times a model was asked in this task

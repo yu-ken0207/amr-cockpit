@@ -129,8 +129,9 @@ Past a limit the plan stops and says which. They are set in the config's `[assis
 What is said is kept in conversations, on the cockpit, shared by everybody who can open it; each line says who said it.
 
 - **A new one** begins with **New conversation**, with `/new`, or by itself when nothing was said for 4 hours. The list (the **Conversations** page, or the button above the conversation) is searched by title and by what was said, and each can be renamed, pinned, exported (a zip with the text and its photos) and deleted, which can be undone.
+- Its title is the first sentence, or the first task when it began with small talk, until somebody renames it.
 - One is kept for 90 days after its last line, with its photos; a pinned one stays.
-- **The whole conversation goes to the models** with each sentence, so *"that one"*, *"the second photo"* and *"the place I asked about first"* are understood. A long one has its older part summed up for the models, by the decision model; every line can still be read. What was said more than 15 minutes ago goes with its time, as what was seen then may be different now.
+- **The whole conversation goes to the models** with each sentence, so *"that one"*, *"a bit more"*, *"the second photo"* and *"the place I asked about first"* are understood. A long one has its older part summed up for the models, by the decision model; every line can still be read. What was said more than 15 minutes ago goes with its time, as what was seen then may be different now.
 - **Asked about a photo already in it**, the assistant looks at that photo once more instead of going there.
 - **Edit** and **Try again**, under the last sentence, plan it anew. While its plan runs, that plan is stopped first, and the new one begins where the robot is then. What was there before stays, folded away.
 - **A photo can be sent** with a sentence (*"find this"*): the looking model says what it shows, and the plan looks for that. What a phone writes into a photo, such as where it was taken, is left out. Nobody is masked in a photo somebody sends.
@@ -144,9 +145,11 @@ What is said is kept in conversations, on the cockpit, shared by everybody who c
 | Above the input | What happens |
 |---|---|
 | **Manual** | nothing moves until somebody presses **Start** |
-| **Automatic** | what was understood and what will be done are shown for 3 seconds, to cancel or to start now; then it starts, a shelf move too |
+| **Automatic** | the robot sets off at once, with a shelf too; **Stop the task** and the emergency stop end it |
 
-Automatic holds for the page and the conversation it was chosen in; a new conversation, another one opened, or a page that lost its connection is back to manual. A big change while the plan runs is counted down in the same way. A standing order, the sentry and a guard go on when nobody is there, so they always wait for **Start**.
+Automatic holds for the page and the conversation it was chosen in; a new conversation, another one opened, or a page that lost its connection is back to manual. A task begun in automatic stays so to its end, also when its page is closed: a big change goes ahead, and nothing of it goes to the notification channels. What came of it is in the conversation. A standing order, the sentry and a guard go on when nobody is there, so they always wait for **Start**.
+
+Said while a plan waits for **Start**, *"go"*, *"OK"* or *"yes"* starts it as the button does, except for a standing order, the sentry and a guard.
 
 ### What it remembers
 

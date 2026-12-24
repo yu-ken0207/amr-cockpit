@@ -892,18 +892,6 @@
           "default": null,
           "title": "Until"
         },
-        "start_at": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Start At"
-        },
         "asides": {
           "items": {
             "type": "string"
@@ -947,7 +935,6 @@
         "offer",
         "hands_off",
         "until",
-        "start_at",
         "asides",
         "task",
         "asks",

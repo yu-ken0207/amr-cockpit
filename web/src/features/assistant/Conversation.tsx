@@ -201,29 +201,23 @@ function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive |
 
 /** What it needs from you now: Start, the seconds before it starts by itself, or an answer. */
 function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; mayRun: boolean; canAct: boolean; start: () => void; stop: () => void }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const now = useNow();
   if (live.state === "running" && live.phase === "asking" && live.question) return <Question q={live.question} mayRun={mayRun} />;
   const change = live.state === "running" && live.phase === "waiting_start";
   if (!change && live.state !== "proposed") return null;
   const ahead = change ? live.steps.slice(live.at) : live.steps;
-  const counting = live.start_at != null;
-  const hint = change ? live.until != null && !counting && t("assistant.needs.until", { left: left(live.until, now) })
-    : live.offer ? "" : ahead.some((s) => SHELF.includes(s.do)) && !counting ? t("chat.shelf") : "";
+  const hint = change ? live.until != null && t("assistant.needs.until", { left: left(live.until, now) })
+    : live.offer ? "" : ahead.some((s) => SHELF.includes(s.do)) ? t("chat.shelf") : "";
   return (
     <div className={styles.needs}>
-      {counting ? (
-        <div className={styles.count}>
-          <b aria-hidden>{Math.min(3, Math.max(1, Math.ceil(live.start_at! - now)))}</b>
-          <span role="status"><b>{ahead.map((s) => stepText(s, t, lang)).join(t("sep"))}</b><span>{change ? live.change : t("chat.heard", { text: live.goal })}</span></span>
-        </div>
-      ) : <p><b>{change ? `${t("assistant.needs.change")}${live.change}` : t(live.offer ? "assistant.bar.offer" : "chat.waiting")}</b></p>}
+      <p><b>{change ? `${t("assistant.needs.change")}${live.change}` : t(live.offer ? "assistant.bar.offer" : "chat.waiting")}</b></p>
       {hint && <p className={styles.hint}>{hint}</p>}
       {mayRun && (
         <div className={styles.pair}>
           <button className="btn" onClick={stop}>{t(live.offer ? "assistant.offer.no" : change ? "chat.stopTask" : "assistant.cancel")}</button>
           <button className="btn primary" disabled={!canAct} title={canAct ? undefined : t("keys.hint.notOwner")} onClick={start}>
-            {t(live.offer ? "assistant.offer.go" : counting ? "chat.startNow" : "assistant.start")}</button>
+            {t(live.offer ? "assistant.offer.go" : "assistant.start")}</button>
         </div>
       )}
     </div>

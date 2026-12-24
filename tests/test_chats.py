@@ -2,6 +2,7 @@
 remember; commands people make (docs/assistant.md, Conversations)."""
 import io
 import json
+import threading
 import time
 import zipfile
 
@@ -45,7 +46,7 @@ def test_a_conversation_is_kept_and_read_again(tmp_path):
     assert a.live.state == "proposed"
     again = C.Chats(tmp_path)
     c = again.get(cid)
-    assert c.title == "hello" and [t.text for t in c.turns] == ["hello", "Hello.", "go to the desk", "Going to the desk."]
+    assert c.title == "go to the desk" and [t.text for t in c.turns] == ["hello", "Hello.", "go to the desk", "Going to the desk."]
     assert c.turns[-1].plan.state == "stopped" and c.turns[-1].plan.why == "restarted"  # nothing carries on after a restart
     assert make(Scripted(), Robot(), tmp_path).live is None
 
@@ -121,30 +122,54 @@ def test_a_task_keeps_its_conversation_while_another_one_is_used(tmp_path):
     assert until(lambda: a.live.state == "stopped") and a.chats.get(one).turns[1].plan.state == "stopped"
 
 
-def test_automatic_starts_by_itself_but_not_what_goes_on_alone(tmp_path, monkeypatch):
-    monkeypatch.setattr(A, "AUTO_S", 0.2)
-    CTX_ALL = CTX | {"dos": [*CTX["dos"], "sentry"]}
-    a = make(Scripted([GO, GO, GO, plan([{"do": "sentry"}]), GO]), robot := Robot(), tmp_path)
-    a.context = lambda: CTX_ALL
+def test_automatic_starts_by_itself_but_not_what_goes_on_alone(tmp_path):
+    told = []
+    a = make(Scripted([GO, GO, plan([{"do": "sentry"}]), GO]), robot := Robot(), tmp_path, tell=lambda *x: told.append(x))
+    a.context = lambda: CTX | {"dos": [*CTX["dos"], "sentry"]}
     cid = a.chats.pick()
     a.auto("p1", cid, True)
     say(a, "go", cid, page="p2")  # somebody else's page: by Start
-    time.sleep(0.4)
-    assert a.live.state == "proposed" and a.live.start_at is None and robot.done == []
-    a.say("p1", "ann", "go", "en", cid)
-    assert until(lambda: a.live.start_at is not None) and robot.done == []
+    time.sleep(0.3)
+    assert a.live.state == "proposed" and robot.done == []
+    a.say("p1", "ann", "to the desk", "en", cid)
     assert until(lambda: a.live.state == "done") and robot.done == ["goto"]
-    a.say("p1", "ann", "go", "en", cid)
-    assert until(lambda: a.live.start_at is not None)
-    a.stop()  # in the three seconds
-    time.sleep(0.4)
-    assert a.live.state == "idle" and robot.done == ["goto"]
+    assert until(a._over.is_set) and told == []  # nobody looks, and nobody is told
     say(a, "be the sentry", cid)
-    time.sleep(0.4)
-    assert a.live.state == "proposed" and a.live.start_at is None and robot.done == ["goto"]
+    time.sleep(0.3)
+    assert a.live.state == "proposed" and robot.done == ["goto"]
+    a.say("p1", "ann", "ok", "en", cid)  # not by a word either: planned as a sentence
     a.view("p1", a.chats.new())  # another conversation opened: Start each time again
-    say(a, "go", cid)
-    assert a.live.start_at is None
+    time.sleep(0.3)
+    assert a.live.state == "proposed" and robot.done == ["goto"]
+
+
+class Pausing(Robot):
+    def __call__(self, page, step, stopped, task):
+        time.sleep(0.4)
+        return super().__call__(page, step, stopped, task)
+
+
+def test_an_automatic_task_stays_so_when_its_page_goes(tmp_path):
+    told = []
+    look = plan([{"do": "look", "question": "Is it open?"}])
+    a = make(Scripted([look], [plan([{"do": "goto", "place": "desk"}], "It is open, on to the desk.")]), robot := Pausing({"look": P.StepReport(result="ok", note="open", found="open", new=True)}), tmp_path, tell=lambda *x: told.append(x))
+    cid = a.chats.pick()
+    a.auto("p1", cid, True)
+    a.say("p1", "ann", "look, then see", "en", cid)
+    assert until(lambda: a.live.state == "running") and a.runs_for("p1") and not a.runs_for("p2")
+    a.gone("p1")
+    assert until(lambda: a.live.state == "done", 15) and robot.done == ["look", "goto"] and told == []
+    assert not a.runs_for("p1")
+
+
+def test_go_said_while_it_waits_is_start(tmp_path):
+    a = make(models := Scripted([SAY, GO]), robot := Robot(), tmp_path)
+    cid = say(a, "hello")
+    say(a, "to the desk", cid)
+    assert a.chats.get(cid).title == "to the desk"  # the first task, not the greeting
+    assert a.say("p1", "ann", "出發！", "en", cid) is None
+    assert until(lambda: a.live.state == "done") and robot.done == ["goto"] and len(models.asked) == 2
+    assert a.chats.get(cid).turns[3].plan.state == "done"
 
 
 def test_what_nobody_watches_is_told(tmp_path):
@@ -159,7 +184,7 @@ def test_what_nobody_watches_is_told(tmp_path):
     say(a, "go", cid)
     a.view("p1", "")
     a.start("p1", "ann")
-    assert until(lambda: told) and told[0][:2] == ("done", cid) and ask
+    assert until(lambda: told) and told[0][:3] == ("done", cid, "go") and ask
 
 
 def test_it_remembers_only_what_it_is_told_to(tmp_path):
@@ -239,3 +264,37 @@ def test_over_the_page(ck):
     assert cmd["own"] and cmd["line"] == "check the door"
     res = ck.handle("p1", P.AssistantCommandMsg(t="assistant_command", name="morning"))
     assert until(lambda: texts(ck.assistant, res.chat)[-2:] == ["check the door", "Hello."])
+
+
+def test_a_page_closed_leaves_its_plan_the_controls(ck):
+    ck.assistant.models, ck.assistant.do, ck.assistant.context = Scripted([GO]), (robot := Hold()), lambda: CTX
+    with TestClient(create_app(ck), client=("127.0.0.1", 5000)).websocket_connect("/ws") as ws:
+        ws.receive_text()
+        ws.send_text(json.dumps({"t": "assistant_say", "text": "to the desk", "chat": "new"}))
+        assert until(lambda: ck.assistant.live is not None and ck.assistant.live.state == "proposed")
+        ws.send_text(json.dumps({"t": "take"}))
+        ws.send_text(json.dumps({"t": "assistant_start"}))
+        assert until(lambda: robot.done == ["goto"])
+        me = ck.teleop.owner
+        assert me and ck.assistant.runs_for(me)
+    assert until(lambda: me not in ck.open_pages)
+    time.sleep(0.2)
+    assert ck.teleop.owner == me  # the next drive of the plan is still allowed
+    robot.on.set()
+    assert until(lambda: ck.assistant.live.state == "done") and until(lambda: ck.teleop.owner is None)
+
+
+class Hold(Robot):
+    """Its step lasts until told."""
+
+    def __init__(self):
+        super().__init__()
+        self.on = threading.Event()
+
+    def __call__(self, page, step, stopped, task):
+        out = super().__call__(page, step, stopped, task)
+        self.on.wait(10)
+        return out
+
+    def let_go(self):
+        pass

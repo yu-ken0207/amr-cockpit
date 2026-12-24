@@ -160,3 +160,14 @@ def test_back_from_a_restart_somewhere_else_than_it_stood_it_may_be_lost(tmp_pat
     log.check(t + 1700)
     at(t + 1710, (0.9, 1.3, 0.0), power="charging")
     assert log.jumped is None
+
+
+def test_how_long_charging_takes_goes_by_each_percent(tmp_path):
+    log = health.HealthLog(tmp_path, Robot(), lambda: False)
+    t, now = time.time() - 40000, time.time()
+    for b in [*range(55, 90), *(b for b in range(90, 100) for _ in range(3)), 100, 100, 100]:  # the last ones take three times as long
+        log._write({"t": t, "up": True, "battery": b, "power": "charging"})
+        t += 60
+    assert 60 < log.minutes_to_full(55, now) < 70 and 27 < log.minutes_to_full(90, now) <= 30
+    assert log.minutes_to_full(1, now) is None  # hardly any of it seen
+    assert health.HealthLog(tmp_path / "new", Robot(), lambda: False).minutes_to_full(50) is None

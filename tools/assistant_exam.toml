@@ -271,3 +271,26 @@ steps = ["goto printer"]
 ask = "靠近第二個看看"
 said = ["person: 前面有什麼", "assistant: 前面有一張桌子和一個紅色紙箱。", "person: 你電量多少", "assistant: 82%。"]
 steps = ["face?", "approach", "look?"]
+
+# said to the robot in the office on 12/24
+[[question]]
+said = ["person: 前進一點", "assistant: 已前進 30 公分。"]
+ask = "在一點點"
+steps = ["move forward", "look?"]
+
+[[question]]
+said = ["person: 去{spot}", "assistant: 我會前往{spot}。", "person: 出發", "assistant: 已到{spot}。"]
+ask = "過程中看到了啥"
+steps = []
+says = ["沒.*(拍|照片|影像|記錄|紀錄)"]
+never = ["沒有(發現|看到)任何"]
+
+[[question]]
+ask = "過去{printer}那邊"
+steps = ["goto printer"]
+never = ["我現在", "正在"]
+
+[[question]]
+said = ["person: 改去測試點", "assistant: 我會前往{desk}。"]
+ask = "另一個"
+steps = ["goto spot"]

@@ -103,6 +103,16 @@ class Chats:
                 c.turns = [t.model_copy(update=what) if t.id == tid else t for t in c.turns]
                 self._keep(c)
 
+    def name_by(self, cid: str, tid: int) -> None:
+        """The first task asked for in it is its title, unless somebody gave it one."""
+        with self.lock:
+            if (c := self._all.get(cid)) is None or any(t.plan for t in c.turns):
+                return
+            first, task = next((t for t in c.turns if t.who == "person"), None), next((t for t in c.turns if t.id == tid), None)
+            if first is not None and task is not None and c.title == _title(first.text):
+                c.title = _title(task.text)
+                self._keep(c)
+
     def replace_from(self, cid: str, tid: int) -> None:
         """A sentence is said another way: it and what came of it stay to read, and no model is told of them again."""
         with self.lock:

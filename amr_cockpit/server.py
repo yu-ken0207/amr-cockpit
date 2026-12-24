@@ -975,8 +975,16 @@ class Cockpit:
         """What the assistant's models are told (assistant.py): the robot, its actions, places, routes, shelves."""
         return {"facts": doable.facts(self), "shelf_at": {s.id: p.id for s in self.shelves.values() if (p := place_of(s, self.robot_places))}, "shelf_spots": [p.name for p in doable.shelf_places(self)]} | actions_mod.context(self.robot, self.cfg.robot_name, self.models.can_look(), self.places,
                                    self.patrol_store.routes(), list(self.shelves.values()), self.place_notes.all(),
-                                   self.assistant.do.robot_now() or "unknown", self.alerts.channels.ready(),
+                                   (self.assistant.do.robot_now() or "unknown") + self._charge_left(), self.alerts.channels.ready(),
                                    self.assistant_modes(), [(o.id, orders_mod.in_words(o)) for o in self.orders.store.all()])
+
+    def _charge_left(self) -> str:
+        _, status = self.robot.get("status")
+        level = status.get("battery") if status else None
+        left = self.health.minutes_to_full(level) if level is not None and level < 100 else None
+        if left is None:
+            return ""
+        return f"; charging it from there to full takes about {max(5 * round(left / 5), 5)} min, going by the last days"
 
     def assistant_modes(self) -> set[str]:
         """The modes the assistant may start: those that could run here now."""
@@ -991,11 +999,10 @@ class Cockpit:
         live = self.assistant.live
         return live and live.model_copy(update={"turns": live.turns[-2:]})
 
-    def _assistant_tell(self, what: str, chat: str, text: str, photo: str | None) -> None:
+    def _assistant_tell(self, what: str, chat: str, goal: str, text: str, photo: str | None) -> None:
         """A task nobody has open is over, or waits for somebody (assistant.py)."""
-        c = self.assistant.chats.get(chat)
         f = self.assistant.photos / photo if photo else None
-        self.alerts.assistant(what, c.title if c else "", text, chat, f.read_bytes() if f is not None and f.is_file() else None)
+        self.alerts.assistant(what, goal, text, chat, f.read_bytes() if f is not None and f.is_file() else None)
 
     def _assistant_ended(self, page: str) -> None:
         self.assistant.do.let_go()
@@ -3937,7 +3944,11 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                 ck.asks.agents(-1)
             if tof["on"]:
                 robot.store.watch("tof", -1)
-            await asyncio.to_thread(ck.teleop.drop, me)
+            # a plan this page started keeps the controls until it is over (_assistant_ended), or its next drive would find them gone
+            if ck.assistant.runs_for(me):
+                ck.teleop.set_keys(me, {})
+            else:
+                await asyncio.to_thread(ck.teleop.drop, me)
             await asyncio.to_thread(ck.audit.page_gone, me)
 
     # Behind a proxy on this machine (tailscale serve, for HTTPS), who is asking is the address it forwards for, not

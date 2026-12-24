@@ -44,7 +44,6 @@ TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "s
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
 PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しました。"}  # /photo
 TURNS_KEPT = 40  # lines of the conversation in `live`; all of them are in chats.py
-AUTO_S = 3.0  # automatic: what will be done is shown this long before it starts
 GOAL_HISTORY = 1500  # characters of what was said before a task that go with each decision in it
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
 PHOTOS_KEEP_DAYS = 30  # those a conversation shows stay as long as it does
@@ -83,7 +82,9 @@ something is at one saved place ("is anybody by the printer?", "is the door open
 tells the robot to go, look or check, or says "now", and for everything else. The steps are the same either way: goto that
 place, one look, home.
 "reply" says what the steps do and no more: with no steps, it never says "I will" nor that the robot is going
-anywhere, also when you said so before.
+anywhere, also when you said so before. The steps have not begun when it is read: "I will go to ..." (我會前往…), never "I am going now" (我現在前往…).
+Of what it passed on a way it knows nothing: it keeps pictures only of look, photo and patrol steps. Asked what it saw on the way without
+one, say that it took no pictures on the way, with no steps, and offer to go and look.
 Write "reply" and any text to say, ask or send in {language}, places by their name, never their id. The page's words, to be
 used for these things: {terms}."""
 
@@ -92,6 +93,11 @@ If what they say next only agrees to that, answer {{"reply": "", "go": true, "st
 reply and no steps. Anything else is a new sentence, planned as
 ever: another question about how something is, this place or another, has "recent": true again.]
 They say: {text}"""
+
+# What goes with a sentence said while a task runs.
+HEARD = """[That is what they want now. Sentences are typed in a hurry or heard by a microphone: a character that makes no sense stands for one that sounds
+like it (在 for 再). "More", "a bit more", "again" (再一點, 再一點點) is the last thing they asked for once more: a small move is made again, with a "move"
+or "turn" step.]"""
 
 # What goes with a new sentence, when something was said shortly before.
 HISTORY = """[Said before, the oldest first. It is over: do none of it again; it only tells what a short answer, "it" or "there" means.
@@ -125,6 +131,8 @@ and will not matter. At most 200 words, in {language}. Answer with JSON only: {{
 TOLD_TO = re.compile(r"記住|記得|記下|remember|keep in mind|覚えて|覚えと", re.I)  # they asked for it: kept without asking back
 # Words of a thing that holds from now on. Only a sentence with these, or told to, is planned with REMEMBER: given with every sentence, it
 # made other plans worse (a shelf move became a delivery, an incident only a note).
+YES = re.compile(r"\s*(出發|好|好的|好啊|好喔|可以|可以了|行|對|是|是的|沒錯|開始|開始吧|走吧|去吧|確認|確定|執行|ok|okay|yes|yep|sure|go|go ahead|start"
+                 r"|はい|お願い|お願いします|開始して|行って)[\s。.!！~～]*", re.I)  # said while a plan waits for Start: Start
 LASTING = re.compile(r"以後|每次|都要|不要再|叫做|叫它|稱為|就是|指的是|always|never|every time|from now on|\bcall (it|this|that)|\bis called|\bmeans\b"
                      r"|これから|今後|いつも|毎回|と呼", re.I)
 CHAT_SAID = {
@@ -241,20 +249,21 @@ class Assistant:
                  earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None,
                  cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None,
                  shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None),
-                 tell: Callable[[str, str, str, str | None], None] = lambda what, chat, text, photo: None):
+                 tell: Callable[[str, str, str, str, str | None], None] = lambda what, chat, goal, text, photo: None):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
         answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
         yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py).
         `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation.
-        `tell(what, chat, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting"."""
+        `tell(what, chat, goal, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting"."""
         self.chats, self.memory, self.shortcuts = C.Chats(data_dir), C.Memory(data_dir), C.Shortcuts(data_dir)
         self.tell = tell
         self.views: dict[str, str] = {}  # the conversation each page shows
         self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
         self._card: int | None = None  # the line of the conversation that shows the plan
         self._goal_line = 0  # the line the task is from
+        self._by_auto = False  # the task running is of a page set to automatic: to its end, also when that page has gone
         self._summing: set[str] = set()
         self.cannot, self.shelf_left = cannot, shelf_left
         self.earlier, self.go = earlier, go
@@ -305,11 +314,17 @@ class Assistant:
                 threading.Thread(target=self._aside, args=(text, chat, line, lang), daemon=True, name="assistant-aside").start()
                 return None
             self.lang = lang
-            if live is not None and live.state == "proposed" and not (live.offer and live.chat == chat):
+            if live is not None and live.state == "proposed" and not (live.chat == chat and (live.offer or YES.fullmatch(text) and not photo
+                                                                                             and not _by_hand(live.steps) and self.go is not None)):
                 self._drop_card()
             if not running:
                 self._into(chat)
             line = self._turn("person", text, by=by, photo=photo or None, uploaded=bool(photo))
+            waits = live is not None and live.chat == chat and not live.offer and not photo and (
+                live.state == "proposed" or running and live.phase == "waiting_start")
+            if waits and YES.fullmatch(text) and not _by_hand(live.steps[live.at:]) and self.go is not None:
+                threading.Thread(target=self._go_ahead, args=(page,), daemon=True, name="assistant-go").start()
+                return None
             if running and not photo:
                 self._said.append((by, text))
                 self._wake.set()
@@ -319,6 +334,10 @@ class Assistant:
             return None
         threading.Thread(target=self._plan, args=(page, text, by, line), daemon=True, name="assistant-plan").start()
         return None
+
+    def _go_ahead(self, page: str) -> None:
+        if not self.go(page):
+            self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
 
     def _hear(self, text: str, by: str, chat: str, line: int) -> None:
         said = self._sent(text, chat, line)
@@ -438,21 +457,16 @@ class Assistant:
         """Plans of this page's sentences in `chat` start by themselves, or by Start."""
         with self._lock:
             (self._auto.add if on else self._auto.discard)((page, chat))
+            if self.live is not None and self.live.chat == chat and page == self._page:
+                self._by_auto = on
 
     def _by_itself(self, page: str, steps: list[P.AssistantStep]) -> bool:
         """What goes on without anybody there (an order, the sentry, a guard) is started by a person, always."""
-        return (self.live is not None and bool(self.live.chat) and (page, self.live.chat) in self._auto
-                and not any(s.do in ("order", "order_delete", "sentry", "guard") for s in steps))
+        return self._is_auto(page) and not _by_hand(steps)
 
-    def _count_down(self, page: str, task: str) -> None:
-        """Automatic: the plan proposed starts after a moment to stop it in, if the page is still there."""
-        time.sleep(AUTO_S)
+    def _is_auto(self, page: str) -> bool:
         live = self.live
-        if live is None or live.state != "proposed" or live.task != task:
-            return
-        self._set(start_at=None)
-        if self._by_itself(page, live.steps) and self.go is not None and not self.go(page):
-            self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
+        return live is not None and bool(live.chat) and ((page, live.chat) in self._auto or live.state == "running" and self._by_auto)
 
     # ---------- slash commands (commands.py) ----------
     def note(self, by: str, typed: str, answer: str, opens: str | None = None, chat: str = "") -> None:
@@ -487,7 +501,7 @@ class Assistant:
             self._goal_line = self._turn("person", typed, by=by)
             self.live = self.live.model_copy(update={
                 "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False, "find_out": "", "known": "",
-                "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": "", "start_at": None})
+                "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": ""})
             self._command, self._card = True, None
         return True
 
@@ -580,7 +594,7 @@ class Assistant:
         offered = was if was is not None and was.state == "proposed" and was.offer else None
         self._command, self._goal_line = False, line
         self._set(state="planning", offer=False, find_out="", known="", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
-                  asks=1, phase="step", start_at=None)
+                  asks=1, phase="step")
         chat = was.chat if was is not None else ""
         asked = self._sent(text, chat, line)
         plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=asked)
@@ -608,18 +622,18 @@ class Assistant:
             return
         if plan.recent and self._from_earlier(plan.steps, task):
             return
+        if chat:
+            self.chats.name_by(chat, line)
         self._add_card(plan.reply, plan.steps, **kept)
         if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
             with self._lock:
                 self._begin(text, plan.steps, by, task)
-                self._unstarted, self._page = True, page
+                self._unstarted, self._page, self._by_auto = True, page, (page, chat) in self._auto
             self._run(True)
             return
-        by_itself = self._by_itself(page, plan.steps)
-        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out,
-                  start_at=time.time() + AUTO_S if by_itself else None)
-        if by_itself:
-            self._count_down(page, task)
+        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out)
+        if self._by_itself(page, plan.steps) and self.go is not None:
+            self._go_ahead(page)
 
     def _drop_card_of(self, offered: P.AssistantLive) -> None:
         """With the lock held: the offer was answered; its line keeps what it said, without the plan."""
@@ -701,6 +715,7 @@ class Assistant:
             if live is None or live.state != "proposed" or not live.steps:
                 return "unknown_plan"
             self._begin(live.goal, live.steps, by, live.task)
+            self._by_auto = (page, live.chat) in self._auto
             self._page, self._unstarted = page, live.hands_off  # nothing moves with this Start: what does waits for its own
             command, self._command = self._command, False
         threading.Thread(target=self._run, args=(not command, command), daemon=True, name="assistant").start()
@@ -722,7 +737,7 @@ class Assistant:
             self.live, self._card = None, None  # of no conversation
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
             self.live = self.live.model_copy(update={"find_out": "", "known": ""})
-            self._page, self.last = page, None
+            self._page, self.last, self._by_auto = page, None, False
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
 
@@ -739,7 +754,7 @@ class Assistant:
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
             "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
-            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False, "offer": False, "start_at": None,
+            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False, "offer": False,
             "asks": live.asks if live.state in ("proposed", "planning") else 0})
         if live.chat and not self._card:  # a command: no line of its own yet
             self._card = self._turn("assistant", "", plan=P.AssistantCard(task=task, steps=self.live.steps, state="running", by=by))
@@ -755,7 +770,7 @@ class Assistant:
             if live.state == "proposed":
                 self._command = False
                 self._drop_card()
-                self.live = self.live.model_copy(update={"state": "idle", "steps": [], "offer": False, "start_at": None})
+                self.live = self.live.model_copy(update={"state": "idle", "steps": [], "offer": False})
                 return
         self._halt(why)
 
@@ -779,6 +794,9 @@ class Assistant:
     def stopping(self) -> bool:
         """Somebody stopped the plan (not only said something)."""
         return self._stop.is_set()
+
+    def runs_for(self, page: str) -> bool:
+        return self.live is not None and self.live.state == "running" and self._page == page
 
     def _stopped(self) -> bool:
         return self._stop.is_set()
@@ -808,21 +826,21 @@ class Assistant:
                 self._sum_up(self.live.chat)
 
     def _tell_over(self, live: P.AssistantLive) -> None:
-        """Nobody has the conversation open: what came of the task goes to the notification channels."""
-        if live.state == "stopped" and live.why != "low_battery" or self._seen(live.chat) or not self.limits.tell:
+        """Nobody has the conversation open: what came of the task goes to the notification channels, but for automatic ones."""
+        if self._by_auto or live.state == "stopped" and live.why != "low_battery" or self._seen(live.chat) or not self.limits.tell:
             return
         c = self.chats.get(live.chat)
         said = [t for t in c.turns if t.id > self._goal_line and t.who == "assistant" and not t.replaced] if c is not None else []
         text = next((t.text for t in reversed(said) if t.text and not (t.plan and t.plan.task == live.task)), "")
-        self.tell("done" if live.state == "done" else "failed", live.chat, text or live.why.replace("_", " "),
+        self.tell("done" if live.state == "done" else "failed", live.chat, live.goal, text or live.why.replace("_", " "),
                   next((t.photo for t in reversed(said) if t.photo), None))
 
     def _tell_waiting(self, text: str) -> None:
         live = self.live
         if live is not None and live.chat and not self._seen(live.chat):
             self.chats.update(live.chat, unread=True)
-            if self.limits.tell:
-                self.tell("waiting", live.chat, text, None)
+            if self.limits.tell and not self._by_auto:
+                self.tell("waiting", live.chat, live.goal, text, None)
 
     def _loop(self, decide: bool, command: bool = False) -> None:
         t0, done = time.monotonic(), 0
@@ -936,6 +954,8 @@ class Assistant:
         if self._stopped():
             self._end("stopped", self._stop_why)
             return False
+        if self._said:  # something was said while it thought: decided once, with that
+            return True
         plan = checked(answer, ctx, self.limits.max_steps)
         try:
             finished = bool(json.loads(answer).get("done"))
@@ -995,28 +1015,22 @@ class Assistant:
         """Wait for Start, as long as for an answer: the robot stands somewhere on the way meanwhile, and what is
         planned (a patrol, the sentry) waits for it."""
         until, ahead = time.time() + self.limits.answer_s, self.live.steps[self.live.at:]
-        start_at = time.time() + AUTO_S if self._by_itself(self._page, ahead) else None
-        self._set(phase="waiting_start", change=why or "the plan changed", until=until, hands_off=_hands_off(ahead), start_at=start_at)
-        if start_at is None:
+        self._set(phase="waiting_start", change=why or "the plan changed", until=until, hands_off=_hands_off(ahead))
+        if not self._by_itself(self._page, ahead) or self.go is None or not self.go(self._page):
             self._tell_waiting(why)
         while not self._stopped():
-            self._wake.wait(min(1.0, max(until - time.time(), 0.05), max((start_at or until) - time.time(), 0.05)))
+            self._wake.wait(min(1.0, max(until - time.time(), 0.05)))
             self._wake.clear()
-            if start_at is not None and time.time() >= start_at and not self._approved and not self._said and not self._stopped():
-                start_at = None
-                self._set(start_at=None)
-                if not self._by_itself(self._page, ahead) or self.go is None or not self.go(self._page):
-                    self._tell_waiting(why)
             if self._approved:
                 live = self.live
                 assert live is not None
                 self._approved, self._unstarted = False, self._unstarted and live.hands_off
                 self._approved_keys |= {_key(s) for s in live.steps}
                 self._planned_s = _estimate(live.steps)
-                self._set(phase="step", change="", until=None, start_at=None)
+                self._set(phase="step", change="", until=None)
                 return True
             if self._said:  # something said instead of Start: think again with it
-                self._set(phase="step", change="", until=None, start_at=None)
+                self._set(phase="step", change="", until=None)
                 return True
             if time.time() >= until:
                 self._end("stopped", "no_start")
@@ -1073,7 +1087,7 @@ class Assistant:
             steps = [s.model_copy(update={"status": "skipped"}) if s.status == "todo" and state != "done" else s
                      for s in live.steps]
             self.live = live.model_copy(update={"state": state, "why": why, "phase": "step", "question": None,
-                                                "change": "", "until": None, "start_at": None, "steps": steps,
+                                                "change": "", "until": None, "steps": steps,
                                                 "at": len(steps) if state == "done" else live.at})
             self._keep_card(state, why)
 
@@ -1108,13 +1122,33 @@ class Assistant:
         if early:
             lines.append("Earlier steps: " + "; ".join(f"{s.do} {r.result}" for s, r in early))
         lines.append("How the latest steps went:")
+        newest = next((r for s, r in reversed(reports) if s.do in ("look", "look_around")), None)
         for s, r in recent:
-            lines.append(json.dumps({"step": s.do, **r.model_dump(exclude={"photo", "robot"}, exclude_defaults=True)},
+            old = {"seen": "before the newest look: it may look different now"} if s.do in ("look", "look_around") and r is not newest else {}
+            lines.append(json.dumps({"step": s.do, **old, **r.model_dump(exclude={"photo", "robot"}, exclude_defaults=True)},
                                     ensure_ascii=False))
+        if newest is not None and sum(s.do in ("look", "look_around") for s, _ in reports) > 1:
+            lines.append("What is there now is what the newest look shows: put nothing in the answer that only an earlier one had, unless they ask to compare.")
+        since = [s.do for s, r in reversed(reports)]
+        looked = next((i for i, do in enumerate(since) if do in ("look", "look_around")), None)
+        if looked and set(since[:looked]) & {"move", "turn", "goto", "approach", "other_side", "go_back"}:
+            lines.append("The robot has moved since its last look and has not looked again: that answer was given already, and is not how it is from here. "
+                         "Do not give it again; look again when they want to know.")
         lines.append(f"The robot now: {ctx.get('now', '')}")
+        if heard and (during := self._said_during(live, len(heard))):
+            lines.append(f"[Said since this task began, the oldest first; it is dealt with:\n{during}]")
         for who, text in heard:
             lines.append(f"While it ran, {who or 'the person'} said: {text}")
+        if heard:
+            lines.append(HEARD)
         return "\n".join(lines)
+
+    def _said_during(self, live: P.AssistantLive, new: int) -> str:
+        """The lines of this task so far but for the last `new` sentences: "a bit more" is of what was asked before it."""
+        c = self.chats.get(live.chat) if live.chat else None
+        turns = [t for t in c.turns if t.id > self._goal_line] if c is not None else []
+        last = {t.id for t in [t for t in turns if t.who == "person"][-new:]}
+        return C.for_model([t for t in turns if t.id not in last], chars=GOAL_HISTORY)
 
     def _prune_photos(self) -> None:
         self.chats.prune()
@@ -1185,6 +1219,11 @@ def _tries(reason: str | None) -> int:
 def _reads() -> set[str]:
     from .actions import READS  # noqa: PLC0415
     return READS
+
+
+def _by_hand(steps: list[P.AssistantStep]) -> bool:
+    """Something in it goes on when nobody is there: only the Start button starts it."""
+    return any(s.do in ("order", "order_delete", "sentry", "guard") for s in steps)
 
 
 def _hands_off(steps: list[P.AssistantStep]) -> bool:

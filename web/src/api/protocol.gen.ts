@@ -1021,7 +1021,6 @@ export interface AssistantLive {
   offer: boolean;
   hands_off: boolean;
   until: number | null;
-  start_at: number | null;
   asides: string[];
   task: string;
   asks: number;

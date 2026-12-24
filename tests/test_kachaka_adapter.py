@@ -363,3 +363,33 @@ def test_a_picture_taken_at_rest_wakes_the_camera_for_it_and_lets_it_rest_again(
     time.sleep(0.05)
     r.store.drop("front")
     assert r.fresh("front", wait=0.1)[1] is None  # none came: never the old one for a new one
+
+
+def test_off_its_charger_they_rest_once_the_cockpit_says_nobody_uses_the_robot():
+    r = _left_alone(power="discharging")
+    assert not r._resting() and not r.waking()
+    r.left_alone = lambda: True
+    assert r._resting() and r.at_rest() and r.waking()
+    r.store.watch("front", +1)  # somebody looks at the front camera
+    assert not r._resting() and r.at_rest()
+    r.store.watch("front", -1)
+    for status in ({"power": "unknown", "command": None}, {"power": "discharging", "command": "move_forward_command"}):
+        r.store.put("status", status)
+        assert not r._resting()
+
+
+def test_a_standing_robots_lidar_is_not_kept_turning_for_a_page_left_open():
+    import threading
+    import time
+    asked = []
+    r = _left_alone(power="discharging")
+    r.stub = type("Stub", (), {"ActivateLaserScan": lambda self, req, timeout: asked.append(1)})()
+    r.left_alone = lambda: True
+    r.store.watch("tab", +1)
+    threading.Thread(target=r._keep_laser_on, daemon=True).start()
+    time.sleep(0.8)
+    assert asked == []
+    r.left_alone = lambda: False
+    time.sleep(0.8)
+    r.left_alone = lambda: True
+    assert asked

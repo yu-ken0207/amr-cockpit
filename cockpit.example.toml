@@ -37,8 +37,8 @@ adapter = "mock"           # mock | kachaka | ros2
 
 [robot.kachaka]
 host = "192.0.2.10"      # the robot's IP address
-# rest_on_dock = true      # on the charger with nothing to do stop reading the lidar (it stops spinning) and the
-                           # front camera; a patrol, a task or Show live on the page wakes them
+# rest_on_dock = true      # with nothing to do, on the charger or standing for a minute, stop reading the lidar (it
+                           # stops spinning) and the front camera; driving, a patrol, a task or Show live on the page wakes them
 
 [robot.mock]
 # camera_delay = 0.2       # s: the simulated cameras show frames this old, as real ones do

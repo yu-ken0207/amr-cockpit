@@ -248,6 +248,7 @@ export interface CameraSpec {
   yaw: number;
   pitch: number;
   roll: number;
+  quiet: boolean;
 }
 /**
  * A STUN or TURN server, for WebRTC video across routers ([webrtc] ice_servers).
@@ -369,6 +370,7 @@ export interface Note {
     | "robot_error"
     | "carrying_shelf"
     | "scan_stale"
+    | "waking"
     | "obstacle_slow"
     | "obstacle_stop"
     | "zone_inside"
@@ -2837,6 +2839,7 @@ export interface SentryPoints {
         | "robot_error"
         | "carrying_shelf"
         | "scan_stale"
+        | "waking"
         | "obstacle_slow"
         | "obstacle_stop"
         | "zone_inside"

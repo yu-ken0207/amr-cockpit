@@ -639,3 +639,29 @@ def test_the_last_picture_of_a_resting_camera_is_there_with_its_time_and_wakes_n
     got = c.get("/stream/front/still")
     assert got.content == b"\xff\xd8last" and abs(float(got.headers["x-taken"]) - time.time()) < 5
     assert not ck.robot.store.watched()
+
+
+def test_a_robot_left_standing_may_rest_its_sensors_until_somebody_uses_it(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    now = time.time()
+
+    def stands(s=61):
+        ck._used_at = ck.teleop.drove_at = now - s
+    ck.robot.store.put("status", {"battery": 80, "power": "discharging", "command": None, "errors": []})
+    assert ck.robot.left_alone == ck._idle and not ck._idle()  # just started
+    stands()
+    assert ck._idle()
+    ck.teleop.take("page")
+    assert not ck._idle()  # somebody is about to drive
+    stands()
+    assert ck._idle()  # a page left open with the controls
+    ck.teleop.set_keys("page", {"up": True})
+    assert not ck._idle()
+    stands()
+    ck.teleop.steering = {"fn": None}
+    assert not ck._idle()
+    ck.teleop.steering = None
+    assert not ck._idle()  # nor right after it
+    stands()
+    ck.cute.settings = ck.cute.settings.model_copy(update={"enabled": True})  # it looks out for somebody calling
+    assert not ck._idle()

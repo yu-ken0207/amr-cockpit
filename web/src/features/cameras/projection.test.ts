@@ -6,7 +6,7 @@ import {
 } from "./projection";
 
 const PINHOLE: CameraInfo = { width: 1280, height: 720, K: [500, 0, 640, 0, 500, 360, 0, 0, 1], D: [0, 0, 0, 0, 0] };
-const LEVEL = { y: 0, yaw: 0, pitch: 0, roll: 0 };
+const LEVEL = { quiet: false, y: 0, yaw: 0, pitch: 0, roll: 0 };
 const FRONT: CameraSpec = { id: "front", role: "front", ...LEVEL, x: 0.22, z: 0.09 };
 const BACK: CameraSpec = { id: "back", role: "back", ...LEVEL, x: -0.14, z: 0.09, yaw: Math.PI };
 // A real Kachaka front camera: intrinsics and mounting as the robot reports them (2026-11-08).
@@ -16,7 +16,7 @@ const KACHAKA_FRONT: CameraInfo = {
   D: [-0.2742, 0.1006, 0.00083, -0.00049, -0.0196],
 };
 const KACHAKA_CAM: CameraSpec = {
-  id: "front", role: "front", x: 0.20164, y: -0.000455, z: 0.074891, yaw: -0.008372, pitch: 0.03703, roll: 0.008464,
+  id: "front", role: "front", quiet: false, x: 0.20164, y: -0.000455, z: 0.074891, yaw: -0.008372, pitch: 0.03703, roll: 0.008464,
 };
 const FP: Footprint = { x0: -0.15, x1: 0.237, y0: -0.12, y1: 0.12 };
 

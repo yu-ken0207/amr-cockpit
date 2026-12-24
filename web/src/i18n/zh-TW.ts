@@ -2079,6 +2079,7 @@ export const zhTWNotes: Record<NoteCode, string> = {
   shelf_not_docked: "機器人無法載起前方的家具",
   shelf_not_set_down: "機器人未在目的地放下家具",
   shelf_under: "家具已放下，但機器人無法從下方離開",
+  waking: "光達啟動中，請稍候",
   scan_stale: "光達資料延遲，無法移動",
   obstacle_slow: "太靠近障礙物，已減速",
   obstacle_stop: "即將碰撞，已停止",

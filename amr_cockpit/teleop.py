@@ -353,6 +353,10 @@ class Teleop:
             self.steering, self.steer_result = None, "steer_cancelled"
         self._release_robot()
 
+    def moves_it(self) -> bool:
+        """The cockpit itself moves the robot, or is about to: a turn, a drive to a point, the way back."""
+        return any(x is not None for x in (self.spinning, self.following, self.steering, self.retracing))
+
     def steer_status(self) -> tuple[bool, str | None]:
         """(steering now, how the last steering ended)."""
         with self.lock:
@@ -474,7 +478,7 @@ class Teleop:
 
         if (cv or cw) and self.robot.lidar is not None and (pts is None or now - scan_t > SCAN_MAX_AGE):
             v, w, scale = 0.0, 0.0, 0.0
-            note = Note(code="scan_stale")
+            note = Note(code="waking" if self.robot.waking() else "scan_stale")
         else:
             parts = [dock, self.memory.blind_points(odom["pose"]) if (self.memory and odom) else np.empty((0, 2)),
                      self._walls_behind(pose)]
@@ -796,7 +800,7 @@ class Teleop:
                 self.robot.lidar is None or (pts is not None and now - scan_t <= SCAN_MAX_AGE))
             want = st["fn"](now, odom) if fresh else None
             if not fresh:
-                note = Note(code="scan_stale")
+                note = Note(code="waking" if self.robot.waking() else "scan_stale")
             if want is not None:
                 tv = max(-self.robot.max_linear, min(self.robot.max_linear, want[0]))
                 tw = max(-self.robot.max_angular, min(self.robot.max_angular, want[1]))

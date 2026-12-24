@@ -23,6 +23,7 @@ from PIL import Image
 
 from . import doable, earlier, modes, privacy, records
 from . import protocol as P
+from .adapters.base import WAKE_S
 from .alerts import TEXT as ALERT_TEXT
 from .chores import Chores
 from .fine import Fine
@@ -416,6 +417,8 @@ class Doer(Fine, Chores, Finding):
             self.let_go("patrol_ended")  # something else instead of the patrol: it ends where the robot is
         self._fine_task(page if page.startswith("agent:") else task)
         before, docked = self._pose(), ck._on_dock()
+        if not docked and ck.robot.lidar is not None and ck.robot.waking():  # it stood with its sensors resting
+            wait_while(lambda: time.time() - ck.robot.get("scan")[0] > 1.0 and ck.robot.waking(), stopped, WAKE_S)
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
             if step.do not in ("go_back", "look_around"):

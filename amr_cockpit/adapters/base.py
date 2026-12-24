@@ -48,6 +48,7 @@ class Camera:
     pitch: float = 0.0  # positive tilts it down
     roll: float = 0.0
     on_demand: bool = False  # only stream while someone is watching (viewers[id] > 0)
+    quiet: bool = False  # streaming it leaves a robot at rest on its charger at rest (nothing starts turning)
 
 
 @dataclass
@@ -106,6 +107,7 @@ class DepthCamera:
 
 
 TAB = "tab"  # the watcher an open page is
+WAKE_S = 6.0  # resting sensors send again within this
 
 
 @dataclass
@@ -208,7 +210,8 @@ class RobotAdapter(ABC):
     # Notices commands and manual control that are not this cockpit's (foreign.py), on robots that others can
     # command too; None where nobody else can.
     foreign = None
-    rest_on_dock = False  # stop reading the sensors on the charger while nothing needs them (adapters/kachaka.py)
+    rest_on_dock = False  # stop reading the sensors while nothing needs them, on the charger or standing (adapters/kachaka.py)
+    rested_at = 0.0  # when the sensors were last resting (time.time())
 
     def __init__(self) -> None:
         self.store = StreamStore()
@@ -229,11 +232,29 @@ class RobotAdapter(ABC):
         """Start background threads that fill the store."""
 
     def at_rest(self) -> bool:
-        """On its charger with nothing to do, where its sensors may rest (`rest_on_dock`), whoever looks at a camera."""
-        if not self.rest_on_dock or self.store.watched(but={c.id for c in self.cameras} | {"tof"}):
+        """Nothing to do, so that its sensors may rest (`rest_on_dock`), whoever looks at a camera."""
+        return self.may_rest(but={c.id for c in self.cameras} | {"tof"})
+
+    def left_alone(self) -> bool:
+        """Off its charger: whether it has stood a while with nobody and nothing about to use it. The cockpit, which
+        knows, puts its own here (server.py); without one the sensors only rest on the charger."""
+        return False
+
+    def may_rest(self, but: set[str]) -> bool:
+        """Whether the sensors may rest, whatever watches the streams in `but`."""
+        if not self.rest_on_dock or self.store.watched(but=but):
             return False
         _, status = self.get("status")
-        return status is not None and status["power"] in ("charging", "full") and status["command"] is None
+        if status is None or status["command"] is not None:
+            return False
+        if status["power"] not in ("charging", "full") and not (status["power"] == "discharging" and self.left_alone()):
+            return False
+        self.rested_at = time.time()
+        return True
+
+    def waking(self) -> bool:
+        """The sensors rested a moment ago: their first values are still on the way."""
+        return time.time() - self.rested_at < WAKE_S
 
     def fresh(self, camera: str, max_age: float = 2.0, wait: float = 5.0) -> tuple[float, bytes | None]:
         """A camera's picture (when, JPEG) no older than `max_age`: one that rests, or sends only while watched, is watched

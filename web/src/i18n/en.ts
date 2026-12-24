@@ -2082,6 +2082,7 @@ export const enNotes: Record<NoteCode, string> = {
   shelf_not_docked: "The robot could not pick up the shelf in front of it",
   shelf_not_set_down: "The robot did not set the shelf down at the destination",
   shelf_under: "The shelf is set down, but the robot cannot get out from under it",
+  waking: "The lidar is starting, one moment",
   scan_stale: "Lidar data is late: not moving",
   obstacle_slow: "Close to an obstacle: slowing down",
   obstacle_stop: "Would hit something: stopped",

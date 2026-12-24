@@ -343,6 +343,8 @@ class Cockpit:
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
                                    cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
+        self._idle_owner, self._used_at = None, time.time()
+        robot.left_alone = self._idle
         self.ears = shared.ears
         self.paces = pacing.Paces()  # camera streams no faster than they get through
         self._small: dict[str, tuple[float, bytes]] = {}  # each camera's latest frame made small, shared by streams
@@ -606,7 +608,7 @@ class Cockpit:
                 footprint=P.Footprint(x0=r.body.x0, x1=r.body.x1, y0=r.body.y0, y1=r.body.y1),
                 max_linear=r.max_linear, max_angular=r.max_angular, nav_speed=r.nav_speed,
                 lidar=r.lidar is not None, rear_blind_spot=bool(r.lidar and r.lidar.rear_blind),
-                cameras=[P.CameraSpec(id=c.id, role=c.role, x=c.x, y=c.y, z=c.z, yaw=c.yaw, pitch=c.pitch, roll=c.roll)
+                cameras=[P.CameraSpec(id=c.id, role=c.role, x=c.x, y=c.y, z=c.z, yaw=c.yaw, pitch=c.pitch, roll=c.roll, quiet=c.quiet)
                          for c in r.cameras],
                 features=sorted(set(r.features) | ({"follow"} if self.follow.available else set())
                                 | ({"cute"} if self.cute.available else set())
@@ -837,15 +839,27 @@ class Cockpit:
         self.sentry_layout = (key, pts)
         return key, pts
 
-    def _left_alone(self) -> bool:
-        """Nobody drives or commands the robot, and no mode has it (the sentry, paused, waits for this)."""
+    def _left_alone(self, quiet: float | None = None) -> bool:
+        """Nobody drives or commands the robot, nor did for `quiet` seconds (QUIET_S), and no mode has it (the sentry, paused, waits for this)."""
         t = self.teleop
         _, status = self.robot.get("status")
         plan = self.assistant.live
         return (self.busy_with() is None and not (plan is not None and plan.state == "running")
                 and not self.cute.playing and t.estop is None and self.route.progress is None
-                and self.shelf_mover.shelf is None and time.time() - t.drove_at >= QUIET_S and t.sent == (0.0, 0.0)
+                and self.shelf_mover.shelf is None and time.time() - t.drove_at >= (QUIET_S if quiet is None else quiet) and t.sent == (0.0, 0.0)
                 and not (status and status["command"]))
+
+    def _idle(self) -> bool:
+        """Off its dock, the robot has stood for a minute with nobody and nothing using it or about to: its sensors
+        may rest (RobotAdapter.left_alone). Taking the controls counts as using it; so does what waits for somebody to
+        be seen, cute mode and an order."""
+        t, now = self.teleop, time.time()
+        if t.owner != self._idle_owner:
+            self._idle_owner, self._used_at = t.owner, now
+        if (not self._left_alone(0) or t.moves_it() or self.cute.settings.enabled
+                or any(o.on and o.when.kind == "person" for o in self.orders.store.all())):
+            self._used_at = now
+        return now - max(self._used_at, t.drove_at) >= QUIET_S
 
     def _patrol_wanted(self) -> bool:
         """A patrol or a capture plan runs, or waits to set off."""

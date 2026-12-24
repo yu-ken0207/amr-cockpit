@@ -19,12 +19,13 @@ export interface Cameras {
 }
 
 /** Both cameras' pictures, for whatever shows them (the driving view, the home screen): they go on as the page changes.
- *  A robot at rest on its charger is not woken by an open page: streaming its camera would set its lidar turning. */
+ *  A robot at rest on its charger is not woken by an open page: streaming a camera that is not `quiet` would set its lidar turning. */
 export function useCameraFrames(driving: boolean): Cameras {
   const caps = useCaps();
   const { state } = useRobot();
   const front = caps?.cameras.find((c) => c.role === "front")?.id;
   const back = caps?.cameras.find((c) => c.role === "back")?.id;
+  const quiet = useMemo(() => new Set(caps?.cameras.filter((c) => c.quiet).map((c) => c.id)), [caps]); // these wake nothing
   const frames = useRef<Record<string, Frame>>({});
   const [until, setUntil] = useState<Record<string, number>>({});
   const look = useCallback((ids: string[]) => setUntil((u) => ({ ...u, ...Object.fromEntries(ids.map((id) => [id, Date.now() + LOOK_MS])) })), []);
@@ -41,7 +42,7 @@ export function useCameraFrames(driving: boolean): Cameras {
     return () => clearTimeout(timer);
   }, [until]);
 
-  const shows = (id: string | undefined) => (!id || !known ? "nothing" : !rests || until[id] ? "live" : "still");
+  const shows = (id: string | undefined) => (!id || !known ? "nothing" : !rests || quiet.has(id) || until[id] ? "live" : "still");
   const frontTaken = useCamera(frames, front, shows(front));
   const backTaken = useCamera(frames, back, shows(back));
   const frontStill = shows(front) === "still", backStill = shows(back) === "still";

@@ -12,6 +12,9 @@ Resting only the lidar's own stream is not enough: on 2026-11-11, on the charger
 20 s spun the lidar up, and so did reading only object detection; each time it stopped a while after the reading
 did. Reading the pose and odometry did not (heard on the robot). A docked lidar's latest scan can look fresh while
 it is not turning, so whether it turns is told by ear, not by the scans.
+Off the charger they rest too, once the robot has stood for a minute with nobody driving and nothing running
+(left_alone): the maker warns that turning the lidar more than needed shortens its life a great deal. A drive key then
+waits for the first scan, as it does for any late one.
 """
 from __future__ import annotations
 
@@ -47,7 +50,7 @@ NOTHING_NEW = {grpc.StatusCode.CANCELLED, grpc.StatusCode.DEADLINE_EXCEEDED}
 POWER = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "discharging"}
 ON_DOCK = {"charging", "full"}
 RESTING = {"front", "scan", "detection"}  # the streams rest_on_dock stops reading
-QUIET = {"back"}  # watched alone, these leave the others resting
+QUIET = {"back"}  # watched alone, these leave the others resting (heard beside the robot, 2026-12-24)
 # Map image colours: free, occupied, unknown
 PALETTE = np.array([[253, 253, 253], [191, 170, 155], [244, 232, 219]], dtype=np.int32)
 LOST_S = 30.0  # silent this long, the robot is looked for at other addresses (kachaka_find.py)...
@@ -95,7 +98,7 @@ class KachakaAdapter(RobotAdapter):
     lidar = _lidar(x=0.156, yaw=math.radians(93.15))
     cameras = (Camera("front", "front", x=0.2016, y=-0.0005, z=0.0749,
                       yaw=math.radians(-0.48), pitch=math.radians(2.12), roll=math.radians(0.48)),
-               Camera("back", "back", x=-0.14, z=0.07, yaw=math.pi, on_demand=True))
+               Camera("back", "back", x=-0.14, z=0.07, yaw=math.pi, on_demand=True, quiet=True))
     # nav_speed: 9.2 m with two turns took 42 s (2026-11-08); straight stretches run up to 0.42 m/s.
     max_linear, max_angular, nav_speed = 0.3, 1.2, 0.22
     features = frozenset({"map", "navigation", "docking", "retrace_dock", "shelves", "speech", "volume",
@@ -281,11 +284,8 @@ class KachakaAdapter(RobotAdapter):
         return {"w": r.image.width, "h": r.image.height, "data": r.image.data}
 
     def _resting(self) -> bool:
-        """rest_on_dock, and the robot is left alone on its charger (see the top of this module)."""
-        if not self.rest_on_dock or self.store.watched(but=QUIET):
-            return False
-        _, status = self.get("status")
-        return status is not None and status["power"] in ON_DOCK and status["command"] is None
+        """rest_on_dock, and the robot is left alone (see the top of this module)."""
+        return self.may_rest(but=QUIET)
 
     def _poll_status(self) -> None:
         last_codes = last_power = None
@@ -336,7 +336,7 @@ class KachakaAdapter(RobotAdapter):
                 })
                 if (rest := self._resting()) != last_rest:
                     print(f"{time.strftime('%H:%M:%S')} lidar and front camera "
-                          f"{'rest on the charger' if rest else 'read again'}", flush=True)
+                          f"{'rest' if rest else 'read again'}", flush=True)
                     last_rest = rest
                 self._heard_from()
             except grpc.RpcError as e:
@@ -345,7 +345,8 @@ class KachakaAdapter(RobotAdapter):
             self.closed.wait(1)
 
     def _keep_laser_on(self) -> None:
-        # The robot may stop the lidar on the dock. Off the dock, while a page is open, keep it on.
+        # The robot stops the lidar about 5 s after it last moved. Off the dock, while a page is open and it is in use,
+        # keep it on: there is a call to turn it for some seconds, and none to stop it (the maker's API, 2026-12-24).
         # Never force it on the dock: on 2026-11-06 doing so for ~15 min ended in error 21004 (lidar fault).
         last = 0.0
         while not self.closed.is_set():
@@ -358,7 +359,8 @@ class KachakaAdapter(RobotAdapter):
             on_dock = status is None or status["power"] in ON_DOCK
             scan_t, _ = self.get("scan")
             now = time.time()
-            if (self.store.viewers["page"] > 0 or self.store.viewers[TAB] > 0) and not on_dock and (now - last > 4 or now - scan_t > 1):
+            if (self.store.viewers["page"] > 0 or self.store.viewers[TAB] > 0) and not on_dock \
+                    and not self._resting() and (now - last > 4 or now - scan_t > 1):
                 try:
                     self.stub.ActivateLaserScan(pb2.ActivateLaserScanRequest(duration_sec=10), timeout=2)
                     last = now

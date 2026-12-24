@@ -1935,6 +1935,11 @@
         "roll": {
           "title": "Roll",
           "type": "number"
+        },
+        "quiet": {
+          "default": false,
+          "title": "Quiet",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1945,7 +1950,8 @@
         "z",
         "yaw",
         "pitch",
-        "roll"
+        "roll",
+        "quiet"
       ],
       "title": "CameraSpec",
       "type": "object"
@@ -9470,6 +9476,7 @@
             "robot_error",
             "carrying_shelf",
             "scan_stale",
+            "waking",
             "obstacle_slow",
             "obstacle_stop",
             "zone_inside",
@@ -13788,6 +13795,7 @@
                 "robot_error",
                 "carrying_shelf",
                 "scan_stale",
+                "waking",
                 "obstacle_slow",
                 "obstacle_stop",
                 "zone_inside",

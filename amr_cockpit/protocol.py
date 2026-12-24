@@ -33,7 +33,7 @@ HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 # ---------- notes: short machine-readable explanations the UI translates ----------
 
 NoteCode = Literal[
-    "on_dock", "command_running", "robot_error", "carrying_shelf", "scan_stale",
+    "on_dock", "command_running", "robot_error", "carrying_shelf", "scan_stale", "waking",
     "obstacle_slow", "obstacle_stop", "zone_inside", "zone_slow", "zone_stop", "nav_zone_stop", "send_failed",
     "retrace_running", "retrace_cancelled", "retrace_done", "retrace_arrived", "retrace_no_charge",
     "retrace_stale", "retrace_obstacle", "retrace_off_path",
@@ -100,6 +100,7 @@ class CameraSpec(Model):
     yaw: float
     pitch: float
     roll: float
+    quiet: bool = False  # it can be streamed from a robot at rest (StateMsg.at_rest) without waking it
 
 
 class Capabilities(Model):
@@ -485,7 +486,7 @@ class StateMsg(Model):
     scan: list[Vec2]  # base_link, meters
     blind: list[Vec2]  # what stands in the lidar blind spot: points seen lately and walls on the map
     clearance: float | None  # body to nearest obstacle (m)
-    at_rest: bool = False  # on its charger with nothing to do, its lidar and front camera resting: a page asks before it streams
+    at_rest: bool = False  # nothing to do, its lidar and front camera resting: a page asks before it streams
     odom: Odom | None
     detection: list[Detection]
     fps: dict[str, float]

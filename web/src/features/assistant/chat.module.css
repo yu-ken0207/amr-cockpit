@@ -80,6 +80,8 @@
 .plan ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .plan li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; }
 .plan li em { display: block; font-style: normal; font-size: 15px; font-weight: 400; color: var(--ink-2); }
+.result b { font-weight: 600; color: var(--ink); }
+.result a { color: var(--deep); font-weight: 600; }
 .mark { text-align: center; font-weight: 700; color: var(--ink-3); }
 .ok { color: var(--ink-2); }
 .failed .mark, .stopped .mark { color: var(--bad-ink); }

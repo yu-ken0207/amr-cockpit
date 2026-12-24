@@ -1026,6 +1026,7 @@ export interface AssistantLive {
   asks: number;
   find_out: string;
   known: string;
+  items: AssistantItem[];
 }
 /**
  * One step of a plan (docs/assistant.md), and once run, how it went.
@@ -1128,6 +1129,7 @@ export interface AssistantStep {
   x: number | null;
   y: number | null;
   yaw: number | null;
+  item: number | null;
   status: "todo" | "running" | "ok" | "failed" | "stopped" | "unsure" | "skipped";
   reason: string;
   note: string;
@@ -1181,6 +1183,21 @@ export interface AssistantCard {
   state: "proposed" | "running" | "done" | "stopped" | "failed";
   why: string;
   by: string;
+  items: AssistantItem[];
+}
+/**
+ * A thing on the list of a task with two or more (todo.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantItem".
+ */
+export interface AssistantItem {
+  what: string;
+  state: "todo" | "ok" | "failed" | "dropped" | "undone";
+  result: string;
+  reason: string;
+  photo: string | null;
+  at: number | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3646,6 +3663,7 @@ export interface AssistantPlan {
   go: boolean;
   find_out: string;
   remember: string;
+  items: AssistantItem[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

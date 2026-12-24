@@ -264,9 +264,10 @@ def somebody_at(run: Run, pid: str, lies: bool = False) -> None:
 
 def shut_meeting_room(run: Run) -> None:
     w = run.robot.world
-    rr, cc = w.cell([10.9, 12.3], [7.2, 6.8])
+    x, y, _ = run.flags["at"]["meeting"]  # no way to it at all: against a shut door the simulated robot got wedged, and never came away again
+    rr, cc = w.cell([x - 0.5, x + 0.5], [y + 0.5, y - 0.5])
     w.solid[min(rr):max(rr) + 1, min(cc):max(cc) + 1] = True
-    print("   [world] the meeting room's door is blocked", flush=True)
+    print("   [world] there is no way to the meeting room", flush=True)
 
 
 def scene(n: int, text: str, things, numbers=None, before=lambda run: None, during=follow, changed=None, seconds=420.0) -> Scene:

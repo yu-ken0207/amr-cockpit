@@ -86,7 +86,24 @@ Everything else runs as before. How it compares is under [Checking the models](#
 
 ### Saying something while it runs
 
-A sentence typed or spoken while a plan runs stops the robot where it stands first, then goes to the decision model with the plan so far (*"Don't go to the meeting room after all"*). The robot goes on only when the model has answered; a big change waits for Start.
+A sentence typed or spoken while a step runs is thought over beside it, and the robot goes on meanwhile:
+
+- **It leaves the step as it is** (*"leave the meeting room out"* on the way to the printer, *"the desk area too"*, *"how far is it?"*): the rest of the plan and the list change, and the robot does not stop. Something new that is a big change waits for **Start** as ever, shown at once: pressed before the step is over, there is no stop at all.
+- **It does not** (*"don't go there after all"* on the way there), or the model's answer cannot be used: the robot stops where it stands, and goes on only when the model has decided.
+- **It begins with "stop", "wait", "don't move" or the like**: the robot stops at once, before anything is thought over.
+
+### The list
+
+Asked for two or more things (*"read the sign at the printer, in the meeting room and at the desks, and say at the desks that lunch is here"*), the assistant makes a list of them, shown in place of the steps, which open under it. Each step belongs to a thing on the list, and each thing gets what came of it, when, and the photo that shows it.
+
+What is on the list is kept by the cockpit (`todo.py`), not by a model:
+
+- A thing is done when the last step for it went well. A model may mark one done only where a step for it did go well, and give one up, or strike it, only with a reason.
+- The task does not end while a thing has no result: the model is asked again for what it left out, and if it leaves it out once more the plan goes on as it was.
+- A way that is blocked twice is given up, with the reason, and the next thing begun; one that fails does not end the others.
+- Once every step is done the model is asked once more, and tells what came of each. What the task did not get to, because it was stopped or reached a limit, is marked not done.
+
+A long list has more room than the limits below: 6 steps and 4 questions to a model for each thing on it, when that is more.
 
 ### Asking a person
 
@@ -441,6 +458,19 @@ Measured in December 2026 on the mock robot, with small steps available from the
 
 The small steps alone do not help: a model that does not think again after each uses them to answer sooner, and wrongly. The rows were run over one night while the code was still being mended, so differences of a few runs mean nothing.
 
+### Long tasks
+
+`tools/assistant_long.py` has longer ones, 31 to 47, with a sign with a number at each of four places, so that what is reported can be checked. Each thing asked for is marked by what happened on the simulated robot, never by the assistant saying that it is done.
+
+| # | What it checks |
+|---|---|
+| 31 to 35 | two, four, seven, twelve and about twenty things in one sentence |
+| 36, 37 | where it goes next depends on the number it reads |
+| 38, 39 | somebody is there to be told something, or nobody is |
+| 40, 41 | there is no way to the meeting room; a sign is missing |
+| 42, 43 | on the way: *"leave the meeting room out"*; *"the desk area too"* |
+| 44 to 47 | somebody lying on the floor or smoke beside the way, somebody lying where it is going, somebody only standing there |
+
 ### The exam
 
 `tools/assistant_exam.py` asks a list of sentences ten times each and counts how often the plan is right, so a change of the prompt or the model can be compared with what was before. It only plans, on the mock robot.
@@ -471,7 +501,7 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
 - `chats.py` keeps the conversations, a JSON file each under `assistant/chats/` in the data folder, and what goes to the models of them; also `memory.json` and `shortcuts.json`. The state message has only the last two lines and `chats_rev`; a page reads the conversation over `/api/assistant/chats` when that changes.
-- `assistant.py` holds the loop: plan, run, decide, with the limits. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- `assistant.py` holds the loop: plan, run, decide, with the limits; `todo.py` the list. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An agent has steps done one at a time over `/api/agent/step`, or as an MCP client ([The robot as MCP tools](mcp.md)).
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.

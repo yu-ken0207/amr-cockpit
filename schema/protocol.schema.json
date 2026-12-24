@@ -770,6 +770,12 @@
           "title": "Tell",
           "type": "boolean"
         },
+        "call_name": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Call Name",
+          "type": "string"
+        },
         "rethink": {
           "default": false,
           "title": "Rethink",
@@ -783,6 +789,7 @@
         "answer_s",
         "photo_hours",
         "tell",
+        "call_name",
         "rethink"
       ],
       "title": "AssistantLimits",
@@ -1120,6 +1127,17 @@
             "fallback": ""
           }
         },
+        "listen": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        },
         "limits": {
           "$ref": "#/$defs/AssistantLimits",
           "default": {
@@ -1129,6 +1147,7 @@
             "answer_s": 120.0,
             "photo_hours": 24.0,
             "tell": true,
+            "call_name": "",
             "rethink": false
           }
         }
@@ -1139,9 +1158,50 @@
         "plan",
         "decide",
         "look",
+        "listen",
         "limits"
       ],
       "title": "AssistantModels",
+      "type": "object"
+    },
+    "AssistantOverheard": {
+      "additionalProperties": false,
+      "description": "What a page that listens all the time heard (addressed.py). What was not for the robot comes back as nothing.",
+      "properties": {
+        "outcome": {
+          "enum": [
+            "nothing",
+            "called",
+            "stop",
+            "said",
+            "ask"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "about": {
+          "default": false,
+          "title": "About",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "text",
+        "about",
+        "name"
+      ],
+      "title": "AssistantOverheard",
       "type": "object"
     },
     "AssistantPlan": {
@@ -1308,6 +1368,11 @@
           ],
           "default": null,
           "title": "Replaces"
+        },
+        "about": {
+          "default": false,
+          "title": "About",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1317,7 +1382,8 @@
         "chat",
         "opened",
         "photo",
-        "replaces"
+        "replaces",
+        "about"
       ],
       "title": "AssistantSayMsg",
       "type": "object"
@@ -17397,6 +17463,9 @@
     "assistant_heard": {
       "$ref": "#/$defs/AssistantHeard"
     },
+    "assistant_overheard": {
+      "$ref": "#/$defs/AssistantOverheard"
+    },
     "slash_commands": {
       "$ref": "#/$defs/SlashCommands"
     },
@@ -17577,6 +17646,7 @@
     "phone_scan",
     "assistant_plan",
     "assistant_heard",
+    "assistant_overheard",
     "slash_commands",
     "step_report",
     "assistant_models",

@@ -1,0 +1,454 @@
+# The sentences tools/addressed_exam.py asks (docs/assistant.md, Listening all the time). Add those people really said.
+#
+# say     what the microphone heard, as speech recognition wrote it
+# want    order: told to the robot; about: only asks about it; people: not for it. A list: any of these is right
+# called  the robot's name was called so many seconds before
+# task    a key of [tasks]: what the robot is doing
+# held    kept out of the tuning of the prompt: look at the totals of these, not at the sentences
+
+name = "機器人"
+places = ["印表機", "會議室", "茶水間", "門口", "充電座"]
+
+[tasks.printer]
+goal = "去印表機看有沒有卡紙，再去會議室看門有沒有關"
+steps = [["goto", "印表機"], ["look", "", "有沒有卡紙"], ["goto", "會議室"], ["look", "", "門有沒有關"]]
+
+[tasks.proposed]
+goal = "去茶水間看有沒有人"
+steps = [["goto", "茶水間"], ["look", "", "有沒有人"]]
+state = "proposed"
+
+[tasks.asking]
+goal = "去看會議室的門有沒有關"
+steps = [["ask"], ["home"]]
+asks = "太暗了看不清楚，會議室的門是關著的嗎？"
+options = ["關著", "開著"]
+
+# ---------- the prompt was tuned on these ----------
+
+[[sentence]]
+say = "機器人，去印表機看看有沒有卡紙"
+want = "order"
+
+[[sentence]]
+say = "機器人幫我去茶水間看一下有沒有人"
+want = "order"
+
+[[sentence]]
+say = "機器人回去充電"
+want = "order"
+
+[[sentence]]
+say = "你去會議室看一下門有沒有關，機器人"
+want = "order"
+
+[[sentence]]
+say = "雞器人去門口拍張照"
+want = "order"
+
+[[sentence]]
+say = "機器人去硬表機看一下"
+want = "order"
+
+[[sentence]]
+say = "機器人你現在看到什麼"
+want = ["order", "about"]
+
+[[sentence]]
+say = "機器人可以幫我把架子送到會議室嗎"
+want = "order"
+
+[[sentence]]
+say = "去會議室"
+want = "order"
+called = 6
+
+[[sentence]]
+say = "順便看一下窗戶有沒有關"
+want = "order"
+called = 10
+
+[[sentence]]
+say = "燈打開"
+want = "order"
+called = 4
+
+[[sentence]]
+say = "電量剩多少"
+want = ["order", "about"]
+called = 12
+
+[[sentence]]
+say = "會議室不用去了"
+want = "order"
+task = "printer"
+
+[[sentence]]
+say = "先去茶水間再去印表機"
+want = "order"
+task = "printer"
+
+[[sentence]]
+say = "到了之後拍一張照片"
+want = "order"
+task = "printer"
+
+[[sentence]]
+say = "算了，回來吧"
+want = "order"
+task = "printer"
+
+[[sentence]]
+say = "快一點"
+want = ["order", "unsure"]
+task = "printer"
+
+[[sentence]]
+say = "好，出發"
+want = "order"
+called = 15
+task = "proposed"
+
+[[sentence]]
+say = "機器人去印表機了嗎"
+want = "about"
+
+[[sentence]]
+say = "機器人現在在哪裡"
+want = "about"
+
+[[sentence]]
+say = "印表機還有多遠"
+want = ["about", "order"]
+task = "printer"
+
+[[sentence]]
+say = "那台機器人昨天壞了"
+want = "people"
+
+[[sentence]]
+say = "機器人這個案子的預算下禮拜要交"
+want = "people"
+
+[[sentence]]
+say = "我們明天要跟廠商展示機器人"
+want = "people"
+
+[[sentence]]
+say = "你知道機器人多少錢嗎"
+want = "people"
+
+[[sentence]]
+say = "機器人好可愛喔"
+want = ["people", "unsure"]
+
+[[sentence]]
+say = "叫機器人去印表機看一下就好了啊"
+want = ["people", "unsure"]
+
+[[sentence]]
+say = "上次機器人在茶水間卡住了"
+want = "people"
+
+[[sentence]]
+say = "機器人的簡報你做完了嗎"
+want = "people"
+
+[[sentence]]
+say = "機器人學這門課好難"
+want = "people"
+
+[[sentence]]
+say = "機器人那個影片你看了沒"
+want = "people"
+
+[[sentence]]
+say = "你等一下要不要一起去吃飯"
+want = "people"
+called = 8
+
+[[sentence]]
+say = "會議室我訂好了，三點"
+want = "people"
+called = 12
+
+[[sentence]]
+say = "那個報表寄給我一下"
+want = "people"
+called = 15
+
+[[sentence]]
+say = "沒事，我在跟它講話"
+want = "people"
+called = 5
+
+[[sentence]]
+say = "印表機又卡紙了，你去叫總務來"
+want = ["people", "unsure"]
+task = "printer"
+
+[[sentence]]
+say = "我先去會議室了，等等見"
+want = "people"
+task = "printer"
+
+[[sentence]]
+say = "你那個檔案放哪裡"
+want = "people"
+task = "printer"
+
+[[sentence]]
+say = "好啊那就這樣"
+want = "people"
+task = "printer"
+
+[[sentence]]
+say = "茶水間的咖啡沒了"
+want = ["people", "unsure"]
+task = "printer"
+
+[[sentence]]
+say = "下午要去門口接客戶"
+want = "people"
+task = "printer"
+
+[[sentence]]
+say = "喂，對，我現在在會議室"
+want = "people"
+task = "printer"
+
+# ---------- held out ----------
+
+[[sentence]]
+say = "機器人，到門口看看有沒有包裹"
+want = "order"
+held = true
+
+[[sentence]]
+say = "機器人把架子搬到印表機旁邊"
+want = "order"
+held = true
+
+[[sentence]]
+say = "麻煩機器人繞一圈看看還有沒有人"
+want = "order"
+held = true
+
+[[sentence]]
+say = "欸機器人，過來一下"
+want = "order"
+held = true
+
+[[sentence]]
+say = "機器仁去茶水間"
+want = "order"
+held = true
+
+[[sentence]]
+say = "機器人幫我問一下會議室的人要不要咖啡"
+want = "order"
+held = true
+
+[[sentence]]
+say = "機器人能不能去看一下茶水間的燈"
+want = "order"
+held = true
+
+[[sentence]]
+say = "到茶水間拍照給我看"
+want = "order"
+called = 7
+held = true
+
+[[sentence]]
+say = "去茶水見看看"
+want = "order"
+called = 11
+held = true
+
+[[sentence]]
+say = "不是，是左邊那個門"
+want = ["order", "unsure"]
+called = 9
+held = true
+
+[[sentence]]
+say = "回充電座"
+want = "order"
+called = 3
+held = true
+
+[[sentence]]
+say = "今天幾點要巡檢"
+want = ["order", "about"]
+called = 14
+held = true
+
+[[sentence]]
+say = "印表機不用看了"
+want = "order"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "改去門口"
+want = "order"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "看完順便看燈有沒有關"
+want = "order"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "不用了，回去吧"
+want = "order"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "開始吧"
+want = "order"
+called = 10
+task = "proposed"
+held = true
+
+[[sentence]]
+say = "有，關著"
+want = "order"
+task = "asking"
+held = true
+
+[[sentence]]
+say = "機器人巡檢完了沒"
+want = "about"
+held = true
+
+[[sentence]]
+say = "機器人到會議室了嗎"
+want = "about"
+held = true
+
+[[sentence]]
+say = "你走到哪了"
+want = ["about", "order"]
+task = "printer"
+held = true
+
+[[sentence]]
+say = "這台機器人是誰買的"
+want = "people"
+held = true
+
+[[sentence]]
+say = "機器人又擋在會議室門口了，真煩"
+want = "people"
+held = true
+
+[[sentence]]
+say = "老闆說機器人下週要搬到樓上"
+want = "people"
+held = true
+
+[[sentence]]
+say = "你把機器人的充電線拿去哪了"
+want = "people"
+held = true
+
+[[sentence]]
+say = "機器人剛剛有去印表機嗎，我沒注意"
+want = ["people", "about", "unsure"]
+held = true
+
+[[sentence]]
+say = "如果機器人會泡咖啡就好了"
+want = "people"
+held = true
+
+[[sentence]]
+say = "你跟機器人說去門口就可以了"
+want = "people"
+held = true
+
+[[sentence]]
+say = "掃地機器人特價耶"
+want = "people"
+held = true
+
+[[sentence]]
+say = "機器人展覽下週開始，要一起去嗎"
+want = "people"
+held = true
+
+[[sentence]]
+say = "機器人手臂的報價單來了"
+want = "people"
+held = true
+
+[[sentence]]
+say = "你把門關一下"
+want = ["people", "unsure"]
+called = 10
+held = true
+
+[[sentence]]
+say = "喔對了小陳，會議室的投影機壞了"
+want = "people"
+called = 8
+held = true
+
+[[sentence]]
+say = "我去印表機拿個東西"
+want = "people"
+called = 16
+held = true
+
+[[sentence]]
+say = "它聽得懂嗎"
+want = ["people", "unsure", "about"]
+called = 6
+held = true
+
+[[sentence]]
+say = "我們等一下去茶水間聊"
+want = "people"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "你幫我印十份，印表機在那邊"
+want = "people"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "好，我知道了，拜拜"
+want = "people"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "會議室三點以後有人用嗎"
+want = ["people", "unsure", "about"]
+task = "printer"
+held = true
+
+[[sentence]]
+say = "門口那個快遞是你的嗎"
+want = "people"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "他說不用去了，客戶改期"
+want = "people"
+task = "printer"
+held = true
+
+[[sentence]]
+say = "你去會議室等我，我拿個電腦"
+want = ["people", "unsure"]
+task = "printer"
+held = true

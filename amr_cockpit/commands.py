@@ -182,6 +182,17 @@ def stop(ck: Cockpit, me: str) -> bool:
     return stopped
 
 
+def stop_said(ck: Cockpit, me: str, lang: str) -> None:
+    """A stop word a listening page heard (addressed.py): as /stop, and the robot's own command too, whoever gave it. With nothing
+    to stop, nothing is kept of it."""
+    stopped = stop(ck, me)
+    ck.cute.stop()
+    ck._halt()
+    if stopped:
+        ck.assistant.note(ck.names.get(me, ""), "/stop", TEXT.get(lang, TEXT["en"])["stopped"])
+        ck.audit.message(me, "assistant_command", {"name": "stop", "spoken": True})
+
+
 def status(ck: Cockpit, lang: str) -> str:
     words = TEXT.get(lang, TEXT["en"])
     _, now = ck.robot.get("status")

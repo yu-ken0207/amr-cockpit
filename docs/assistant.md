@@ -304,15 +304,16 @@ What changes from minute to minute (the time, where the robot is, its battery, h
 
 ## Models
 
-Three jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
+Four jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
 
 | Job | When | Wants | Suggested |
 |---|---|---|---|
 | Planning | each new sentence | clever: understands what was meant and orders the steps | a 20–30 B model (gemma4:31b or gpt-oss:20b) |
 | Decisions | when something new comes up | quick: the robot stands still while it thinks | a ~12 B model (gemma4:12b) |
+| Listening | each sentence a page that [listens all the time](#listening-all-the-time) hears | quick | a ~12 B model (gemma4:12b) |
 | Looking | each look-and-answer step | understands low, wide photos; open questions too | a vision model (gemma4:12b) |
 
-A job left empty uses the planning model. Each may have a fallback model, tried when the first fails or times out. Models on an Ollama server are kept loaded while the cockpit runs (Ollama unloads an idle model, and loading takes seconds).
+A job left empty uses the planning model (listening: its fallback). Each may have a fallback model, tried when the first fails or times out. Models on an Ollama server are kept loaded while the cockpit runs (Ollama unloads an idle model, and loading takes seconds).
 
 ```toml
 [assistant]
@@ -353,7 +354,7 @@ Planning can be done by the Claude Code CLI on the cockpit's machine, signed in 
   - each plan where it came up: its steps done, running or to come, how it ended, and while it runs **Stop the task**;
   - a card when it needs you: **Start** for a plan or a big change, or a question with its choices and countdown;
   - the input, typed or spoken; while a plan runs, what you say goes to it as described above.
-- **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner; the limits. A key typed here is kept and never shown again.
+- **Settings › Models** (admins): the four jobs, each with address, model and fallback; the name it answers to; the cloud planner; the limits. A key typed here is kept and never shown again.
 - **Settings › Standing orders** (operators and admins): what it was told to do from now on ([above](#standing-orders)).
 - **Settings › Places** (admins): each saved place with one line on it (*Printer area: the output tray often jams; nobody should be here after hours*), which the model is given.
 
@@ -380,6 +381,33 @@ whisper_model = "medium"  # "small" is a third of the size and fine for English,
 ```
 
 Browsers allow the microphone only on https:// pages and on the computer's own address (`localhost`). On a phone at `http://192.168.x.x` the button stays grey; open the cockpit through the tunnel ([From outside](remote.md)) to speak from it.
+
+### Listening all the time
+
+**Keep listening**, above the microphone button, lets you speak without pressing anything: *"Robot, go and see whether the printer has paper."* While it is on, a line under it says so, and whether the name is needed now. It ends with the switch, when the page is left or its tab hidden, and when the link or the microphone is lost; the page then says why.
+
+- **What leaves the browser.** The page finds where somebody begins and stops speaking by loudness alone and sends only that to the cockpit's machine, which turns it into text as above. A pause of 0.6 s ends an utterance: two words said with a gap (recordings of "Front, center") were cut apart at 0.3 s and stayed whole from 0.5 s on, in a quiet room and with noise. Longer than 15 s is cut.
+- **Its name** comes first: *robot* in the page's language, or the one set in **Settings › Models**. For 20 s after it was called on this page, and while a task runs, sentences need none.
+- **Was that for the robot?** A model reads the sentence with what the robot is doing, and tells an order from a question about the robot, and both from people talking. An order goes to the assistant as if typed: Start, *Automatic*, roles and the audit log are the same. A question about the robot (*"Has the robot been to the printer?"*) is only answered: nothing moves, and a running task goes on. When it is not sure, the page asks **Was that for me?** and does nothing until you tap. What was not for the robot is dropped: it is in no conversation, log or audit log. Its text does go to the listening model, so keep that one on your own network; the `claude` CLI is never asked.
+- **Stop.** *"Stop"*, *"stop it"*, *"don't move"* and the like, with or without the name and with nothing else in the sentence, end whatever has the robot, as `/stop` does, without a model. Speech recognition comes first, so it takes a second or two: the button is quicker. "Turn the timer off" is no stop.
+- **Its own voice.** What the robot says through its loudspeaker is not taken for an order; anything else heard meanwhile is asked about. A stop word counts even then.
+
+The listening model is set in **Settings › Models**; left empty it is planning's fallback, else planning's model. It is kept loaded only while a page listens.
+
+`tools/addressed_exam.py` asks a model about 84 sentences, half for the robot and half office talk, five times each. The prompt was tuned on one half only:
+
+```bash
+python tools/addressed_exam.py --config cockpit.toml --models gemma4:12b,gemma4:31b
+```
+
+| | right | talk acted upon | answered needlessly | orders missed | a judgement |
+|---|---|---|---|---|---|
+| gemma4:12b, tuned on | 200 of 210 | 0 | 10 | 0 of 105 | 0.7 s |
+| gemma4:12b, held out | 209 of 210 | 1 | 5 | 0 of 105 | 0.7 s |
+| gemma4:31b, tuned on | 210 of 210 | 0 | 0 | 0 of 105 | 1.1 s |
+| gemma4:31b, held out | 195 of 210 | 5 | 5 | 10 of 105 | 1.0 s |
+
+The sentences are made up, in Traditional Chinese, and typed, not spoken: add those that went wrong for you to `tools/addressed_exam.toml`.
 
 ## Checking the models
 

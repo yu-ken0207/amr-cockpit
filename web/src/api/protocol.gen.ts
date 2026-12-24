@@ -122,6 +122,7 @@ export interface Protocol {
   phone_scan: PhoneScan;
   assistant_plan: AssistantPlan;
   assistant_heard: AssistantHeard;
+  assistant_overheard: AssistantOverheard;
   slash_commands: SlashCommands;
   step_report: StepReport;
   assistant_models: AssistantModels;
@@ -1941,6 +1942,7 @@ export interface AssistantSayMsg {
   opened: boolean;
   photo: string;
   replaces: number | null;
+  about: boolean;
 }
 /**
  * A slash command: done at once as it says, no model asked (commands.py).
@@ -3655,6 +3657,18 @@ export interface AssistantHeard {
   text: string;
 }
 /**
+ * What a page that listens all the time heard (addressed.py). What was not for the robot comes back as nothing.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantOverheard".
+ */
+export interface AssistantOverheard {
+  outcome: "nothing" | "called" | "stop" | "said" | "ask";
+  text: string;
+  about: boolean;
+  name: string;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "SlashCommands".
  */
@@ -3710,6 +3724,7 @@ export interface AssistantModels {
   plan: AssistantModel;
   decide: AssistantModel1;
   look: AssistantModel2;
+  listen: AssistantModel3;
   limits: AssistantLimits;
 }
 /**
@@ -3752,6 +3767,19 @@ export interface AssistantModel2 {
   fallback: string;
 }
 /**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ */
+export interface AssistantModel3 {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
+}
+/**
  * Where a task stops (docs/assistant.md, Limits).
  */
 export interface AssistantLimits {
@@ -3761,6 +3789,7 @@ export interface AssistantLimits {
   answer_s: number;
   photo_hours: number;
   tell: boolean;
+  call_name: string;
   rethink: boolean;
 }
 /**
@@ -4363,6 +4392,7 @@ export interface AssistantLimits1 {
   answer_s: number;
   photo_hours: number;
   tell: boolean;
+  call_name: string;
   rethink: boolean;
 }
 /**
@@ -4371,7 +4401,7 @@ export interface AssistantLimits1 {
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AssistantModel".
  */
-export interface AssistantModel3 {
+export interface AssistantModel4 {
   url: string;
   model: string;
   api_key: string;

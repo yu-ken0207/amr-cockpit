@@ -23,7 +23,8 @@ KEEP_MONTHS = 12  # this month and the twelve before it
 DRIVE_TICK_S = 1.0
 # messages from the page that are not kept: many a second, only showing something, or kept as a drive
 QUIET_MESSAGES = frozenset({"ping", "keys", "speed", "tof", "frames_seen", "state_seen", "take", "drop", "assistant_view"})
-QUIET_PATHS = re.compile(r"/api/(route|webrtc/[^/]+|login|login/phone)")  # previews, cameras; sign-in said apart
+# previews, cameras, what a page overhears (a stop or a sentence of it is kept as one typed); sign-in said apart
+QUIET_PATHS = re.compile(r"/api/(route|webrtc/[^/]+|assistant/overhear|login|login/phone)")
 
 
 def _log(msg: str) -> None:

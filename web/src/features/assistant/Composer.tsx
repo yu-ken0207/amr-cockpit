@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { mention } from "./chat";
 import { useChat } from "./chatState";
 import { pick, rows, sendTyped, typed, type Next } from "./slash";
+import { useListening } from "./useListening";
 import styles from "./chat.module.css";
 
 const LISTEN_S = 15; // a spoken sentence longer than this is cut
@@ -79,7 +80,7 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
     if (!said) return;
     if (slash && raw === text) { go(chosen ? pick(chosen) : sendTyped(slash)); return; }
     if (!connected) { toast(t("assistant.offline"), true); return; }
-    link.send({ t: "assistant_say", text: said, lang, chat: id, opened, photo, replaces: editing?.id ?? null });
+    link.send({ t: "assistant_say", text: said, lang, chat: id, opened, photo, replaces: editing?.id ?? null, about: false });
     clear();
   };
   const send = async (f: File | undefined) => {
@@ -120,6 +121,8 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
   };
   const sayNow = useRef(say); // heard seconds later: said in the conversation shown by then
   sayNow.current = say;
+  const ears = useListening(busy === "listening" || busy === "hearing", (heard) => // what is being typed stays as it is
+    link.send({ t: "assistant_say", text: heard.text, lang, chat: id, opened, photo: "", replaces: null, about: heard.about }));
 
   return (
     <div className={styles.composer}>
@@ -153,7 +156,16 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
           ))}
         </div>
         <span>{t(auto ? "chat.auto.hint" : "chat.manual.hint")}</span>
+        {hello?.voice && <button className={styles.always} aria-pressed={ears.state !== "off"} onClick={ears.toggle}>{t("listen.always")}</button>}
       </div>
+      {ears.state !== "off" && (
+        <p className={styles.hears} role="status">{t(ears.state === "starting" ? "listen.starting" : ears.open ? "listen.open" : "listen.on", { name: ears.name })}</p>
+      )}
+      {ears.ask && (
+        <div className={styles.forMe} role="alert"><p><b>{t("listen.ask")}</b>{ears.ask.text}</p>
+          <button className="btn primary" onClick={() => ears.answer(true)}>{t("listen.yes")}</button>
+          <button className="btn" onClick={() => ears.answer(false)}>{t("listen.no")}</button></div>
+      )}
       {editing && <p className={styles.editing}>{t("chat.editing")}<button onClick={clear}>{t("assistant.cancel")}</button></p>}
       {photo && (
         <div className={styles.sent}><img src={`api/assistant/photos/${photo}`} alt="" />

@@ -103,6 +103,12 @@
 .mode > div { flex: none; display: flex; padding: 3px; border-radius: 11px; background: rgb(var(--tone) / .1); }
 .mode button { min-height: 34px; padding: 0 14px; border: none; border-radius: 8px; background: none; color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; }
 .mode button[aria-checked="true"] { background: var(--card); color: var(--deep); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.mode .always { flex: none; margin-left: auto; min-height: 40px; border: 1px solid var(--edge); border-radius: 11px; }
+.mode .always[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on); }
+.hears { margin: 0; font-size: 16px; font-weight: 600; color: var(--deep); }
+.forMe { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: var(--tint); font-size: 16px; }
+.forMe button { flex: none; min-height: 44px; }
+.forMe p { flex: 1; min-width: 0; display: grid; margin: 0; overflow-wrap: anywhere; }
 .input { display: flex; align-items: center; gap: 2px; padding: 5px 6px; border: 1px solid var(--edge); border-radius: 15px; background: rgb(var(--tone) / .06); }
 .input:focus-within { border-color: var(--accent); }
 .input > input { flex: 1; min-width: 0; height: 42px; border: none; background: none; outline: none; color: var(--ink); font: inherit; font-size: 16.5px; }

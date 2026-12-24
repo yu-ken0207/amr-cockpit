@@ -140,15 +140,19 @@ YES = re.compile(r"\s*(出發|好|好的|好啊|好喔|可以|可以了|行|對|
                  r"|はい|お願い|お願いします|開始して|行って)[\s。.!！~～]*", re.I)  # said while a plan waits for Start: Start
 LASTING = re.compile(r"以後|每次|都要|不要再|叫做|叫它|稱為|就是|指的是|always|never|every time|from now on|\bcall (it|this|that)|\bis called|\bmeans\b"
                      r"|これから|今後|いつも|毎回|と呼", re.I)
+ONLY_ASKS = "\n[They only want to know. Answer from what you know now, or read the records; go nowhere and do nothing else.]"
 CHAT_SAID = {
     "en": {"busy": "A task is running in the conversation “{title}”. Say it there, or stop that task first.",
            "busy_other": "The robot is busy with another task. Stop it first, or wait until it is over.",
+           "only_asked": "I cannot tell from here. To have me go and look, say so.",
            "no_memory": "There is no room to remember more. Delete something under Settings, Remembered."},
     "zh-TW": {"busy": "「{title}」這個對話的任務正在執行。請到那裡說，或先停止該任務。",
               "busy_other": "機器人正在執行其他工作。請先停止，或等它完成。",
+              "only_asked": "目前無法得知。需要去查看的話，請直接說要去哪裡。",
               "no_memory": "已記住的內容達到上限，請先到設定的「記住的事」刪除一些。"},
     "ja": {"busy": "「{title}」の会話の作業が実行中です。そちらで伝えるか、先に止めてください。",
            "busy_other": "ロボットはほかの作業中です。先に止めるか、終わるまでお待ちください。",
+           "only_asked": "今はわかりません。見に行かせるときは、そう言ってください。",
            "no_memory": "これ以上覚えられません。設定の「覚えたこと」で削除してください。"}}
 
 # A plan with a step that cannot be done: once more, when where to was left open.
@@ -293,9 +297,9 @@ class Assistant:
         self._over.set()
 
     # ---------- the conversation ----------
-    def say(self, page: str, by: str, text: str, lang: str, chat: str = "", photo: str = "", replaces: int | None = None) -> str | None:
+    def say(self, page: str, by: str, text: str, lang: str, chat: str = "", photo: str = "", replaces: int | None = None, about: bool = False) -> str | None:
         """A sentence from someone, in the conversation `chat` (empty: the one going on): a new task, or something the running plan
-        should hear. `photo`: one they sent with it. `replaces`: the line it is said instead of. None when taken, else the note
+        should hear. `about`: it only asks about the robot (addressed.py): answered, whatever goes on goes on, and nothing moves. `photo`: one they sent with it. `replaces`: the line it is said instead of. None when taken, else the note
         code of why not."""
         if not self.models.ready:
             return "no_model"
@@ -312,10 +316,10 @@ class Assistant:
                     self._halt("replaced")
                     threading.Thread(target=self._again, args=(page, text, by, chat, photo, lang), daemon=True, name="assistant-again").start()
                     return None
-            if running and live.chat != chat:  # answered beside the task, which goes on
+            if running and (about or live.chat != chat):  # answered beside the task, which goes on
                 line = self._turn("person", text, by=by, photo=photo or None, uploaded=bool(photo), chat=chat)
                 self.live = self.live.model_copy(update={"asides": [*self.live.asides, chat]})
-                threading.Thread(target=self._aside, args=(text, chat, line, lang), daemon=True, name="assistant-aside").start()
+                threading.Thread(target=self._aside, args=(text, chat, line, lang, about), daemon=True, name="assistant-aside").start()
                 return None
             self.lang = lang
             if live is not None and live.state == "proposed" and not (live.chat == chat and (live.offer or YES.fullmatch(text) and not photo
@@ -336,7 +340,7 @@ class Assistant:
         if running:  # what the photo shows first, then the plan hears it
             threading.Thread(target=self._hear, args=(text, by, chat, line), daemon=True, name="assistant-hear").start()
             return None
-        threading.Thread(target=self._plan, args=(page, text, by, line), daemon=True, name="assistant-plan").start()
+        threading.Thread(target=self._plan, args=(page, text, by, line, about), daemon=True, name="assistant-plan").start()
         return None
 
     def _go_ahead(self, page: str) -> None:
@@ -354,10 +358,10 @@ class Assistant:
         self._over.wait(30)
         self.say(page, by, text, lang, chat, photo)
 
-    def _aside(self, text: str, chat: str, line: int, lang: str) -> None:
+    def _aside(self, text: str, chat: str, line: int, lang: str, about: bool = False) -> None:
         """A sentence of another conversation than the running task's: a question is answered, a task has to wait."""
         try:
-            plan = self.plan(self._sent(text, chat, line), lang, chat, line)
+            plan = self.plan(self._sent(text, chat, line) + (ONLY_ASKS if about else ""), lang, chat, line)
             words = CHAT_SAID.get(lang, CHAT_SAID["en"])
             on = self.live.chat if self.live is not None and self.live.state == "running" else ""
             title = c.title if on and (c := self.chats.get(on)) is not None else ""
@@ -366,7 +370,7 @@ class Assistant:
                     self._fault(chat, line, plan.problem)
                 else:
                     kept = self._to_remember(text, plan.remember, chat, line, lang)
-                    said = (words["busy"].format(title=title) if title else words["busy_other"]) if plan.steps else plan.reply
+                    said = words["only_asked"] if about and plan.steps else (words["busy"].format(title=title) if title else words["busy_other"]) if plan.steps else plan.reply
                     if said or kept:
                         self._turn("assistant", said, chat=chat, **kept)
         finally:
@@ -592,7 +596,7 @@ class Assistant:
         threading.Thread(target=work, daemon=True, name="assistant-sum-up").start()
 
     # ---------- planning ----------
-    def _plan(self, page: str, text: str, by: str, line: int = 0) -> None:
+    def _plan(self, page: str, text: str, by: str, line: int = 0, about: bool = False) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
@@ -602,7 +606,9 @@ class Assistant:
         chat = was.chat if was is not None else ""
         asked = self._sent(text, chat, line)
         plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=asked)
-                         if offered else asked, self.lang, chat, line)
+                         if offered else asked + (ONLY_ASKS if about else ""), self.lang, chat, line)
+        if about and (plan.go or not all(s.do in _reads() for s in plan.steps)):
+            plan = P.AssistantPlan(reply=CHAT_SAID.get(self.lang, CHAT_SAID["en"])["only_asked"], steps=[])
         if offered:
             with self._lock:
                 self._drop_card_of(offered)

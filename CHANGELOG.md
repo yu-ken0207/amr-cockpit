@@ -53,6 +53,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A stop pressed in the very moment a cute-mode greeting began was not heard.
 - A shelf could not be taken home when its home stands right against a wall: the cockpit now drives to in front of it, and the robot's own return does the rest.
 - Shelves are picked up by the robot's own shelf command. The cockpit used to choose the side of the shelf itself, and could choose the one against a wall: the robot got stuck there and pushed the shelf askew. It now drives to near the shelf, and carries it around keep-out zones once it is on board. A shelf pushed off its place is found too, also for a delivery.
 - Near a shelf is near enough: a robot turning to and fro at the spot next to it was given up as stuck.

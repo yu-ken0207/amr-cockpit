@@ -125,3 +125,12 @@ def test_anyone_may_stop_a_greeting_and_driving_ends_it(tmp_path):
     assert ck.teleop.take("me")
     ck.handle("me", P.KeysMsg(t="keys", up=False, down=False, left=True, right=False))
     assert wait(lambda: not ck.cute.playing, 3)
+
+
+def test_a_stop_at_the_very_start_of_a_greeting_counts(tmp_path, monkeypatch):
+    robot, ck = started(tmp_path, (3.4, 1.4), approach=False, wags=6)
+    play = ck.cute._play
+    monkeypatch.setattr(ck.cute, "_play", lambda seen: (time.sleep(0.3), play(seen)))  # a busy machine: its thread runs late
+    assert wait(lambda: ck.cute.playing, 15)
+    ck.handle("someone else", P.CuteStopMsg(t="cute_stop"))
+    assert wait(lambda: not ck.cute.playing, 3) and robot.cmd[:2] == (0.0, 0.0)

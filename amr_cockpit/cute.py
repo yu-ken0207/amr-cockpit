@@ -242,7 +242,7 @@ class CuteMode:
         if self.playing or not self.available:
             return False
         seen = self._look(time.time())
-        self.playing = True
+        self.playing, self.stop_flag = True, False
         threading.Thread(target=self._play, args=(seen,), daemon=True, name="cute-play").start()
         return True
 
@@ -296,7 +296,7 @@ class CuteMode:
         if calling and cooled and now - self.since >= s.hold_s:
             _log(f"called: crouched ({person.height} m), {person.claps} claps, {person.distance:.1f} m away")
             self.since = None
-            self.playing = True  # before the thread runs: the next tick must not start another
+            self.playing, self.stop_flag = True, False  # before the thread runs: the next tick must not start another, and a stop now counts
             threading.Thread(target=self._play, args=(seen,), daemon=True, name="cute-play").start()
 
     def _watch_tof(self, on: bool) -> None:
@@ -449,7 +449,7 @@ class CuteMode:
         s = self.settings
         restore: dict[str, int] = {}
         try:
-            self.playing, self.stop_flag, self.moving, self.front_level = True, False, False, 0
+            self.moving, self.front_level = False, 0
             self.lit = {}
             self.target = seen[1] if seen else None
             self._step("notice", seen[0] if seen else None)

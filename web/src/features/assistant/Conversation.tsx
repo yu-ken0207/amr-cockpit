@@ -127,7 +127,9 @@ function Line({ m, live, stop, openModels, children }: { m: AssistantTurn; live:
           {mine && m.by && <span className={styles.by}>{m.by}</span>}
           {m.text && <p>{m.text}</p>}
           {m.photo && m.taken != null && !m.uploaded && <span className={styles.by}>{t("assistant.taken", { at: takenAt(m.taken, lang) })}</span>}
-          {m.photo && <a href={`api/assistant/photos/${m.photo}`} target="_blank" rel="noreferrer"><img src={`api/assistant/photos/${m.photo}`} alt="" /></a>}
+          {m.photos && m.photos.length > 1
+            ? <div className={styles.shots}>{m.photos.map((p) => <Shot key={p} photo={p} />)}</div>
+            : m.photo && <Shot photo={m.photo} />}
           {m.opens === "models" && openModels && <button className={`btn ${styles.opens}`} onClick={openModels}>{t("assistant.openModels")}</button>}
         </div>
       )}
@@ -213,6 +215,10 @@ function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive |
   );
 }
 
+function Shot({ photo }: { photo: string }) {
+  return <a href={`api/assistant/photos/${photo}`} target="_blank" rel="noreferrer"><img src={`api/assistant/photos/${photo}`} alt="" /></a>;
+}
+
 /** What came of a thing on the list, when, and the photo that shows it; while it is being done, the step going on. */
 function Result({ m, task, doing }: { m: AssistantItem; task: string; doing: string }) {
   const { t, note, lang } = useI18n();
@@ -230,6 +236,7 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
   const now = useNow();
   if (live.hold) return <HoldNeeds hold={live.hold} mayRun={mayRun} />;
   if (live.state === "running" && live.phase === "asking" && live.question) return <Question q={live.question} mayRun={mayRun} />;
+  if (live.state === "running" && live.phase === "held") return <Held live={live} mayRun={mayRun} stop={stop} />;
   const waits = live.phase === "waiting_start";
   const change = live.state === "running" && (waits || !!live.change); // a change while a step runs: Start may be pressed before that is over
   if (!change && live.state !== "proposed") return null;
@@ -245,6 +252,24 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
           <button className="btn" onClick={stop}>{t(live.offer ? "assistant.offer.no" : change ? "chat.stopTask" : "assistant.cancel")}</button>
           <button className="btn primary" disabled={!canAct} title={canAct ? undefined : t("keys.hint.notOwner")} onClick={start}>
             {t(live.offer ? "assistant.offer.go" : "assistant.start")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Told to wait: it stands until somebody says to go on, or presses it. */
+function Held({ live, mayRun, stop }: { live: AssistantLive; mayRun: boolean; stop: () => void }) {
+  const { t, lang } = useI18n();
+  const link = useLink();
+  const goOn = () => link.send({ t: "assistant_say", text: t("chat.goOn"), lang, chat: live.chat ?? "", opened: false, photo: "", replaces: null, about: false });
+  return (
+    <div className={styles.needs}>
+      <p><b>{t("chat.held")}</b></p>
+      {mayRun && (
+        <div className={styles.pair}>
+          <button className="btn" onClick={stop}>{t("chat.stopTask")}</button>
+          <button className="btn primary" onClick={goOn}>{t("chat.goOn")}</button>
         </div>
       )}
     </div>

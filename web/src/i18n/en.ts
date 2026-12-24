@@ -1527,6 +1527,8 @@ export const en = {
   "chat.plan.replaced": "Said another way",
   "chat.plan.restarted": "Ended: the cockpit was restarted",
   "chat.stopTask": "Stop the task",
+  "chat.held": "Waiting until told to go on",
+  "chat.goOn": "Go on",
   "chat.waiting": "Waiting for Start",
   "chat.shelf": "This moves a shelf: see that nobody is in the way",
   "chat.elsewhere": "Another conversation is busy: {goal}",

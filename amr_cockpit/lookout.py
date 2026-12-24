@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from . import privacy, sighting
+from . import holding, privacy, sighting
 from . import protocol as P
 from .asks import WithLooker
 from .geometry import wrap
@@ -54,7 +54,6 @@ CUTS = {"goto", "point", "home", "go_back", "goto_thing", "explore", "approach",
         "move_shelf", "return_shelf", "wait", "ask", "watch"}
 FROM_ANYWHERE = {"goto", "point", "home", "go_back", "find", "deliver", "move_shelf", "return_shelf"}  # of those, the ones begun again from where it stands
 LIES = "somebody lying on the floor"  # as the model that finds things in a picture is asked for them
-GO_ON = re.compile(r"\s*(繼續|繼續任務|任務繼續|繼續吧|go on|continue|carry on|続けて|続ける|再開)[\s。.!！~～]*", re.I)
 GO_HOME = re.compile(r"\s*(回去|回家|回充電座|回去充電|go home|(go )?back to (the|your) dock|戻って|充電ドックに戻って)[\s。.!！~～]*", re.I)
 
 SAY = {
@@ -146,11 +145,17 @@ class Lookout:
         """Something was seen, and waits to be seen to."""
         return self.seen is not None
 
-    def see_to(self, page: str, step: P.AssistantStep, cut: bool) -> str:
+    @property
+    def told_on(self) -> bool:
+        """Somebody had the task go on from what was seen last."""
+        return self.answer is not None and self.answer[0] == "continue"
+
+    def see_to(self, page: str, cut: P.AssistantStep | None) -> str:
         """Look again, tell, and wait for somebody: "on" (the task goes on), "home" (a person said so) or "nobody" (none
-        answered). Also "on" when the task was stopped meanwhile. `cut`: `step` was cut short, and is done again."""
+        answered). Also "on" when the task was stopped meanwhile. `cut`: the step cut short for it, which is done again."""
         a, s = self.ck.assistant, self.seen
         assert s is not None
+        self.answer = None
         stood = self._pose()
         self.ck._halt()
         _log(f"{s.kind} seen: looking again")
@@ -159,7 +164,7 @@ class Lookout:
             if how != "on":
                 self.over.set()  # the task is: it only goes home now
             elif not a.stopping:
-                self._back(page, stood, step, cut)
+                self._back(page, stood, cut)
             return how
         finally:
             a._set(hold=None)
@@ -362,7 +367,7 @@ class Lookout:
     def _hold(self, kind: str, jpg: bytes, pose, xy, note: str) -> str:
         """Told at once, and the task waits for somebody."""
         a, minutes = self.ck.assistant, round(GUARD_S / 60)
-        self.answer, now = None, time.time()
+        now = time.time()
         self.answered.clear()
         where, photo, told, target = self._tell(kind, jpg, pose, xy, note)
         a._set(hold=P.AssistantHold(kind=kind, target=target, where=where, since=now, until=now + GUARD_S))
@@ -392,7 +397,7 @@ class Lookout:
         a, held = self.ck.assistant, False
         with a._lock:
             for who, text in a._said[heard:]:
-                then = "continue" if GO_ON.fullmatch(text) else "home" if GO_HOME.fullmatch(text) else None
+                then = "continue" if holding.is_go_on(text) else "home" if GO_HOME.fullmatch(text) else None
                 if then is None:
                     held = True
                     continue
@@ -407,10 +412,10 @@ class Lookout:
         self.answer = (then, by)
         self.answered.set()
 
-    def _back(self, page: str, stood, step: P.AssistantStep, cut: bool) -> None:
+    def _back(self, page: str, stood, cut: P.AssistantStep | None) -> None:
         """To where the task left off, when what comes next is done from there."""
         now = self._pose()
-        if stood is None or now is None or (cut and step.do in FROM_ANYWHERE) or not _moved(stood, now, MOVED_M, TURNED):
+        if stood is None or now is None or (cut is not None and cut.do in FROM_ANYWHERE) or not _moved(stood, now, MOVED_M, TURNED):
             return
         if self._mine(page) and not self._loaded():
             self._drive(*stood)

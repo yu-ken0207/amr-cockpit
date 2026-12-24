@@ -12,14 +12,15 @@ import json
 import re
 import threading
 import time
-import unicodedata
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from . import holding
 from . import protocol as P
 from .assistant import YES
 from .hearing import Ears
+from .holding import bare
 from .models import CLI, Model, ModelFailed, Models, chat
 
 NAMES = {"zh-TW": "機器人", "en": "robot", "ja": "ロボット"}  # what it answers to unless Settings has another name
@@ -34,11 +35,10 @@ OWN_CHARS_S = {"wide": 3.5, "narrow": 11.0}  # how fast it speaks, on the slow s
 # Speech recognition writes 停 as other words of nearly the same sound; those count when they stand alone.
 _STOP = (r"(?:停止(?:動作|移動|前進|執行|任務|工作)?|暫停|停下(?:來|来)?|停住|停車|停|站住|煞車|剎車"
          r"|(?:不要|別|别|不准|不許)再?(?:動|动|走|往前|前進|靠近|過來)|[廷庭亭挺聽听](?:止|下來|下来|下)"
+         r"|先結束|(?:結束|取消)(?:任務|工作)|(?:end|cancel)thetask"
          r"|stop(?:it|now|moving|there|rightthere|rightnow)?|halt|freeze|dontmove|donotmove|holdit"
          r"|止まれ|止まって|とまれ|とまって|止めて|停止して|ストップ|動くな|動かないで)")
-_BEFORE = r"(?:欸|誒|诶|喂|嘿|嗨|哎|啊|快點|快|趕快|趕緊|立刻|馬上|請|先|你|給我|拜託|叫它|叫他|全部|hey|please|ok|okay|no|just|早く|すぐ)*"
-_AFTER = r"(?:一下|下|了|啦|啊|吧|喔|哦|呀|它|他|please|now|ください|下さい|よ)*"
-STOP = re.compile(rf"{_BEFORE}(?:{_STOP}{_AFTER})+")
+STOP = re.compile(rf"{holding.BEFORE}(?:{_STOP}{holding.AFTER})+")
 STOP_ALONE = re.compile(r"[廷庭亭挺聽听]{1,3}")
 CALL = re.compile(r"(?:欸|誒|诶|喂|嘿|嗨|哈囉|你好|啊|呀|喔|hey|hi|hello|ok|ねえ|おい)*")  # around the name when it is only called
 # ...and before it when it is asked for something: 「可以請機器人去…嗎」
@@ -89,11 +89,6 @@ class Situation:
         return self.live is not None and (self.live.state == "proposed" or self.running and (self.live.phase == "asking" or bool(self.live.change)))
 
 
-def bare(text: str) -> str:
-    """Without spaces, marks and capitals, full-width letters as ordinary ones."""
-    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum() or c == "ー")
-
-
 def find_name(text: str, name: str) -> tuple[int, int, bool] | None:
     """Where the name is in `text` (both bare), and whether it is just that and not only like it: recognition gets one
     character of three wrong now and then (雞器人)."""
@@ -119,6 +114,13 @@ def is_stop(text: str, name: str = "") -> bool:
     return False
 
 
+def is_wait(text: str, name: str = "") -> bool:
+    """Nothing but "wait", with the robot's name or without."""
+    said = bare(text)
+    at = find_name(said, name)
+    return any(holding.is_wait(t) for t in {said, said[:at[0]] + said[at[1]:] if at else said})
+
+
 def is_own(text: str, own: str) -> bool:
     """Most of what was heard is what the loudspeaker was saying, give or take what recognition makes of it."""
     a, b = bare(text), bare(own)
@@ -136,12 +138,17 @@ def without_call(text: str, name: str) -> str:
 
 
 def by_rule(text: str, now: Situation) -> str | None:
-    """What needs no model: "stop", "called", "nothing", "order" or "ask"; None: the model is to say."""
+    """What needs no model: "stop", "wait", "called", "nothing", "order" or "ask"; None: the model is to say."""
     said = bare(text)
     if is_stop(text, now.name):
         return "stop"  # its own voice too: better one stop too many
     if not said or (now.own and is_own(text, now.own)):
         return "nothing"
+    if is_wait(text, now.name):
+        return "wait"
+    held = now.running and now.live.phase == "held"
+    if held and holding.is_go_on(said):
+        return "order"
     at = find_name(said, now.name)
     if at is None:
         if now.called_s is None and not now.running:
@@ -247,6 +254,8 @@ class Overhearing:
             self._called[page] = ended
         if got in ("stop", "called", "nothing"):
             return P.AssistantOverheard(outcome=got)
+        if got == "wait":  # commands.wait_said does it, and knows whether anything runs
+            return P.AssistantOverheard(outcome="stop", text=without_call(text, now.name)[:500])
         if got is None:
             m = self.models.job("listen")
             got = "unsure" if m is None or m.url == CLI else ask_model(m, text, now)  # people's talk goes to no cloud

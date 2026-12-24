@@ -288,6 +288,20 @@ def test_what_is_said_while_it_waits(cockpit):
     assert live.state == "done"
 
 
+def test_smoke_while_it_was_told_to_wait(cockpit):
+    """It stands because somebody said so: seen to all the same, and "go on with the task" is for both."""
+    see = []
+    ck = cockpit(lambda kind, whole: "yes" if kind == "smoke" and see else "no")
+    go(ck)
+    assert until(lambda: moving(ck))
+    ck.assistant.say("p1", "ann", "wait", "en")
+    assert until(lambda: ck.assistant.live.phase == "held", 5) and ck.assistant.live.hold is None
+    see.append(1)
+    assert until(lambda: ck.assistant.live.hold is not None, 15) and [m for m, *_ in ck.sent] == [True]
+    tell(ck, "continue")
+    assert ended(ck).state == "done" and "Going on" in said(ck)
+
+
 def test_closing_the_incident_sends_it_on_or_home(cockpit):
     ck = cockpit(lambda kind, whole: "yes" if kind == "smoke" else "no")
     go(ck)

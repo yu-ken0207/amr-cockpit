@@ -1258,6 +1258,15 @@ class AssistantQuestion(Model):
     until: float  # when it stops waiting
 
 
+class AssistantHold(Model):
+    """The task waits: somebody lies on the floor, or there is smoke, and a person has to say how it goes on (lookout.py)."""
+    kind: Literal["person_down", "smoke"]
+    where: str  # in words
+    since: float
+    until: float  # nobody answered by then: back to the dock, and the task is over
+    target: str = ""  # of its incident, whose ref is the task
+
+
 class AssistantLive(Model):
     """The assistant now: the conversation, and the plan proposed or running."""
     goal: str = ""  # the sentence the plan is for
@@ -1274,6 +1283,7 @@ class AssistantLive(Model):
     offer: bool = False  # proposed: to go and look now, after an answer from a photo taken earlier (or none to answer from)
     hands_off: bool = False  # proposed, waiting_start: Start needs no controls, no step waiting for it moves the robot
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
+    hold: AssistantHold | None = None  # running, but it waits for somebody to see to this first
     asides: list[str] = Field(default_factory=list)  # other conversations a sentence is being answered in meanwhile
     task: str = ""  # the task's id (its photos)
     asks: int = 0  # times a model was asked in this task
@@ -1299,6 +1309,7 @@ class AssistantLimits(Model):
     answer_s: float = Field(120, ge=10, le=3600)  # how long a question to a person waits
     photo_hours: float = Field(24, ge=0, le=720)  # a question is answered first from a photo no older; 0: never
     tell: bool = True  # notify when a task is over or waits, and nobody has its conversation open
+    lookout: bool = True  # while a task runs: notice somebody lying on the floor, and smoke or flames (lookout.py)
     rethink: bool = False  # a task to find something out is thought over after every step, and not given up while a way is untried
 
 
@@ -1456,6 +1467,12 @@ class AssistantAnswerMsg(Model):
     choice: str = Field(min_length=1, max_length=200)
 
 
+class AssistantHoldMsg(Model):
+    """What is done about a task on hold (AssistantLive.hold): it goes on, or the robot goes to its dock and it is over."""
+    t: Literal["assistant_hold"]
+    then: Literal["continue", "home"]
+
+
 class AssistantStopMsg(Model):
     t: Literal["assistant_stop"]
 
@@ -1480,7 +1497,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantCommandMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, AssistantModeMsg, AssistantViewMsg, FramesSeenMsg, StateSeenMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantCommandMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantHoldMsg, AssistantStopMsg, AssistantModeMsg, AssistantViewMsg, FramesSeenMsg, StateSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -2098,7 +2115,7 @@ class Incident(Model):
 class IncidentClose(Model):
     outcome: IncidentOutcome
     note: str = Field("", max_length=300)
-    then: Literal["continue", "home"] | None = None  # the sentry guarding it: walk on or go home (operators)
+    then: Literal["continue", "home"] | None = None  # the sentry guarding it, or a task on hold for it: go on or home (operators)
 
 
 class CompareSettings(Model):

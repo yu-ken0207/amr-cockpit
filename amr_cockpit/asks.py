@@ -78,11 +78,12 @@ what you see and where in the photo>"}}. "unsure" when the photo does not show e
 
 
 class WithLooker:
-    """Finding's questions: for the agents listening, or with none, for the assistant's looking model (models.py), so
-    that finding something needs no agent beside it. `models()`: they are made after the finder."""
+    """Finding's questions, and the lookout's (lookout.py): for the agents listening, or with none, for the assistant's
+    looking model (models.py), so that neither needs an agent beside it. `models()`: they are made after the finder.
+    `job`: which of their jobs is asked."""
 
-    def __init__(self, asks: Asks, models: Callable[[], object], lang: Callable[[], str] = lambda: "en"):
-        self.asks, self.models, self.lang = asks, models, lang
+    def __init__(self, asks: Asks, models: Callable[[], object], lang: Callable[[], str] = lambda: "en", job: str = "look"):
+        self.asks, self.models, self.lang, self.job = asks, models, lang, job
 
     @property
     def answerable(self) -> bool:
@@ -97,7 +98,7 @@ class WithLooker:
         from .assistant import LANGUAGES  # noqa: PLC0415
         try:
             system = YES_NO.format(language=LANGUAGES.get(self.lang(), "English"))
-            doc = json.loads(self.models().ask("look", system, question, [jpg]))
+            doc = json.loads(self.models().ask(self.job, system, question, [jpg]))
             return P.AskAnswer(answer=doc.get("answer", "unsure"), note=str(doc.get("note", ""))[:200], by="look model")
         except Exception:  # noqa: BLE001  no answer: this picture says nothing
             return None

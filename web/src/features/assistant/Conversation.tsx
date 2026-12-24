@@ -1,6 +1,6 @@
 import { mdiPencilOutline, mdiRefresh } from "@mdi/js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AssistantCard, AssistantLive, AssistantQuestion, AssistantStep, AssistantTurn } from "../../api/protocol";
+import type { AssistantCard, AssistantItem, AssistantLive, AssistantQuestion, AssistantStep, AssistantTurn } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { useLink, useRobot } from "../../state/robot";
@@ -20,6 +20,8 @@ const left = (until: number, now: number) => {
   const s = Math.max(0, Math.round(until - now));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+const DONE: Record<AssistantItem["state"], string> = { todo: "", ok: "✓", failed: "✕", dropped: "–", undone: "" };
 
 /** When a photo was taken: the time, with the day unless it is today. */
 const takenAt = (at: number, lang: string) => {
@@ -172,14 +174,33 @@ function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive |
   const { t, note, lang } = useI18n();
   const running = live?.state === "running";
   const steps = live?.steps ?? card.steps;
+  const items = live?.items ?? card.items ?? [];
+  const [open, setOpen] = useState(false);
   const why = live ? "" : card.why;
-  const how = running ? t("chat.plan.at", { n: Math.min(live.at + 1, steps.length), of: steps.length })
+  const listed = items.length > 0;
+  const how = listed && (running || !["proposed", "running"].includes(card.state) && why !== "not_started")
+    ? t("chat.todo.at", { n: items.filter((i) => i.state === "ok").length, of: items.length }) : listed && why !== "not_started" ? t("chat.todo.of", { of: items.length }) : running ? t("chat.plan.at", { n: Math.min(live.at + 1, steps.length), of: steps.length })
     : live || card.state === "proposed" || card.state === "running" ? t("chat.plan.of", { of: steps.length })
       : why === "not_started" ? t("chat.plan.notStarted") : t(`assistant.live.${card.state}` as const);
   return (
     <div className={styles.plan}>
-      <div className={styles.planHead}><b>{t("chat.plan")}</b><span>{how}</span></div>
-      <ol>
+      <div className={styles.planHead}><b>{t(listed ? "chat.todo" : "chat.plan")}</b><span>{how}</span></div>
+      {listed && (
+        <ol>
+          {items.map((m, i) => {
+            const now = running && steps[live.at]?.item === i + 1 && m.state === "todo";
+            return (
+              <li key={i} className={`${styles[m.state]} ${now ? styles.now : ""}`}>
+                <span className={styles.mark}>{DONE[m.state]}</span>
+                <span>{m.what}
+                  <Result m={m} task={live?.task ?? card.task} doing={now ? stepText(steps[live.at]!, t, lang) : ""} /></span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {listed && <p className={styles.fold}><button onClick={() => setOpen(!open)}>{t(open ? "chat.fold" : "chat.todo.steps", { n: steps.length })}</button></p>}
+      {(!listed || open) && <ol>
         {steps.map((s, i) => {
           const now = running && i === live.at;
           return (
@@ -192,10 +213,21 @@ function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive |
             </li>
           );
         })}
-      </ol>
+      </ol>}
       {why && why !== "not_started" && <p className={styles.why}>{why === "replaced" ? t("chat.plan.replaced") : why === "restarted" ? t("chat.plan.restarted") : whyText(why, t, note)}</p>}
       {running && <button className={`btn ${styles.stop}`} onClick={stop}>{t("chat.stopTask")}</button>}
     </div>
+  );
+}
+
+/** What came of a thing on the list, when, and the photo that shows it; while it is being done, the step going on. */
+function Result({ m, task, doing }: { m: AssistantItem; task: string; doing: string }) {
+  const { t, note, lang } = useI18n();
+  const said = m.result || (m.reason ? whyText(m.reason, t, note) : m.state === "dropped" ? t("chat.todo.dropped") : m.state === "undone" ? t("chat.todo.undone") : "");
+  if (m.state === "todo") return doing ? <em>{doing}</em> : null;
+  return (
+    <em className={styles.result}><b>{said}</b>{m.at != null && <> {takenAt(m.at, lang)}</>}
+      {m.photo && <> <a href={`api/assistant/photos/${task}/${m.photo}`} target="_blank" rel="noreferrer">{t("chat.todo.photo")}</a></>}</em>
   );
 }
 
@@ -204,9 +236,10 @@ function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; may
   const { t } = useI18n();
   const now = useNow();
   if (live.state === "running" && live.phase === "asking" && live.question) return <Question q={live.question} mayRun={mayRun} />;
-  const change = live.state === "running" && live.phase === "waiting_start";
+  const waits = live.phase === "waiting_start";
+  const change = live.state === "running" && (waits || !!live.change); // a change while a step runs: Start may be pressed before that is over
   if (!change && live.state !== "proposed") return null;
-  const ahead = change ? live.steps.slice(live.at) : live.steps;
+  const ahead = change ? live.steps.slice(waits ? live.at : live.at + 1) : live.steps;
   const hint = change ? live.until != null && t("assistant.needs.until", { left: left(live.until, now) })
     : live.offer ? "" : ahead.some((s) => SHELF.includes(s.do)) ? t("chat.shelf") : "";
   return (

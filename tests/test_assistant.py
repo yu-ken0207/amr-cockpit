@@ -281,7 +281,7 @@ def test_a_big_change_waits_for_start_and_a_small_one_does_not(tmp_path):
 
 def test_saying_something_stops_it_where_it_is_then_the_model_hears_it(tmp_path):
     models = Scripted([plan([{"do": "goto", "place": "meeting"}, {"do": "photo"}, {"do": "home"}])],
-                      [json.dumps({"reply": "Not going there: going home.", "steps": [{"do": "home"}]})])
+                      [json.dumps({"go_on": False}), json.dumps({"reply": "Not going there: going home.", "steps": [{"do": "home"}]})])
     robot = Robot(slow={"goto"})
     a = make(models, robot, tmp_path)
     proposed(a)
@@ -289,7 +289,7 @@ def test_saying_something_stops_it_where_it_is_then_the_model_hears_it(tmp_path)
     assert until(lambda: robot.done == ["goto"])
     assert a.say("p2", "bob", "Don't go to the meeting room after all", "en") is None
     assert until(lambda: a.live.state == "done")
-    assert robot.done == ["goto", "home"] and "bob said: Don't go to the meeting room" in models.asked[1][2]
+    assert robot.done == ["goto", "home"] and "bob said: Don't go to the meeting room" in models.asked[2][2]
     assert [s.status for s in a.live.steps] == ["stopped", "ok"]
 
 

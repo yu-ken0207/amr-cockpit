@@ -611,6 +611,8 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     rep = d._look_around(None, P.AssistantStep(do="look_around", question="門有沒有關？"), lambda: False, "t")
     assert rep.result == "ok" and rep.photo == "02.jpg"  # the photo that answered it
     assert rep.found.split("\n")[1] == "左轉 90°：門開著"
+    assert rep.note.split("\n") == ["前方：看不到門", "左邊：門開著", "後方：牆", "右邊：牆"]  # what people read
+    assert rep.photos == ["01.jpg", "02.jpg", "03.jpg", "04.jpg"]
     looks = iter([("ok", "no printer", "01.jpg")] * 4)  # half of what was asked about: the photo without a printer had the bin
     look_at = d._look_at
     monkeypatch.setattr(d, "_look_at", lambda *a: look_at(*a).model_copy(update={"found": "no printer\nWhat was asked about is not in this photo. It shows: a blue bin\n"}))

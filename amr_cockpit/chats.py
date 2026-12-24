@@ -137,7 +137,7 @@ class Chats:
     def tasks(self) -> set[str]:
         """The tasks whose photos a conversation shows."""
         with self.lock:
-            return {t.photo.split("/")[0] for c in self._all.values() for t in c.turns if t.photo}
+            return {p.split("/")[0] for c in self._all.values() for t in c.turns for p in shots(t)}
 
     def prune(self, now: float | None = None) -> None:
         now = now or time.time()
@@ -176,8 +176,10 @@ class Chats:
                 lines.append(f"**{t.by or ('person' if t.who == 'person' else 'assistant')}** {datetime.fromtimestamp(t.at):%Y-%m-%d %H:%M}"
                              + (" (changed later)" if t.replaced else ""))
                 lines += ["", t.text, ""]
-                if t.photo and (f := photos / t.photo).is_file():
-                    name = "photos/" + t.photo.replace("/", "-")
+                for shot in shots(t):
+                    if not (f := photos / shot).is_file():
+                        continue
+                    name = "photos/" + shot.replace("/", "-")
                     if name not in z.namelist():
                         z.write(f, name)
                     lines += [f"![]({name})", ""]
@@ -208,7 +210,11 @@ def did(s: P.AssistantStep) -> str:
 # ---------- what a model is told of a conversation ----------
 def photos(turns: list[P.AssistantTurn]) -> list[str]:
     """The conversation's photos in order: "the second photo" is photos[1]."""
-    return [t.photo for t in turns if t.photo and not t.replaced]
+    return [p for t in turns if not t.replaced for p in shots(t)]
+
+
+def shots(t: P.AssistantTurn) -> list[str]:
+    return t.photos or ([t.photo] if t.photo else [])
 
 
 def last_said(turns: list[P.AssistantTurn]) -> int | None:
@@ -222,11 +228,13 @@ def for_model(turns: list[P.AssistantTurn], summary: str = "", summed: int = 0, 
     for t in turns:
         if t.replaced:
             continue
-        n += bool(t.photo)
+        kept = len(shots(t))
+        n += kept
         if t.id and t.id <= summed:
             continue
         when = f" ({datetime.fromtimestamp(t.at):%m-%d %H:%M})" if now - t.at > OLD_S else ""
-        shot = f" [photo {n}{', sent by them' if t.uploaded else ''}{': ' + t.about if t.about else ''}]" if t.photo else ""
+        shot = f" [photos {n - kept + 1} to {n}, in that order]" if kept > 1 else (
+            f" [photo {n}{', sent by them' if t.uploaded else ''}{': ' + t.about if t.about else ''}]" if t.photo else "")
         lines.append(f"{'they' if t.who == 'person' else 'you'}{when}: {t.text[:300]}{shot}")
         if t.plan and t.plan.state != "proposed":
             lines.append(f"[done then, {t.plan.state}: {'; '.join(did(s) for s in t.plan.steps)[:300]}]")

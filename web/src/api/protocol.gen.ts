@@ -1161,6 +1161,7 @@ export interface AssistantTurn {
   by: string;
   text: string;
   photo: string | null;
+  photos: string[];
   taken: number | null;
   opens: "models" | null;
   id: number;
@@ -3728,6 +3729,7 @@ export interface StepReport {
   note: string;
   found: string;
   photo: string | null;
+  photos: string[];
   new: boolean;
   robot: string;
   seconds: number;

@@ -27,8 +27,9 @@ With items there may be up to {each} steps for each of them."""
 
 DECIDE_LIST = """
 {list}
-Every step you give for a thing has "item": its number. Give in the JSON also:
-"same": true when the rest of the plan stays as it is: then leave out "steps" (it goes on by itself),
+When nothing about the rest of the plan changes, which is most often so, answer only {{"reply": "...", "same": true}}, without "steps": it goes on as
+planned, and a thing whose steps are done is marked so by itself. Every step you give for a thing has "item": the number of that thing on the list, the
+same for all its steps. Give in the JSON also, when there is something to change:
 "items": what changes on the list, [] for nothing: {{"item": 2, "state": "ok", "result": "<short: what was found or done>"}} only when a step for
 it showed or did it; "failed" with why, when it was tried and does not work; "dropped" with why, when they no longer want it or what it
 depended on is not so; {{"add": "<one short line>"}} for a new thing they ask for, which gets the number {next}.
@@ -40,6 +41,8 @@ NO_LIST = "The task has no list yet: all it has is one thing, number 1: {goal}"
 OPEN = """
 [These have no result, and your answer has no step for them: {open}. Give the whole JSON again, with their steps, or in "items" what
 came of them and why.]"""
+CLOSED = """
+[Nothing on the list is open: what they no longer want is not done again. No steps now: only "done": true and the answer in "reply".]"""
 CLOSING = """
 [Every step of the plan has been done. If a thing on the list has no result and can still be done, give its steps. Otherwise give "done": true
 and in "reply" the answer to all they asked: what came of each thing, by its place or name, and what could not be done and why.
@@ -61,6 +64,11 @@ def told(items: list[P.AssistantItem], goal: str) -> str:
     lines = [f'{n}. [{"no result yet" if i.state == "todo" else i.state}] {i.what}' + (f": {i.result or i.reason}" if i.result or i.reason else "")
              for n, i in enumerate(items, 1)]
     return DECIDE_LIST.format(list="The list of what they asked for:\n" + "\n".join(lines), next=len(items) + 1)
+
+
+def numbered(steps: list[P.AssistantStep], items: list[P.AssistantItem]) -> list[P.AssistantStep]:
+    """A step for a thing that is not on the list is for the last one: a model that adds a thing goes on counting with each step."""
+    return [s.model_copy(update={"item": len(items) or None}) if s.item and s.item > len(items) else s for s in steps]
 
 
 def without_step(items: list[P.AssistantItem], ahead: list[P.AssistantStep]) -> list[int]:
@@ -123,6 +131,11 @@ def settled(items: list[P.AssistantItem], ahead: list[P.AssistantStep], reports:
             item = _with(item, mine[-1], "failed")
         out.append(item)
     return out
+
+
+def told_plainly(items: list[P.AssistantItem]) -> str:
+    """What came of the list, without a model."""
+    return "\n".join(f"{i.what}: {i.result or i.state}" for i in items if i.state in ("ok", "failed"))
 
 
 def given_up(items: list[P.AssistantItem], n: int, rep: P.StepReport) -> list[P.AssistantItem]:

@@ -2269,6 +2269,13 @@
           "default": null,
           "title": "Photo"
         },
+        "photos": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+        },
         "taken": {
           "anyOf": [
             {
@@ -2353,6 +2360,7 @@
         "by",
         "text",
         "photo",
+        "photos",
         "taken",
         "opens",
         "id",
@@ -16518,6 +16526,13 @@
           "default": null,
           "title": "Photo"
         },
+        "photos": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+        },
         "new": {
           "default": false,
           "title": "New",
@@ -16541,6 +16556,7 @@
         "note",
         "found",
         "photo",
+        "photos",
         "new",
         "robot",
         "seconds"

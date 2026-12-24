@@ -1077,6 +1077,7 @@ class StepReport(Model):
     note: str = ""  # a line a person can read
     found: str = ""  # what it brought back, in words
     photo: str | None = None  # a photo it kept (its name in the task's folder)
+    photos: list[str] = Field(default_factory=list)  # all of them, when it kept more than one (look_around)
     new: bool = False  # found holds something new: the decision model is asked
     robot: str = ""  # where it is, battery...
     seconds: float = 0.0
@@ -1183,6 +1184,7 @@ class AssistantTurn(Model):
     by: str = ""  # the person's account
     text: str
     photo: str | None = None  # a photo the assistant looked at: /api/assistant/photos/<task>/<name>
+    photos: list[str] = Field(default_factory=list)  # several at once (look_around), `photo` among them
     taken: float | None = None  # when that photo was taken (time.time())
     opens: Literal["models"] | None = None  # the settings it is about, for an admin to go to
     id: int = 0  # counts up in its conversation

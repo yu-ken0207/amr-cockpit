@@ -67,6 +67,8 @@ there. Say nothing of the blocks."""
 # reason codes, and what the decision model is told about each group
 # How each of look_around's four looks is labelled, in the language of the page.
 AHEAD = {"en": "Ahead, from the dock: ", "zh-TW": "在充電座上只能看前方：", "ja": "充電ドックからは前方のみ："}
+SIDES = {"zh-TW": ("前方：", "左邊：", "後方：", "右邊："), "ja": ("前：", "左：", "後ろ：", "右："),
+         "en": ("Ahead: ", "To the left: ", "Behind: ", "To the right: ")}  # the same for people
 AROUND = {"zh-TW": "左轉 {}°：", "ja": "左に {}°：", "en": "{}° to the left: "}
 
 REASONS = {
@@ -395,10 +397,10 @@ def place_name(place, lang: str) -> str:
 
 
 def report(result: str, reason: str = "", note: str = "", found: str = "", photo: str | None = None,
-           new: bool = False, started: float = 0.0, robot: str = "") -> P.StepReport:
+           new: bool = False, started: float = 0.0, robot: str = "", photos: list[str] | None = None) -> P.StepReport:
     reason = reason_of(reason) if result in ("failed", "stopped") else reason
-    return P.StepReport(result=result, reason=reason, retry=REASONS.get(reason, "") in RETRY, note=note[:300],
-                        found=found[:records.MAX_CHARS], photo=photo, new=new, robot=robot,
+    return P.StepReport(result=result, reason=reason, retry=REASONS.get(reason, "") in RETRY, note=note[:1200 if photos else 300],
+                        found=found[:records.MAX_CHARS], photo=photo, photos=photos or [], new=new, robot=robot,
                         seconds=round(time.monotonic() - started, 1) if started else 0.0)
 
 
@@ -815,15 +817,15 @@ class Doer(Fine, Chores, Finding):
             return self._around(step, stopped, task, lit)
 
     def _around(self, step, stopped, task, lit: bool) -> P.StepReport:
-        lines, photo, sure, best = [], None, False, 0
-        turned = AROUND.get(self.lang(), AROUND["en"])
+        lines, said, shots, photo, sure, best = [], [], [], None, False, 0
+        turned, sides = (d.get(self.lang(), d["en"]) for d in (AROUND, SIDES))
         for k in range(4):
             if k and (r := self._spin(math.pi / 2, stopped)) is not None:
                 if r.reason != "blocked":
                     return r
                 facing = "It could not turn any further: something is too near." + (f" It now faces the {(k - 1) * 90} degree look." if k > 1 else "")
-                return report("ok" if sure else "unsure", "" if sure else "blocked", note="looked as far round as it could turn",
-                              found="\n".join([*lines, facing]), photo=photo, new=True)
+                return report("ok" if sure else "unsure", "" if sure else "blocked", note="\n".join(said),
+                              found="\n".join([*lines, facing]), photo=photo, photos=shots, new=True)
             time.sleep(SETTLE_S)
             if lit and k:
                 self._steady(stopped)
@@ -833,15 +835,17 @@ class Doer(Fine, Chores, Finding):
             if r.result == "ok" and not sure:  # the photo that answers it is the one shown
                 sure, photo, best = True, r.photo, k
             photo = photo or r.photo
+            shots += [r.photo] if r.photo else []
             if self.ck._on_dock():  # it cannot turn there: what is ahead is the answer
                 r.found, r.new = f"{AHEAD.get(self.lang(), AHEAD['en'])}{r.note}", True
                 return r
             shows = re.search(r"It shows: (.+)", r.found or "")  # what was asked about may be there in part
             lines.append(turned.format(k * 90) + r.note + (f" ({shows[1]})" if shows else ""))
+            said.append(sides[k] + r.note)
         if (r := self._spin(wrap(best * math.pi / 2 - 3 * math.pi / 2), stopped)) is not None and r.result == "stopped":
             return r
         faces = f"It now faces the {best * 90} degree look again." if best else "It now faces the way it did before."
-        return report("ok" if sure else "unsure", note="looked around", found="\n".join([*lines, faces]), photo=photo, new=True)
+        return report("ok" if sure else "unsure", note="\n".join(said), found="\n".join([*lines, faces]), photo=photo, photos=shots, new=True)
 
     def _speak(self, page, step, stopped, task):
         if why := self._failed(self.ck.handle(page, P.SpeakMsg(t="speak", text=(step.text or "")[:200]))):

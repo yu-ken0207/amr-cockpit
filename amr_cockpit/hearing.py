@@ -13,6 +13,7 @@ from pathlib import Path
 MAX_BYTES = 4 * 1024 * 1024  # what a page may send: about a minute of compressed speech
 # Whisper writes Chinese in simplified characters unless told otherwise; a line in the script asked for steers it.
 PROMPTS = {"zh-TW": "以下是繁體中文的句子，請用繁體字。", "ja": "以下は日本語の文です。", "en": ""}
+NO_SPEECH = 0.6  # a part that is more likely no speech at all is left out
 WINDOW_S = 10.0  # overheard: the model listens through so much at least, not the 30 s it takes by itself, which is 3 times as quick
 CODES = {"zh-TW": "zh", "ja": "ja", "en": "en"}
 
@@ -46,7 +47,7 @@ class Ears:
             model = self._load()
             segments, _ = model.transcribe(samples(audio), language=CODES.get(lang), vad_filter=True,
                                            initial_prompt=PROMPTS.get(lang) or None, beam_size=5)
-            return "".join(s.text for s in segments).strip()
+            return "".join(s.text for s in segments if s.no_speech_prob <= NO_SPEECH).strip()  # out of silence it makes "thanks everyone"
 
     def warm(self) -> None:
         """Load the model, so that the first sentence does not wait for it."""

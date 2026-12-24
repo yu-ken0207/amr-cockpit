@@ -56,6 +56,8 @@
 .mine p, .theirs p { margin: 0; white-space: pre-line; }
 .by { display: block; font-size: 14px; opacity: .8; }
 .mine img, .theirs img { display: block; margin-top: 6px; width: 100%; max-width: 280px; border-radius: 9px; }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; max-width: 420px; }
+.shots img { margin-top: 0; max-width: none; }
 .opens { margin-top: 8px; }
 .again { align-self: flex-end; display: flex; gap: 6px; margin: -5px 0 2px; }
 .again button, .fold button, .editing button { display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 6px; border: none; border-radius: 8px; background: none; color: var(--ink-2); font: inherit; font-size: 15px; cursor: pointer; }

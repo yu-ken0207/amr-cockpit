@@ -103,10 +103,10 @@ or "turn" step.]"""
 BESIDE = """
 [The robot has not stopped: step {n}, {step}, is still going on. Give in the JSON first "go_on": true when that step stays as it is: they want something
 more, something later changed or left out, or only ask something, which "reply" answers ("same": true then). "steps" is then only what comes after
-step {n}. Give "go_on": false, and nothing else, when step {n} itself is no longer wanted or has to be done another way: the robot then stops,
-and you are asked again. Not "done": true.]"""
+step {n}, and not "done": true. Give "go_on": false when step {n} itself is no longer wanted or has to be done another way: the robot then stops where
+it is, and the rest of the JSON is what it does from there.]"""
 # Said while it moves, these stop it before anything is thought over.
-HOLD = re.compile(r"\s*(機器人)?[\s,，]*(停|等等|等一下|等下|慢著|先別|先不要|別動|不要動|不要再|別再|stop\b|wait\b|hold on|hang on|don't move|止ま|止め|待って|ストップ)", re.I)
+HOLD = re.compile(r"\s*(機器人)?[\s,，]*(停|先?結束(?!後|之後|以後)|取消任務|算了|等等|等一下|等下|慢著|先別|先不要|別動|不要動|不要再|別再|stop\b|cancel (it|that|the task)|never ?mind|wait\b|hold on|hang on|don't move|止ま|止め|待って|ストップ)", re.I)
 
 # What goes with a new sentence, when something was said shortly before.
 HISTORY = """[Said before, the oldest first. It is over: do none of it again; it only tells what a short answer, "it" or "there" means.
@@ -134,7 +134,8 @@ they call a thing or a place, how they like something done), that in one short s
 order" does. Something wrong to be written down for somebody to see to is an "incident" step instead, not remembered.
 Only the page keeps it: do not say in "reply" that you have. A sentence that is only that has no steps."""
 SEE_PHOTO = ('{{"do": "see_photo", "photo": <1 to {n}>, "question": "<about it>"}}: look once more at a photo of this conversation, by its number; '
-             "for a question about a photo already there. The robot does not move, and the photo shows how it was then")
+             "for a question about a photo already there, and for one about what it has seen in this conversation (\"how many bins did you see?\"): one "
+             "step for each photo that may show it, and it drives nowhere again. The robot does not move, and the photo shows how it was then")
 SENT = """{text}
 [With it they sent photo {n}. It shows: {about}. To find or reach that thing, say what it is, with how it looks, in "what" or "question"; a
 question about the photo itself is a "see_photo".]"""
@@ -431,6 +432,8 @@ class Assistant:
             answer = self.models.ask("decide", system, situation)
             doc = json.loads(answer)
             plan = checked(answer, ctx, self._most(live)[0])
+            if doc.get("go_on") is not True and not plan.problem and (plan.steps or doc.get("done") is True):
+                self._ready = (live.at, heard, answer)
             if doc.get("go_on") is not True or plan.problem or plan.steps and self.cannot(plan.steps):
                 return None
             return answer, plan
@@ -448,7 +451,7 @@ class Assistant:
         if items and not live.items:  # one thing became two: what was planned is for the first
             steps, ahead = ([s if s.item else s.model_copy(update={"item": 1}) for s in part] for part in (steps, ahead))
         if doc.get("same") is not True and "steps" in doc:
-            ahead = self._new_steps(plan.steps, live.steps[cut:])
+            ahead = self._new_steps(plan.steps, live.steps[cut:], items)
         gone = {n for n, i in enumerate(items, 1) if i.state == "dropped"}
         ahead = [s for s in ahead if s.item not in gone]
         running = steps[-1]
@@ -896,6 +899,7 @@ class Assistant:
         self._said.clear()
         self._talk.clear()
         self._reports: todo.Reports = []
+        self._ready: tuple[int, list, str] | None = None  # an answer that waits for the step running to stop: (step, what was said, answer)
         self._due = ""  # a change made while a step ran that waits for Start once that step is over
         self._decides = False
         self._wake.clear()
@@ -1016,7 +1020,7 @@ class Assistant:
                     return
                 continue
             if live.at >= len(live.steps):
-                if live.items and decide and closings < PUSHES:  # what came of the list is told, and what is open done
+                if live.items and decide and closings < PUSHES and any(i.state != "dropped" for i in live.items):  # what came of the list is told, and what is open done
                     closings += 1
                     if not self._decide(reports, closing=True):
                         return
@@ -1046,8 +1050,8 @@ class Assistant:
             if live.items:
                 self._set(items=todo.settled(live.items, live.steps[live.at + 1:], reports, decided=False))
             if step.do in ("look", "look_around", "locate") and rep.note:
-                self._say("\n".join(x for x in rep.found.split("\n") if not x.startswith("It now faces")) if step.do == "look_around" else rep.found.split("\n")[0],
-                          photo=f"{live.task}/{rep.photo}" if rep.photo else None)
+                self._say(rep.note if rep.photos else rep.found.split("\n")[0], photo=f"{live.task}/{rep.photo}" if rep.photo else None,
+                          **({"photos": [f"{live.task}/{p}" for p in rep.photos]} if len(rep.photos) > 1 else {}))
             if step.do == "photo" and command and rep.photo:
                 self._say(PHOTO_SAID.get(self.lang, PHOTO_SAID["en"]), photo=f"{live.task}/{rep.photo}")
             if step.do == "find" and rep.result == "ok" and not decide:  # no model to say what came of it
@@ -1063,6 +1067,10 @@ class Assistant:
                     return self._end("failed", rep.reason or "robot_error")
                 self._set(at=live.at + 1)
                 continue
+            after = live.steps[live.at + 1] if live.at + 1 < len(live.steps) else None
+            if step.do == "see_photo" and after is not None and after.do == "see_photo":
+                self._set(at=live.at + 1)  # the photos one after another, then what they show together
+                continue
             if rep.result == "failed":
                 key = (step.shelf, "shelf") if step.shelf else (_same(step), rep.reason)  # each try pushes the shelf about
                 failed[key] += 1
@@ -1072,7 +1080,6 @@ class Assistant:
                     continue
                 if failed[key] >= (SHELF_TRIES.get(rep.reason, 2) if step.shelf else _tries(rep.reason)):  # what it tries in between does not help: say so, not round and round
                     return self._end("failed", rep.reason or "robot_error")
-            after = live.steps[live.at + 1] if live.at + 1 < len(live.steps) else None
             think = live.find_out and step.do != "home" and (after is None or step.do != "wait" and after.do not in OBSERVES)  # nothing new before a look
             if rep.result in ("failed", "unsure") or rep.new or think:
                 if not self._decide(reports):
@@ -1120,7 +1127,8 @@ class Assistant:
             situation += FIND_LAST
         try:
             try:
-                answer = self.models.ask("decide", system, situation)
+                ready, self._ready = self._ready, None
+                answer = ready[2] if ready is not None and ready[:2] == (live.at, heard) else self.models.ask("decide", system, situation)
             except (ModelFailed, OSError):  # once more: it is out in the building with this
                 if self._stopped():
                     raise
@@ -1135,6 +1143,10 @@ class Assistant:
             if live.items and (left := self._left_out(live, answer, reports, ctx)):
                 self._set(asks=self.live.asks + 1)
                 answer = self.models.ask("decide", system, situation + todo.OPEN.format(open="; ".join(left)))
+            if closed := closing and not heard and all(i.state != "todo" for i in live.items):
+                if any(s.do != "home" for s in checked(answer, ctx, self._most(live)[0]).steps):  # it would begin again
+                    self._set(asks=self.live.asks + 1)
+                    answer = self.models.ask("decide", system, situation + todo.CLOSED)
             if (wrong := checked(answer, ctx, self._most(live)[0])).problem:
                 answer = self.models.ask("decide", system, situation + UNUSABLE.format(why=wrong.detail or wrong.problem))
         except (ModelFailed, OSError, ValueError):
@@ -1173,6 +1185,11 @@ class Assistant:
             self._say(bad.said(self.lang))
             self._end("failed", bad.why)
             return False
+        if closed:
+            again = any(s.do != "home" for s in plan.steps)
+            home = [] if any(s.do == "home" and s.status == "ok" for s in live.steps[-1:]) else [s for s in plan.steps if s.do == "home"][:1]
+            plan = plan.model_copy(update={"steps": home, "reply": todo.told_plainly(live.items) if again else plan.reply})
+            items, finished = live.items, not home
         step, rep = reports[-1] if reports else (None, None)  # a thing found is shown with what is said about it
         self._say(plan.reply, photo=f"{live.task}/{rep.photo}" if step and step.do == "find" and rep.photo else None)
         live = self.live
@@ -1188,15 +1205,16 @@ class Assistant:
             self._set(steps=live.steps[:cut], at=cut, phase="step")
             self._end("done", "")
             return False
-        new = self._new_steps(plan.steps, live.steps[cut:])
+        new = self._new_steps(plan.steps, live.steps[cut:], items)
         ask = next((i for i, s in enumerate(new) if s.do == "ask"), None)
         if ask is not None and self._needs_start(new) and not self._needs_start(new[:ask]):
             new = new[:ask + 1]  # a question first: what follows depends on the answer, and is decided with it
         self._set(steps=[*live.steps[:cut], *new], at=cut, phase="step")
         return self._wait_start(plan.reply) if self._needs_start(new) else True
 
-    def _new_steps(self, new: list[P.AssistantStep], planned: list[P.AssistantStep]) -> list[P.AssistantStep]:
+    def _new_steps(self, new: list[P.AssistantStep], planned: list[P.AssistantStep], items: list[P.AssistantItem]) -> list[P.AssistantStep]:
         """Steps from the decision model: a small move the plan did not have is marked as its own."""
+        new = todo.numbered(new, items)
         had = [_step_json(s) for s in planned if not s.own]
         return [s if s.do not in ROAMS or _step_json(s) in had else s.model_copy(update={"own": True}) for s in new]
 
@@ -1341,7 +1359,9 @@ class Assistant:
                  f"The person asked: {live.goal}", "The plan so far:"]
         for i, s in enumerate(live.steps):
             lines.append(f"{i + 1}. [{s.status}] {_step_json(s)}" + (f" ({s.reason or s.note})" if s.reason or s.note else ""))
-        early, recent = reports[:-REPORTS_IN_FULL], reports[-REPORTS_IN_FULL:]
+        photos = next((n for n, (s, _) in enumerate(reversed(reports)) if s.do != "see_photo"), len(reports))
+        full = max(REPORTS_IN_FULL, photos)  # photos looked at together are told together
+        early, recent = reports[:-full], reports[-full:]
         if early:
             lines.append("Earlier steps: " + "; ".join(f"{s.do} {r.result}" for s, r in early))
         lines.append("How the latest steps went:")
@@ -1352,6 +1372,9 @@ class Assistant:
                                     ensure_ascii=False))
         if newest is not None and sum(s.do in ("look", "look_around") for s, _ in reports) > 1:
             lines.append("What is there now is what the newest look shows: put nothing in the answer that only an earlier one had, unless they ask to compare.")
+        if reports and not heard and all(s.do == "see_photo" for s in live.steps):
+            lines.append("They asked about what was seen already: answer from what the photos show, with \"done\": true, also when none of them shows it "
+                         "(say so, and that you can go and look if they want). Drive nowhere for it, unless they asked for something that depends on it.")
         since = [s.do for s, r in reversed(reports)]
         looked = next((i for i, do in enumerate(since) if do in ("look", "look_around")), None)
         if looked and set(since[:looked]) & {"move", "turn", "goto", "approach", "other_side", "go_back"}:

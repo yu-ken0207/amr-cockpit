@@ -131,7 +131,9 @@ function Line({ m, live, stop, openModels, children }: { m: AssistantTurn; live:
           {mine && m.by && <span className={styles.by}>{m.by}</span>}
           {m.text && <p>{m.text}</p>}
           {m.photo && m.taken != null && !m.uploaded && <span className={styles.by}>{t("assistant.taken", { at: takenAt(m.taken, lang) })}</span>}
-          {m.photo && <a href={`api/assistant/photos/${m.photo}`} target="_blank" rel="noreferrer"><img src={`api/assistant/photos/${m.photo}`} alt="" /></a>}
+          {m.photos && m.photos.length > 1
+            ? <div className={styles.shots}>{m.photos.map((p) => <Shot key={p} photo={p} />)}</div>
+            : m.photo && <Shot photo={m.photo} />}
           {m.opens === "models" && openModels && <button className={`btn ${styles.opens}`} onClick={openModels}>{t("assistant.openModels")}</button>}
         </div>
       )}
@@ -218,6 +220,10 @@ function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive |
       {running && <button className={`btn ${styles.stop}`} onClick={stop}>{t("chat.stopTask")}</button>}
     </div>
   );
+}
+
+function Shot({ photo }: { photo: string }) {
+  return <a href={`api/assistant/photos/${photo}`} target="_blank" rel="noreferrer"><img src={`api/assistant/photos/${photo}`} alt="" /></a>;
 }
 
 /** What came of a thing on the list, when, and the photo that shows it; while it is being done, the step going on. */

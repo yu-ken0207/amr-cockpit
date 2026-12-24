@@ -182,3 +182,61 @@ def test_a_long_list_has_room_for_its_steps():
     steps = [s for i in range(20) for s in visit("desk", i + 1)]
     got = A.checked(listed([*steps, {"do": "home", "item": 0}], items), CTX, 30)
     assert len(got.steps) == 41 and got.steps[-1].item is None and got.steps[39].item == 20 and len(got.items) == 20
+
+
+def test_a_step_numbered_past_the_list_belongs_to_the_last_thing(tmp_path):
+    """A model that adds one thing and counts on with each of its steps: the thing still gets its result."""
+    more = json.dumps({"go_on": True, "reply": "The desks too.", "items": [{"add": TWO[1]}],
+                       "steps": [ROUND[1], {"do": "goto", "place": "desk", "item": 3}, {"do": "look", "question": "?", "item": 4}, {"do": "home", "item": 5}]})
+    a, models, robot = on_the_way(tmp_path, listed(visit("meeting", 1) + [{"do": "home"}], items=[]), [more, SAME, OVER], auto=True)
+    a.say("p1", "ann", "The desks too", "en")
+    assert until(lambda: len(a.live.items) == 2)
+    robot.arrive.set()
+    assert until(lambda: a.live.state == "done")
+    assert [i.state for i in a.live.items] == ["ok", "ok"]
+
+
+def test_an_answer_that_stops_the_step_is_used_and_not_asked_for_again(tmp_path):
+    a, models, robot = on_the_way(tmp_path, listed(ROUND), [json.dumps({"go_on": False, "reply": "Going home.", "done": True, "steps": [{"do": "home"}],
+        "items": [{"item": n, "state": "dropped", "result": "not wanted"} for n in (1, 2)]}), OVER], auto=True)
+    a.say("p1", "ann", "Leave both, come back", "en")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "home"] and len(models.asked) == 2  # the plan and the change
+
+
+@pytest.mark.parametrize("text,holds", [("先結束任務", True), ("結束", True), ("算了", True), ("cancel the task", True), ("結束後回充電座", False), ("順便看測試點", False)])
+def test_ending_a_task_stops_at_once(text, holds):
+    from amr_cockpit.assistant import HOLD
+    assert bool(HOLD.match(text)) is holds
+
+
+def test_a_task_that_was_ended_does_not_begin_again_at_its_end(tmp_path):
+    drop = json.dumps({"go_on": False, "reply": "Going home.", "steps": [{"do": "home"}], "items": [{"item": n, "state": "dropped", "result": "ended"} for n in (1, 2)]})
+    a, models, robot = on_the_way(tmp_path, listed(ROUND), [drop, listed(ROUND)], auto=True)
+    a.say("p1", "ann", "Come back", "en")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "home"] and len(models.asked) == 2  # nothing is left to tell: not asked again
+
+
+def test_a_list_with_nothing_open_gets_no_new_steps_at_its_end(tmp_path):
+    robot = Robot({("look", 1): seen("38"), ("look", 2): seen("15")})
+    models = Scripted([listed(ROUND)], [SAME, SAME, listed(ROUND), listed(ROUND)])  # told twice, it would still do it all again
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    a.start("p1", "ann")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["goto", "look", "goto", "look", "home"] and "Nothing on the list is open" in models.asked[-1][2]
+    assert a.live.turns[-1].text == f"{TWO[0]}: 38\n{TWO[1]}: 15"
+
+
+def test_photos_of_the_conversation_are_all_looked_at_before_it_answers(tmp_path, monkeypatch):
+    monkeypatch.setitem(CTX, "dos", [*CTX["dos"], "see_photo"])
+    monkeypatch.setattr(A, "checked", lambda answer, ctx, most, real=A.checked: real(answer, ctx | {"photos": ["t/1.jpg", "t/2.jpg", "t/3.jpg"]}, most))
+    looks = [{"do": "see_photo", "photo": n, "question": "How many bins?"} for n in (1, 2, 3)]
+    models = Scripted([listed(looks, items=[])], [json.dumps({"reply": "Four bins.", "done": True, "steps": []})])
+    robot = Robot({("see_photo", 1): seen("3 bins"), ("see_photo", 2): seen("1 bin"), ("see_photo", 3): seen("none", result="unsure", reason="not_in_view")})
+    a = make(models, robot, tmp_path)
+    a.say("p1", "ann", "How many bins did you see?", "en")
+    assert until(lambda: a.live.state == "done")
+    assert robot.done == ["see_photo"] * 3 and len(models.asked) == 2  # the plan, then one answer for all
+    assert all(x in models.asked[1][2] for x in ("3 bins", "1 bin", "Drive nowhere"))

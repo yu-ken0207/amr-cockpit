@@ -265,7 +265,7 @@ def test_an_automatic_task_tells_all_the_same_and_so_does_one_with_messages_off(
 
 def test_stop_the_emergency_stop_and_driving_by_hand_end_it_as_ever(cockpit):
     for kind, why in ((P.AssistantStopMsg(t="assistant_stop"), "cancelled"), (P.EStopMsg(t="estop"), "estop"),
-                      (P.KeysMsg(t="keys", up=True), "taken_over")):
+                      (P.AssistantSayMsg(t="assistant_say", text="end the task", lang="en"), "cancelled"), (P.KeysMsg(t="keys", up=True), "taken_over")):
         ck = cockpit(lambda kind, whole: "yes" if kind == "smoke" else "no")
         go(ck)
         assert until(lambda: ck.assistant.live.hold is not None), ck.assistant.live

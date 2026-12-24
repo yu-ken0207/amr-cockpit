@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from . import holding, privacy, sighting
+from . import addressed, holding, privacy, sighting
 from . import protocol as P
 from .asks import WithLooker
 from .geometry import wrap
@@ -392,19 +392,21 @@ class Lookout:
         return "on"
 
     def _hear(self, heard: int) -> int:
-        """Something said instead of pressing: the two choices are taken in words too; anything else is heard once the task
+        """Something said instead of pressing: the two choices and a stop are taken in words too; anything else is heard once the task
         goes on, as what was said while it ran."""
-        a, held = self.ck.assistant, False
+        a, held, stop = self.ck.assistant, False, False
         with a._lock:
             for who, text in a._said[heard:]:
                 then = "continue" if holding.is_go_on(text) else "home" if GO_HOME.fullmatch(text) else None
                 if then is None:
-                    held = True
+                    held, stop = True, stop or addressed.is_stop(text)
                     continue
                 a._said.remove((who, text))
                 self._answered(then, who)
             heard = len(a._said)
-        if held and self.answer is None:
+        if stop:
+            a.stop()
+        elif held and self.answer is None:
             self._say(self._t("held"))
         return heard
 

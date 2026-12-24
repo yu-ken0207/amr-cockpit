@@ -404,3 +404,26 @@ def test_the_page_state_leaves_out_when_the_status_was_read(fake, tmp_path):
         assert ck.state().status is not None
     finally:
         ck.close()
+
+
+def test_a_stop_that_comes_late_does_not_end_the_next_drive(fake):
+    """The robot ends a drive as it begins it, by the stop before it: sent once more, and once only."""
+    r = fake(pose=(0.0, 0.0, 0.0))
+    asked = []
+
+    def drive(x, y, yaw):
+        asked.append((x, y))
+        r.data["status"] = {**r.data["status"], "command": "go"}
+        there = len(asked) > 1
+        threading.Timer(0.4, lambda: r.data.update(status={**r.data["status"], "command": None}, **({"pose": (x, y, 0.0)} if there else {}))).start()
+        return CommandResult(ok=True)
+    r.move_to_pose = drive
+    runner = RouteRunner(r, lambda: [])
+    runner.cancel()
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    assert runner.wait(runner.run_id, 10.0)[0] == "arrived" and len(asked) == 2
+    asked.clear()
+    r.data["pose"] = (0.0, 0.0, 0.0)
+    runner._cut_at = -100.0  # nobody stopped anything: it is not sent again
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    assert runner.wait(runner.run_id, 10.0)[0] == "failed" and len(asked) == 1

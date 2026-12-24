@@ -30,6 +30,7 @@ STUCK_S, PROGRESS_M = 30.0, 0.2  # not this much closer to the leg's end in this
 FINAL_APPROACH_M = 1.0
 DOCK_WAIT_S = 8.0  # after going home, charging must start within this; the dock is tried again if not
 DOCK_TRIES = 3  # the robot's own docking is asked for this many times before the route fails
+LATE_CANCEL_S = 4.0  # a stop may reach the robot after the next command and end that one (2026-12-24: "no way there" 2 s after it set off)
 # A corner it cannot get to this near the dock is left for the robot's own way home. On 2026-11-21 a Kachaka could
 # not reach the corner 0.35 m before its dock ("the way is too narrow"), the route ended there and it stood beside
 # the dock without charging; its own docking, asked for by hand, took it in.
@@ -150,6 +151,7 @@ class RouteRunner:
         self.planned: list[tuple[float, float]] = []  # the whole planned route of the latest run
         self.run_id = 0
         self._alert: tuple[Note, float] | None = None
+        self._cut_at = 0.0  # when a route was cancelled last (time.monotonic())
         self.outcomes: dict[int, tuple[str, Note | None]] = {}  # run id -> ("arrived" | "failed" | "cancelled", why)
         self.done = threading.Condition(self.lock)
 
@@ -191,6 +193,7 @@ class RouteRunner:
         run_id just after a route they started was cancelled waits for that number (2026-12-18, the sentry halted
         as it set off to look closer at somebody, then waited out LEG_TIMEOUT_S for a route nobody started)."""
         with self.lock:
+            self._cut_at = time.monotonic()
             self._end(self.run_id, "cancelled")
             self.run_id += 1
             self._end(self.run_id, "cancelled")
@@ -241,6 +244,7 @@ class RouteRunner:
     def _legs(self, run: int, steps, finish: Finish) -> None:
         failed: Note | None = None
         n, i = len(steps), 0
+        after_cut = time.monotonic() - self._cut_at < LATE_CANCEL_S
         while i < n:
             x, y, yaw = steps[i]
             if not self._current(run):
@@ -250,6 +254,7 @@ class RouteRunner:
                     self.progress = self.progress.model_copy(update={"leg": i + 1})
                 self.leg_target = (x, y)
             last = i == n - 1
+            began = time.monotonic()
             if last and finish.kind == "home":
                 failed = self._home(run, (x, y), n)
                 break
@@ -279,6 +284,10 @@ class RouteRunner:
             if not ok:
                 if not self._current(run):
                     return
+                if after_cut and result.ok and why is None and time.monotonic() - began < LATE_CANCEL_S:
+                    after_cut = False
+                    _log(f"route: leg {i + 1}/{n} ended as it began, by the stop just before it; sent once more")
+                    continue
                 if finish.kind == "home" and self._near(*steps[-1][:2], HOME_OWN_M):
                     _log(f"route: leg {i + 1}/{n} left for the robot's own way home")
                     i = n - 1

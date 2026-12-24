@@ -16,6 +16,7 @@ robot, which watch for themselves; nor with nothing to answer the questions.
 """
 from __future__ import annotations
 
+import io
 import math
 import re
 import threading
@@ -24,11 +25,13 @@ import traceback
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from PIL import Image
+
 from . import privacy, sighting
 from . import protocol as P
 from .asks import WithLooker
 from .geometry import wrap
-from .sentry import (AGAIN_S, ASK_S, ASK_TIMEOUT_S, DOWN_PART, DOWN_Q, FRESH_S, GUARD_M, GUARD_S, KNOWN_S, PERSON_M, SETTLE_S, SMOKE_KNOWN_M,
+from .sentry import (AGAIN_S, ASK_S, ASK_TIMEOUT_S, DOWN_BAND, DOWN_PART, DOWN_Q, FRESH_S, GUARD_M, GUARD_S, KNOWN_S, PERSON_M, SETTLE_S, SMOKE_KNOWN_M,
                      SMOKE_KNOWN_TURN, SMOKE_Q, floor_halves, too_dark)
 
 if TYPE_CHECKING:
@@ -266,7 +269,7 @@ class Lookout:
     def _down(self, s: Seen, page: str) -> str:
         """Of the same part of a still picture first (on the move they are blurred; a no: once more, facing it), then of the
         whole picture from GUARD_M: the sentry has taken shoes and bags by a wall for somebody in a part of one, and not in
-        the whole."""
+        the whole. Not in the whole, and still in its middle enlarged: cannot tell."""
         if _moved(s.pose, self._pose() or s.pose, LATE_M, math.inf) and self._mine(page) and not self._loaded():
             self._drive(*s.pose)
         self._turn(wrap(s.pose[2] - (self._pose() or s.pose)[2]))
@@ -274,10 +277,10 @@ class Lookout:
         if jpg is not None:
             part, box = floor_halves(jpg)[s.side]
             said, note = self._ask(DOWN_Q, part, pose)
-            if said == "no" and not self._loaded():  # at the edge, or half behind something: facing that part, the whole picture
+            if said == "no" and not self._loaded():  # at the edge, or half behind something: facing that part
                 self._turn(sighting.bearing(self.ck.robot, jpg, box))
                 box, (jpg, at) = None, self._picture()
-                said, note = self._ask(DOWN_Q, jpg, at) if jpg is not None else (None, "")
+                said, note = self._ask(DOWN_Q, floor_middle(jpg), at) if jpg is not None else (None, "")
             if said == "no":
                 return self._none(s, pose)
             s.note = note or s.note
@@ -288,6 +291,8 @@ class Lookout:
             return "on"
         jpg, pose = self._picture()
         said, note = self._ask(DOWN_Q, jpg, pose) if jpg is not None and not too_dark(jpg) else (None, "")
+        if said == "no" and self._ask(DOWN_Q, floor_middle(jpg), pose)[0] in ("yes", "unsure"):
+            said = "unsure"  # small, or half behind something: seen only enlarged, so told as perhaps
         if said == "no":
             return self._none(s, s.pose)
         pose = pose or s.pose
@@ -484,6 +489,15 @@ class Lookout:
             if d <= GUARD_M + PERSON_M and low - wide <= b <= high + wide:
                 return True
         return False
+
+
+def floor_middle(jpg: bytes) -> bytes:
+    """The middle of the floor band, as large as sentry.floor_halves has its two parts: for somebody it faces."""
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    (w, h), buf = im.size, io.BytesIO()
+    part = im.crop((round(w * (0.5 - DOWN_PART / 2)), round(h * DOWN_BAND[0]), round(w * (0.5 + DOWN_PART / 2)), round(h * DOWN_BAND[1])))
+    part.resize((part.width * 2, part.height * 2), Image.LANCZOS).save(buf, "JPEG", quality=90)
+    return buf.getvalue()
 
 
 def _moved(a, b, m: float = 0.1, turn: float = math.radians(5)) -> bool:

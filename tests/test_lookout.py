@@ -208,11 +208,17 @@ def test_somebody_at_the_edge_is_looked_at_again_facing_them(cockpit):
     def sees(kind, whole):  # yes in passing, not in the same part standing still, but yes once it faces them
         if kind == "down":
             seen.append(whole)
-        return "yes" if kind == "down" and (whole or len(seen) == 1) else "no"
+        return "yes" if kind == "down" and len(seen) != 2 else "no"
     ck = cockpit(sees)
     go(ck)
     assert until(lambda: ck.assistant.live.hold is not None), said(ck)
-    assert ck.assistant.live.hold.kind == "person_down" and seen[:3] == [False, False, True]
+    assert ck.assistant.live.hold.kind == "person_down" and seen[:4] == [False, False, False, True]
+
+
+def test_somebody_seen_only_enlarged_is_told_as_perhaps(cockpit):
+    ck = cockpit(lambda kind, whole: "yes" if kind == "down" and not whole and not ck.sent else "no")
+    go(ck)
+    assert ended(ck).state == "done" and [m for m, *_ in ck.sent] == [False] and "may be lying" in said(ck)
 
 
 def test_not_sure_after_the_second_look_is_told_as_perhaps_and_it_goes_on(cockpit):

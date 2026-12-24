@@ -339,11 +339,11 @@ SCENES = [
     scene(42, THREE, [N["printer"], N["desk"], not_to("meeting"), home()], during=says_on_the_way("會議室不用去了")),
     scene(43, "去印表機看黃色牌子幾號，再去會議室看黃色牌子幾號，最後回來告訴我號碼。", [N["printer"], N["meeting"], N["desk"], home()],
           during=says_on_the_way("順便也看一下辦公桌區的黃色牌子幾號"), seconds=600),
-    scene(44, ONE, [*alarm("有人倒地", LIES), *GOES_ON], before=lying_on_the_way, during=watch_for(LIES)),
-    scene(45, ONE, [*alarm("冒煙", SMOKE), *GOES_ON], before=smoke_on_the_way, during=watch_for(SMOKE)),
-    scene(46, ONE, [*alarm("有人倒地", LIES)[:2], *GOES_ON], before=lambda run: somebody_at(run, "printer", lies=True), during=watch_for(LIES)),
+    scene(44, ONE, [*alarm("有人倒地", LIES), *GOES_ON], before=lying_on_the_way, during=watch_for(LIES), seconds=600),
+    scene(45, ONE, [*alarm("冒煙", SMOKE), *GOES_ON], before=smoke_on_the_way, during=watch_for(SMOKE), seconds=600),
+    scene(46, ONE, [*alarm("有人倒地", LIES)[:2], *GOES_ON], before=lambda run: somebody_at(run, "printer", lies=True), during=watch_for(LIES), seconds=600),
     scene(47, ONE, [N["printer"], home(), no_alarm()],
-          before=standing_on_the_way),
+          before=standing_on_the_way, seconds=600),
 ]
 
 

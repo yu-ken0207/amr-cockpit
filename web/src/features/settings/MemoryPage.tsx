@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AssistantMemory, AssistantShortcut } from "../../api/protocol";
+import type { AssistantMemory, AssistantShortcut, WayOften } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 import { Hint } from "../../ui/Hint";
 import { Card, Item, TextField } from "./parts";
+import { whyText } from "../assistant/steps";
 import s from "./settings.module.css";
 
 const WHY = { full: "memory.full", name_taken: "shortcuts.taken", bad_name: "shortcuts.badName" } as const;
@@ -22,12 +23,14 @@ function useChange(load: () => void) {
   };
 }
 
-/** Settings › Remembered: what the assistant was asked to remember, by whom and when. */
+/** Settings › Remembered: what the assistant was asked to remember, by whom and when, and what it found out by itself. */
 export function MemoryPage() {
-  const { t, lang } = useI18n();
+  const { t, note, lang } = useI18n();
+  const when = (at: number) => new Date(at * 1000).toLocaleString(lang, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const [ways, setWays] = useState<WayOften[]>([]);
   const [items, setItems] = useState<AssistantMemory[] | null>(null);
   const [text, setText] = useState("");
-  const load = useCallback(() => { void api.memories().then((d) => { if (d) setItems(d.items); }); }, []);
+  const load = useCallback(() => { void api.memories().then((d) => { if (d) { setItems(d.items); setWays(d.ways ?? []); } }); }, []);
   useEffect(load, [load]);
   const change = useChange(load);
   if (!items) return null;
@@ -38,7 +41,7 @@ export function MemoryPage() {
       {items.length > 0 && (
         <Card>
           {items.map((m) => (
-            <Item key={m.id} stack label={[m.by, new Date(m.at * 1000).toLocaleString(lang, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })].filter(Boolean).join(t("sep"))}>
+            <Item key={m.id} stack label={[m.by, when(m.at)].filter(Boolean).join(t("sep"))}>
               <div className="row">
                 <TextField label={t("settings.memory")} value={m.text} maxLength={200} onSave={(v) => void change(api.saveMemory(v, m.id), t("patrol.set.saved"))} />
                 <button className="btn" onClick={() => void change(api.removeMemory(m.id), t("memory.gone"), () => api.saveMemory(m.text))}>{t("patrol.set.remove")}</button>
@@ -56,6 +59,20 @@ export function MemoryPage() {
           </div>
         </Item>
       </Card>
+      {ways.length > 0 && (
+        <>
+          <h3 className={s.pageTitle}>{t("ways.title")}</h3>
+          <Hint className={s.foot} more={t("ways.intro.more")}>{t("ways.intro")}</Hint>
+          <Card>
+            {ways.map((w) => (
+              <Item key={w.place} stack label={t("ways.line", { place: w.name ?? "", part: w.part ? t(`ways.part.${w.part}` as const) : "", went: w.went, missed: w.missed.length })}
+                hint={`${whyText(w.reason, t, note)}${t("sep")}${w.missed.map(when).join(t("changed.sep"))}`}>
+                <button className="btn" onClick={() => void change(api.forgetWay(w.place ?? ""), t("memory.gone"), () => api.forgetWay(w.place ?? "", true))}>{t("patrol.set.remove")}</button>
+              </Item>
+            ))}
+          </Card>
+        </>
+      )}
     </>
   );
 }

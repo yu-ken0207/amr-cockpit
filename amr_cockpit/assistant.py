@@ -263,16 +263,19 @@ class Assistant:
                  earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None,
                  cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None,
                  shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None),
-                 tell: Callable[[str, str, str, str, str | None], None] = lambda what, chat, goal, text, photo: None):
+                 tell: Callable[[str, str, str, str, str | None], None] = lambda what, chat, goal, text, photo: None,
+                 ways: Callable[[list[P.AssistantStep], str], str] = lambda steps, lang: ""):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
         answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
         yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py).
         `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation.
-        `tell(what, chat, goal, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting"."""
+        `tell(what, chat, goal, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting".
+        `ways(steps, lang)`: a line on the places among them it has often not got to lately (ways.py)."""
         self.chats, self.memory, self.shortcuts = C.Chats(data_dir), C.Memory(data_dir), C.Shortcuts(data_dir)
         self.tell = tell
+        self.ways = ways
         self.views: dict[str, str] = {}  # the conversation each page shows
         self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
         self._card: int | None = None  # the line of the conversation that shows the plan
@@ -757,7 +760,7 @@ class Assistant:
         if chat:
             self.chats.name_by(chat, line)
         self._set(items=plan.items)
-        self._add_card(plan.reply, plan.steps, **kept)
+        self._add_card("\n".join(x for x in (plan.reply, self.ways(plan.steps, self.lang)) if x), plan.steps, **kept)
         if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
             with self._lock:
                 self._begin(text, plan.steps, by, task)

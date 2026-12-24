@@ -3835,6 +3835,7 @@ export interface AssistantChatInfo {
  */
 export interface AssistantMemories {
   items: AssistantMemory[];
+  ways: WayOften[];
 }
 /**
  * Something it was asked to remember.
@@ -3847,6 +3848,20 @@ export interface AssistantMemory {
   text: string;
   by: string;
   at: number;
+}
+/**
+ * A place the robot has often not got to lately.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WayOften".
+ */
+export interface WayOften {
+  place: string;
+  name: string;
+  went: number;
+  missed: number[];
+  reason: string;
+  part: "" | "night" | "morning" | "afternoon" | "evening";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

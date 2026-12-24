@@ -172,6 +172,12 @@ Said while a plan waits for **Start**, *"go"*, *"OK"* or *"yes"* starts it as th
 
 Said *"remember that Rex is the shelf"*, it keeps that for every later conversation. When something said sounds as if it holds from now on (*"from now on..."*, *"always..."*, *"I call this..."*) it asks, with **Remember** and **No**; nothing else is kept. **Settings › Remembered** lists it all with who and when, to change, delete or add to, 60 at most. It is told to the models as how people call and like things. It changes none of the rules: keep-out zones, Start, the limits and the emergency stop are the cockpit's, not the model's.
 
+### What it finds out by itself
+
+Each drive to a saved place, the assistant's, a patrol's or one sent from the page, leaves a line in `data/assistant/ways.json`: when, whether it got there and why not. When 3 drives to a place within 7 days did not get there because of the way (blocked, stuck, no way to be found), the assistant says so with the plan (*"Lately I often did not get to the meeting room in the afternoon: 3 of 5 times."*) and goes all the same: nothing about the plan, the order of places or the route changes.
+
+The cockpit counts, not a model (`ways.py`), and works it out from the drives each time, so it goes away by itself: after 2 drives in a row that got there, or 14 days without another that did not. Tries within 10 minutes of each other count as one. A drive somebody stopped or took over, a flat battery, the emergency stop and keep-out zones do not count. **Settings › Remembered** lists it with the times; deleted there, it takes 3 more to come back. Drives are kept for 90 days. What is only seen in a picture is not learnt from: a model that takes a coat for a person would go on doing so.
+
 ## Slash commands
 
 Type `/` in the drawer for the commands this robot has; pick one with the arrow keys and Enter, or a tap. A command is exactly what it says, so it is done at once: no model is asked and nothing waits for **Start**. They also work while the model server is down, but for `/look`.

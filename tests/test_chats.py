@@ -254,7 +254,7 @@ def test_over_the_page(ck):
 
     m = http.post("/api/assistant/memory", json={"text": "Rex is the shelf"}).json()
     assert http.put(f"/api/assistant/memory/{m['id']}", json={"text": "Rex is the cart"}).json()["text"] == "Rex is the cart"
-    assert http.delete(f"/api/assistant/memory/{m['id']}").status_code == 200 and http.get("/api/assistant/memory").json() == {"items": []}
+    assert http.delete(f"/api/assistant/memory/{m['id']}").status_code == 200 and http.get("/api/assistant/memory").json() == {"items": [], "ways": []}
 
     s = http.post("/api/assistant/shortcuts", json={"name": "/morning", "text": "check the door"}).json()
     assert s["name"] == "morning"

@@ -1229,8 +1229,58 @@ class AssistantMemory(Model):
     at: float
 
 
+class WayDrive(Model):
+    """A drive to a saved place (ways.py)."""
+    at: float
+    map: str
+    place: str
+    reason: str = ""  # why it did not get there; empty: it did
+
+
+class WayLog(Model):
+    """The drives to saved places, as they are kept."""
+    drives: list[WayDrive] = Field(default_factory=list)
+    forgotten: dict[str, float] = Field(default_factory=dict)  # "map/place": what was found was deleted then
+
+
+class WayOften(Model):
+    """A place the robot has often not got to lately."""
+    place: str = ""
+    name: str = ""
+    went: int  # times it set off for it, since the first of `missed`
+    missed: list[float]  # when it did not get there
+    reason: str  # why, mostly
+    part: Literal["", "night", "morning", "afternoon", "evening"] = ""  # when all of them were then
+
+
+class WayDrive(Model):
+    """A drive to a saved place (ways.py)."""
+    at: float
+    map: str
+    place: str
+    reason: str = ""  # why it did not get there; empty: it did
+
+
+class WayLog(Model):
+    """The drives to saved places, as they are kept."""
+    drives: list[WayDrive] = Field(default_factory=list)
+    forgotten: dict[str, float] = Field(default_factory=dict)  # "map/place": what was found was deleted then
+
+
+class WayOften(Model):
+    """A place the robot has often not got to lately."""
+    place: str = ""
+    name: str = ""
+    went: int  # times it set off for it, since the first of `missed`
+    missed: list[float]  # when it did not get there
+    reason: str  # why, mostly
+    part: Literal["", "night", "morning", "afternoon", "evening"] = ""  # when all of them were then
+
+
 class AssistantMemories(Model):
     items: list[AssistantMemory]
+    ways: list[WayOften] = Field(default_factory=list)  # what it found out by itself
+    ways: list[WayOften] = Field(default_factory=list)  # what it found out by itself
 
 
 class AssistantMemoryEdit(Model):

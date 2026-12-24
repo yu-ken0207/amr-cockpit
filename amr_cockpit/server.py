@@ -38,6 +38,7 @@ from .adapters.base import TAB, CommandResult, MapData, NotSupported, RobotAdapt
 from .alerts import TEXT as ALERT_TEXT
 from .alerts import Alerts
 from . import actions as actions_mod
+from . import ways as ways_mod
 from . import orders as orders_mod
 from .own_places import OwnPlaces, is_own
 from . import hearing
@@ -340,10 +341,12 @@ class Cockpit:
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.own_places = OwnPlaces(cfg.data_dir)
         doer = Doer(self, cfg.data_dir / "assistant" / "photos", lambda: self.assistant.lang)
+        self.ways = ways_mod.Ways(cfg.data_dir)
         self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
-                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell)
+                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell,
+                                   ways=self._ways_ahead)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self._idle_owner, self._used_at = None, time.time()
         robot.left_alone = self._idle
@@ -1108,6 +1111,32 @@ class Cockpit:
 
     def go(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
            reach: bool | None = None, via: list[tuple[float, float]] = ()) -> CommandResult:
+        """`_drive`, and for a saved place what came of it is noted (ways.py)."""
+        result = self._drive(x, y, finish, name, half_width, reach, via)
+        if finish.kind == "place" and finish.place and self.map is not None:
+            if result.ok:
+                threading.Thread(target=self._note_way, args=(self.route.run_id, self.map_id, finish.place), daemon=True, name="note-way").start()
+            elif actions_mod.is_way(result.detail) and not any(  # under a shelf there is no way to, and nothing wrong with it
+                    (p := place_of(s, self.robot_places)) is not None and p.id == finish.place for s in self.shelves.values()):
+                self.ways.went(self.map_id, finish.place, actions_mod.reason_of(result.detail))
+        return result
+
+    def _note_way(self, run: int, map_id: str, place: str) -> None:
+        outcome, why = self.route.wait(run, actions_mod.GO_S)
+        if outcome == "arrived":
+            self.ways.went(map_id, place)
+        elif outcome == "failed" and actions_mod.is_way(code := why.code if why else "route_failed"):
+            self.ways.went(map_id, place, actions_mod.reason_of(code))
+
+    def ways_often(self) -> list[P.WayOften]:
+        return self.ways.often(self.map_id, {p.id: p.name for p in self.places})
+
+    def _ways_ahead(self, steps: list[P.AssistantStep], lang: str) -> str:
+        to = {s.place for s in steps if s.do == "goto"}
+        return ways_mod.said([w for w in self.ways_often() if w.place in to], lang)
+
+    def _drive(self, x: float, y: float, finish: Finish, name: str, half_width: float | None = None,
+               reach: bool | None = None, via: list[tuple[float, float]] = ()) -> CommandResult:
         """Drive to a goal along a route the cockpit planned, so keep-out zones the robot does not know about are
         avoided. Without a map there is nothing to plan on and the robot's own command goes straight there.
         `reach`: the goal may sit close to walls (default: unless it is a point, such as a pin). `via`: points to
@@ -2781,8 +2810,19 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     @app.get("/api/assistant/memory")
     async def assistant_memory() -> P.AssistantMemories:
-        """Settings > Remembered: what the assistant was asked to remember."""
-        return P.AssistantMemories(items=ck.assistant.memory.all())
+        """Settings > Remembered: what the assistant was asked to remember, and what it found out by itself."""
+        return P.AssistantMemories(items=ck.assistant.memory.all(), ways=await asyncio.to_thread(ck.ways_often))
+
+    @app.delete("/api/assistant/ways/{place}")
+    async def assistant_way_forget(place: str):
+        await asyncio.to_thread(ck.ways.forget, ck.map_id, place, time.time())
+        return {"ok": True}
+
+    @app.put("/api/assistant/ways/{place}")
+    async def assistant_way_put_back(place: str):
+        """Takes the deletion back."""
+        await asyncio.to_thread(ck.ways.forget, ck.map_id, place, None)
+        return {"ok": True}
 
     @app.post("/api/assistant/memory")
     async def assistant_memory_add(body: P.AssistantMemoryEdit, request: Request):

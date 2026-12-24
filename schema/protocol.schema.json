@@ -1038,10 +1038,18 @@
           },
           "title": "Items",
           "type": "array"
+        },
+        "ways": {
+          "items": {
+            "$ref": "#/$defs/WayOften"
+          },
+          "title": "Ways",
+          "type": "array"
         }
       },
       "required": [
-        "items"
+        "items",
+        "ways"
       ],
       "title": "AssistantMemories",
       "type": "object"
@@ -16864,6 +16872,59 @@
         "v"
       ],
       "title": "VolumeMsg",
+      "type": "object"
+    },
+    "WayOften": {
+      "additionalProperties": false,
+      "description": "A place the robot has often not got to lately.",
+      "properties": {
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "went": {
+          "title": "Went",
+          "type": "integer"
+        },
+        "missed": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Missed",
+          "type": "array"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "part": {
+          "default": "",
+          "enum": [
+            "",
+            "night",
+            "morning",
+            "afternoon",
+            "evening"
+          ],
+          "title": "Part",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "name",
+        "went",
+        "missed",
+        "reason",
+        "part"
+      ],
+      "title": "WayOften",
       "type": "object"
     },
     "WebRTCAnswer": {

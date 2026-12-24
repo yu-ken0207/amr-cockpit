@@ -67,6 +67,7 @@ export const api = {
   /** Without `id` a new one. */
   saveMemory: (text: string, id = "") => saved<AssistantMemory>(`api/assistant/memory${id && `/${id}`}`, json(id ? "PUT" : "POST", { text })),
   removeMemory: (id: string) => saved<{ ok: boolean }>(`api/assistant/memory/${id}`, { method: "DELETE" }),
+  forgetWay: (place: string, undo = false) => saved<{ ok: boolean }>(`api/assistant/ways/${encodeURIComponent(place)}`, { method: undo ? "PUT" : "DELETE" }),
   shortcuts: () => request<AssistantShortcuts>("api/assistant/shortcuts"),
   saveShortcut: (name: string, text: string, id = "") => saved<AssistantShortcut>(`api/assistant/shortcuts${id && `/${id}`}`, json(id ? "PUT" : "POST", { name, text })),
   removeShortcut: (id: string) => saved<{ ok: boolean }>(`api/assistant/shortcuts/${id}`, { method: "DELETE" }),

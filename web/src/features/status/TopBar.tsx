@@ -11,7 +11,7 @@ import styles from "./status.module.css";
 
 export type PanelName = "talk" | "shelf" | "follow" | "cute" | "find" | "sentry" | "guard" | "guide" | "assistant" | null;
 
-export type Page = "home" | "tasks" | "records" | "drive";
+export type Page = "home" | "chat" | "tasks" | "records" | "drive";
 
 interface Props {
   goHome: () => void;

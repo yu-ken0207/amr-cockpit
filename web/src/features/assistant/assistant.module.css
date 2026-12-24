@@ -16,51 +16,6 @@
   position: absolute; z-index: 15; top: 64px; right: 16px; bottom: 240px; width: 360px;
   display: flex; flex-direction: column; background: var(--glass-strong); overflow: hidden;
 }
-.head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
-.head h3 { font-size: 16px; font-weight: 600; }
-.talk { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 10px; display: flex; flex-direction: column; gap: 8px; }
-.mine, .theirs { max-width: 86%; padding: 8px 11px; border-radius: 14px; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
-.mine { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 5px; }
-.theirs { align-self: flex-start; background: rgb(var(--tone) / .08); border: 1px solid var(--edge); border-bottom-left-radius: 5px; }
-.mine p, .theirs p { margin: 0; white-space: pre-line; }
-.by { display: block; font-size: 13px; opacity: .75; margin-bottom: 2px; }
-.theirs img { display: block; margin-top: 6px; width: 100%; max-width: 240px; border-radius: 8px; }
-.hint { margin: 0; font-size: 14.5px; color: var(--ink-2); }
-.thinking { margin: 0; font-size: 15px; color: var(--ink-2); }
-.thinking::after { content: "…"; animation: dots 1.2s steps(3) infinite; display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; }
-@keyframes dots { from { width: 0; } to { width: 1em; } }
-@media (prefers-reduced-motion: reduce) { .thinking::after { animation: none; } }
-.why { margin: 0; color: var(--warn); font-size: 15px; }
-
-.plan { display: grid; gap: 6px; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--edge); background: rgb(var(--tone) / .04); }
-.planHead { display: flex; gap: 8px; align-items: baseline; font-size: 15px; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 15px; }
-.steps li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; }
-.steps li em { display: block; font-style: normal; font-size: 14px; color: var(--ink-2); }
-.mark { text-align: center; font-weight: 700; color: var(--ink-3); }
-.ok .mark { color: var(--ink-2); }
-.failed .mark, .stopped .mark { color: var(--bad-ink); }
-.unsure .mark { color: var(--warn); }
-.skipped { color: var(--ink-3); }
-.now { color: var(--deep); font-weight: 600; }
-.now .mark { color: inherit; }
-
-.needs { display: grid; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--edge); font-size: 15px; }
-.needs p { margin: 0; }
-.question { background: rgb(var(--warn-rgb) / .07); }
-.acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.input { display: flex; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--edge); }
-.input :global(.field) { flex: 1; min-width: 0; }
-.opens { margin-top: 8px; }
-.slash { list-style: none; margin: 0; padding: 6px; border-top: 1px solid var(--edge); max-height: 260px; overflow-y: auto; flex: none; font-size: 15.5px; }
-.slash li { display: flex; gap: 10px; align-items: baseline; padding: 9px 10px; border-radius: 9px; cursor: pointer; }
-.slash li b { min-width: 64px; font-weight: 600; }
-.slash li b + span { color: var(--ink-2); font-size: 14.5px; }
-.slash li[aria-selected="true"] { background: var(--accent); color: #fff; }
-.slash li[aria-selected="true"] span { color: inherit; }
-.drawer > .hint { padding: 0 14px 10px; }
-.listening { background: var(--stop); color: #fff; border-color: transparent; }
-
 /* A phone, or a short window: the drawer over the whole screen. */
 @media (max-width: 760px), (max-height: 520px) {
   .drawer { position: fixed; z-index: 30; inset: 0; width: auto; border-radius: 0;
@@ -69,11 +24,3 @@
 }
 /* beside a page, and on a phone the page itself (Phone.tsx) */
 .drawer.column { border-radius: 0; border-width: 0 0 0 1px; position: static; z-index: auto; width: clamp(320px, 28vw, 400px); flex: none; }
-.drawer.full { position: static; z-index: auto; width: 100%; flex: 1; min-height: 0; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.full .talk { padding-top: 12px; }
-.full .mine, .full .theirs, .full .steps, .full .hint { font-size: 17px; }
-.full .theirs img { max-width: 100%; }
-.full .input :global(.field) { font-size: 18px; } /* smaller, and iOS zooms in on it */
-.full .slash { max-height: 45vh; }
-.tries { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
-.tries > button { height: auto; min-height: 38px; padding-block: 8px; text-align: left; white-space: normal; font-weight: 500; }

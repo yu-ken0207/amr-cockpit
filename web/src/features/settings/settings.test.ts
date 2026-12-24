@@ -23,7 +23,7 @@ describe("saving the settings", () => {
 describe("the sections", () => {
   it("are all for an admin, their own account and screen for the others", () => {
     expect(sectionsFor("admin")).toContain("notify");
-    expect(sectionsFor("operator")).toEqual(["orders", "phone", "accounts", "display"]);
+    expect(sectionsFor("operator")).toEqual(["orders", "memory", "shortcuts", "phone", "accounts", "display"]);
     expect(sectionsFor("viewer")).toEqual(["phone", "accounts", "display"]);
   });
 
@@ -31,7 +31,7 @@ describe("the sections", () => {
     const all = sectionsFor("admin"), { first, more } = levels(all);
     expect(first).toEqual(["notify", "display", "phone"]);
     expect([...first, ...more].sort()).toEqual([...all].sort());
-    expect(levels(sectionsFor("operator"))).toEqual({ first: sectionsFor("operator"), more: [] });
+    expect(levels(sectionsFor("viewer"))).toEqual({ first: sectionsFor("viewer"), more: [] });
   });
 });
 

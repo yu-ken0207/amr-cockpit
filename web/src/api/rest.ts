@@ -1,6 +1,6 @@
 import type {
   KeepOut, KeepOutDoc,
-  AccountChange, AccountNew, AccountsDoc, AssistantHeard, AssistantModels, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceEdit, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
+  AccountChange, AccountNew, AccountsDoc, AssistantChat, AssistantChatEdit, AssistantChats, AssistantHeard, AssistantMemories, AssistantMemory, AssistantModels, AssistantShortcut, AssistantShortcuts, AssistantUploaded, FleetAlign, FleetState, FleetTask, FleetTaskNew, PhoneLinks, PlaceEdit, PlaceNotes, StandingOrder, StandingOrders, Role, CameraInfo, ChannelInfo, ChannelKind, ChannelTest, ChannelUpdate, TelegramChat, KachakaFound, KachakaTry, RobotSetup, Ros2Topic, SetupInfo, SetupSaved, DriveList, DriveRecord, DriveSummary, EvidencePhotos, GuardSession, CaptureArea, CaptureClash, CaptureLeg, CaptureZigzag, CaptureEstimate, CaptureInfo, CaptureLayout, CapturePlan, CaptureRun, CaptureChecks, CaptureForecast, CaptureSettings, CuteSettings, DeliveryRun, DryRunLive, DryRunRequest, FindRun, FollowSettings, GuideSettings, Sim2RealInfo, Sim2RealReport, TwinSyncState, HealthDoc, Location, MapAlignment, MapInfo, MapMoveRequest, MapMoving, PatrolCoverageCells, PatrolRoute, PatrolRun, PatrolSettings, PatrolSettingsUpdate, PatrolTrack,
   RoutePlan, RouteRequest,
   AuditEntry, Incident, IncidentClose, OnboardLive, SentryArea, SentryAreasDoc, SentryEvent, SentryPoints, SentrySession, SessionInfo, Shelf, SlashCommands, Upcoming, VolumeInfo, Zone, ZonesDoc,
 } from "./protocol";
@@ -55,6 +55,21 @@ export const api = {
   signOutPhones: () => saved<AccountsDoc>("api/accounts/phones/sign-out", { method: "POST" }),
   assistantModels: () => request<AssistantModels>("api/assistant/models"),
   saveAssistantModels: (m: AssistantModels) => saved<AssistantModels>("api/assistant/models", json("PUT", m)),
+  chats: (query: string) => request<AssistantChats>(`api/assistant/chats?q=${encodeURIComponent(query)}`),
+  chat: (id: string) => saved<AssistantChat>(`api/assistant/chats/${id}`, {}),
+  editChat: (id: string, e: Partial<AssistantChatEdit>) => saved<{ ok: boolean }>(`api/assistant/chats/${id}`, json("PUT", e)),
+  deleteChat: (id: string) => saved<{ ok: boolean }>(`api/assistant/chats/${id}`, { method: "DELETE" }),
+  restoreChat: (id: string) => saved<{ ok: boolean }>(`api/assistant/chats/${id}/restore`, { method: "POST" }),
+  sendChatPhoto: (f: Blob) => saved<AssistantUploaded>("api/assistant/chats/photo", { method: "POST", body: f }),
+  /** The answer to "shall I remember that?", asked in line `line`. */
+  answerMemory: (chat: string, line: number, keep: boolean) => saved<{ ok: boolean }>(`api/assistant/chats/${chat}/remember/${line}`, json("POST", { keep })),
+  memories: () => request<AssistantMemories>("api/assistant/memory"),
+  /** Without `id` a new one. */
+  saveMemory: (text: string, id = "") => saved<AssistantMemory>(`api/assistant/memory${id && `/${id}`}`, json(id ? "PUT" : "POST", { text })),
+  removeMemory: (id: string) => saved<{ ok: boolean }>(`api/assistant/memory/${id}`, { method: "DELETE" }),
+  shortcuts: () => request<AssistantShortcuts>("api/assistant/shortcuts"),
+  saveShortcut: (name: string, text: string, id = "") => saved<AssistantShortcut>(`api/assistant/shortcuts${id && `/${id}`}`, json(id ? "PUT" : "POST", { name, text })),
+  removeShortcut: (id: string) => saved<{ ok: boolean }>(`api/assistant/shortcuts/${id}`, { method: "DELETE" }),
   placeNotes: () => request<PlaceNotes>("api/places/notes"),
   savePlaceNotes: (n: PlaceNotes) => saved<PlaceNotes>("api/places/notes", json("PUT", n)),
   /** Where the robot stands, or `at` a point on the map. */

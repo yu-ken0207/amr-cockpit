@@ -119,9 +119,38 @@ Asked only how something is at a saved place (*"Is anybody by the printer?"*), t
 | Time for one task | 2 hours | `max_minutes` |
 | Waiting for a person's answer | 2 minutes | `answer_s` |
 | Age of a photo that may answer first | 24 hours | `photo_hours` (0: never) |
+| Notify when a task is over or waits, and nobody looks | on | `tell` |
 | Think a task to find something out over after every step | off | `rethink` |
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
+
+## Conversations
+
+What is said is kept in conversations, on the cockpit, shared by everybody who can open it; each line says who said it.
+
+- **A new one** begins with **New conversation**, with `/new`, or by itself when nothing was said for 4 hours. The list (the **Conversations** page, or the button above the conversation) is searched by title and by what was said, and each can be renamed, pinned, exported (a zip with the text and its photos) and deleted, which can be undone.
+- One is kept for 90 days after its last line, with its photos; a pinned one stays.
+- **The whole conversation goes to the models** with each sentence, so *"that one"*, *"the second photo"* and *"the place I asked about first"* are understood. A long one has its older part summed up for the models, by the decision model; every line can still be read. What was said more than 15 minutes ago goes with its time, as what was seen then may be different now.
+- **Asked about a photo already in it**, the assistant looks at that photo once more instead of going there.
+- **Edit** and **Try again**, under the last sentence, plan it anew. While its plan runs, that plan is stopped first, and the new one begins where the robot is then. What was there before stays, folded away.
+- **A photo can be sent** with a sentence (*"find this"*): the looking model says what it shows, and the plan looks for that. What a phone writes into a photo, such as where it was taken, is left out. Nobody is masked in a photo somebody sends.
+- `@` picks a saved place or a shelf by name, the nearest first.
+- **A task belongs to the conversation it was asked in**, and its result goes there. A question can be asked in another one meanwhile; a second task has to wait.
+- An old conversation is only words: opening one, or restarting the cockpit, never carries on with what was done in it.
+- **When a task is over, or waits for an answer or for Start, and nobody has its conversation on the screen**, the notification channels are told, with a link that opens it when **Settings › Notifications** has the cockpit's address. Can be turned off in **Settings › Models**.
+
+### How a plan starts
+
+| Above the input | What happens |
+|---|---|
+| **Manual** | nothing moves until somebody presses **Start** |
+| **Automatic** | what was understood and what will be done are shown for 3 seconds, to cancel or to start now; then it starts, a shelf move too |
+
+Automatic holds for the page and the conversation it was chosen in; a new conversation, another one opened, or a page that lost its connection is back to manual. A big change while the plan runs is counted down in the same way. A standing order, the sentry and a guard go on when nobody is there, so they always wait for **Start**.
+
+### What it remembers
+
+Said *"remember that Rex is the shelf"*, it keeps that for every later conversation. When something said sounds as if it holds from now on (*"from now on..."*, *"always..."*, *"I call this..."*) it asks, with **Remember** and **No**; nothing else is kept. **Settings › Remembered** lists it all with who and when, to change, delete or add to, 60 at most. It is told to the models as how people call and like things. It changes none of the rules: keep-out zones, Start, the limits and the emergency stop are the cockpit's, not the model's.
 
 ## Slash commands
 
@@ -138,13 +167,14 @@ Type `/` in the drawer for the commands this robot has; pick one with the arrow 
 | `/look [question]` | looks from where it stands and answers | a looking model is set |
 | `/say <text>` | says it out loud | it has a speaker |
 | `/status` | battery, place and what it is doing | always |
-| `/clear` | empties the conversation, on every page | always |
+| `/new`, `/clear` | a new conversation; a task that runs goes on in its own | always |
+| your own | says a sentence you saved, planned like any other | made in **Settings › Own commands** |
 | `/model` | the models in use, with a way to **Settings › Models** for an admin | always |
 
 - The list comes from the robot's features, its places and its routes, so another robot shows its own. Each of the adapter's own `actions()` is a command too, by its name, without anything to change in the page; one with a single parameter takes its value after the name (`/chime 3`).
 - Typing the page's own words finds a command as well (`/dock`), and places are found by any part of their name. What is sent is the one highlighted; a name typed in full is never taken for one that is only like it.
-- Keep-out zones, the emergency stop and whoever has the controls hold as for a plan. While a task runs, only `/stop`, `/status`, `/clear` and `/model` are taken; a sentence said while a command runs is heard by the decision model, as during a plan.
-- `/clear` changes nothing in how it answers: each sentence is planned on its own.
+- Keep-out zones, the emergency stop and whoever has the controls hold as for a plan. While a task runs, only `/stop`, `/status`, `/new` and `/model` are taken; a sentence said while a command runs is heard by the decision model, as during a plan.
+- **Settings › Own commands** (operators and admins) saves a sentence said often under a name: `/morning` for *"See whether the printer has paper"*. What is typed after the name is added to it.
 
 ## Running a mode
 
@@ -310,11 +340,12 @@ Planning can be done by the Claude Code CLI on the cockpit's machine, signed in 
 ## On the screen
 
 - **The status bar**, under the top bar while a plan is proposed or running: *Assistant: see whether the printer has jammed · step 2 of 3: look at the output tray*, with **Stop**, and a tap opens the drawer. It shows *Waiting for Start*, *Thinking…* or *Question: 1:42 left* when that is what it is doing.
-- **On the home, tasks and records pages** the conversation is a column on the right, always there, and there is no status bar.
-- **On a phone** it is the first page, over the whole screen.
+- **On the home, tasks and records pages** the conversation is a column on the right, always there, and there is no status bar. The buttons above it begin a new one, show the list, and open the full page.
+- **The Conversations page** (`#chat`) has the list, the conversation, and beside it where the robot is and what its front camera sees.
+- **On a phone** the conversation is the first page, over the whole screen, with the list and a new one above it.
 - **The drawer**, while driving, on the right, opened from the **Assistant** button in the top bar or the status bar, closed with **Hide**; it does not cover the camera on a wide screen. From the top:
-  - the conversation: what you said and what it answered, with the photos it looked at. They are kept 30 days, people masked as in patrol photos: those the robot saw and those the cockpit's own detector finds in the photo and in each tile of it, so someone seated further off is masked too;
-  - the plan running: each step done, running or to come, and each change with why;
+  - the conversation: what you said and what it answered, with the photos it looked at. They are kept as long as the conversation (others 30 days), people masked as in patrol photos: those the robot saw and those the cockpit's own detector finds in the photo and in each tile of it, so someone seated further off is masked too;
+  - each plan where it came up: its steps done, running or to come, how it ended, and while it runs **Stop the task**;
   - a card when it needs you: **Start** for a plan or a big change, or a question with its choices and countdown;
   - the input, typed or spoken; while a plan runs, what you say goes to it as described above.
 - **Settings › Models** (admins): the three jobs, each with address, model and fallback; the cloud planner; the limits. A key typed here is kept and never shown again.
@@ -434,6 +465,7 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 ## How it is built
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
+- `chats.py` keeps the conversations, a JSON file each under `assistant/chats/` in the data folder, and what goes to the models of them; also `memory.json` and `shortcuts.json`. The state message has only the last two lines and `chats_rev`; a page reads the conversation over `/api/assistant/chats` when that changes.
 - `assistant.py` holds the loop: plan, run, decide, with the limits. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An agent has steps done one at a time over `/api/agent/step`, or as an MCP client ([The robot as MCP tools](mcp.md)).
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.

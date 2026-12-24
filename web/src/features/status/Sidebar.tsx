@@ -1,6 +1,6 @@
 import {
   mdiAlertOutline, mdiBattery, mdiBatteryAlertVariantOutline, mdiBatteryCharging, mdiClipboardListOutline, mdiClipboardTextClockOutline,
-  mdiCogOutline, mdiHomeOutline, mdiRobotOutline, mdiSteering, mdiViewGridOutline,
+  mdiCogOutline, mdiHomeOutline, mdiMessageOutline, mdiRobotOutline, mdiSteering, mdiViewGridOutline,
 } from "@mdi/js";
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
@@ -16,7 +16,7 @@ import type { Page } from "./TopBar";
 import styles from "./sidebar.module.css";
 
 export const PAGE_ICON: Record<Page, string> = {
-  home: mdiHomeOutline, tasks: mdiClipboardListOutline, records: mdiClipboardTextClockOutline, drive: mdiSteering,
+  home: mdiHomeOutline, chat: mdiMessageOutline, tasks: mdiClipboardListOutline, records: mdiClipboardTextClockOutline, drive: mdiSteering,
 };
 
 /** The left side on a computer: the robot (it opens the health page), the pages, and the settings at the bottom. */
@@ -24,7 +24,7 @@ export function Sidebar({ page, goTo, openHealth, openSettings }: {
   page: Page; goTo: (p: Page) => void; openHealth: () => void; openSettings: () => void;
 }) {
   const { t } = useI18n();
-  const { hello, mayRun, connected } = useRobot();
+  const { state, hello, mayRun, connected } = useRobot();
   const mode = useMode();
   const item = (p: Page, name: string) => (
     <button className={`${styles.item} ${page === p ? styles.on : ""}`} aria-current={page === p ? "page" : undefined} onClick={() => goTo(p)}>
@@ -39,6 +39,7 @@ export function Sidebar({ page, goTo, openHealth, openSettings }: {
       </button>
       <nav>
         {item("home", t("nav.home"))}
+        {(hello?.assistant || state?.assistant) && item("chat", t("nav.chat"))}
         {item("tasks", t("nav.tasks"))}
         {item("records", t("nav.records"))}
         {item("drive", t(mayRun ? "nav.drive" : "nav.watch"))}

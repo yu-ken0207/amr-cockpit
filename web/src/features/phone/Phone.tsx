@@ -7,6 +7,7 @@ import { LookLive, clock } from "../cameras/Still";
 import type { Cameras } from "../cameras/useCameraFrames";
 import { useLiveLayers } from "../map/liveLayers";
 import { useMapCanvas } from "../map/useMapCanvas";
+import { useChat } from "../assistant/chatState";
 import { useMode } from "../status/mode";
 import { Icon } from "../../ui/Icon";
 import { PAGE_ICON } from "../status/Sidebar";
@@ -17,7 +18,7 @@ import styles from "./phone.module.css";
 const SWIPE_PX = 60;
 
 interface Props {
-  page: Exclude<Page, "drive">;
+  page: Exclude<Page, "drive" | "chat">;
   goTo: (p: Page) => void;
   cameras: Cameras;
   banners: ReactNode; // what is going on and what needs a look, above the page
@@ -35,6 +36,7 @@ export function Phone({ page, goTo, cameras, banners, assistant, openMap, openHe
   const { t } = useI18n();
   const { state, hello } = useRobot();
   const mode = useMode();
+  const { chat } = useChat();
   const [side, setSide] = useState(false);
   const home = page === "home";
   const battery = state?.status?.battery;
@@ -47,7 +49,7 @@ export function Phone({ page, goTo, cameras, banners, assistant, openMap, openHe
   }, [side]);
   const leave = (then: () => void) => () => { setSide(false); then(); };
   const overview = <Overview cameras={cameras} goTo={(p) => leave(() => goTo(p))()} openMap={leave(openMap)} openSettings={leave(openSettings)} signIn={leave(signIn)} />;
-  const title = home ? t(assistant ? "assistant.title" : "nav.home") : t(`nav.${page}`);
+  const title = home ? (assistant ? chat?.title || t("chat.new") : t("nav.home")) : t(`nav.${page}`);
   return (
     <main className={styles.phone} {...swipe}>
       <header className={styles.head}>
@@ -113,7 +115,7 @@ function Overview({ cameras: { frames, still, look }, goTo, openMap, openSetting
 }
 
 /** Where the robot is; a tap opens the map itself. */
-function SmallMap({ open }: { open: () => void }) {
+export function SmallMap({ open }: { open: () => void }) {
   const { t } = useI18n();
   const { map } = useStatic();
   const mc = useMapCanvas({ map, layers: useLiveLayers() });

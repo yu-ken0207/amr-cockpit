@@ -3,7 +3,7 @@ import type { AssistantLimits, AssistantModel, AssistantModels } from "../../api
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
-import { Card, Item, NumberField, TextField } from "./parts";
+import { Card, Item, NumberField, TextField, Toggle } from "./parts";
 import s from "./settings.module.css";
 import { Advanced, Hint } from "../../ui/Hint";
 
@@ -94,6 +94,7 @@ export function ModelsPage() {
           <NumberField label={t("models.limit.photo")} value={doc.limits.photo_hours} lo={0} hi={720} step={1}
             unit={t("models.unit.h")} onSave={(v) => limit({ photo_hours: v })} />
         </Item>
+        <Toggle label={t("models.limit.tell")} hint={t("models.limit.tell.hint")} on={doc.limits.tell} onChange={(on) => limit({ tell: on })} />
       </Card>
       <Hint className={s.foot} more={t("models.limits.hint.more")}>{t("models.limits.hint")}</Hint>
       </Advanced>

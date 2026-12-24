@@ -433,6 +433,231 @@
       "title": "AssistantAnswerMsg",
       "type": "object"
     },
+    "AssistantCard": {
+      "additionalProperties": false,
+      "description": "A plan in the conversation it came of.",
+      "properties": {
+        "task": {
+          "title": "Task",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AssistantStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "state": {
+          "enum": [
+            "proposed",
+            "running",
+            "done",
+            "stopped",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "steps",
+        "state",
+        "why",
+        "by"
+      ],
+      "title": "AssistantCard",
+      "type": "object"
+    },
+    "AssistantChat": {
+      "additionalProperties": false,
+      "description": "A conversation (chats.py), as it is kept.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "title": "Pinned",
+          "type": "boolean"
+        },
+        "made": {
+          "title": "Made",
+          "type": "number"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/AssistantTurn"
+          },
+          "title": "Turns",
+          "type": "array"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "summed": {
+          "default": 0,
+          "title": "Summed",
+          "type": "integer"
+        },
+        "unread": {
+          "default": false,
+          "title": "Unread",
+          "type": "boolean"
+        },
+        "deleted": {
+          "default": 0.0,
+          "title": "Deleted",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "pinned",
+        "made",
+        "at",
+        "turns",
+        "summary",
+        "summed",
+        "unread",
+        "deleted"
+      ],
+      "title": "AssistantChat",
+      "type": "object"
+    },
+    "AssistantChatEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pinned"
+        }
+      },
+      "required": [
+        "title",
+        "pinned"
+      ],
+      "title": "AssistantChatEdit",
+      "type": "object"
+    },
+    "AssistantChatInfo": {
+      "additionalProperties": false,
+      "description": "A line of the list of conversations.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "pinned": {
+          "title": "Pinned",
+          "type": "boolean"
+        },
+        "by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "By",
+          "type": "array"
+        },
+        "tag": {
+          "enum": [
+            "",
+            "running",
+            "waiting",
+            "new"
+          ],
+          "title": "Tag",
+          "type": "string"
+        },
+        "found": {
+          "default": "",
+          "title": "Found",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "at",
+        "pinned",
+        "by",
+        "tag",
+        "found"
+      ],
+      "title": "AssistantChatInfo",
+      "type": "object"
+    },
+    "AssistantChats": {
+      "additionalProperties": false,
+      "properties": {
+        "chats": {
+          "items": {
+            "$ref": "#/$defs/AssistantChatInfo"
+          },
+          "title": "Chats",
+          "type": "array"
+        }
+      },
+      "required": [
+        "chats"
+      ],
+      "title": "AssistantChats",
+      "type": "object"
+    },
     "AssistantCommandMsg": {
       "additionalProperties": false,
       "description": "A slash command: done at once as it says, no model asked (commands.py).",
@@ -463,13 +688,26 @@
           ],
           "title": "Lang",
           "type": "string"
+        },
+        "chat": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Chat",
+          "type": "string"
+        },
+        "opened": {
+          "default": false,
+          "title": "Opened",
+          "type": "boolean"
         }
       },
       "required": [
         "t",
         "name",
         "arg",
-        "lang"
+        "lang",
+        "chat",
+        "opened"
       ],
       "title": "AssistantCommandMsg",
       "type": "object"
@@ -527,6 +765,11 @@
           "title": "Photo Hours",
           "type": "number"
         },
+        "tell": {
+          "default": true,
+          "title": "Tell",
+          "type": "boolean"
+        },
         "rethink": {
           "default": false,
           "title": "Rethink",
@@ -539,6 +782,7 @@
         "max_minutes",
         "answer_s",
         "photo_hours",
+        "tell",
         "rethink"
       ],
       "title": "AssistantLimits",
@@ -598,6 +842,11 @@
           "title": "By",
           "type": "string"
         },
+        "chat": {
+          "default": "",
+          "title": "Chat",
+          "type": "string"
+        },
         "turns": {
           "items": {
             "$ref": "#/$defs/AssistantTurn"
@@ -643,6 +892,25 @@
           "default": null,
           "title": "Until"
         },
+        "start_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start At"
+        },
+        "asides": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Asides",
+          "type": "array"
+        },
         "task": {
           "default": "",
           "title": "Task",
@@ -672,18 +940,97 @@
         "phase",
         "why",
         "by",
+        "chat",
         "turns",
         "question",
         "change",
         "offer",
         "hands_off",
         "until",
+        "start_at",
+        "asides",
         "task",
         "asks",
         "find_out",
         "known"
       ],
       "title": "AssistantLive",
+      "type": "object"
+    },
+    "AssistantMemories": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantMemory"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "AssistantMemories",
+      "type": "object"
+    },
+    "AssistantMemory": {
+      "additionalProperties": false,
+      "description": "Something it was asked to remember.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "by",
+        "at"
+      ],
+      "title": "AssistantMemory",
+      "type": "object"
+    },
+    "AssistantModeMsg": {
+      "additionalProperties": false,
+      "description": "How plans of this page's sentences start in a conversation: by Start, or by themselves after 3 seconds.",
+      "properties": {
+        "t": {
+          "const": "assistant_mode",
+          "title": "T",
+          "type": "string"
+        },
+        "chat": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Chat",
+          "type": "string"
+        },
+        "auto": {
+          "title": "Auto",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "chat",
+        "auto"
+      ],
+      "title": "AssistantModeMsg",
       "type": "object"
     },
     "AssistantModel": {
@@ -794,6 +1141,7 @@
             "max_minutes": 120.0,
             "answer_s": 120.0,
             "photo_hours": 24.0,
+            "tell": true,
             "rethink": false
           }
         }
@@ -863,6 +1211,11 @@
           "default": "",
           "title": "Find Out",
           "type": "string"
+        },
+        "remember": {
+          "default": "",
+          "title": "Remember",
+          "type": "string"
         }
       },
       "required": [
@@ -872,7 +1225,8 @@
         "detail",
         "recent",
         "go",
-        "find_out"
+        "find_out",
+        "remember"
       ],
       "title": "AssistantPlan",
       "type": "object"
@@ -938,14 +1292,95 @@
           ],
           "title": "Lang",
           "type": "string"
+        },
+        "chat": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Chat",
+          "type": "string"
+        },
+        "opened": {
+          "default": false,
+          "title": "Opened",
+          "type": "boolean"
+        },
+        "photo": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Photo",
+          "type": "string"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaces"
         }
       },
       "required": [
         "t",
         "text",
-        "lang"
+        "lang",
+        "chat",
+        "opened",
+        "photo",
+        "replaces"
       ],
       "title": "AssistantSayMsg",
+      "type": "object"
+    },
+    "AssistantShortcut": {
+      "additionalProperties": false,
+      "description": "A command somebody made: /name says the sentence.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "text",
+        "by"
+      ],
+      "title": "AssistantShortcut",
+      "type": "object"
+    },
+    "AssistantShortcuts": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantShortcut"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "AssistantShortcuts",
       "type": "object"
     },
     "AssistantStartMsg": {
@@ -1013,7 +1448,8 @@
             "put_down",
             "recall",
             "goto_thing",
-            "explore"
+            "explore",
+            "see_photo"
           ],
           "title": "Do",
           "type": "string"
@@ -1378,6 +1814,25 @@
           "default": null,
           "title": "Person"
         },
+        "photo": {
+          "anyOf": [
+            {
+              "maximum": 2000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo"
+        },
+        "shot": {
+          "default": "",
+          "title": "Shot",
+          "type": "string"
+        },
         "everywhere": {
           "anyOf": [
             {
@@ -1571,6 +2026,8 @@
         "date",
         "what",
         "person",
+        "photo",
+        "shot",
         "everywhere",
         "start",
         "until",
@@ -1667,6 +2124,58 @@
           ],
           "default": null,
           "title": "Opens"
+        },
+        "id": {
+          "default": 0,
+          "title": "Id",
+          "type": "integer"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantCard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        },
+        "uploaded": {
+          "default": false,
+          "title": "Uploaded",
+          "type": "boolean"
+        },
+        "about": {
+          "default": "",
+          "title": "About",
+          "type": "string"
+        },
+        "remember": {
+          "default": "",
+          "title": "Remember",
+          "type": "string"
+        },
+        "remember_state": {
+          "default": "",
+          "enum": [
+            "",
+            "asked",
+            "kept",
+            "no"
+          ],
+          "title": "Remember State",
+          "type": "string"
+        },
+        "replaced": {
+          "default": false,
+          "title": "Replaced",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1676,9 +2185,54 @@
         "text",
         "photo",
         "taken",
-        "opens"
+        "opens",
+        "id",
+        "plan",
+        "why",
+        "uploaded",
+        "about",
+        "remember",
+        "remember_state",
+        "replaced"
       ],
       "title": "AssistantTurn",
+      "type": "object"
+    },
+    "AssistantUploaded": {
+      "additionalProperties": false,
+      "properties": {
+        "photo": {
+          "title": "Photo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "photo"
+      ],
+      "title": "AssistantUploaded",
+      "type": "object"
+    },
+    "AssistantViewMsg": {
+      "additionalProperties": false,
+      "description": "The conversation this page shows now; empty: none.",
+      "properties": {
+        "t": {
+          "const": "assistant_view",
+          "title": "T",
+          "type": "string"
+        },
+        "chat": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Chat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "chat"
+      ],
+      "title": "AssistantViewMsg",
       "type": "object"
     },
     "AuditEntry": {
@@ -12473,7 +13027,8 @@
             "assistant_start",
             "assistant_answer",
             "assistant_stop",
-            "assistant_command"
+            "assistant_command",
+            "assistant_mode"
           ],
           "title": "What",
           "type": "string"
@@ -12504,6 +13059,18 @@
           ],
           "default": null,
           "title": "Path"
+        },
+        "chat": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat"
         }
       },
       "required": [
@@ -12511,7 +13078,8 @@
         "what",
         "ok",
         "error",
-        "path"
+        "path",
+        "chat"
       ],
       "title": "ResultMsg",
       "type": "object"
@@ -14924,6 +15492,11 @@
           },
           "title": "Choices",
           "type": "array"
+        },
+        "own": {
+          "default": false,
+          "title": "Own",
+          "type": "boolean"
         }
       },
       "required": [
@@ -14931,7 +15504,8 @@
         "line",
         "arg",
         "optional",
-        "choices"
+        "choices",
+        "own"
       ],
       "title": "SlashCommand",
       "type": "object"
@@ -15542,6 +16116,16 @@
             }
           ],
           "default": null
+        },
+        "chat": {
+          "default": "",
+          "title": "Chat",
+          "type": "string"
+        },
+        "chats_rev": {
+          "default": 0,
+          "title": "Chats Rev",
+          "type": "integer"
         }
       },
       "required": [
@@ -15587,7 +16171,9 @@
         "incidents",
         "guard",
         "drive",
-        "assistant"
+        "assistant",
+        "chat",
+        "chats_rev"
       ],
       "title": "StateMsg",
       "type": "object"
@@ -16415,9 +17001,11 @@
         "mapping": {
           "assistant_answer": "#/$defs/AssistantAnswerMsg",
           "assistant_command": "#/$defs/AssistantCommandMsg",
+          "assistant_mode": "#/$defs/AssistantModeMsg",
           "assistant_say": "#/$defs/AssistantSayMsg",
           "assistant_start": "#/$defs/AssistantStartMsg",
           "assistant_stop": "#/$defs/AssistantStopMsg",
+          "assistant_view": "#/$defs/AssistantViewMsg",
           "cancel": "#/$defs/CancelMsg",
           "cancel_retrace": "#/$defs/CancelRetraceMsg",
           "capture_auto_start": "#/$defs/CaptureAutoStartMsg",
@@ -16614,6 +17202,12 @@
         },
         {
           "$ref": "#/$defs/AssistantStopMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantModeMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantViewMsg"
         },
         {
           "$ref": "#/$defs/FramesSeenMsg"
@@ -16825,6 +17419,24 @@
     "assistant_models": {
       "$ref": "#/$defs/AssistantModels"
     },
+    "assistant_chat": {
+      "$ref": "#/$defs/AssistantChat"
+    },
+    "assistant_chat_edit": {
+      "$ref": "#/$defs/AssistantChatEdit"
+    },
+    "assistant_chats": {
+      "$ref": "#/$defs/AssistantChats"
+    },
+    "assistant_memories": {
+      "$ref": "#/$defs/AssistantMemories"
+    },
+    "assistant_shortcuts": {
+      "$ref": "#/$defs/AssistantShortcuts"
+    },
+    "assistant_uploaded": {
+      "$ref": "#/$defs/AssistantUploaded"
+    },
     "place_notes": {
       "$ref": "#/$defs/PlaceNotes"
     },
@@ -16981,6 +17593,12 @@
     "slash_commands",
     "step_report",
     "assistant_models",
+    "assistant_chat",
+    "assistant_chat_edit",
+    "assistant_chats",
+    "assistant_memories",
+    "assistant_shortcuts",
+    "assistant_uploaded",
     "place_notes",
     "own_place_new",
     "place_edit",

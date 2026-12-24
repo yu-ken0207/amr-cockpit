@@ -116,7 +116,7 @@ NOTE_REASON = {  # the cockpit's own note codes, as reasons
                      "guide_running", "guard_running", "sentry_running", "robot_on_its_own", "carrying_shelf"), "busy"),
 }
 RETRY = {"way", "robot", "time", "guided"}
-READS = {"records", "status", "measure", "check_way", "check_self", "recall"}  # only read something: they run without Start and without the controls
+READS = {"records", "see_photo", "status", "measure", "check_way", "check_self", "recall"}  # only read something: they run without Start and without the controls
 MODES = {"find", "deliver", "guide", "sentry", "guard", "patrol"}  # whole jobs of the cockpit's: they keep their own time
 HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assistant does not stay on all night
 HANDS_OFF = READS | {"volume", "incident", "ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
@@ -239,7 +239,7 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
 # What each action takes, for a caller that asks for a schema (GET /api/agent/actions): needed ones first, "?" may be left out.
 TAKES = {
     "goto": "place via?", "wait": "seconds", "turn": "degrees? place? as_saved?", "status": "", "ask": "question options? default? aloud?", "notify": "text",
-    "photo": "camera?", "look": "question camera? lamp?", "look_around": "question?", "home": "", "speak": "text", "lights": "light on",
+    "photo": "camera?", "see_photo": "photo question?", "look": "question camera? lamp?", "look_around": "question?", "home": "", "speak": "text", "lights": "light on",
     "move_shelf": "shelf place", "return_shelf": "shelf", "patrol": "route change?", "records": "about span? date?", "robot": "action args?",
     "find": "what? person? change?", "deliver": "shelf place text? change?", "guide": "place change?", "sentry": "start? until? change?", "guard": "place? start? until? change?",
     "move": "meters slow?", "go_back": "", "measure": "", "check_way": "meters? place?", "locate": "what camera?", "face": "what? person?",
@@ -409,7 +409,7 @@ class Doer(Fine, Chores, Finding):
         t0 = time.monotonic()
         ck = self.ck
         if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready(),
-                                                  ck.assistant_modes())} | {"point"}:
+                                                  ck.assistant_modes())} | {"point", "see_photo"}:
             return report("failed", "not_supported", f"this robot cannot {step.do}", started=t0, robot=self.robot_now())
         if step.do not in HANDS_OFF and not ck.teleop.take(page):
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
@@ -787,6 +787,21 @@ class Doer(Fine, Chores, Finding):
     def _look(self, page, step, stopped, task):
         with self._lit(step, stopped) as lit:
             return self._look_at(task, step.question or "What do you see?", lit, step.camera or "front")
+
+    def _see_photo(self, page, step, stopped, task):
+        """A photo of the conversation once more (masked as it was kept)."""
+        f = self.photos / step.shot
+        if not step.shot or not f.is_file():
+            return report("failed", "no_camera", "that photo is no longer kept", found="That photo is no longer kept.", new=True)
+        question = step.question or "What does it show?"
+        try:
+            answer, sure, seen, instead = self._asked(question, f.read_bytes(), "; it is not where this photo was taken: the photo is an earlier one, or one a person sent")
+        except Exception as e:  # noqa: BLE001
+            return report("failed", "no_answer", f"the vision model gave no answer ({type(e).__name__})")
+        if not answer:
+            return report("failed", "no_answer", "the vision model gave no answer")
+        extra = "" if seen else f"\nWhat was asked about is not in this photo.{f' It shows: {instead}' if instead else ''}"
+        return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer, found=f"{question} {answer}{extra}", new=True)
 
     def _look_around(self, page, step, stopped, task):
         with self._lit(step, stopped) as lit:

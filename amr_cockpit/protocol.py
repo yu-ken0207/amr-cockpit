@@ -522,6 +522,8 @@ class StateMsg(Model):
     guard: GuardLive | None = None  # the guard (guard.py), while it stands guard
     drive: DriveLive | None = None  # a manual drive being recorded (drives.py)
     assistant: AssistantLive | None = None  # a plan made of a sentence, running or just ended (assistant.py)
+    chat: str = ""  # the conversation going on; empty: the next sentence starts one (chats.py)
+    chats_rev: int = 0  # changes when a conversation, or the list of them, does
 
 
 CommandKind = Literal[
@@ -532,7 +534,7 @@ CommandKind = Literal[
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
     "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "sentry_once", "sentry_once_cancel",
     "guard_start", "guard_stop", "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
-    "assistant_command",
+    "assistant_command", "assistant_mode",
 ]
 
 
@@ -549,6 +551,7 @@ class ResultMsg(Model):
     ok: bool
     error: CommandError | None = None
     path: str | None = None
+    chat: str | None = None  # assistant_say, assistant_command: the conversation it went into
 
 
 class PongMsg(Model):
@@ -987,7 +990,8 @@ AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "s
                       "find", "deliver", "guide", "sentry", "guard", "order", "order_delete",
                       "move", "go_back", "measure", "check_way", "locate", "face", "approach", "other_side",  # fine.py
                       "watch", "save_place", "incident", "check_self", "relocalize", "follow", "volume", "put_down",  # chores.py
-                      "recall", "goto_thing", "explore"]  # things.py
+                      "recall", "goto_thing", "explore",  # things.py
+                      "see_photo"]  # a photo of the conversation once more
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
@@ -1033,6 +1037,8 @@ class AssistantStep(Model):
     date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # records: one day (or the night it began), not a span
     what: str | None = Field(None, max_length=100)  # find, locate, face, approach, other_side: what is sought
     person: bool | None = None  # find, locate, face, approach: it is somebody
+    photo: int | None = Field(None, ge=1, le=2000)  # see_photo: which of the conversation's photos, counted from 1
+    shot: str = ""  # see_photo: that photo, <task>/<name>
     everywhere: bool | None = None  # find: look everywhere, not only until the first is found
     start: str | None = Field(None, pattern=HHMM)  # sentry: from then, once; none: now
     until: str | None = Field(None, pattern=HHMM)  # sentry, guard
@@ -1114,6 +1120,7 @@ class AssistantPlan(Model):
     recent: bool = False  # only asks how something is at a place: a photo from earlier may answer
     go: bool = False  # agrees to go and look now, as was offered
     find_out: str = ""  # what the task is to find out by looking or measuring; empty for any other
+    remember: str = ""  # what they want kept for every later conversation
 
 
 class AssistantHeard(Model):
@@ -1132,10 +1139,20 @@ class SlashCommand(Model):
     arg: Literal["none", "choice", "text"] = "none"  # what follows it
     optional: bool = False  # text: may be left out
     choices: list[SlashChoice] = Field(default_factory=list)
+    own: bool = False  # somebody made it: it says the sentence `line`
 
 
 class SlashCommands(Model):
     commands: list[SlashCommand]
+
+
+class AssistantCard(Model):
+    """A plan in the conversation it came of."""
+    task: str
+    steps: list[AssistantStep]
+    state: Literal["proposed", "running", "done", "stopped", "failed"]
+    why: str = ""
+    by: str = ""
 
 
 class AssistantTurn(Model):
@@ -1147,6 +1164,90 @@ class AssistantTurn(Model):
     photo: str | None = None  # a photo the assistant looked at: /api/assistant/photos/<task>/<name>
     taken: float | None = None  # when that photo was taken (time.time())
     opens: Literal["models"] | None = None  # the settings it is about, for an admin to go to
+    id: int = 0  # counts up in its conversation
+    plan: AssistantCard | None = None  # the plan made of it, as it ended (as it goes: AssistantLive)
+    why: str = ""  # a sentence nothing came of: the reason
+    uploaded: bool = False  # the photo is one they sent
+    about: str = ""  # what a photo they sent shows, for the models
+    remember: str = ""  # what it offers to remember, or was told to
+    remember_state: Literal["", "asked", "kept", "no"] = ""
+    replaced: bool = False  # said another way later
+
+
+class AssistantChat(Model):
+    """A conversation (chats.py), as it is kept."""
+    id: str
+    title: str = ""
+    pinned: bool = False
+    made: float
+    at: float  # its last line
+    turns: list[AssistantTurn] = Field(default_factory=list)
+    summary: str = ""  # of its lines up to number `summed`, for the models
+    summed: int = 0
+    unread: bool = False  # something came of it while nobody had it open
+    deleted: float = 0.0  # when; it can be put back for a day
+
+
+class AssistantChatInfo(Model):
+    """A line of the list of conversations."""
+    id: str
+    title: str
+    at: float
+    pinned: bool
+    by: list[str]  # who spoke in it
+    tag: Literal["", "running", "waiting", "new"]  # its task runs, it waits for an answer or Start, something new to read
+    found: str = ""  # searching: the words around what was found
+
+
+class AssistantChats(Model):
+    chats: list[AssistantChatInfo]
+
+
+class AssistantChatEdit(Model):
+    title: str | None = Field(None, min_length=1, max_length=60)
+    pinned: bool | None = None
+
+
+class AssistantMemory(Model):
+    """Something it was asked to remember."""
+    id: str
+    text: str
+    by: str = ""
+    at: float
+
+
+class AssistantMemories(Model):
+    items: list[AssistantMemory]
+
+
+class AssistantMemoryEdit(Model):
+    text: str = Field(min_length=1, max_length=200)
+
+
+class AssistantOffer(Model):
+    """An answer to "shall I remember that?"."""
+    keep: bool
+
+
+class AssistantShortcut(Model):
+    """A command somebody made: /name says the sentence."""
+    id: str
+    name: str
+    text: str
+    by: str = ""
+
+
+class AssistantShortcuts(Model):
+    items: list[AssistantShortcut]
+
+
+class AssistantShortcutEdit(Model):
+    name: str = Field(min_length=1, max_length=20)
+    text: str = Field(min_length=1, max_length=500)
+
+
+class AssistantUploaded(Model):
+    photo: str  # <task>/<name>, to send with a sentence
 
 
 class AssistantQuestion(Model):
@@ -1166,12 +1267,15 @@ class AssistantLive(Model):
     phase: Literal["step", "thinking", "asking", "waiting_start"] = "step"  # while running
     why: str = ""  # stopped or failed: "taken_over", "estop", "cancelled", a limit, or the reason of what failed
     by: str = ""  # who started it (an account's name; empty for none)
-    turns: list[AssistantTurn] = Field(default_factory=list)
+    chat: str = ""  # the conversation it belongs to; empty: none (an order, an agent)
+    turns: list[AssistantTurn] = Field(default_factory=list)  # in a state message only the last two
     question: AssistantQuestion | None = None
     change: str = ""  # waiting_start: the big change it waits for Start for
     offer: bool = False  # proposed: to go and look now, after an answer from a photo taken earlier (or none to answer from)
     hands_off: bool = False  # proposed, waiting_start: Start needs no controls, no step waiting for it moves the robot
     until: float | None = None  # waiting_start: it ends then without Start (time.time())
+    start_at: float | None = None  # proposed, waiting_start: it starts by itself then (automatic)
+    asides: list[str] = Field(default_factory=list)  # other conversations a sentence is being answered in meanwhile
     task: str = ""  # the task's id (its photos)
     asks: int = 0  # times a model was asked in this task
     find_out: str = ""  # what it is to find out (AssistantLimits.rethink)
@@ -1195,6 +1299,7 @@ class AssistantLimits(Model):
     max_minutes: float = Field(120, ge=1, le=1440)
     answer_s: float = Field(120, ge=10, le=3600)  # how long a question to a person waits
     photo_hours: float = Field(24, ge=0, le=720)  # a question is answered first from a photo no older; 0: never
+    tell: bool = True  # notify when a task is over or waits, and nobody has its conversation open
     rethink: bool = False  # a task to find something out is thought over after every step, and not given up while a way is untried
 
 
@@ -1312,6 +1417,10 @@ class AssistantSayMsg(Model):
     t: Literal["assistant_say"]
     text: str = Field(min_length=1, max_length=500)
     lang: Literal["en", "zh-TW", "ja"] = "en"
+    chat: str = Field("", max_length=20)  # the conversation on the page; "new": start one; empty: the one going on
+    opened: bool = False  # they chose it from the list: it goes on, however old
+    photo: str = Field("", max_length=40)  # one they sent with it (/api/assistant/chats/photo)
+    replaces: int | None = None  # the number of the line it is said instead of
 
 
 class AssistantCommandMsg(Model):
@@ -1320,6 +1429,21 @@ class AssistantCommandMsg(Model):
     name: str = Field(min_length=1, max_length=60)
     arg: str = Field("", max_length=200)  # a choice's id or name, or the text
     lang: Literal["en", "zh-TW", "ja"] = "en"
+    chat: str = Field("", max_length=20)
+    opened: bool = False
+
+
+class AssistantModeMsg(Model):
+    """How plans of this page's sentences start in a conversation: by Start, or by themselves after 3 seconds."""
+    t: Literal["assistant_mode"]
+    chat: str = Field("", max_length=20)
+    auto: bool
+
+
+class AssistantViewMsg(Model):
+    """The conversation this page shows now; empty: none."""
+    t: Literal["assistant_view"]
+    chat: str = Field("", max_length=20)
 
 
 class AssistantStartMsg(Model):
@@ -1357,7 +1481,7 @@ ClientMsg = Annotated[Union[
     LightsMsg, PatrolStartMsg, PatrolControlMsg, CaptureStartMsg, CaptureStopMsg, CaptureAutoStartMsg, FollowStartMsg,
     FollowStopMsg,
     CuteTryMsg, CuteStopMsg, FindStartMsg, FindStopMsg, DeliveryStartMsg, DeliveryReceivedMsg, DeliveryStopMsg,
-    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantCommandMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, FramesSeenMsg, StateSeenMsg,
+    GuideStartMsg, GuideStopMsg, SentryMsg, SentryOnceMsg, GuardStartMsg, GuardStopMsg, AssistantSayMsg, AssistantCommandMsg, AssistantStartMsg, AssistantAnswerMsg, AssistantStopMsg, AssistantModeMsg, AssistantViewMsg, FramesSeenMsg, StateSeenMsg,
 ], Field(discriminator="t")]
 
 client_msg = TypeAdapter(ClientMsg)
@@ -2803,6 +2927,12 @@ class Protocol(Model):
     slash_commands: SlashCommands
     step_report: StepReport
     assistant_models: AssistantModels
+    assistant_chat: AssistantChat
+    assistant_chat_edit: AssistantChatEdit
+    assistant_chats: AssistantChats
+    assistant_memories: AssistantMemories
+    assistant_shortcuts: AssistantShortcuts
+    assistant_uploaded: AssistantUploaded
     place_notes: PlaceNotes
     own_place_new: OwnPlaceNew
     place_edit: PlaceEdit

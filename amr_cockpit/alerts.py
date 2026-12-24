@@ -57,6 +57,7 @@ TEXT = {
         "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
         "redrawn": {"title": "The robot's map was drawn again in a new frame",
                     "body": "Its routes ({names}), keep-out zones and plans are set aside: scheduled patrols wait until they are brought over (Patrol > Routes) and each route has had a trial run again."},
+        "assistant": {"done": "Done: {title}", "failed": "Not finished: {title}", "waiting": "The assistant waits for an answer: {title}"},
         "shelf_failed": {"title": "{name} needs a hand", "shelf": "The shelf", "robot": "The robot"},
         "stuck_together": {"title": "{a} and {b} are stuck next to each other",
                            "body": "They stand {m} m apart and neither has moved for {s} seconds, though both have "
@@ -190,6 +191,7 @@ TEXT = {
         "patrol_skipped": "排程巡檢「{name}」{at} 未出發",
         "redrawn": {"title": "機器人的地圖已重新繪製，座標隨之變更",
                     "body": "巡檢路線（{names}）、禁行區和拍攝計畫仍在舊地圖上。請到「巡檢 > 路線」移到新地圖並重新試跑，排程才會出發。"},
+        "assistant": {"done": "助理已完成：{title}", "failed": "助理未完成：{title}", "waiting": "助理等候回答：{title}"},
         "shelf_failed": {"title": "搬運{name}未完成，請協助", "shelf": "架子位置", "robot": "機器人位置"},
         "stuck_together": {"title": "{a} 與 {b} 互相卡住",
                            "body": "相距 {m} 公尺，{s} 秒未移動。請移開其中一台，或取消一項任務。"},
@@ -306,6 +308,7 @@ TEXT = {
         "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
         "redrawn": {"title": "ロボットの地図が描き直され、座標が変わりました",
                     "body": "巡回ルート（{names}）、立入禁止エリア、撮影計画は古い地図に置いてあります。移して（巡回 › ルート）試走し直すまで、予定の巡回は出発しません。"},
+        "assistant": {"done": "アシスタント完了：{title}", "failed": "アシスタント未完了：{title}", "waiting": "アシスタントが返事を待っています：{title}"},
         "shelf_failed": {"title": "{name}を運べませんでした。確認してください", "shelf": "棚の位置", "robot": "ロボットの位置"},
         "stuck_together": {"title": "{a} と {b} が並んで動けなくなっています",
                            "body": "{m} m の距離で、どちらも行き先があるのに {s} 秒動いていません。それぞれ自分で障害物を避けるので、"
@@ -606,6 +609,12 @@ class Alerts(PatrolHooks):
         while len(self.told) > KEEP_RUNS:
             self.told.popitem(last=False)
         return told
+
+    def assistant(self, what: str, title: str, text: str, chat: str, image: bytes | None) -> None:
+        """A task of the assistant's that nobody has open is over, or waits; the link opens its conversation."""
+        link = self.settings.get().messages.link
+        self.channels.post(what != "done", {"title": self._t()["assistant"][what].format(title=title)[:200], "description": text[:1500],
+                                            "color": COLOR["ok" if what == "done" else "medium"], **({"url": f"{link}/?chat={chat}"} if link else {})}, image)
 
     def patrol_skipped(self, name: str, at: float, code: str) -> None:
         """A scheduled patrol's time that came and went without it (scheduler.patrol_jobs)."""

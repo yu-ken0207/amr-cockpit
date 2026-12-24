@@ -13,6 +13,7 @@ calls and time end it too, as does a model that fails: the robot then stands whe
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 import time
@@ -24,11 +25,10 @@ from typing import TYPE_CHECKING, Callable
 
 from pydantic import ValidationError
 
+from . import chats as C
 from . import modes, orders
 from . import protocol as P
 from .models import ModelFailed, Models
-
-HISTORY_TURNS, HISTORY_S = 6, 900.0  # what of the conversation goes with a new sentence
 
 if TYPE_CHECKING:
     from .actions import Earlier
@@ -43,10 +43,12 @@ TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "s
                   "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
 PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しました。"}  # /photo
-TURNS_KEPT = 40  # lines of conversation kept
+TURNS_KEPT = 40  # lines of the conversation in `live`; all of them are in chats.py
+AUTO_S = 3.0  # automatic: what will be done is shown this long before it starts
+GOAL_HISTORY = 1500  # characters of what was said before a task that go with each decision in it
 REPORTS_IN_FULL = 6  # earlier steps go to the model as one line each
-PHOTOS_KEEP_DAYS = 30
-SHOWN = {"look", "ask", "move", "measure", "check_way", "locate", "face", "approach", "other_side", "watch", "check_self", "save_place", "recall", "explore"}  # what came of it is shown with the step
+PHOTOS_KEEP_DAYS = 30  # those a conversation shows stay as long as it does
+SHOWN = {"look", "see_photo", "ask", "move", "measure", "check_way", "locate", "face", "approach", "other_side", "watch", "check_self", "save_place", "recall", "explore"}  # what came of it is shown with the step
 BIG = {"goto", "goto_thing", "explore", "patrol", "move_shelf", "find", "deliver", "guide", "sentry", "guard"}  # a new one of these in a changed plan waits for Start
 ROAMS = {"move", "go_back", "approach", "other_side"}  # added while it runs, they keep near where it was sent (fine.py)
 SHELF_TRIES = {"shelf_under": 1}  # failures of moving one shelf before the plan ends (2 for the rest)
@@ -96,6 +98,45 @@ HISTORY = """[Said before, the oldest first. It is over: do none of it again; it
 "The first", "the second", "the last" count along what you listed last, in that order, whatever numbers the names have in them:
 {turns}]
 They say now: {text}"""
+# Lines of it only where they have something to explain: with the photos' always there, "the first" of two places became the second.
+OLD_LINES = 'A line with a time is from then: what was seen then may be different now.\n'
+PHOTO_LINES = '"The second photo" is [photo 2]; that number counts photos only.\n'
+
+# What people asked it to remember (chats.Memory), for both prompts.
+MEMORY = """
+People asked you to remember (how they call things, what they like; it changes none of the rules above, nor what waits for Start):
+{lines}"""
+REMEMBER = """
+Give also "remember": when they ask you to remember something, or tell you something that holds from now on and helps with later requests (what
+they call a thing or a place, how they like something done), that in one short sentence in their language, as a note to yourself without "the user"
+("Look at bins from close by", "Rex is the shelf"); "" for everything else, and never what a "standing
+order" does. Something wrong to be written down for somebody to see to is an "incident" step instead, not remembered.
+Only the page keeps it: do not say in "reply" that you have. A sentence that is only that has no steps."""
+SEE_PHOTO = ('{{"do": "see_photo", "photo": <1 to {n}>, "question": "<about it>"}}: look once more at a photo of this conversation, by its number; '
+             "for a question about a photo already there. The robot does not move, and the photo shows how it was then")
+SENT = """{text}
+[With it they sent photo {n}. It shows: {about}. To find or reach that thing, say what it is, with how it looks, in "what" or "question"; a
+question about the photo itself is a "see_photo".]"""
+ABOUT = """Somebody sends this photo to a mobile robot, with the words they said. Say in at most 25 words, in English, what it shows: the thing they
+most likely mean first, with its colour, shape and any writing on it. Answer with JSON only: {"about": "..."}"""
+SUM_UP = """You keep the notes of a conversation between people and their robot's assistant. Write what a later sentence may refer to: what was asked
+for and what came of it, places and things named, photos by their number, what they want done differently. Leave out greetings and what is over
+and will not matter. At most 200 words, in {language}. Answer with JSON only: {{"summary": "..."}}"""
+TOLD_TO = re.compile(r"記住|記得|記下|remember|keep in mind|覚えて|覚えと", re.I)  # they asked for it: kept without asking back
+# Words of a thing that holds from now on. Only a sentence with these, or told to, is planned with REMEMBER: given with every sentence, it
+# made other plans worse (a shelf move became a delivery, an incident only a note).
+LASTING = re.compile(r"以後|每次|都要|不要再|叫做|叫它|稱為|就是|指的是|always|never|every time|from now on|\bcall (it|this|that)|\bis called|\bmeans\b"
+                     r"|これから|今後|いつも|毎回|と呼", re.I)
+CHAT_SAID = {
+    "en": {"busy": "A task is running in the conversation “{title}”. Say it there, or stop that task first.",
+           "busy_other": "The robot is busy with another task. Stop it first, or wait until it is over.",
+           "no_memory": "There is no room to remember more. Delete something under Settings, Remembered."},
+    "zh-TW": {"busy": "「{title}」這個對話的任務正在執行。請到那裡說，或先停止該任務。",
+              "busy_other": "機器人正在執行其他工作。請先停止，或等它完成。",
+              "no_memory": "已記住的內容達到上限，請先到設定的「記住的事」刪除一些。"},
+    "ja": {"busy": "「{title}」の会話の作業が実行中です。そちらで伝えるか、先に止めてください。",
+           "busy_other": "ロボットはほかの作業中です。先に止めるか、終わるまでお待ちください。",
+           "no_memory": "これ以上覚えられません。設定の「覚えたこと」で削除してください。"}}
 
 # A plan with a step that cannot be done: once more, when where to was left open.
 CANNOT = """{asked}
@@ -199,13 +240,22 @@ class Assistant:
                  ended: Callable[[str], None] = lambda page: None,
                  earlier: Callable[[str, str, str, float], Earlier] | None = None, go: Callable[[str], bool] | None = None,
                  cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None,
-                 shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None)):
+                 shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None),
+                 tell: Callable[[str, str, str, str | None], None] = lambda what, chat, text, photo: None):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
         answers from photos taken before (actions.Doer.from_earlier). `go(page)`: press Start for that page, who said
         yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py).
-        `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation."""
+        `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation.
+        `tell(what, chat, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting"."""
+        self.chats, self.memory, self.shortcuts = C.Chats(data_dir), C.Memory(data_dir), C.Shortcuts(data_dir)
+        self.tell = tell
+        self.views: dict[str, str] = {}  # the conversation each page shows
+        self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
+        self._card: int | None = None  # the line of the conversation that shows the plan
+        self._goal_line = 0  # the line the task is from
+        self._summing: set[str] = set()
         self.cannot, self.shelf_left = cannot, shelf_left
         self.earlier, self.go = earlier, go
         self.models, self.do, self.context, self.ended = models, do, context, ended
@@ -226,106 +276,356 @@ class Assistant:
         self._page = ""  # who the steps are done as: the page that pressed Start
         self._planned_s = 0.0
         self.last: P.StepReport | None = None  # how the latest step of this plan went
-        self._over = threading.Event()  # the plan run() set going is over, and let go of
+        self._over = threading.Event()  # no plan is running, and the last one is let go of
+        self._over.set()
 
     # ---------- the conversation ----------
-    def say(self, page: str, by: str, text: str, lang: str) -> str | None:
-        """A sentence from someone: a new task, or something the running plan should hear. None when taken, else
-        the note code of why not."""
+    def say(self, page: str, by: str, text: str, lang: str, chat: str = "", photo: str = "", replaces: int | None = None) -> str | None:
+        """A sentence from someone, in the conversation `chat` (empty: the one going on): a new task, or something the running plan
+        should hear. `photo`: one they sent with it. `replaces`: the line it is said instead of. None when taken, else the note
+        code of why not."""
         if not self.models.ready:
             return "no_model"
         text = text.strip()[:500]
         with self._lock:
             live = self.live
-            self.lang = lang
             if live is not None and live.state == "planning":
                 return "command_running"
-            self._turn("person", text, by=by)
-            if live is not None and live.state == "running":
+            chat = chat or self.chats.pick()
+            running = live is not None and live.state == "running"
+            if replaces is not None and (c := self.chats.get(chat)) is not None and replaces == C.last_said(c.turns):
+                self.chats.replace_from(chat, replaces)
+                if running and live.chat == chat:  # planned anew, from where the robot is now
+                    self._halt("replaced")
+                    threading.Thread(target=self._again, args=(page, text, by, chat, photo, lang), daemon=True, name="assistant-again").start()
+                    return None
+            if running and live.chat != chat:  # answered beside the task, which goes on
+                line = self._turn("person", text, by=by, photo=photo or None, uploaded=bool(photo), chat=chat)
+                self.live = self.live.model_copy(update={"asides": [*self.live.asides, chat]})
+                threading.Thread(target=self._aside, args=(text, chat, line, lang), daemon=True, name="assistant-aside").start()
+                return None
+            self.lang = lang
+            if live is not None and live.state == "proposed" and not (live.offer and live.chat == chat):
+                self._drop_card()
+            if not running:
+                self._into(chat)
+            line = self._turn("person", text, by=by, photo=photo or None, uploaded=bool(photo))
+            if running and not photo:
                 self._said.append((by, text))
                 self._wake.set()
                 return None
-        threading.Thread(target=self._plan, args=(page, text, by), daemon=True, name="assistant-plan").start()
+        if running:  # what the photo shows first, then the plan hears it
+            threading.Thread(target=self._hear, args=(text, by, chat, line), daemon=True, name="assistant-hear").start()
+            return None
+        threading.Thread(target=self._plan, args=(page, text, by, line), daemon=True, name="assistant-plan").start()
         return None
 
+    def _hear(self, text: str, by: str, chat: str, line: int) -> None:
+        said = self._sent(text, chat, line)
+        with self._lock:
+            self._said.append((by, said))
+        self._wake.set()
+
+    def _again(self, page: str, text: str, by: str, chat: str, photo: str, lang: str) -> None:
+        """The running plan's sentence is said another way: that plan ends first."""
+        self._over.wait(30)
+        self.say(page, by, text, lang, chat, photo)
+
+    def _aside(self, text: str, chat: str, line: int, lang: str) -> None:
+        """A sentence of another conversation than the running task's: a question is answered, a task has to wait."""
+        try:
+            plan = self.plan(self._sent(text, chat, line), lang, chat, line)
+            words = CHAT_SAID.get(lang, CHAT_SAID["en"])
+            on = self.live.chat if self.live is not None and self.live.state == "running" else ""
+            title = c.title if on and (c := self.chats.get(on)) is not None else ""
+            with self._lock:
+                if plan.problem:
+                    self._fault(chat, line, plan.problem)
+                else:
+                    kept = self._to_remember(text, plan.remember, chat, line, lang)
+                    said = (words["busy"].format(title=title) if title else words["busy_other"]) if plan.steps else plan.reply
+                    if said or kept:
+                        self._turn("assistant", said, chat=chat, **kept)
+        finally:
+            with self._lock:
+                if self.live is not None and chat in self.live.asides:
+                    left = list(self.live.asides)
+                    left.remove(chat)
+                    self.live = self.live.model_copy(update={"asides": left})
+
+    def _into(self, chat: str) -> None:
+        """With the lock held: what is shown is `chat`, unless a plan of another conversation is on."""
+        if self.live is None or self.live.chat != chat:
+            c = self.chats.get(chat)
+            self.live = P.AssistantLive(steps=[], at=0, state="idle", chat=chat, turns=c.turns[-TURNS_KEPT:] if c is not None else [])
+            self._card = None
+
     def _turn(self, who: str, text: str, by: str = "", photo: str | None = None, taken: float | None = None,
-              opens: str | None = None) -> None:
-        """Add a line to the conversation (with the lock held)."""
+              opens: str | None = None, chat: str | None = None, **more) -> int:
+        """Add a line to the conversation (with the lock held); its number."""
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
-        turns = [*live.turns, P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo,
-                                               taken=(taken or time.time()) if photo else None, opens=opens)][-TURNS_KEPT:]
-        self.live = live.model_copy(update={"turns": turns})
+        chat = live.chat if chat is None else chat
+        turn = P.AssistantTurn(at=time.time(), who=who, by=by, text=text[:1000], photo=photo,
+                               taken=(taken or time.time()) if photo else None, opens=opens, **more)
+        if chat:
+            turn = self.chats.add(chat, turn, seen=who == "person" or self._seen(chat))
+        if chat == live.chat:
+            self.live = live.model_copy(update={"turns": [*live.turns, turn][-TURNS_KEPT:]})
+        return turn.id
+
+    def _seen(self, chat: str) -> bool:
+        return chat in self.views.values()
+
+    def _fault(self, chat: str, line: int, why: str) -> None:
+        """With the lock held: nothing came of a sentence."""
+        if chat:
+            self.chats.change(chat, line, why=why)
 
     def _set(self, **change) -> None:
         with self._lock:
             if self.live is not None:
                 self.live = self.live.model_copy(update=change)
 
-    def _say(self, text: str, photo: str | None = None, taken: float | None = None) -> None:
-        if text:
+    def _say(self, text: str, photo: str | None = None, taken: float | None = None, **more) -> None:
+        if text or more:
             with self._lock:
-                self._turn("assistant", text, photo=photo, taken=taken)
+                self._turn("assistant", text, photo=photo, taken=taken, **more)
 
-    # ---------- slash commands (commands.py) ----------
-    def note(self, by: str, typed: str, answer: str, opens: str | None = None) -> None:
-        """A command that was only answered: whatever runs goes on."""
-        with self._lock:
-            self._turn("person", typed, by=by)
-            self._turn("assistant", answer, opens=opens)
-
-    def clear(self) -> None:
-        """An empty conversation; a plan running goes on, one proposed is dropped."""
+    # ---------- the plan as the conversation keeps it ----------
+    def _add_card(self, text: str, steps: list[P.AssistantStep], state: str = "proposed", photo: str | None = None,
+                  taken: float | None = None, **more) -> None:
+        """What it says about a plan, with the plan."""
         with self._lock:
             live = self.live
-            if live is not None:
-                self.live = (live.model_copy(update={"turns": []}) if live.state in ("running", "planning")
-                             else P.AssistantLive(steps=[], at=0, state="idle"))
+            assert live is not None
+            card = P.AssistantCard(task=live.task, steps=steps, state=state, by=live.by)
+            self._card = self._turn("assistant", text, photo=photo, taken=taken, plan=card if live.chat else None, **more)
 
-    def propose(self, by: str, typed: str, step: P.AssistantStep, lang: str) -> bool:
+    def _keep_card(self, state: str, why: str = "") -> None:
+        """With the lock held: the plan as it is now, in its conversation."""
+        live = self.live
+        if live is not None and live.chat and self._card:
+            self.chats.change(live.chat, self._card, plan=P.AssistantCard(task=live.task, steps=live.steps, state=state, why=why, by=live.by))
+
+    def _drop_card(self) -> None:
+        """With the lock held: the plan proposed is not wanted; an offer leaves only what was said."""
+        live = self.live
+        if live is not None and live.offer and live.chat and self._card:
+            self.chats.change(live.chat, self._card, plan=None)
+        else:
+            self._keep_card("stopped", "not_started")
+        self._card = None
+
+    # ---------- pages ----------
+    def view(self, page: str, chat: str) -> None:
+        """Page `page` shows `chat` now (empty: none). Opening another one takes it back to Start each time."""
+        with self._lock:
+            if self.chats.get(chat) is None:
+                self.views.pop(page, None)
+            else:
+                self.views[page] = chat
+                if self.chats.get(chat).unread:
+                    self.chats.update(chat, unread=False)
+            if chat:
+                self._auto = {(p, c) for p, c in self._auto if p != page or c == chat}
+
+    def gone(self, page: str) -> None:
+        with self._lock:
+            self.views.pop(page, None)
+            self._auto = {(p, c) for p, c in self._auto if p != page}
+
+    def auto(self, page: str, chat: str, on: bool) -> None:
+        """Plans of this page's sentences in `chat` start by themselves, or by Start."""
+        with self._lock:
+            (self._auto.add if on else self._auto.discard)((page, chat))
+
+    def _by_itself(self, page: str, steps: list[P.AssistantStep]) -> bool:
+        """What goes on without anybody there (an order, the sentry, a guard) is started by a person, always."""
+        return (self.live is not None and bool(self.live.chat) and (page, self.live.chat) in self._auto
+                and not any(s.do in ("order", "order_delete", "sentry", "guard") for s in steps))
+
+    def _count_down(self, page: str, task: str) -> None:
+        """Automatic: the plan proposed starts after a moment to stop it in, if the page is still there."""
+        time.sleep(AUTO_S)
+        live = self.live
+        if live is None or live.state != "proposed" or live.task != task:
+            return
+        self._set(start_at=None)
+        if self._by_itself(page, live.steps) and self.go is not None and not self.go(page):
+            self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
+
+    # ---------- slash commands (commands.py) ----------
+    def note(self, by: str, typed: str, answer: str, opens: str | None = None, chat: str = "") -> None:
+        """A command that was only answered: whatever runs goes on."""
+        with self._lock:
+            chat = chat or self.chats.pick()
+            if self.live is None or self.live.state not in ("running", "planning", "proposed"):
+                self._into(chat)
+            self._turn("person", typed, by=by, chat=chat)
+            self._turn("assistant", answer, opens=opens, chat=chat)
+
+    def clear(self) -> str:
+        """A new conversation; a plan running goes on in its own, one proposed is dropped."""
+        with self._lock:
+            live, new = self.live, self.chats.new()
+            if live is None or live.state not in ("running", "planning"):
+                if live is not None and live.state == "proposed":
+                    self._drop_card()
+                self.live = None
+                self._into(new)
+            return new
+
+    def propose(self, by: str, typed: str, step: P.AssistantStep, lang: str, chat: str = "") -> bool:
         """A command as a plan of one step, to be started at once and run without a model. False while another runs."""
         with self._lock:
             if self.live is not None and self.live.state in ("running", "planning"):
                 return False
+            if self.live is not None and self.live.state == "proposed":
+                self._drop_card()
             self.lang = lang
-            self._turn("person", typed, by=by)
+            self._into(chat or self.chats.pick())
+            self._goal_line = self._turn("person", typed, by=by)
             self.live = self.live.model_copy(update={
                 "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False, "find_out": "", "known": "",
-                "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": ""})
-            self._command = True
+                "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": "", "start_at": None})
+            self._command, self._card = True, None
         return True
 
+    # ---------- what it is asked to remember ----------
+    def _to_remember(self, text: str, what: str, chat: str, line: int, lang: str) -> dict:
+        """With the lock held: keep it when they asked for that, else the page asks them. What the answering line says of it."""
+        what = " ".join(what.split())[:200]
+        if not what or not chat or any(m.text.casefold() == what.casefold() for m in self.memory.all()):
+            return {}
+        if not TOLD_TO.search(text):
+            return {"remember": what, "remember_state": "asked"}
+        by = next((t.by for t in self.chats.get(chat).turns if t.id == line), "") if self.chats.get(chat) else ""
+        if self.memory.put(what, by) is None:
+            self._turn("assistant", CHAT_SAID.get(lang, CHAT_SAID["en"])["no_memory"], chat=chat)
+            return {}
+        return {"remember": what, "remember_state": "kept"}
+
+    def offered_memory(self, chat: str, line: int, keep: bool, by: str) -> str | None:
+        """The answer to "shall I remember that?"; None when taken."""
+        c = self.chats.get(chat)
+        t = next((t for t in c.turns if t.id == line), None) if c is not None else None
+        if t is None or t.remember_state != "asked":
+            return "gone"
+        if keep and self.memory.put(t.remember, by) is None:
+            return "full"
+        self.chats.change(chat, line, remember_state="kept" if keep else "no")
+        return None
+
+    # ---------- what the models are told of the conversation ----------
+    def _said_before(self, chat: str, upto: int = 0, chars: int = C.MODEL_CHARS) -> tuple[str, list[str]]:
+        """The conversation before line `upto` (0: all of it) as the models get it, and its photos."""
+        c = self.chats.get(chat) if chat else None
+        turns = list(c.turns) if c is not None else list(self.live.turns) if self.live is not None else []
+        if upto:
+            turns = [t for t in turns if t.id < upto]
+        return C.for_model(turns, c.summary if c is not None else "", c.summed if c is not None else 0, chars), C.photos(turns)
+
+    def _told(self, chat: str, upto: int = 0) -> dict:
+        """The context, with the photos of the conversation to look at again and what is remembered."""
+        ctx = self.context()
+        c = self.chats.get(chat) if chat else None
+        shots = C.photos([t for t in c.turns if not upto or t.id <= upto]) if c is not None else []
+        if shots and self.models.can_look():
+            ctx = ctx | {"photos": shots, "dos": [*ctx.get("dos", ()), "see_photo"],
+                         "actions": [*ctx.get("actions", ()), SEE_PHOTO.format(n=len(shots))]}
+        return ctx
+
+    def _remembered(self) -> str:
+        items = self.memory.all()
+        return MEMORY.format(lines="\n".join(f"- {m.text}" for m in items)) if items else ""
+
+    def _sent(self, text: str, chat: str, line: int) -> str:
+        """The sentence, with what the photo sent with it shows."""
+        c = self.chats.get(chat)
+        t = next((t for t in c.turns if t.id == line), None) if c is not None else None
+        if t is None or not t.uploaded or not t.photo or not self.models.can_look():
+            return text
+        try:
+            about = str(json.loads(self.models.ask("look", ABOUT, text, [(self.photos / t.photo).read_bytes()])).get("about") or "")[:300]
+        except (ModelFailed, OSError, ValueError, AttributeError):
+            about = ""
+        with self._lock:
+            self.chats.change(chat, line, about=about)
+        return SENT.format(text=text, n=len(C.photos([x for x in c.turns if x.id <= line])), about=about or "it could not be made out")
+
+    def _sum_up(self, chat: str) -> None:
+        """Once a conversation has grown long, the models get its older part summed up."""
+        c = self.chats.get(chat) if chat else None
+        got = C.to_sum_up(c) if c is not None else None
+        if got is None or chat in self._summing:
+            return
+        self._summing.add(chat)
+
+        def work():
+            try:
+                lines = C.for_model([t for t in c.turns if t.id <= got[1]], c.summary, c.summed, 20000)
+                said = str(json.loads(self.models.ask("decide", SUM_UP.format(language=LANGUAGES.get(self.lang, "English")), lines)).get("summary") or "")
+                if said:
+                    self.chats.update(chat, summary=said[:2000], summed=got[1])
+            except (ModelFailed, OSError, ValueError, AttributeError) as e:  # the latest lines go to the models as they are
+                print(f"{time.strftime('%H:%M:%S')} assistant: no summary: {type(e).__name__}", flush=True)
+            finally:
+                self._summing.discard(chat)
+        threading.Thread(target=work, daemon=True, name="assistant-sum-up").start()
+
     # ---------- planning ----------
-    def _plan(self, page: str, text: str, by: str) -> None:
+    def _plan(self, page: str, text: str, by: str, line: int = 0) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
-        self._command = False
+        self._command, self._goal_line = False, line
         self._set(state="planning", offer=False, find_out="", known="", goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
-                  asks=1, phase="step")
-        plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=text)
-                         if offered else text, self.lang)
+                  asks=1, phase="step", start_at=None)
+        chat = was.chat if was is not None else ""
+        asked = self._sent(text, chat, line)
+        plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=asked)
+                         if offered else asked, self.lang, chat, line)
+        if offered:
+            with self._lock:
+                self._drop_card_of(offered)
         if offered and plan.go and self.go is not None:
             self._set(state="proposed", offer=True, goal=offered.goal, steps=offered.steps, task=offered.task)
+            self._add_card("", offered.steps)
             if not self.go(page):
                 self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
             return
         if plan.problem:  # the page says why: the model failed, its answer made no sense, a place not saved
+            with self._lock:
+                self._fault(chat, line, plan.problem)
             self._set(state="failed", why=plan.problem, steps=[])
             return
+        with self._lock:
+            kept = self._to_remember(text, plan.remember, chat, line, self.lang)
         if not plan.steps:  # a question, or something it cannot do: the answer is the reply
-            self._say(plan.reply)
+            self._say(plan.reply, **kept)
             self._set(state="idle", steps=[])
+            self._sum_up(chat)
             return
         if plan.recent and self._from_earlier(plan.steps, task):
             return
-        self._say(plan.reply)
+        self._add_card(plan.reply, plan.steps, **kept)
         if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
             with self._lock:
                 self._begin(text, plan.steps, by, task)
                 self._unstarted, self._page = True, page
             self._run(True)
             return
-        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out)
+        by_itself = self._by_itself(page, plan.steps)
+        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out,
+                  start_at=time.time() + AUTO_S if by_itself else None)
+        if by_itself:
+            self._count_down(page, task)
+
+    def _drop_card_of(self, offered: P.AssistantLive) -> None:
+        """With the lock held: the offer was answered; its line keeps what it said, without the plan."""
+        if offered.chat and self._card:
+            self.chats.change(offered.chat, self._card, plan=None)
+        self._card = None
 
     def _from_earlier(self, steps: list[P.AssistantStep], task: str) -> bool:
         """Answer a question about one place from the photos there are of it, and offer to go and look now. False when
@@ -342,19 +642,21 @@ class Assistant:
         words = EARLIER.get(self.lang, EARLIER["en"])
         kind = "none" if got.at is None else "seen" if got.answer else "unseen"
         when, ago = said_when(got.at, time.time(), words) if got.at is not None else ("", "")
-        self._say(words[kind].format(answer=got.answer, place=goto.name, when=when, ago=ago),
-                  photo=f"{task}/{got.photo}" if got.photo else None, taken=got.at)
+        self._add_card(words[kind].format(answer=got.answer, place=goto.name, when=when, ago=ago), steps,
+                       photo=f"{task}/{got.photo}" if got.photo else None, taken=got.at)
         self._set(state="proposed", steps=steps, offer=True, hands_off=False, find_out=look.question if self.limits.rethink else "")
         return True
 
-    def plan(self, text: str, lang: str) -> P.AssistantPlan:
-        """The planning model's plan for `text` (also --check-commands): nothing runs."""
+    def plan(self, text: str, lang: str, chat: str = "", line: int = 0) -> P.AssistantPlan:
+        """The planning model's plan for `text` (also --check-commands), said in `chat` as its line `line`: nothing runs."""
         if not self.models.ready:
             return P.AssistantPlan(reply="", steps=[], problem="no_model")
-        ctx = self.context()
+        ctx = self._told(chat, line)
         system = PLAN.format(language=LANGUAGES.get(lang, "English"), terms=TERMS.get(lang, TERMS["en"]), max_steps=self.limits.max_steps, **_lines(ctx))
-        system += FIND_PLAN if self.limits.rethink else ""
-        asked = self._with_history(text)
+        system += (FIND_PLAN if self.limits.rethink else "") + self._remembered()
+        if TOLD_TO.search(text) or LASTING.search(text):
+            system += REMEMBER
+        asked = self._with_history(text, chat, line)
         try:
             got = checked(self.models.ask("plan", system, asked), ctx, self.limits.max_steps)
             bad = self.cannot(got.steps) if not got.problem else None
@@ -369,15 +671,21 @@ class Assistant:
             return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
         return P.AssistantPlan(reply=bad.said(lang), steps=[])  # in the cockpit's words, which promise nothing
 
-    def _with_history(self, text: str) -> str:
-        """What they say now, after the last few lines of the conversation: "the printer" may answer a question."""
-        turns = list(self.live.turns) if self.live is not None else []
-        while turns and turns[-1].who == "person" and turns[-1].text == text[:1000]:
-            turns.pop()  # what they say now
-        turns = [t for t in turns if time.time() - t.at < HISTORY_S][-HISTORY_TURNS:]
-        if not turns or text.startswith("[You were asked:"):
+    def _with_history(self, text: str, chat: str = "", line: int = 0) -> str:
+        """What they say now, after the conversation so far: "the printer" may answer a question."""
+        if text.startswith("[You were asked:"):
             return text
-        return HISTORY.format(turns="\n".join(f"{'they' if t.who == 'person' else 'you'}: {t.text[:200]}" for t in turns), text=text)
+        if chat:
+            before, _ = self._said_before(chat, line)
+        else:  # asked without a conversation (tools/assistant_exam.py): the lines in `live`
+            turns = list(self.live.turns) if self.live is not None else []
+            while turns and turns[-1].who == "person" and turns[-1].text == text[:1000]:
+                turns.pop()  # what they say now
+            before = C.for_model(turns)
+        if not before:
+            return text
+        notes = (OLD_LINES if re.search(r"^(they|you) \(\d", before, re.M) else "") + (PHOTO_LINES if "[photo " in before else "")
+        return HISTORY.format(turns=before, text=text).replace("\n", "\n" + notes, 1)
 
     # ---------- running ----------
     def start(self, page: str, by: str) -> str | None:
@@ -409,16 +717,19 @@ class Assistant:
             if self.live is not None and self.live.state in ("running", "planning"):
                 return False
             self.lang = lang or self.lang
+            if self.live is not None and self.live.state == "proposed":
+                self._drop_card()
+            self.live, self._card = None, None  # of no conversation
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
             self.live = self.live.model_copy(update={"find_out": "", "known": ""})
             self._page, self.last = page, None
-            self._over.clear()
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
 
     def _begin(self, goal: str, steps: list[P.AssistantStep], by: str, task: str) -> None:
         """With the lock held."""
         self._stop.clear()
+        self._over.clear()
         self._stop_why = ""
         self._said.clear()
         self._wake.clear()
@@ -428,8 +739,11 @@ class Assistant:
         live = self.live or P.AssistantLive(steps=[], at=0, state="idle")
         self.live = live.model_copy(update={
             "goal": goal, "steps": [s.model_copy(update={"status": "todo", "reason": "", "note": ""}) for s in steps], "at": 0,
-            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False, "offer": False,
+            "state": "running", "phase": "step", "why": "", "by": by, "question": None, "change": "", "task": task, "hands_off": False, "offer": False, "start_at": None,
             "asks": live.asks if live.state in ("proposed", "planning") else 0})
+        if live.chat and not self._card:  # a command: no line of its own yet
+            self._card = self._turn("assistant", "", plan=P.AssistantCard(task=task, steps=self.live.steps, state="running", by=by))
+        self._keep_card("running")
         self._prune_photos()
 
     def stop(self, why: str = "cancelled") -> None:
@@ -440,9 +754,13 @@ class Assistant:
                 return
             if live.state == "proposed":
                 self._command = False
-                self.live = live.model_copy(update={"state": "idle", "steps": [], "offer": False})
+                self._drop_card()
+                self.live = self.live.model_copy(update={"state": "idle", "steps": [], "offer": False, "start_at": None})
                 return
-        if live.state == "running" and not self._stop.is_set():
+        self._halt(why)
+
+    def _halt(self, why: str) -> None:
+        if self.live is not None and self.live.state == "running" and not self._stop.is_set():
             self._stop_why = why
             self._stop.set()
             self._wake.set()
@@ -485,6 +803,26 @@ class Assistant:
                     print(f"{time.strftime('%H:%M:%S')} assistant: telling about the shelf failed: {type(e).__name__}", flush=True)
             self.ended(self._page)
             self._over.set()
+            if self.live is not None and self.live.chat:
+                self._tell_over(self.live)
+                self._sum_up(self.live.chat)
+
+    def _tell_over(self, live: P.AssistantLive) -> None:
+        """Nobody has the conversation open: what came of the task goes to the notification channels."""
+        if live.state == "stopped" and live.why != "low_battery" or self._seen(live.chat) or not self.limits.tell:
+            return
+        c = self.chats.get(live.chat)
+        said = [t for t in c.turns if t.id > self._goal_line and t.who == "assistant" and not t.replaced] if c is not None else []
+        text = next((t.text for t in reversed(said) if t.text and not (t.plan and t.plan.task == live.task)), "")
+        self.tell("done" if live.state == "done" else "failed", live.chat, text or live.why.replace("_", " "),
+                  next((t.photo for t in reversed(said) if t.photo), None))
+
+    def _tell_waiting(self, text: str) -> None:
+        live = self.live
+        if live is not None and live.chat and not self._seen(live.chat):
+            self.chats.update(live.chat, unread=True)
+            if self.limits.tell:
+                self.tell("waiting", live.chat, text, None)
 
     def _loop(self, decide: bool, command: bool = False) -> None:
         t0, done = time.monotonic(), 0
@@ -564,9 +902,10 @@ class Assistant:
         with self._lock:
             heard, self._said = list(self._said), []
         self._set(phase="thinking", asks=live.asks + 1)
-        ctx = self.context()
+        ctx = self._told(live.chat)
         system = DECIDE.format(language=LANGUAGES.get(self.lang, "English"), terms=TERMS.get(self.lang, TERMS["en"]),
                                advice="\n".join(f"- {g}: {a}" for g, a in _advice()), **_lines(ctx))
+        system += self._remembered()
         situation = self._situation(live, reports, heard, ctx)
         if live.find_out:
             system += FIND_DECIDE.format(find_out=live.find_out, known=live.known or "none yet")
@@ -655,22 +994,29 @@ class Assistant:
     def _wait_start(self, why: str) -> bool:
         """Wait for Start, as long as for an answer: the robot stands somewhere on the way meanwhile, and what is
         planned (a patrol, the sentry) waits for it."""
-        until = time.time() + self.limits.answer_s
-        self._set(phase="waiting_start", change=why or "the plan changed", until=until,
-                  hands_off=_hands_off(self.live.steps[self.live.at:]))
+        until, ahead = time.time() + self.limits.answer_s, self.live.steps[self.live.at:]
+        start_at = time.time() + AUTO_S if self._by_itself(self._page, ahead) else None
+        self._set(phase="waiting_start", change=why or "the plan changed", until=until, hands_off=_hands_off(ahead), start_at=start_at)
+        if start_at is None:
+            self._tell_waiting(why)
         while not self._stopped():
-            self._wake.wait(min(1.0, max(until - time.time(), 0.05)))
+            self._wake.wait(min(1.0, max(until - time.time(), 0.05), max((start_at or until) - time.time(), 0.05)))
             self._wake.clear()
+            if start_at is not None and time.time() >= start_at and not self._approved and not self._said and not self._stopped():
+                start_at = None
+                self._set(start_at=None)
+                if not self._by_itself(self._page, ahead) or self.go is None or not self.go(self._page):
+                    self._tell_waiting(why)
             if self._approved:
                 live = self.live
                 assert live is not None
                 self._approved, self._unstarted = False, self._unstarted and live.hands_off
                 self._approved_keys |= {_key(s) for s in live.steps}
                 self._planned_s = _estimate(live.steps)
-                self._set(phase="step", change="", until=None)
+                self._set(phase="step", change="", until=None, start_at=None)
                 return True
             if self._said:  # something said instead of Start: think again with it
-                self._set(phase="step", change="", until=None)
+                self._set(phase="step", change="", until=None, start_at=None)
                 return True
             if time.time() >= until:
                 self._end("stopped", "no_start")
@@ -686,6 +1032,7 @@ class Assistant:
         with self._lock:
             self._answer = None
         self._set(phase="asking", question=q)
+        self._tell_waiting(q.text)
         try:
             while time.time() < q.until:
                 if stopped():
@@ -726,8 +1073,9 @@ class Assistant:
             steps = [s.model_copy(update={"status": "skipped"}) if s.status == "todo" and state != "done" else s
                      for s in live.steps]
             self.live = live.model_copy(update={"state": state, "why": why, "phase": "step", "question": None,
-                                                "change": "", "until": None, "steps": steps,
+                                                "change": "", "until": None, "start_at": None, "steps": steps,
                                                 "at": len(steps) if state == "done" else live.at})
+            self._keep_card(state, why)
 
     def _by_rule(self, live: P.AssistantLive, reports: list[tuple[P.AssistantStep, P.StepReport]], ctx: dict) -> list[P.AssistantStep]:
         """What to do next in a task to find something out when the model would end it without the answer: wait and try the way again
@@ -751,7 +1099,9 @@ class Assistant:
 
     def _situation(self, live: P.AssistantLive, reports: list, heard: list, ctx: dict) -> str:
         """What the decision model is told: the task, the plan so far, how the steps went, what is new."""
-        lines = [f"The person asked: {live.goal}", "The plan so far:"]
+        before = self._said_before(live.chat, self._goal_line, GOAL_HISTORY)[0] if live.chat and self._goal_line else ""
+        lines = [*([f"[Said before this task, the oldest first; it is over, and only tells what they mean:\n{before}]"] if before else []),
+                 f"The person asked: {live.goal}", "The plan so far:"]
         for i, s in enumerate(live.steps):
             lines.append(f"{i + 1}. [{s.status}] {_step_json(s)}" + (f" ({s.reason or s.note})" if s.reason or s.note else ""))
         early, recent = reports[:-REPORTS_IN_FULL], reports[-REPORTS_IN_FULL:]
@@ -767,11 +1117,13 @@ class Assistant:
         return "\n".join(lines)
 
     def _prune_photos(self) -> None:
+        self.chats.prune()
         if not self.photos.exists():
             return
+        shown = self.chats.tasks()
         cut = time.time() - PHOTOS_KEEP_DAYS * 86400
         for d in self.photos.iterdir():
-            if d.is_dir() and d.stat().st_mtime < cut:
+            if d.is_dir() and d.name not in shown and d.stat().st_mtime < cut:
                 shutil.rmtree(d, ignore_errors=True)
 
 
@@ -885,7 +1237,7 @@ def _estimate(steps: list[P.AssistantStep]) -> float:
 
 
 def _step_json(s: P.AssistantStep) -> str:
-    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "shelf_name", "x", "y", "yaw", "own", "via_names"}, exclude_defaults=True),
+    return json.dumps(s.model_dump(exclude={"status", "reason", "note", "name", "shelf_name", "x", "y", "yaw", "own", "via_names", "shot"}, exclude_defaults=True),
                       ensure_ascii=False)
 
 
@@ -916,7 +1268,7 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             item = {**item, "options": item["options"][:4] if item.get("do") == "ask" else []}
         try:
             step = P.AssistantStep.model_validate({k: v for k, v in item.items()
-                                                   if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note", "own")})
+                                                   if k in P.AssistantStep.model_fields and k not in ("status", "reason", "note", "own", "shot")})
         except (ValidationError, AttributeError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{e}: {item!r}"[:300])
         if step.do == "point" or (dos and step.do not in dos):
@@ -942,6 +1294,11 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without {need}")
         if step.do in ("speak", "notify", "save_place", "incident") and not step.text or step.do in ("look", "ask") and not step.question:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"{step.do} without its text")
+        if step.do == "see_photo":
+            shots = ctx.get("photos", [])
+            if not step.photo or step.photo > len(shots):
+                return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"there is no photo {step.photo}")
+            step = step.model_copy(update={"shot": shots[step.photo - 1]})
         if step.do == "order_delete" and step.order not in dict(ctx.get("orders", [])):
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no order {step.order}")
         if step.do == "order_delete":
@@ -976,7 +1333,8 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
             step = step.model_copy(update={"change": fitted})
         steps.append(step)
     return P.AssistantPlan(reply=reply, steps=_orders_first(_handed_over_last(steps)), recent=doc.get("recent") is True,
-                           go=doc.get("go") is True, find_out=str(doc.get("find_out") or "")[:300])
+                           go=doc.get("go") is True, find_out=str(doc.get("find_out") or "")[:300],
+                           remember=str(doc.get("remember") or "")[:200])
 
 
 def _order(item: dict, ctx: dict) -> P.AssistantStep | P.AssistantPlan:

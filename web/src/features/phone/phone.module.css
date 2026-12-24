@@ -7,10 +7,10 @@
 .head { display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 6px; border-bottom: 1px solid var(--edge); }
 .icon { flex: none; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 4px; border: none; background: none; font-size: 21px; cursor: pointer; }
 .title { flex: 1; min-width: 0; display: grid; gap: 1px; border: none; background: none; text-align: left; cursor: pointer; }
-.title b { font-size: 18px; font-weight: 700; }
+.title b { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title span { font-size: 14px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .banners { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
-.banners:empty { display: none; }
+.banners:not(:has(:not(:empty))) { display: none; } /* an empty list of alerts is still there to be read out */
 .banners > * { width: 100%; max-width: none; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .phone > .shade { position: fixed; inset: 0; z-index: 20; max-width: none; background: rgba(0, 0, 0, .55); }

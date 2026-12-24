@@ -87,6 +87,8 @@ from .teleop import Teleop
 from .zones import ZoneStore
 
 TASK_ID = re.compile(r"\d{8}-\d{6}")  # an assistant task (its photos)
+PHOTO = re.compile(r"\d{8}-\d{6}/\d{2,3}\.jpg")
+UPLOAD_MAX = 12_000_000  # bytes of a photo sent to the assistant
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_start",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # what else waits while the guard stands (docs/guard.md): it has the robot and its light
@@ -341,7 +343,7 @@ class Cockpit:
         self.assistant = Assistant(self.models, doer,
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
-                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf)
+                                   cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self._idle_owner, self._used_at = None, time.time()
         robot.left_alone = self._idle
@@ -661,7 +663,7 @@ class Cockpit:
             delivery=self.delivery.state(), guide=guide, guide_end=guide_end, dry_run=self.dry_run.state(),
             shelf_move=moving.id if (moving := self.shelf_mover.shelf) else None, sentry=self.sentry.state(), guard=self.guard.state(),
             sentry_once=self.sentry.planned_view(),
-            drive=self.drives.live(), assistant=self.assistant.live,
+            drive=self.drives.live(), assistant=self._assistant_live(), chat=self.assistant.chats.now(), chats_rev=self.assistant.chats.rev,
         )
 
     # ---------- routes ----------
@@ -983,6 +985,17 @@ class Cockpit:
         return ({"sentry", "guard"} | ({"find"} if self.finder.asks.answerable else set())
                 | ({"deliver"} if "shelves" in self.robot.features else set()) | ({"follow"} if self.follow.available else set())
                 | ({"guide"} if self.guide.available else set()))
+
+    def _assistant_live(self) -> P.AssistantLive | None:
+        """For the state messages, several a second: the page reads the conversation itself when it has changed."""
+        live = self.assistant.live
+        return live and live.model_copy(update={"turns": live.turns[-2:]})
+
+    def _assistant_tell(self, what: str, chat: str, text: str, photo: str | None) -> None:
+        """A task nobody has open is over, or waits for somebody (assistant.py)."""
+        c = self.assistant.chats.get(chat)
+        f = self.assistant.photos / photo if photo else None
+        self.alerts.assistant(what, c.title if c else "", text, chat, f.read_bytes() if f is not None and f.is_file() else None)
 
     def _assistant_ended(self, page: str) -> None:
         self.assistant.do.let_go()
@@ -2035,8 +2048,18 @@ class Cockpit:
                 self.route.cancel()
                 r.cancel()
         elif kind == "assistant_say":  # a new task, or heard by the one running: needs no controls
-            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang):
+            if msg.photo and not PHOTO.fullmatch(msg.photo):
+                return self._fail(kind, detail="bad photo")
+            chat = self.assistant.chats.pick(msg.chat, msg.opened)
+            if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces):
                 return self._fail(kind, note=why)
+            return P.ResultMsg(what=kind, ok=True, chat=chat)
+        elif kind == "assistant_view":
+            self.assistant.view(me, msg.chat)
+        elif kind == "assistant_mode":
+            if self.assistant.chats.get(msg.chat) is None:
+                return self._fail(kind, note="unknown_plan")
+            self.assistant.auto(me, msg.chat, msg.auto)
             return P.ResultMsg(what=kind, ok=True)
         elif kind == "assistant_command":  # one that needs the robot takes the controls itself, if they are free
             return commands.run(self, me, msg)
@@ -2199,7 +2222,7 @@ class Cockpit:
 
     def _assistant_go(self, me: str) -> bool:
         """Start for page `me`, who said yes instead of pressing it: as its button does, taking the controls if free."""
-        if not self.teleop.take(me):
+        if not (self.assistant.live is not None and self.assistant.live.hands_off) and not self.teleop.take(me):
             return False
         res = self.handle(me, P.AssistantStartMsg(t="assistant_start"))
         return res is None or res.ok
@@ -2686,6 +2709,107 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def assistant_commands() -> P.SlashCommands:
         """What can be typed after a "/" in the assistant's drawer, for this robot now (commands.py)."""
         return P.SlashCommands(commands=await asyncio.to_thread(commands.listing, ck))
+
+    # ---------- the assistant's conversations, and what it remembers (chats.py) ----------
+    gone = lambda: JSONResponse({"detail": "gone"}, status_code=404)  # noqa: E731
+
+    @app.get("/api/assistant/chats")
+    async def assistant_chats(q: str = "") -> P.AssistantChats:
+        return P.AssistantChats(chats=await asyncio.to_thread(ck.assistant.chats.listing, q[:100], ck.assistant.live))
+
+    @app.post("/api/assistant/chats/photo")
+    async def assistant_photo_sent(request: Request):
+        """A photo to send with a sentence, kept as those the robot takes are; it goes to the look model only."""
+        raw = await request.body()
+        if not raw or len(raw) > UPLOAD_MAX:
+            return JSONResponse({"detail": "no photo, or too large"}, status_code=413)
+        try:
+            jpg = await asyncio.to_thread(photos.made_small, raw)
+        except Exception:  # noqa: BLE001  whatever it was, no picture that can be read
+            return JSONResponse({"detail": "not a photo"}, status_code=422)
+        task = time.strftime("%Y%m%d-%H%M%S")
+        name = await asyncio.to_thread(ck.assistant.do._save, task, jpg)
+        return P.AssistantUploaded(photo=f"{task}/{name}")
+
+    @app.get("/api/assistant/chats/{cid}")
+    async def assistant_chat(cid: str):
+        return ck.assistant.chats.get(cid) or gone()
+
+    @app.put("/api/assistant/chats/{cid}")
+    async def assistant_chat_edit(cid: str, body: P.AssistantChatEdit):
+        what = body.model_dump(exclude_none=True)
+        if ck.assistant.chats.get(cid) is None:
+            return gone()
+        await asyncio.to_thread(lambda: ck.assistant.chats.update(cid, **what))
+        return {"ok": True}
+
+    @app.delete("/api/assistant/chats/{cid}")
+    async def assistant_chat_delete(cid: str):
+        live = ck.assistant.live
+        if ck.assistant.chats.get(cid) is None:
+            return gone()
+        if live is not None and live.chat == cid and live.state in ("running", "planning"):
+            return JSONResponse({"detail": "running"}, status_code=409)
+        if live is not None and live.chat == cid:
+            await asyncio.to_thread(ck.assistant.stop)
+        await asyncio.to_thread(lambda: ck.assistant.chats.update(cid, deleted=time.time()))
+        return {"ok": True}
+
+    @app.post("/api/assistant/chats/{cid}/restore")
+    async def assistant_chat_restore(cid: str):
+        return {"ok": True} if await asyncio.to_thread(lambda: ck.assistant.chats.update(cid, deleted=0.0)) else gone()
+
+    @app.get("/api/assistant/chats/{cid}/export")
+    async def assistant_chat_export(cid: str):
+        """The conversation as Markdown with its photos, in a zip."""
+        got = await asyncio.to_thread(ck.assistant.chats.export, cid, ck.assistant.photos)
+        return gone() if got is None else Response(got, media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="conversation-{cid}.zip"'})
+
+    @app.post("/api/assistant/chats/{cid}/remember/{line}")
+    async def assistant_remember(cid: str, line: int, body: P.AssistantOffer, request: Request):
+        """The answer to "shall I remember that?"."""
+        why = await asyncio.to_thread(ck.assistant.offered_memory, cid, line, body.keep, name_of(request))
+        return JSONResponse({"detail": why}, status_code=409) if why else {"ok": True}
+
+    @app.get("/api/assistant/memory")
+    async def assistant_memory() -> P.AssistantMemories:
+        """Settings > Remembered: what the assistant was asked to remember."""
+        return P.AssistantMemories(items=ck.assistant.memory.all())
+
+    @app.post("/api/assistant/memory")
+    async def assistant_memory_add(body: P.AssistantMemoryEdit, request: Request):
+        got = await asyncio.to_thread(ck.assistant.memory.put, body.text, name_of(request))
+        return got or JSONResponse({"detail": "full"}, status_code=409)
+
+    @app.put("/api/assistant/memory/{iid}")
+    async def assistant_memory_change(iid: str, body: P.AssistantMemoryEdit, request: Request):
+        return await asyncio.to_thread(ck.assistant.memory.put, body.text, name_of(request), iid) or gone()
+
+    @app.delete("/api/assistant/memory/{iid}")
+    async def assistant_memory_delete(iid: str):
+        return {"ok": True} if await asyncio.to_thread(ck.assistant.memory.remove, iid) else gone()
+
+    @app.get("/api/assistant/shortcuts")
+    async def assistant_shortcuts() -> P.AssistantShortcuts:
+        """Settings > Shortcuts: slash commands people made."""
+        return P.AssistantShortcuts(items=ck.assistant.shortcuts.all())
+
+    async def keep_shortcut(body: P.AssistantShortcutEdit, request: Request, iid: str = ""):
+        got = await asyncio.to_thread(lambda: ck.assistant.shortcuts.put(body.name, body.text, name_of(request), commands.taken(ck), iid))
+        return JSONResponse({"detail": got}, status_code=409) if isinstance(got, str) else got
+
+    @app.post("/api/assistant/shortcuts")
+    async def assistant_shortcut_add(body: P.AssistantShortcutEdit, request: Request):
+        return await keep_shortcut(body, request)
+
+    @app.put("/api/assistant/shortcuts/{iid}")
+    async def assistant_shortcut_change(iid: str, body: P.AssistantShortcutEdit, request: Request):
+        return await keep_shortcut(body, request, iid)
+
+    @app.delete("/api/assistant/shortcuts/{iid}")
+    async def assistant_shortcut_delete(iid: str):
+        return {"ok": True} if await asyncio.to_thread(ck.assistant.shortcuts.remove, iid) else gone()
 
     @app.get("/api/upcoming")
     async def what_is_next() -> P.Upcoming:
@@ -3805,6 +3929,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             pusher.cancel()
             ck.names.pop(me, None)
             ck.open_pages.discard(me)
+            ck.assistant.gone(me)
             ck.admins.discard(me)
             if page:
                 robot.store.watch(TAB, -1)

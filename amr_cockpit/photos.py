@@ -1,16 +1,31 @@
 """Evidence photos: the latest frame of every camera plus where the robot was and what it saw."""
 from __future__ import annotations
 
+import io
 import json
 import re
 import time
 from pathlib import Path
+
+from PIL import Image, ImageOps
 
 from . import protocol as P
 from .adapters.base import RobotAdapter
 
 ID = re.compile(r"\d{8}-\d{6}")
 CAMERA = re.compile(r"[a-z0-9_]+")
+
+
+def made_small(raw: bytes, side: int = 1600) -> bytes:
+    """A photo somebody sent as a JPEG no larger than `side`, the right way up and without what a phone writes into it (where it was taken)."""
+    img = Image.open(io.BytesIO(raw))
+    if img.width * img.height > 60_000_000:
+        raise ValueError("too many pixels")
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    img.thumbnail((side, side))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=88)
+    return out.getvalue()
 
 
 def take(robot: RobotAdapter, data_dir: Path, map_id: str | None) -> tuple[str, list[str]]:

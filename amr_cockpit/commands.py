@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .server import Cockpit
 
 MAX_ARG = 200
-BUILT_IN = ("go", "home", "stop", "patrol", "sentry", "photo", "look", "say", "status", "clear", "model")
+BUILT_IN = ("new", "go", "home", "stop", "patrol", "sentry", "photo", "look", "say", "status", "clear", "model")
 TEXT = {
     "en": {"unknown": "There is no command /{name} on this robot. Type / to see them.",
            "bad": "/{name} has no \"{arg}\" to choose. Type /{name} and pick one.", "needs": "/{name} needs something after it.",
@@ -64,47 +64,57 @@ def listing(ck: Cockpit) -> list[P.SlashCommand]:
         C(name="photo") if "photo" in can else None,
         C(name="look", arg="text", optional=True) if "look" in can else None,
         C(name="say", arg="text") if "speak" in can else None,
-        *(C(name=n) for n in ("status", "clear", "model")),
+        *(C(name=n) for n in ("status", "new", "clear", "model")),
     ]
     for a in actions.robot_actions(r):
         if a["name"] not in BUILT_IN:  # one value can be typed after it; an action of more is left to the models
             out.append(C(name=a["name"], line=a["line"], arg="text" if len(a.get("params") or {}) == 1 else "none", optional=True))
+    names = {c.name.casefold() for c in out if c is not None}
+    out += [C(name=s.name, line=s.text, arg="text", optional=True, own=True) for s in ck.assistant.shortcuts.all() if s.name.casefold() not in names]
     return [c for c in out if c is not None]
+
+
+def taken(ck: Cockpit) -> set[str]:
+    """The names a command somebody makes may not have."""
+    return {c.name.casefold() for c in listing(ck) if not c.own} | set(BUILT_IN)
 
 
 def run(ck: Cockpit, me: str, msg: P.AssistantCommandMsg) -> P.ResultMsg:
     """Do what a command says. What it answers is a line in the conversation."""
     a, by, words = ck.assistant, ck.names.get(me, ""), TEXT.get(msg.lang, TEXT["en"])
     name, arg = msg.name.casefold(), msg.arg.strip()
-    ok = P.ResultMsg(what="assistant_command", ok=True)
     c = next((c for c in listing(ck) if c.name.casefold() == name), None)
-    if name == "clear" and c:
-        a.clear()
-        return ok
+    if name in ("clear", "new") and c:
+        return P.ResultMsg(what="assistant_command", ok=True, chat=a.clear())
+    chat = a.chats.pick(msg.chat, msg.opened)
+    ok = P.ResultMsg(what="assistant_command", ok=True, chat=chat)
     typed = f"/{msg.name} {arg}".strip()
     if c is None:
-        a.note(by, typed, words["unknown"].format(name=msg.name))
+        a.note(by, typed, words["unknown"].format(name=msg.name), chat=chat)
         return ok
+    if c.own:  # a sentence said often: planned like any other
+        why = a.say(me, by, f"{c.line} {arg}".strip(), msg.lang, chat)
+        return ck._fail("assistant_command", note=why) if why else ok
     if name == "stop":
-        a.note(by, typed, words["stopped" if stop(ck, me) else "nothing"])
+        a.note(by, typed, words["stopped" if stop(ck, me) else "nothing"], chat=chat)
     elif name == "status":
-        a.note(by, typed, status(ck, msg.lang))
+        a.note(by, typed, status(ck, msg.lang), chat=chat)
     elif name == "model":
         jobs = {j: m.model if (m := ck.models.job(j)) else words["none"] for j in ("plan", "decide", "look")}
         if ck.models.settings().planner == "claude":
             jobs["plan"] = "claude"
-        a.note(by, typed, words["models"].format(**jobs), opens="models")
+        a.note(by, typed, words["models"].format(**jobs), opens="models", chat=chat)
     else:
         step = _step(c, arg, words)
         if isinstance(step, str):
-            a.note(by, typed, step)
+            a.note(by, typed, step, chat=chat)
             return ok
         if c.arg == "choice":
             typed = f"/{c.name} {step.name}"
         if not ck.teleop.take(me):
             return ck._fail("assistant_command", note="not_owner")
-        if not a.propose(by, typed, step, msg.lang):
-            a.note(by, typed, words["busy"])
+        if not a.propose(by, typed, step, msg.lang, chat):
+            a.note(by, typed, words["busy"], chat=chat)
             return ok
         res = ck.handle(me, P.AssistantStartMsg(t="assistant_start"))
         if res is not None and not res.ok:  # a patrol runs, the emergency stop is on...: the page says which

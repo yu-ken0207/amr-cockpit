@@ -46,7 +46,9 @@ import { setOverCamera } from "./ui/theme";
 import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
-import { AssistantDrawer } from "./features/assistant/AssistantDrawer";
+import { AssistantDrawer, PhoneChat } from "./features/assistant/AssistantDrawer";
+import { ChatsPage } from "./features/assistant/ChatsPage";
+import { ChatProvider, useChat } from "./features/assistant/chatState";
 import { download } from "./features/reports/Reports";
 import { IncidentsModal } from "./features/incidents/IncidentsModal";
 import { TofCard } from "./features/tof/TofCard";
@@ -68,7 +70,7 @@ export function App() {
     <MapStateProvider>
       <PatrolProvider>
         {versionMismatch && <div className={styles.version}>{t("link.version")}</div>}
-        <Cockpit signIn={() => setSignIn(true)} />
+        <ChatProvider><Cockpit signIn={() => setSignIn(true)} /></ChatProvider>
       </PatrolProvider>
     </MapStateProvider>
   );
@@ -76,7 +78,7 @@ export function App() {
 
 /** Which page is open, in the address (#tasks), so the browser's back button and a reload keep to it. */
 function usePage(): [Page, (p: Page) => void] {
-  const read = (): Page => (["tasks", "records", "drive"] as const).find((p) => location.hash === `#${p}`) ?? "home";
+  const read = (): Page => (["chat", "tasks", "records", "drive"] as const).find((p) => location.hash === `#${p}`) ?? "home";
   const [page, setPage] = useState(read);
   useEffect(() => {
     const onHash = () => setPage(read());
@@ -111,6 +113,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const phone = compact || narrow; // the pages one at a time, without the assistant's column
   const [page, goTo] = usePage();
   const driving = page === "drive";
+  const { open: openChat } = useChat();
   useLayoutEffect(() => { setOverCamera(driving); return () => setOverCamera(false); }, [driving]);
   const drive = useDriveKeys(driving && !modal && !touring); // on the other pages no key moves the robot
   const cameras = useCameraFrames(driving);
@@ -137,6 +140,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     if (!focus) return;
     setIncidentsAt({ focus });
     history.replaceState(null, "", location.pathname);
+  }, []);
+
+  useEffect(() => { // the assistant's message: ?chat=<id> opens its conversation
+    const id = new URLSearchParams(location.search).get("chat");
+    if (!id) return;
+    openChat(id);
+    history.replaceState(null, "", location.pathname);
+    goTo("chat");
   }, []);
 
   useEffect(() => { // a summary message's link: ?report=night/<date> or run/<id> saves that report as a PDF
@@ -255,6 +266,7 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     <TasksPage edit={openSchedule} open={(what) => { if (what === "patrol") setPatrolOpen({ tab: "routes" }); else setPanel(what); }}
       running={<><AssistantBar open={false} />{running}</>} />
   );
+  const sidebar = <Sidebar page={page} goTo={openPage} openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})} />;
   const records = <RecordsPage open={openEntry} />;
   const taskPanel = panel && panel !== "assistant";
   const taskPanelRecord = page === "records" && !panel ? taskRecord : null;
@@ -267,14 +279,16 @@ function Cockpit({ signIn }: { signIn: () => void }) {
           <div className={styles.leftStack}>{banners}</div>
         </>
       ) : phone ? (
-        <Phone page={page} goTo={openPage} cameras={cameras} openMap={() => setMapOpen(true)} openHealth={() => setHealthOpen(true)}
+        <Phone page={page === "chat" ? "home" : page} goTo={openPage} cameras={cameras} openMap={() => setMapOpen(true)} openHealth={() => setHealthOpen(true)}
           openSettings={() => setSettingsAt({})} signIn={signIn} banners={page === "tasks" ? <Alerts openIncidents={openIncidents} /> : banners}
-          assistant={hasAssistant && <AssistantDrawer full openModels={openModels} />}>
+          assistant={hasAssistant && <PhoneChat openModels={openModels} />}>
           {page === "tasks" ? tasks : records}
         </Phone>
+      ) : page === "chat" && hasAssistant ? (
+        <ChatsPage side={sidebar} cameras={cameras} openMap={() => setMapOpen(true)} drive={() => openPage("drive")} openModels={openModels}
+          alerts={<Alerts openIncidents={openIncidents} />} />
       ) : (
-        <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} />}
-          side={<Sidebar page={page} goTo={openPage} openHealth={() => setHealthOpen(true)} openSettings={() => setSettingsAt({})} />}
+        <Shell assistant={hasAssistant && <AssistantDrawer openModels={openModels} openPage={() => openPage("chat")} />} side={sidebar}
           head={(
             <PageHead signIn={signIn} openConnect={() => setSettingsAt({ section: "robot" })}>
               {page === "home" ? <Tiles openHealth={() => setHealthOpen(true)} openTasks={() => openPage("tasks")} openIncidents={openIncidents} />

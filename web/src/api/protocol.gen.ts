@@ -54,6 +54,8 @@ export interface Protocol {
     | AssistantStartMsg
     | AssistantAnswerMsg
     | AssistantStopMsg
+    | AssistantModeMsg
+    | AssistantViewMsg
     | FramesSeenMsg
     | StateSeenMsg;
   session: SessionInfo;
@@ -123,6 +125,12 @@ export interface Protocol {
   slash_commands: SlashCommands;
   step_report: StepReport;
   assistant_models: AssistantModels;
+  assistant_chat: AssistantChat;
+  assistant_chat_edit: AssistantChatEdit;
+  assistant_chats: AssistantChats;
+  assistant_memories: AssistantMemories;
+  assistant_shortcuts: AssistantShortcuts;
+  assistant_uploaded: AssistantUploaded;
   place_notes: PlaceNotes;
   own_place_new: OwnPlaceNew;
   place_edit: PlaceEdit;
@@ -315,6 +323,8 @@ export interface StateMsg {
   guard: GuardLive | null;
   drive: DriveLive | null;
   assistant: AssistantLive | null;
+  chat: string;
+  chats_rev: number;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1004,12 +1014,15 @@ export interface AssistantLive {
   phase: "step" | "thinking" | "asking" | "waiting_start";
   why: string;
   by: string;
+  chat: string;
   turns: AssistantTurn[];
   question: AssistantQuestion | null;
   change: string;
   offer: boolean;
   hands_off: boolean;
   until: number | null;
+  start_at: number | null;
+  asides: string[];
   task: string;
   asks: number;
   find_out: string;
@@ -1066,7 +1079,8 @@ export interface AssistantStep {
     | "put_down"
     | "recall"
     | "goto_thing"
-    | "explore";
+    | "explore"
+    | "see_photo";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -1098,6 +1112,8 @@ export interface AssistantStep {
   date: string | null;
   what: string | null;
   person: boolean | null;
+  photo: number | null;
+  shot: string;
   everywhere: boolean | null;
   start: string | null;
   until: string | null;
@@ -1145,6 +1161,27 @@ export interface AssistantTurn {
   photo: string | null;
   taken: number | null;
   opens: "models" | null;
+  id: number;
+  plan: AssistantCard | null;
+  why: string;
+  uploaded: boolean;
+  about: string;
+  remember: string;
+  remember_state: "" | "asked" | "kept" | "no";
+  replaced: boolean;
+}
+/**
+ * A plan in the conversation it came of.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantCard".
+ */
+export interface AssistantCard {
+  task: string;
+  steps: AssistantStep[];
+  state: "proposed" | "running" | "done" | "stopped" | "failed";
+  why: string;
+  by: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1208,10 +1245,12 @@ export interface ResultMsg {
     | "assistant_start"
     | "assistant_answer"
     | "assistant_stop"
-    | "assistant_command";
+    | "assistant_command"
+    | "assistant_mode";
   ok: boolean;
   error: CommandError | null;
   path: string | null;
+  chat: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1899,6 +1938,10 @@ export interface AssistantSayMsg {
   t: "assistant_say";
   text: string;
   lang: "en" | "zh-TW" | "ja";
+  chat: string;
+  opened: boolean;
+  photo: string;
+  replaces: number | null;
 }
 /**
  * A slash command: done at once as it says, no model asked (commands.py).
@@ -1911,6 +1954,8 @@ export interface AssistantCommandMsg {
   name: string;
   arg: string;
   lang: "en" | "zh-TW" | "ja";
+  chat: string;
+  opened: boolean;
 }
 /**
  * Start the plan proposed, or the big change it waits for.
@@ -1936,6 +1981,27 @@ export interface AssistantAnswerMsg {
  */
 export interface AssistantStopMsg {
   t: "assistant_stop";
+}
+/**
+ * How plans of this page's sentences start in a conversation: by Start, or by themselves after 3 seconds.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantModeMsg".
+ */
+export interface AssistantModeMsg {
+  t: "assistant_mode";
+  chat: string;
+  auto: boolean;
+}
+/**
+ * The conversation this page shows now; empty: none.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantViewMsg".
+ */
+export interface AssistantViewMsg {
+  t: "assistant_view";
+  chat: string;
 }
 /**
  * The page has frame `n` of camera stream `stream` (the id it gave the stream): the next may go (pacing.py).
@@ -3580,6 +3646,7 @@ export interface AssistantPlan {
   recent: boolean;
   go: boolean;
   find_out: string;
+  remember: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3607,6 +3674,7 @@ export interface SlashCommand {
   arg: "none" | "choice" | "text";
   optional: boolean;
   choices: SlashChoice[];
+  own: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3693,7 +3761,101 @@ export interface AssistantLimits {
   max_minutes: number;
   answer_s: number;
   photo_hours: number;
+  tell: boolean;
   rethink: boolean;
+}
+/**
+ * A conversation (chats.py), as it is kept.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantChat".
+ */
+export interface AssistantChat {
+  id: string;
+  title: string;
+  pinned: boolean;
+  made: number;
+  at: number;
+  turns: AssistantTurn[];
+  summary: string;
+  summed: number;
+  unread: boolean;
+  deleted: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantChatEdit".
+ */
+export interface AssistantChatEdit {
+  title: string | null;
+  pinned: boolean | null;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantChats".
+ */
+export interface AssistantChats {
+  chats: AssistantChatInfo[];
+}
+/**
+ * A line of the list of conversations.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantChatInfo".
+ */
+export interface AssistantChatInfo {
+  id: string;
+  title: string;
+  at: number;
+  pinned: boolean;
+  by: string[];
+  tag: "" | "running" | "waiting" | "new";
+  found: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantMemories".
+ */
+export interface AssistantMemories {
+  items: AssistantMemory[];
+}
+/**
+ * Something it was asked to remember.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantMemory".
+ */
+export interface AssistantMemory {
+  id: string;
+  text: string;
+  by: string;
+  at: number;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantShortcuts".
+ */
+export interface AssistantShortcuts {
+  items: AssistantShortcut[];
+}
+/**
+ * A command somebody made: /name says the sentence.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantShortcut".
+ */
+export interface AssistantShortcut {
+  id: string;
+  name: string;
+  text: string;
+  by: string;
+}
+/**
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantUploaded".
+ */
+export interface AssistantUploaded {
+  photo: string;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -4201,6 +4363,7 @@ export interface AssistantLimits1 {
   max_minutes: number;
   answer_s: number;
   photo_hours: number;
+  tell: boolean;
   rethink: boolean;
 }
 /**

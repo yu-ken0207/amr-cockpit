@@ -77,10 +77,11 @@ def test_a_running_task_goes_on_until_stop_and_hears_a_sentence(ck):
     assert "/stop ends it first" in last(ck) and ck.assistant.live.state == "running"
     send(ck, "status", lang="zh-TW")
     assert "執行助理的任務中" in last(ck) and ck.assistant.live.state == "running"
-    send(ck, "clear")
-    assert ck.assistant.live.turns == [] and ck.assistant.live.state == "running"
+    old, new = ck.assistant.live.chat, send(ck, "clear").chat  # another conversation; the task goes on in its own
+    assert new != old and ck.assistant.live.chat == old and ck.assistant.live.state == "running"
     ck.teleop.drop("p1")
-    assert send(ck, "stop", me="p2").ok and last(ck) == "Stopped."  # anyone's
+    assert ck.handle("p2", P.AssistantCommandMsg(t="assistant_command", name="stop", chat=new)).ok  # anyone's, from anywhere
+    assert ck.assistant.chats.get(new).turns[-1].text == "Stopped."
     assert until(lambda: ck.assistant.live.state == "stopped")
     send(ck, "stop")
     assert last(ck) == "Nothing was running."

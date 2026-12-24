@@ -1,6 +1,7 @@
 """Whether what a listening page heard was said to the robot (addressed.py): the rules, and what becomes of each answer."""
 import io
 import time
+from types import SimpleNamespace
 import wave
 
 import pytest
@@ -196,6 +197,19 @@ def test_a_spoken_stop_ends_the_task_and_is_kept_as_one_typed(ck):
     commands.stop_said(ck, "p1", "en")
     assert until(lambda: ck.assistant.live.state == "stopped") and ck.assistant.live.turns[-1].text == "Stopped."
     assert any(e.what == "assistant_command" and "spoken" in e.detail for e in ck.audit.entries(time.time() - 60, time.time() + 60))
+
+
+def test_a_spoken_stop_pauses_a_patrol_and_the_sentry_and_ends_neither(ck, monkeypatch):
+    called = []
+    for mode in ("patrol", "sentry"):
+        m = getattr(ck, mode)
+        monkeypatch.setattr(m, "live", SimpleNamespace(phase="walking"))
+        monkeypatch.setattr(m, "pause", lambda why, mode=mode, **k: called.append((mode, why)))
+        monkeypatch.setattr(m, "end" if mode == "patrol" else "stop", lambda mode=mode: called.append((mode, "ended")))
+    commands.stop_said(ck, "p1", "zh-TW")
+    assert called == [("patrol", "patrol_driver"), ("sentry", "someone")]
+    called.clear()
+    assert commands.stop(ck, "p1") and called == [("patrol", "ended"), ("sentry", "ended")]  # /stop, typed
 
 
 def test_a_question_about_it_is_answered_and_never_acted_upon(ck):

@@ -22,7 +22,7 @@ BUILT_IN = ("new", "go", "home", "stop", "patrol", "sentry", "photo", "look", "s
 TEXT = {
     "en": {"unknown": "There is no command /{name} on this robot. Type / to see them.",
            "bad": "/{name} has no \"{arg}\" to choose. Type /{name} and pick one.", "needs": "/{name} needs something after it.",
-           "busy": "A task is running. /stop ends it first.", "stopped": "Stopped.", "nothing": "Nothing was running.",
+           "busy": "A task is running. /stop ends it first.", "stopped": "Stopped.", "paused": "Paused.", "nothing": "Nothing was running.",
            "battery": "Battery {n}%", "charging": "charging on its dock", "full": "charged, on its dock", "off": "off its dock",
            "at": "at {place}", "from": "{n} m from {place}", "idle": "doing nothing", "sep": ", ", "end": ".",
            "models": "Planning: {plan}\nDeciding: {decide}\nLooking: {look}", "none": "none", "what": "What do you see?",
@@ -31,7 +31,7 @@ TEXT = {
                      "own": "run by its onboard agent", "sentry": "on sentry duty", "route": "driving", "task": "doing the assistant's task"}},
     "zh-TW": {"unknown": "找不到 /{name}。輸入 / 可查看所有指令。",
               "bad": "找不到「{arg}」。輸入 /{name} 從清單選擇。", "needs": "/{name} 後方需輸入內容。",
-              "busy": "有任務正在執行，請先輸入 /stop 停止。", "stopped": "已停止。", "nothing": "目前沒有執行中的任務。",
+              "busy": "有任務正在執行，請先輸入 /stop 停止。", "stopped": "已停止。", "paused": "已暫停。", "nothing": "目前沒有執行中的任務。",
               "battery": "電量 {n}%", "charging": "在充電座上充電", "full": "已充飽，在充電座上", "off": "不在充電座上",
               "at": "在{place}", "from": "距離{place}約 {n} 公尺", "idle": "沒有任務", "sep": "，", "end": "。",
               "models": "規劃：{plan}\n判斷：{decide}\n看圖：{look}", "none": "未設定", "what": "看到了什麼？",
@@ -39,7 +39,7 @@ TEXT = {
                         "delivery": "送貨中", "guide": "帶路中", "own": "由機器人上的程式控制中", "sentry": "哨兵執行中", "route": "移動中", "task": "執行助理的任務中"}},
     "ja": {"unknown": "このロボットに /{name} というコマンドはありません。/ で一覧が出ます。",
            "bad": "/{name} に「{arg}」はありません。/{name} と入力して一覧から選んでください。", "needs": "/{name} の後に内容が必要です。",
-           "busy": "作業中です。先に /stop で止めてください。", "stopped": "停止しました。", "nothing": "実行中の作業はありません。",
+           "busy": "作業中です。先に /stop で止めてください。", "stopped": "停止しました。", "paused": "一時停止しました。", "nothing": "実行中の作業はありません。",
            "battery": "バッテリー {n}%", "charging": "充電ドックで充電中", "full": "充電完了、充電ドックの上", "off": "充電ドックの外",
            "at": "{place}", "from": "{place}から約 {n} m", "idle": "作業なし", "sep": "、", "end": "。",
            "models": "計画：{plan}\n判断：{decide}\n画像：{look}", "none": "未設定", "what": "何が見えますか？",
@@ -161,10 +161,11 @@ def own_args(robot, name: str, args: dict) -> dict:
     return {key: as_type.get(kind, str)(args[""])}
 
 
-def stop(ck: Cockpit, me: str) -> bool:
+def stop(ck: Cockpit, me: str, pause: bool = False) -> bool:
     """End whatever has the robot: the assistant's task, a mode, a drive to somewhere. Anyone's, like the stop button.
-    False when there was nothing."""
+    `pause`: a patrol and the sentry wait instead, as they do for the stop button. False when there was nothing."""
     a, stopped = ck.assistant, False
+    patrol, sentry = (lambda: ck.patrol.pause("patrol_driver"), lambda: ck.sentry.pause("someone")) if pause else (ck.patrol.end, ck.sentry.stop)
     if a.live is not None and a.live.state in ("running", "proposed"):
         ck.handle(me, P.AssistantStopMsg(t="assistant_stop"))
         stopped = True
@@ -172,7 +173,7 @@ def stop(ck: Cockpit, me: str) -> bool:
                       (ck.guide.live, lambda: ck.guide.stop("stopped")), (ck.follow.live, lambda: ck.follow.stop("stopped")),
                       (ck.reshoot.live, lambda: ck.reshoot.stop(home=False)),
                       (ck.capture.live, lambda: ck.capture.stop("cancelled", home=False)),
-                      (ck.patrol.live, ck.patrol.end), (ck.sentry.live, ck.sentry.stop)):
+                      (ck.patrol.live, patrol), (ck.sentry.live, sentry)):
         if live is not None:
             end()
             stopped = True
@@ -183,13 +184,15 @@ def stop(ck: Cockpit, me: str) -> bool:
 
 
 def stop_said(ck: Cockpit, me: str, lang: str) -> None:
-    """A stop word a listening page heard (addressed.py): as /stop, and the robot's own command too, whoever gave it. With nothing
-    to stop, nothing is kept of it."""
-    stopped = stop(ck, me)
+    """A stop word a listening page heard (addressed.py): as the stop button, a patrol and the sentry wait and the rest ends, and the
+    robot's own command too, whoever gave it. With nothing to stop, nothing is kept of it."""
+    waits = ck.assistant.live is None or ck.assistant.live.state not in ("running", "proposed")
+    waits = waits and (ck.patrol.live is not None or ck.sentry.live is not None)
+    stopped = stop(ck, me, pause=True)
     ck.cute.stop()
     ck._halt()
     if stopped:
-        ck.assistant.note(ck.names.get(me, ""), "/stop", TEXT.get(lang, TEXT["en"])["stopped"])
+        ck.assistant.note(ck.names.get(me, ""), "/stop", TEXT.get(lang, TEXT["en"])["paused" if waits else "stopped"])
         ck.audit.message(me, "assistant_command", {"name": "stop", "spoken": True})
 
 

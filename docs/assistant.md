@@ -108,7 +108,7 @@ A long list has more room than the limits below: 6 steps and 4 questions to a mo
 
 ### What it keeps an eye on
 
-While a task runs and the robot is off its dock, it watches for two things nobody asked about: somebody lying on the floor, and smoke or flames. It asks the vision model the sentry's questions ([The sentry](sentry.md)) about the front camera's picture, one at a time beside the task, and gives way to the assistant's own questions, so that these take hardly longer.
+While a task runs and the robot is off its dock, it watches for two things nobody asked about: somebody lying on the floor, and smoke or flames. It asks the vision model the sentry's questions ([The sentry](sentry.md)) about the front camera's picture, one at a time beside the task, and gives way to the assistant's own questions, so that these wait as little as possible.
 
 - **At a first yes** the cockpit itself stops the robot, without asking a planning model, and asks again about a picture taken standing still (for somebody lying, a no is asked once more facing them). When that is a no, the task goes on by itself, and it is not asked again from about there.
 - **Somebody lying**: it goes to 3 m from them and stays facing them, and asks once more from there. **Smoke or flames**: it stays where it is and never drives nearer.

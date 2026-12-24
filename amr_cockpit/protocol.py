@@ -533,7 +533,7 @@ CommandKind = Literal[
     "capture_start", "capture_stop", "capture_auto_start", "follow_start", "follow_stop", "cute_try", "cute_stop", "find_start", "find_stop",
     "delivery_start", "delivery_received", "delivery_stop", "guide_start", "guide_stop",
     "sentry_start", "sentry_stop", "sentry_continue", "sentry_home", "sentry_quiet", "sentry_once", "sentry_once_cancel",
-    "guard_start", "guard_stop", "assistant_say", "assistant_start", "assistant_answer", "assistant_stop",
+    "guard_start", "guard_stop", "assistant_say", "assistant_start", "assistant_answer", "assistant_hold", "assistant_stop",
     "assistant_command", "assistant_mode",
 ]
 

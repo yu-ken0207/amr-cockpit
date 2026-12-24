@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- While the assistant runs a task, the cockpit watches for somebody lying on the floor and for smoke or flames. It stops, looks again, notifies at once with the photo and the place (an incident), and the task waits until somebody has it go on or sends the robot to its dock; after 15 minutes without an answer it goes back. **Settings › Models › Limits** switches it off. See docs/assistant.md, What it keeps an eye on.
 - The assistant keeps a list for a task with two or more things: what came of each, when, and the photo that shows it. The task does not end while one has no result, and one that cannot be done does not end the others. See docs/assistant.md, The list.
 - Something said to the assistant while a step runs no longer stops the robot when that step stays as it is; "stop", "wait" and the like stop it at once.
 - The assistant's conversations are kept: a page for them (`#chat`), new ones, a list with search, renaming, pinning, export and deleting with undo; 90 days unless pinned. The models get the whole conversation, the older part summed up; the last sentence can be edited or tried again; a photo can be sent; `@` picks a place. A task's result goes to the conversation it was asked in, and to the notification channels when nobody looks. `/api/assistant/chats`. See docs/assistant.md, Conversations.

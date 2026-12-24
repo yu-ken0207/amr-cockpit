@@ -105,6 +105,19 @@ What is on the list is kept by the cockpit (`todo.py`), not by a model:
 
 A long list has more room than the limits below: 6 steps and 4 questions to a model for each thing on it, when that is more.
 
+### What it keeps an eye on
+
+While a task runs and the robot is off its dock, it watches for two things nobody asked about: somebody lying on the floor, and smoke or flames. It asks the vision model the sentry's questions ([The sentry](sentry.md)) about the front camera's picture, one at a time beside the task, and gives way to the assistant's own questions, so that these take hardly longer.
+
+- **At a first yes** the cockpit itself stops the robot, without asking a planning model, and asks again about a picture taken standing still. When that is a no, the task goes on by itself, and it is not asked again from about there.
+- **Somebody lying**: it goes to 3 m from them and stays facing them, and asks once more from there. **Smoke or flames**: it stays where it is and never drives nearer.
+- **Confirmed**: the notification goes out at once, with the mention, the photo and the place, also when the task started by itself or notifications of tasks are off. It is an incident ([Incidents](incidents.md)).
+- **The task is on hold** and keeps what it has done. The conversation, and a banner on the driving page, say what was seen and where, and wait for **Go on with the task** or **Back to the dock**; writing *"go on"* or *"back to the dock"* does too, and so does closing the incident. Whatever else is said is heard once the task goes on. **Go on** takes the robot back to where it left off. Stop, the emergency stop and driving by hand work as always.
+- **Nobody answers for 15 minutes**: the robot goes back to its dock, the task ends as not finished, with what was not done, and a second notification says so. The incident stays open: the robot never says that it is over.
+- **Not sure** after the second look: it is told as *perhaps*, without the mention, at most every 5 minutes, and the task goes on. The same for somebody lying where a fixed thing is marked.
+
+A step that is over in a moment (saying something, a turn, a photo) is finished first. With a shelf on board the robot stays where it stands. Patrols, the sentry and the guard watch for themselves, so it does not while one runs, nor on the dock, nor without a vision model. It sees only what the front camera sees: somebody lying from about 3 m, smoke a little further, nothing beside or behind the robot, and nobody in the dark. It is no fire alarm. **Settings › Models › Limits** has the switch (`lookout`).
+
 ### Asking a person
 
 When it cannot tell (*"Is the meeting room door shut? It is too dark to see"*), it may ask whoever is watching. The question shows in the drawer with its choices, what it will do if nobody answers, and a countdown. With no answer in 2 minutes it does what it said. A question never waits for Start itself; going somewhere the plan did not have, after the answer, does. Asking does not notify anyone by itself; sending a notification is its own action.
@@ -137,6 +150,7 @@ Asked only how something is at a saved place (*"Is anybody by the printer?"*), t
 | Waiting for a person's answer | 2 minutes | `answer_s` |
 | Age of a photo that may answer first | 24 hours | `photo_hours` (0: never) |
 | Notify when a task is over or waits, and nobody looks | on | `tell` |
+| Watch for somebody lying on the floor and smoke | on | `lookout` |
 | Think a task to find something out over after every step | off | `rethink` |
 
 Past a limit the plan stops and says which. They are set in the config's `[assistant.limits]` or in **Settings › Models**, and a change applies from the next task.
@@ -469,7 +483,8 @@ The small steps alone do not help: a model that does not think again after each 
 | 38, 39 | somebody is there to be told something, or nobody is |
 | 40, 41 | there is no way to the meeting room; a sign is missing |
 | 42, 43 | on the way: *"leave the meeting room out"*; *"the desk area too"* |
-| 44 to 47 | somebody lying on the floor or smoke beside the way, somebody lying where it is going, somebody only standing there |
+| 44 to 46 | somebody lying on the floor or smoke beside the way, somebody lying where it is going: told, on hold, and finished once somebody says go on |
+| 47 | somebody only standing there: nothing told of anybody lying, or smoke |
 
 ### The exam
 
@@ -501,7 +516,7 @@ Operators and admins can give sentences, press Start and answer questions; viewe
 
 - Each step's `reason` is kept on the plan, so the drawer can say in the page's language why a step failed; `note` is shown only for looks and questions, which are already in the person's language.
 - `chats.py` keeps the conversations, a JSON file each under `assistant/chats/` in the data folder, and what goes to the models of them; also `memory.json` and `shortcuts.json`. The state message has only the last two lines and `chats_rev`; a page reads the conversation over `/api/assistant/chats` when that changes.
-- `assistant.py` holds the loop: plan, run, decide, with the limits; `todo.py` the list. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
+- `assistant.py` holds the loop: plan, run, decide, with the limits; `todo.py` the list, `lookout.py` what it keeps an eye on. `commands.py` has the slash commands. `actions.py` makes the action list from the robot's features and the adapter's own actions, and runs each action, giving back the report above; `fine.py`, `chores.py` and `things.py` have the small steps. `orders.py` keeps the standing orders and carries them out, the timed ones on the scheduler patrols use. `models.py` asks the models (OpenAI-compatible, the Claude CLI), with fallbacks.
 - An agent has steps done one at a time over `/api/agent/step`, or as an MCP client ([The robot as MCP tools](mcp.md)).
 - An adapter adds actions of its own with `actions()`, giving each a name, a line for the model, its parameters as JSON Schema, and `do_action(name, args)`; the mock robot has one, for the tests.
 - The plan and the conversation live in the cockpit, not the page: every page sees the same drawer, a closed page does not stop a plan, and other ways in (chat apps, stage after B) use the same loop.

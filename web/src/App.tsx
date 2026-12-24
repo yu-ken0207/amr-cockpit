@@ -46,6 +46,7 @@ import { setOverCamera } from "./ui/theme";
 import { TopBar, type Page, type PanelName } from "./features/status/TopBar";
 import { TalkPanel } from "./features/talk/TalkPanel";
 import { AssistantBar } from "./features/assistant/AssistantBar";
+import { HoldBanner } from "./features/assistant/Hold";
 import { AssistantDrawer, PhoneChat } from "./features/assistant/AssistantDrawer";
 import { ChatsPage } from "./features/assistant/ChatsPage";
 import { ChatProvider, useChat } from "./features/assistant/chatState";
@@ -235,7 +236,8 @@ function Cockpit({ signIn }: { signIn: () => void }) {
   const hasAssistant = !!(hello?.assistant || state?.assistant);
   const running = (
     <>
-      {state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
+      {state?.assistant?.hold && (driving || !hasAssistant) ? <HoldBanner hold={state.assistant.hold} />
+        : state?.guard ? <GuardBanner onOpen={() => setPanel("guard")} />
         : state?.sentry && OUT.includes(state.sentry.phase) ? <SentryBanner onOpen={() => setPanel("sentry")} /> : state?.patrol ? <PatrolBanner /> : state?.capture || state?.capture_series ? <CaptureBanner /> : state?.follow ? <FollowBanner /> : state?.guide ? <GuideBanner /> : state?.delivery ? <DeliveryBanner /> : state?.find ? <FindBanner /> : state?.cute?.state === "playing" ? <CuteBanner /> : <NavBanner />}
       <DryRunBanner />
     </>

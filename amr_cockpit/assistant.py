@@ -367,7 +367,7 @@ class Assistant:
     def _can_go_on(self, live: P.AssistantLive, text: str) -> bool:
         """With the lock held: a sentence said now need not stop the robot before it is thought over."""
         step = live.steps[live.at] if live.at < len(live.steps) else None
-        return self._decides and live.phase == "step" and not self._said and step is not None and step.do != "ask" and not HOLD.match(text)
+        return self._decides and live.phase == "step" and live.hold is None and not self._said and step is not None and step.do != "ask" and not HOLD.match(text)
 
     def _consider(self, chat: str) -> None:
         """Think over what was said while a step runs, which goes on meanwhile. The plan after that step is changed here; when the
@@ -960,11 +960,11 @@ class Assistant:
         """The task waits while the lookout looks again and, if need be, for a person. False when the plan has ended."""
         assert self.lookout is not None
         how = self.lookout.see_to(self._page, step, cut)
-        if not self._stopped() and how != "on":  # back to the dock, and the task is over
+        if self._stopped() or how != "on":  # the task is over: what was cut short does not go on
+            self._set(steps=[s.model_copy(update={"status": {"todo": "skipped", "running": "stopped"}.get(s.status, s.status)}) for s in self.live.steps])
+        if not self._stopped() and how != "on":  # back to the dock first
             live = self.live
-            assert live is not None
-            now = {"todo": "skipped", "running": "stopped"}
-            steps = [s.model_copy(update={"status": now.get(s.status, s.status)}) for s in live.steps]
+            steps = live.steps
             home = P.AssistantStep(do="home")
             self._set(steps=[*steps, home.model_copy(update={"status": "running"})], at=len(steps), phase="step", change="", until=None)
             rep = self.do(self._page, home, self._stopped, live.task)
@@ -1054,16 +1054,19 @@ class Assistant:
             step = live.steps[live.at]
             self._mark(live.at, "running")
             rep = self.do(self._page, step, self._held, live.task)
-            self._thought_over()
-            live = self.live
             done += 1
             if self._alarmed() and not self._stopped():
                 cut, since = rep.reason == "interrupted", time.monotonic()
+                if not cut:
+                    self._mark(self.live.at, rep.result, rep.reason)
                 if not self._see_to(step, cut):
                     return
                 t0 += time.monotonic() - since  # nobody's time but the emergency's
-                if cut:
-                    continue  # the step again, or what was said meanwhile
+                if cut:  # the step again, or what was said meanwhile
+                    self._mark(self.live.at, "todo")
+                    continue
+            self._thought_over()
+            live = self.live
             if step.do in _modes():
                 t0 += rep.seconds  # a whole job keeps its own time
                 if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)

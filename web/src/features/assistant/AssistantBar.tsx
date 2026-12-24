@@ -23,11 +23,12 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle?: () 
   const s = live.question ? Math.max(0, Math.round(live.question.until - now)) : 0;
   const doing = live.state === "planning" ? t("assistant.planning")
     : live.state === "proposed" ? t(live.offer ? "assistant.bar.offer" : "assistant.bar.proposed")
+      : live.hold ? t("hold.bar")
       : live.phase === "thinking" ? t("assistant.thinking")
         : live.phase === "waiting_start" ? t("assistant.bar.waiting")
           : asking ? t("assistant.bar.asking", { left: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` })
             : step ? t("assistant.bar.step", { n: live.at + 1, of: live.steps.length, what: stepText(step, t, lang) }) : "";
-  const attention = live.state === "proposed" || live.phase === "waiting_start" || asking;
+  const attention = live.state === "proposed" || live.phase === "waiting_start" || asking || !!live.hold;
 
   return (
     <div className={`glass ${styles.bar}`} role="status">

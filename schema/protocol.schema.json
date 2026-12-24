@@ -734,6 +734,71 @@
       "title": "AssistantHeard",
       "type": "object"
     },
+    "AssistantHold": {
+      "additionalProperties": false,
+      "description": "The task waits: somebody lies on the floor, or there is smoke, and a person has to say how it goes on (lookout.py).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "person_down",
+            "smoke"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "where": {
+          "title": "Where",
+          "type": "string"
+        },
+        "since": {
+          "title": "Since",
+          "type": "number"
+        },
+        "until": {
+          "title": "Until",
+          "type": "number"
+        },
+        "target": {
+          "default": "",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "where",
+        "since",
+        "until",
+        "target"
+      ],
+      "title": "AssistantHold",
+      "type": "object"
+    },
+    "AssistantHoldMsg": {
+      "additionalProperties": false,
+      "description": "What is done about a task on hold (AssistantLive.hold): it goes on, or the robot goes to its dock and it is over.",
+      "properties": {
+        "t": {
+          "const": "assistant_hold",
+          "title": "T",
+          "type": "string"
+        },
+        "then": {
+          "enum": [
+            "continue",
+            "home"
+          ],
+          "title": "Then",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "then"
+      ],
+      "title": "AssistantHoldMsg",
+      "type": "object"
+    },
     "AssistantItem": {
       "additionalProperties": false,
       "description": "A thing on the list of a task with two or more (todo.py).",
@@ -847,6 +912,11 @@
           "title": "Tell",
           "type": "boolean"
         },
+        "lookout": {
+          "default": true,
+          "title": "Lookout",
+          "type": "boolean"
+        },
         "rethink": {
           "default": false,
           "title": "Rethink",
@@ -860,6 +930,7 @@
         "answer_s",
         "photo_hours",
         "tell",
+        "lookout",
         "rethink"
       ],
       "title": "AssistantLimits",
@@ -969,6 +1040,17 @@
           "default": null,
           "title": "Until"
         },
+        "hold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantHold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "asides": {
           "items": {
             "type": "string"
@@ -1019,6 +1101,7 @@
         "offer",
         "hands_off",
         "until",
+        "hold",
         "asides",
         "task",
         "asks",
@@ -1214,6 +1297,7 @@
             "answer_s": 120.0,
             "photo_hours": 24.0,
             "tell": true,
+            "lookout": true,
             "rethink": false
           }
         }
@@ -13121,6 +13205,7 @@
             "assistant_say",
             "assistant_start",
             "assistant_answer",
+            "assistant_hold",
             "assistant_stop",
             "assistant_command",
             "assistant_mode"
@@ -17096,6 +17181,7 @@
         "mapping": {
           "assistant_answer": "#/$defs/AssistantAnswerMsg",
           "assistant_command": "#/$defs/AssistantCommandMsg",
+          "assistant_hold": "#/$defs/AssistantHoldMsg",
           "assistant_mode": "#/$defs/AssistantModeMsg",
           "assistant_say": "#/$defs/AssistantSayMsg",
           "assistant_start": "#/$defs/AssistantStartMsg",
@@ -17294,6 +17380,9 @@
         },
         {
           "$ref": "#/$defs/AssistantAnswerMsg"
+        },
+        {
+          "$ref": "#/$defs/AssistantHoldMsg"
         },
         {
           "$ref": "#/$defs/AssistantStopMsg"

@@ -11,7 +11,7 @@ type Outcome = IncidentClose["outcome"];
 const OUTCOMES: Outcome[] = ["real", "false_alarm", "fixed_thing"];
 
 /** Alerts somebody has to see to (docs/incidents.md): the open ones first, then the closed. One is taken ("I'm on it")
- *  and closed with what it was; while the sentry guards it, closing also sends the robot on or home. */
+ *  and closed with what it was; while the sentry guards it, or a task waits for it, closing also sends the robot on or home. */
 export function IncidentsModal({ focus, onClose }: { focus: string | null; onClose: () => void }) {
   const { t } = useI18n();
   const { state } = useRobot();
@@ -99,9 +99,12 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
   const [outcome, setOutcome] = useState<Outcome>("real");
   const [note, setNote] = useState("");
   const sentry = state?.sentry;
-  const guards = inc.source === "sentry" && sentry?.phase === "guarding" && sentry.session === inc.ref && sentry.event?.id === inc.target;
+  const live = state?.assistant;
+  const onHold = inc.source === "assistant" && live?.task === inc.ref && live.hold?.target === inc.target;
+  const guards = onHold || inc.source === "sentry" && sentry?.phase === "guarding" && sentry.session === inc.ref && sentry.event?.id === inc.target;
   const [then, setThen] = useState<"continue" | "home" | "">(guards && mayRun ? "continue" : "");
   const [busy, setBusy] = useState(false);
+  const goOn = inc.source === "assistant" ? "hold.continue" : "sentry.continue";
 
   const take = async () => {
     setBusy(true);
@@ -118,7 +121,7 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
   const step = (st: IncidentStep) => {
     const who = st.by || t("incident.someone");
     const text = st.what === "closed" ? t("incident.step.closed", { who, outcome: t(`incident.outcome.${st.note || "real"}` as UiKey) })
-      : st.what === "robot" ? t("incident.step.robot", { who, what: t(st.note === "home" ? "sentry.home" : "sentry.continue") })
+      : st.what === "robot" ? t("incident.step.robot", { who, what: t(st.note === "home" ? "sentry.home" : goOn) })
         : st.what === "escalated" ? t("incident.step.escalated")
           : t(`incident.step.${st.what}` as UiKey, { who });
     return <li key={`${st.at}-${st.what}`}><span className="num dim">{when(st.at, lang)}</span>{text}</li>;
@@ -160,7 +163,7 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
             <label className={s.then}>
               <span>{t("incident.then")}</span>
               <select className="field" value={then} onChange={(e) => setThen(e.target.value as typeof then)}>
-                <option value="continue">{t("sentry.continue")}</option>
+                <option value="continue">{t(goOn)}</option>
                 <option value="home">{t("sentry.home")}</option>
                 <option value="">{t("incident.then.stay")}</option>
               </select>

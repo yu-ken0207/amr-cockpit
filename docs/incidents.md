@@ -8,8 +8,8 @@ An alert somebody has to see to becomes an incident: its message links to it, so
 
 | Kind | From |
 |---|---|
-| Somebody lying on the floor | patrols, the sentry |
-| Smoke or flames | patrols, the sentry |
+| Somebody lying on the floor | patrols, the sentry, the assistant while a task runs |
+| Smoke or flames | patrols, the sentry, the assistant while a task runs |
 | Somebody there after hours | patrols, the sentry, the guard (a person it was sure of) |
 | Something new in the way, something gone, a door left open, a check that failed, events of your own | patrols |
 | The robot stuck where it stands | the sentry |
@@ -24,7 +24,7 @@ The message of an incident ends with *Open the link to take it*; the link opens 
 - **Close** asks what it was:
   - **Real**, with a line on what was done;
   - **False alarm**: nothing was there;
-  - **Fixed thing**: something that stands there. The sentry does not tell about that place again (as **Mark as fixed** on the sentry's record), and a patrol's change or finding is marked as normal.
+  - **Fixed thing**: something that stands there. The sentry and the assistant do not tell about that place again (as **Mark as fixed** on the sentry's record), and a patrol's change or finding is marked as normal.
   The channels are told who closed it and how.
 
 Anyone signed in may take and close incidents, viewers too: whoever is on duty may not drive the robot. Pressing **Mark as fixed** on a sentry record, or **This is normal** on a patrol's change or finding, closes its open incident as a fixed thing.
@@ -32,6 +32,10 @@ Anyone signed in may take and close incidents, viewers too: whoever is on duty m
 ### While the sentry guards it
 
 The sentry stays facing somebody lying down or smoke until somebody says go on (docs/sentry.md). Taking the incident leaves it there. Closing it asks what the robot does next: **Continue sentry**, **Back to the dock**, or leave it as it is; that takes an operator. **Continue sentry** and **Back to the dock** on the sentry's panel work as before, and count as somebody taking the incident.
+
+### While a task is on hold for it
+
+The assistant's task waits when it sees somebody lying on the floor or smoke ([docs/assistant.md](assistant.md#what-it-keeps-an-eye-on)). Closing the incident asks the same: **Go on with the task**, **Back to the dock**, or leave it as it is.
 
 ## When nobody takes it
 

@@ -122,6 +122,7 @@ class Lookout:
         self.known: list[Place] = []  # told about within KNOWN_S
         self.nothing: list[Place] = []  # a first yes that was none
         self.again_at = 0.0  # when smoke seen again was last told
+        self.maybe_at: dict[str, float] = {}  # and what it could not tell, by kind
         self.asked: dict[int, tuple[float, float, float]] = {}  # question -> where the robot was when it was last asked
         self.asked_at = 0.0
 
@@ -150,7 +151,9 @@ class Lookout:
         _log(f"{s.kind} seen: looking again")
         try:
             how = self._docked(s) if self.ck._on_dock() else self._smoke(s) if s.kind == "smoke" else self._down(s, page)
-            if how == "on" and not a.stopping:
+            if how != "on":
+                self.over.set()  # the task is: it only goes home now
+            elif not a.stopping:
                 self._back(page, stood, step, cut)
             return how
         finally:
@@ -331,7 +334,11 @@ class Lookout:
         return "on"
 
     def _maybe(self, kind: str, jpg: bytes | None, pose, xy, note: str, fixed: bool = False) -> str:
-        """Cannot tell, or a fixed thing is marked there: told so, and the task goes on."""
+        """Cannot tell, or a fixed thing is marked there: told so, at most every AGAIN_S, and the task goes on."""
+        if time.time() - self.maybe_at.get(kind, 0) < AGAIN_S:
+            _log(f"{kind} perhaps, once more: not told")
+            return "on"
+        self.maybe_at[kind] = time.time()
         where, photo, told, _ = self._tell(kind, jpg, pose, xy, note, sure=False, fixed=fixed)
         self._say(self._t(f"maybe_{kind}", where=where), self._t("fixed") if fixed else "", self._t("told" if told else "untold"), self._t("on"), photo=photo)
         return "on"
@@ -349,6 +356,8 @@ class Lookout:
         while not a.stopping and not self.ck.closed.is_set():
             self.answered.wait(TICK_S)
             heard = self._hear(heard)
+            if self.ck.teleop.drove_at > now:  # by hand: a person has the robot, and the task is over as it is on the way
+                a.stop("taken_over")
             if self.answer is not None:
                 then, by = self.answer
                 _log(f"{by or 'somebody'}: {then}")

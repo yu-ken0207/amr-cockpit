@@ -54,7 +54,7 @@ function bare(s: AssistantStep, t: T, lang: Lang): string {
 
 const OWN = ["taken_over", "estop", "cancelled", "low_battery", "max_steps", "max_asks", "max_minutes", "model_failed",
   "bad_answer", "unknown_place", "no_model", "blocked", "unreachable", "stuck", "keep_out", "battery_low", "no_camera",
-  "robot_error", "no_answer", "not_allowed", "no_start", "not_supported", "shelf_place", "shelf_there", "shelf_not_docked", "shelf_not_set_down", "shelf_not_there", "shelf_under", "no_channel", "timeout", "on_dock", "interrupted", "busy", "lost", "nobody", "not_changeable", "bad_order", "too_far", "name_taken", "not_moved", "not_in_view", "too_dark"];
+  "robot_error", "no_answer", "not_allowed", "no_start", "sent_home", "nobody_came", "not_supported", "shelf_place", "shelf_there", "shelf_not_docked", "shelf_not_set_down", "shelf_not_there", "shelf_under", "no_channel", "timeout", "on_dock", "interrupted", "busy", "lost", "nobody", "not_changeable", "bad_order", "too_far", "name_taken", "not_moved", "not_in_view", "too_dark"];
 
 /** Why a plan (or a fleet task, which runs as one) stopped or failed, in words: its own reasons, else a note code. */
 export function whyText(why: string, t: (k: UiKey) => string, note: (n: Note) => string): string {

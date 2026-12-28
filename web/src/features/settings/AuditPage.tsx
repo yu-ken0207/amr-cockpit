@@ -23,6 +23,7 @@ const REQUESTS: [RegExp, UiKey][] = [
   [/^\S+ \/api\/incidents\/[^/]+\/take$/, "audit.req.take"],
   [/^\S+ \/api\/incidents\/[^/]+\/close$/, "audit.req.close"],
   [/^\S+ \/api\/sentry\/.+$/, "audit.req.sentry"],
+  [/^GET \/api\/guard\/sessions\/[^/]+\/originals\/.+$/, "audit.req.original"],
   [/^\S+ \/api\/phone$/, "audit.req.phone"],
 ];
 

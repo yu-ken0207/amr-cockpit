@@ -17,7 +17,7 @@ Each entry has the time, the account and its role, the address, the device (the 
 What is not kept:
 
 - What was typed into a request. Passwords, tokens and channel secrets never reach the log; a command keeps only its own small fields (which route, which volume).
-- Looking. Opening pages, reading records and downloading reports are not kept.
+- Looking. Opening pages, reading records and downloading reports are not kept, but for one thing: an unmasked photo of a guard ([docs/guard.md](guard.md)).
 - Each key press while driving; the drive is one entry. The drive records ([docs/drive-records.md](drive-records.md)) keep the detail.
 - Previews that change nothing, such as planning a route on the map before driving it.
 

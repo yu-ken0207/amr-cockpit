@@ -8328,6 +8328,14 @@
           "default": null,
           "title": "Lit Photo"
         },
+        "originals": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Originals",
+          "type": "array"
+        },
         "told": {
           "default": false,
           "title": "Told",
@@ -8360,6 +8368,7 @@
         "by",
         "photo",
         "lit_photo",
+        "originals",
         "told",
         "quiet",
         "left"

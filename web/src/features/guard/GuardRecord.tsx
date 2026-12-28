@@ -1,7 +1,8 @@
+import { useState } from "react";
 import type { GuardSession } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
-import { useStatic } from "../../state/robot";
+import { useRobot, useStatic } from "../../state/robot";
 import { useMapState } from "../map/mapState";
 import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
@@ -14,6 +15,8 @@ const hhmm = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
 export function GuardRecord({ session: s }: { session: GuardSession }) {
   const { t } = useI18n();
   const { map, locations } = useStatic();
+  const { hello } = useRobot();
+  const [open, setOpen] = useState<string[]>([]);  // photos shown as they were taken
   const ms = useMapState();
   const mc = useMapCanvas({
     map,
@@ -24,11 +27,22 @@ export function GuardRecord({ session: s }: { session: GuardSession }) {
       ...guardLayers({ spot: s.spot, marks: s.sightings }),
     } : null,
   });
-  const img = (name: string, alt: string) => (
-    <a href={api.guardPhoto(s.id, name)} target="_blank" rel="noreferrer">
-      <img src={api.guardPhoto(s.id, name)} alt={alt} loading="lazy" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
-    </a>
-  );
+  const img = (name: string, alt: string, originals: string[]) => {
+    const shown = open.includes(name);
+    const src = shown ? api.guardOriginal(s.id, name) : api.guardPhoto(s.id, name);
+    return (
+      <>
+        <a href={src} target="_blank" rel="noreferrer">
+          <img src={src} alt={alt} loading="lazy" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
+        </a>
+        {originals.includes(name) && hello?.user.role === "admin" && (
+          <button className="btn" onClick={() => setOpen(shown ? open.filter((n) => n !== name) : [...open, name])}>
+            {t(shown ? "guard.photo.masked" : "guard.photo.original")}
+          </button>
+        )}
+      </>
+    );
+  };
   return (
     <>
       <div className={styles.center}>
@@ -58,8 +72,8 @@ export function GuardRecord({ session: s }: { session: GuardSession }) {
               {[t(`guard.by.${g.by}` as UiKey), g.told ? t("guard.record.told") : "", g.quiet ? t("guard.record.quiet") : ""]
                 .filter(Boolean).join(t("sep"))}
             </div>
-            {g.photo && img(g.photo, t("guard.photo.dark"))}
-            {g.lit_photo && img(g.lit_photo, t("guard.photo.lit"))}
+            {g.photo && img(g.photo, t("guard.photo.dark"), g.originals)}
+            {g.lit_photo && img(g.lit_photo, t("guard.photo.lit"), g.originals)}
           </div>
         ))}
       </div>

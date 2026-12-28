@@ -2787,6 +2787,7 @@ export interface GuardSighting {
   by: "agent" | "detector" | "dark" | "lidar";
   photo: string | null;
   lit_photo: string | null;
+  originals: string[];
   told: boolean;
   quiet: boolean;
   left: number | null;

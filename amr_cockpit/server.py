@@ -3680,6 +3680,17 @@ def create_app(cockpit: Cockpit) -> FastAPI:
             return JSONResponse({"detail": "unknown photo"}, status_code=404)
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
+    @app.get("/api/guard/sessions/{sid}/originals/{name}")
+    async def guard_original(sid: str, name: str, request: Request):
+        """A photo before people were masked: admins only (access.py), and who looked is kept in the audit log."""
+        path = ck.guard_store.photo(sid, name, original=True)
+        if path is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        w = who(request)
+        await asyncio.to_thread(ck.audit.record, w.name if w else "", w.role if w else "", address(request),
+                                audit.device(request.headers.get("user-agent", "")), "request", f"GET /api/guard/sessions/{sid}/originals/{name}")
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     # ---------- manual drives, recorded (drives.py) ----------
     @app.get("/api/drives")
     async def drives_list() -> P.DriveList:

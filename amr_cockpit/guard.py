@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import threading
@@ -49,7 +50,7 @@ def _log(msg: str) -> None:
 
 
 class GuardStore:
-    """data/guard/<id>/: session.json and its photos, kept KEEP_DAYS days."""
+    """data/guard/<id>/: session.json, its photos, and in originals/ those before people were masked; kept KEEP_DAYS days."""
 
     def __init__(self, data_dir: Path):
         self.dir = Path(data_dir) / "guard"
@@ -84,10 +85,17 @@ class GuardStore:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(jpg)
 
-    def photo(self, sid: str, name: str) -> Path | None:
+    def save_original(self, sid: str, name: str, jpg: bytes) -> None:
+        """Readable by this account only: people can be told on it."""
+        folder = self.dir / sid / "originals"
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(jpg)
+
+    def photo(self, sid: str, name: str, original: bool = False) -> Path | None:
         if not SAFE.fullmatch(sid) or not NAME.fullmatch(name):
             return None
-        path = self.dir / sid / name
+        path = self.dir / sid / "originals" / name if original else self.dir / sid / name
         return path if path.is_file() else None
 
     def prune(self, now: float | None = None) -> None:
@@ -376,11 +384,11 @@ class Guard:
         verdict, by = self._judge(jpg, pose)
         name = None
         sent = None
+        originals: list[str] = []
         if jpg is not None:
             name = f"{sid}.jpg"
-            sent = self._masked(jpg, s)
-            self.store.save_photo(self.session.id, name, sent)
-        sighting_ = P.GuardSighting(id=sid, at=now, x=round(x, 2), y=round(y, 2), verdict=verdict, by=by, photo=name)
+            sent, originals = self._keep(name, jpg, s)
+        sighting_ = P.GuardSighting(id=sid, at=now, x=round(x, 2), y=round(y, 2), verdict=verdict, by=by, photo=name, originals=originals)
         self._add(sighting_)
         tell = verdict == "person" or (verdict == "unsure" and s.tell_unsure)
         if tell and self.alerts is not None:
@@ -409,9 +417,9 @@ class Guard:
         if jpg is None:
             return
         name = f"{sighting_.id}-lit.jpg"
-        sent = self._masked(jpg, s)
-        self.store.save_photo(self.session.id, name, sent)
+        sent, originals = self._keep(name, jpg, s)
         sighting_.lit_photo = name
+        sighting_.originals = [*sighting_.originals, *originals]
         if sighting_.told and self.alerts is not None:
             self.alerts.guard_lit(self.session, sighting_, sent)
 
@@ -471,6 +479,21 @@ class Guard:
             return list(self.people(jpg))
         except Exception:  # noqa: BLE001
             return []
+
+    def _keep(self, name: str, jpg: bytes, s: P.GuardSettings) -> tuple[bytes, list[str]]:
+        """Keep a photo as the settings say, and the one before people were masked beside it. (the photo to send, [name] when
+        there is such a one)."""
+        assert self.session is not None
+        sent = self._masked(jpg, s)
+        self.store.save_photo(self.session.id, name, sent)
+        if sent is jpg:
+            return sent, []
+        try:
+            self.store.save_original(self.session.id, name, jpg)
+        except OSError as e:  # the masked one is there, and somebody has to be told
+            _log(f"original not kept: {type(e).__name__}")
+            return sent, []
+        return sent, [name]
 
     def _masked(self, jpg: bytes, s: P.GuardSettings) -> bytes:
         """As the photo is kept and sent: people masked, unless the settings say not."""

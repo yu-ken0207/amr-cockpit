@@ -34,7 +34,9 @@ Everything above that is a number or a choice: learning time, a person's size, h
 
 Each guard is kept in `data/guard/<id>/` (`session.json` and its photos) and shows in Patrol › Records beside the sentry's stretches: when and where, and each sighting with the time, what the agent said, the pictures before and after the lights, and where the lidar saw them.
 
+People are masked in the photos kept and sent. The one before that is kept beside it in `originals/`, on the cockpit's machine only: it is never sent, only an admin can open it (**Show the original** in the record), and the [audit log](audit.md) keeps who did. Records, originals with them, are deleted after 30 days. With **Masks people in its photos** off nothing is masked, neither kept nor sent.
+
 ## Protocol
 
 - WebSocket: `{"t": "guard_start", "where": "dock" | "spot", "x", "y", "yaw", "until"}` (x, y, yaw for a spot; `until` a Unix time, or null until Stop), `{"t": "guard_stop"}`. The state has `guard` (`GuardLive`) while one runs.
-- REST: `GET /api/guard/sessions`, `GET /api/guard/sessions/{id}`, `GET /api/guard/sessions/{id}/photos/{name}`. The settings are `GuardSettings` in the patrol settings.
+- REST: `GET /api/guard/sessions`, `GET /api/guard/sessions/{id}`, `GET /api/guard/sessions/{id}/photos/{name}`, for admins `GET /api/guard/sessions/{id}/originals/{name}` (the names in a sighting's `originals`). The settings are `GuardSettings` in the patrol settings.

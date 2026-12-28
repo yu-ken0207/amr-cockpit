@@ -41,6 +41,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Records: photos and incidents as a grid of pictures; what was looked at is hidden until asked for (kept in the browser), an incident still open never is.
 - Phones and narrow windows open on the conversation with the assistant over the whole screen; ☰ or a swipe to the right opens a sidebar with the map, the camera, tasks, records, driving by hand and settings. Without an assistant that is the first page.
 - Several robots: a card for each with its front camera, and **Stop all**, the emergency stop of every robot at once (`POST /api/fleet/estop`).
+- A guard keeps the photos from before people were masked for 30 days on the cockpit's machine. Only an admin can open one (**Show the original** in the record), the audit log keeps who did, and they are never sent. See docs/guard.md.
 
 ### Changed
 

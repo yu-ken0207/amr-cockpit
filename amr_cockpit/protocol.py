@@ -1885,6 +1885,7 @@ class GuardSighting(Model):
     by: Literal["agent", "detector", "dark", "lidar"]
     photo: str | None = None  # with the lights off
     lit_photo: str | None = None  # after the light went on
+    originals: list[str] = []  # of these photos the one before people were masked is kept: GET .../originals/{photo}, admins only
     told: bool = False
     quiet: bool = False  # the same place told lately: kept, not told
     left: float | None = None  # when the lidar lost them

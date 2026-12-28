@@ -118,6 +118,7 @@ export const api = {
   sentryStanding: (sid: string, eid: string, on: boolean) => request<SentryEvent>(
     `api/sentry/sessions/${encodeURIComponent(sid)}/events/${encodeURIComponent(eid)}/standing?on=${on}`, { method: "PUT" }),
   guardPhoto: (id: string, name: string) => `api/guard/sessions/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}`,
+  guardOriginal: (id: string, name: string) => `api/guard/sessions/${encodeURIComponent(id)}/originals/${encodeURIComponent(name)}`,
   drives: () => request<DriveList>("api/drives"),
   drive: (id: string) => request<DriveRecord>(`api/drives/${encodeURIComponent(id)}`),
   driveFrame: (id: string, name: string) => `api/drives/${encodeURIComponent(id)}/frames/${encodeURIComponent(name)}`,

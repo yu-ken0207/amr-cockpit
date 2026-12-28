@@ -71,6 +71,40 @@ def test_records_keep_thirty_days(tmp_path):
     assert [s.id for s in store.sessions()] == [new.id]
 
 
+def test_the_original_is_kept_beside_the_masked_one_for_admins_only(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from amr_cockpit.server import create_app
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    s = P.GuardSession(id=time.strftime("%Y%m%d-%H%M%S"), started=time.time(), where="dock")
+    ck.guard.session = s
+    ck.guard_store.save(s)
+    ck.guard._masked = lambda jpg, settings: b"masked"
+    assert ck.guard._keep("g1.jpg", b"people", S) == (b"masked", ["g1.jpg"])
+    ck.guard._masked = lambda jpg, settings: jpg  # nobody in it, or masking is off
+    assert ck.guard._keep("g2.jpg", b"empty", S) == (b"empty", [])
+    kept = tmp_path / "guard" / s.id / "originals" / "g1.jpg"
+    assert kept.stat().st_mode & 0o077 == 0 and kept.parent.stat().st_mode & 0o077 == 0 and [f.name for f in kept.parent.iterdir()] == ["g1.jpg"]
+    ck.auth.accounts.add("boss", "admin", "a-long-password-1")
+    ck.auth.accounts.add("guest", "operator", "a-long-password-2")
+    url = f"/api/guard/sessions/{s.id}"
+    app = create_app(ck)
+    seen = {}
+    for name, pw in (("boss", "a-long-password-1"), ("guest", "a-long-password-2")):
+        c = TestClient(app, client=("198.51.100.7", 5000))
+        assert c.get(f"{url}/originals/g1.jpg").status_code == 401
+        assert c.post("/api/login", json={"name": name, "password": pw}).status_code == 200
+        assert c.get(f"{url}/photos/g1.jpg").content == b"masked"
+        seen[name] = c.get(f"{url}/originals/g1.jpg")
+    assert seen["guest"].status_code == 403
+    assert seen["boss"].content == b"people" and seen["boss"].headers["cache-control"] == "no-store"
+    looked = [(e.who, e.ok) for e in ck.audit.entries(0, time.time() + 1, None, "request") if "originals" in e.what]
+    assert sorted(looked) == [("boss", True), ("guest", False)]
+    ck.guard_store.prune(time.time() + 31 * 86400)
+    assert not kept.exists()
+    ck.guard.session = None
+
+
 # ---------- standing guard in the simulated office ----------
 class Told:
     """The messages it would send."""

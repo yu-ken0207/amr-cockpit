@@ -838,6 +838,16 @@ class Doer(Fine, Chores, Finding):
         name = self._keep(task, *got, camera=camera)
         return report("ok", note="took a photo", photo=name)
 
+    def still(self, step: P.AssistantStep) -> bool:
+        """A look from where the robot stands that does nothing to it: the picture is light enough without its light."""
+        if step.do != "look":
+            return False
+        side = step.camera or "front"
+        if step.lamp is False or f"lights_{side}" not in self.ck.robot.features:
+            return True
+        got = self._frame(side)
+        return got is None or not is_dark(got[0], self.ck.cfg.assistant_dark)
+
     def _look(self, page, step, stopped, task):
         with self._lit(step, stopped) as lit:
             return self._look_at(task, step.question or "What do you see?", lit, step.camera or "front")

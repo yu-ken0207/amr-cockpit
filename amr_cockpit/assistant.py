@@ -305,7 +305,8 @@ class Assistant:
                  cannot: Callable[[list[P.AssistantStep]], Cannot | None] = lambda steps: None,
                  shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None),
                  tell: Callable[[str, str, str, str, str | None], None] = lambda what, chat, goal, text, photo: None,
-                 ways: Callable[[list[P.AssistantStep], str], str] = lambda steps, lang: ""):
+                 ways: Callable[[list[P.AssistantStep], str], str] = lambda steps, lang: "",
+                 still: Callable[[P.AssistantStep], bool] = lambda step: False):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
@@ -313,10 +314,12 @@ class Assistant:
         yes in words; False when it cannot set off. `cannot(steps)`: the first step this robot cannot do now (doable.py).
         `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation.
         `tell(what, chat, goal, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting".
-        `ways(steps, lang)`: a line on the places among them it has often not got to lately (ways.py)."""
+        `ways(steps, lang)`: a line on the places among them it has often not got to lately (ways.py).
+        `still(step)`: it is a look that does nothing to the robot, not even its light, so it needs no Start (actions.Doer.still)."""
         self.chats, self.memory, self.shortcuts = C.Chats(data_dir), C.Memory(data_dir), C.Shortcuts(data_dir)
         self.tell = tell
-        self.ways = ways
+        self.ways, self.still = ways, still
+        self._one_look = False  # the plan is one look from where it stands: what it saw is told once
         self.views: dict[str, str] = {}  # the conversation each page shows
         self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
         self._card: int | None = None  # the line of the conversation that shows the plan
@@ -711,7 +714,7 @@ class Assistant:
                 self._drop_card()
             self.lang = lang
             self._into(chat or self.chats.pick())
-            self._goal_line = self._turn("person", typed, by=by)
+            self._goal_line, self._one_look = self._turn("person", typed, by=by), False
             self.live = self.live.model_copy(update={
                 "state": "proposed", "goal": typed, "steps": [step], "at": 0, "why": "", "by": by, "offer": False, "hands_off": False, "find_out": "", "known": "",
                 "task": time.strftime("%Y%m%d-%H%M%S"), "asks": 0, "question": None, "change": ""})
@@ -805,7 +808,7 @@ class Assistant:
         task = time.strftime("%Y%m%d-%H%M%S")
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
-        self._command, self._goal_line = False, line
+        self._command, self._goal_line, self._one_look = False, line, False
         self._set(state="planning", offer=False, find_out="", known="", items=[], goal=text, steps=[], at=0, why="", by=by, question=None, change="", task=task,
                   asks=1, phase="step")
         chat = was.chat if was is not None else ""
@@ -839,9 +842,13 @@ class Assistant:
             return
         if chat:
             self.chats.name_by(chat, line)
+        steps, self._one_look = self._in_place(plan.steps), [s.do for s in plan.steps if s.do != "home"] == ["look"]
+        if all(_free(s) for s in steps):
+            plan = plan.model_copy(update={"steps": steps})
         self._set(items=plan.items)
         self._add_card("\n".join(x for x in (plan.reply, self.ways(plan.steps, self.lang)) if x), plan.steps, **kept)
-        if all(s.do in _reads() for s in plan.steps):  # a question for the records: nothing to start
+        if all(_free(s) for s in plan.steps):  # a question for the records, a look from where it stands: nothing to start
+            self._set(find_out=plan.find_out)
             with self._lock:
                 self._begin(text, plan.steps, by, task)
                 self._unstarted, self._page, self._by_auto = True, page, (page, chat) in self._auto
@@ -850,6 +857,10 @@ class Assistant:
         self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out)
         if self._by_itself(page, plan.steps) and self.go is not None:
             self._go_ahead(page)
+
+    def _in_place(self, steps: list[P.AssistantStep]) -> list[P.AssistantStep]:
+        """The looks among them that do nothing to the robot held to that: they do not turn the light on after all."""
+        return [s.model_copy(update={"lamp": False}) if s.do == "look" and self.still(s) else s for s in steps]
 
     def _drop_card_of(self, offered: P.AssistantLive) -> None:
         """With the lock held: the offer was answered; its line keeps what it said, without the plan."""
@@ -995,7 +1006,7 @@ class Assistant:
             self.live, self._card = None, None  # of no conversation
             self._begin(goal, steps, by, time.strftime("%Y%m%d-%H%M%S"))
             self.live = self.live.model_copy(update={"find_out": "", "known": "", "items": []})
-            self._page, self.last, self._by_auto = page, None, False
+            self._page, self.last, self._by_auto, self._one_look = page, None, False, False
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
 
@@ -1208,7 +1219,7 @@ class Assistant:
             if live.items:
                 self._set(items=todo.settled(live.items, live.steps[live.at + 1:], reports, decided=False))
             if step.do in ("look", "look_around", "locate") and rep.note:
-                self._say(rep.note if rep.photos else rep.found.split("\n")[0], photo=f"{live.task}/{rep.photo}" if rep.photo else None,
+                self._say(rep.note if rep.photos or self._one_look else rep.found.split("\n")[0], photo=f"{live.task}/{rep.photo}" if rep.photo else None,
                           **({"photos": [f"{live.task}/{p}" for p in rep.photos]} if len(rep.photos) > 1 else {}))
             if step.do == "goto" and rep.result == "failed" and rep.photo:
                 self._say(WAY_SAID.get(self.lang, WAY_SAID["en"]).format(name=step.name or step.place), photo=f"{live.task}/{rep.photo}")
@@ -1322,6 +1333,8 @@ class Assistant:
                 self._said[:0] = heard
             return True
         plan = checked(answer, ctx, self._most(live)[0])
+        if self._unstarted and not plan.problem and all(s.do == "home" for s in plan.steps):
+            plan = plan.model_copy(update={"steps": []})  # nobody pressed Start, so it has not gone anywhere to come home from
         cut = _cut(live)
         try:
             finished = bool(json.loads(answer).get("done"))
@@ -1357,7 +1370,9 @@ class Assistant:
             plan = plan.model_copy(update={"steps": home, "reply": todo.told_plainly(live.items) if again else plan.reply})
             items, finished = live.items, not home
         step, rep = reports[-1] if reports else (None, None)  # a thing found is shown with what is said about it
-        self._say(plan.reply, photo=f"{live.task}/{rep.photo}" if step and step.do == "find" and rep.photo else None)
+        told = self._one_look and not heard and len(reports) == 1 and rep.result == "ok" and all(s.do == "home" for s in plan.steps)
+        self._one_look = False
+        self._say("" if told else plan.reply, photo=f"{live.task}/{rep.photo}" if step and step.do == "find" and rep.photo else None)
         live = self.live
         assert live is not None
         if items:
@@ -1372,6 +1387,8 @@ class Assistant:
             self._end("done", "")
             return False
         new = self._new_steps(plan.steps, live.steps[cut:], items)
+        if self._unstarted:
+            new = self._in_place(new)
         ask = next((i for i, s in enumerate(new) if s.do == "ask"), None)
         if ask is not None and self._needs_start(new) and not self._needs_start(new[:ask]):
             new = new[:ask + 1]  # a question first: what follows depends on the answer, and is decided with it
@@ -1401,7 +1418,7 @@ class Assistant:
 
     def _needs_start(self, new: list[P.AssistantStep]) -> bool:
         return self._big(new) or (self._unstarted and any(
-            s.do not in _reads() | {"ask"} and _key(s) not in self._approved_keys for s in new))
+            not _free(s) and s.do != "ask" and _key(s) not in self._approved_keys for s in new))
 
     def _big(self, new: list[P.AssistantStep]) -> bool:
         """A place, route or shelf move the plan did not have, or steps it did not have that make it clearly longer
@@ -1745,6 +1762,8 @@ def _key(s: P.AssistantStep) -> tuple:
     """Steps the same for a big change: a wait is never new, a step again is the same step."""
     if s.do == "order" and s.when is not None:
         return "order", s.when.model_dump_json()
+    if s.do == "look":
+        return "look", "" if s.lamp is not False else "in place"  # one that may turn the light on is not the one without
     return ("wait", "") if s.do == "wait" and (s.seconds or 0) <= 120 else (s.do, s.place or s.route or s.shelf or "")
 
 

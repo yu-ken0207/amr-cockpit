@@ -122,7 +122,7 @@ def until(f, s=10.0):
     return f()
 
 
-def proposed(a, text="do it"):
+def proposed(a, text="go and do it"):
     assert a.say("p1", "ann", text, "en") is None
     assert until(lambda: a.live.state in ("proposed", "idle", "failed")), a.live
     return a.live
@@ -133,7 +133,7 @@ def test_steps_that_go_well_run_on_without_asking_a_model(tmp_path):
     robot = Robot()
     a = make(models, robot, tmp_path)
     live = proposed(a)
-    assert live.state == "proposed" and [t.text for t in live.turns] == ["do it", "OK"] and robot.done == []
+    assert live.state == "proposed" and [t.text for t in live.turns] == ["go and do it", "OK"] and robot.done == []
     assert a.start("p1", "ann") is None
     assert until(lambda: a.live.state == "done") and robot.done == ["speak", "wait", "photo"]
     assert [j for j, *_ in models.asked] == ["plan"]  # never asked again
@@ -807,3 +807,66 @@ def test_too_many_choices_do_not_make_an_answer_useless():
                                                         {"do": "ask", "question": "Which one?", "options": many}]}),
                      {**CTX, "dos": [*CTX["dos"], "look", "ask"]})
     assert not plan.problem and [s.options for s in plan.steps] == [[], many[:4]], plan
+
+
+LOOK = {"do": "look", "question": "What do you see?"}
+SEEN = P.StepReport(result="ok", note="A desk", found="What do you see? A desk", photo="01.jpg", new=True)
+
+
+def in_place(models, robot, tmp_path, light=True):
+    return A.Assistant(models, robot, lambda: CTX, tmp_path, A.Limits(), still=lambda s: light)
+
+
+def test_a_look_from_where_it_stands_needs_no_start_and_is_told_once(tmp_path):
+    one = json.dumps({"reply": "I will look.", "steps": [LOOK], "find_out": "What is there?"})
+    models, robot = Scripted([one], [json.dumps({"reply": "There is a desk.", "steps": [{"do": "home"}], "done": False, "answered": True})]), Robot({"look": SEEN})
+    a = in_place(models, robot, tmp_path)
+    a.say("p1", "ann", "what do you see?", "en")
+    assert until(lambda: a.live.state == "done"), a.live
+    assert robot.done == ["look"] and a.live.asks == 2
+    assert [t.text for t in a.live.turns if t.who == "assistant"] == ["I will look.", "A desk"]
+
+
+def test_in_the_dark_a_look_waits_for_start(tmp_path):
+    robot = Robot({"look": SEEN})
+    a = in_place(Scripted([plan([LOOK])]), robot, tmp_path, light=False)
+    assert proposed(a, "what do you see?").state == "proposed" and robot.done == []
+
+
+def test_what_hangs_on_a_look_is_still_thought_over_and_moving_waits_for_start(tmp_path):
+    models = Scripted([plan([LOOK])], [json.dumps({"reply": "Somebody: going nearer.", "steps": [{"do": "turn", "degrees": 90}]})])
+    robot = Robot({"look": SEEN})
+    a = in_place(models, robot, tmp_path)
+    a.say("p1", "ann", "if there is somebody, turn left", "en")
+    assert until(lambda: a.live.phase == "waiting_start"), a.live
+    assert robot.done == ["look"]
+    a.stop()
+
+
+def test_a_place_nobody_named_is_asked_about_not_gone_to(tmp_path):
+    trip = plan([{"do": "goto", "place": "desk"}, LOOK, {"do": "home"}], "I will go to the desk area.")
+    a = in_place(Scripted([trip, plan([], "The guard is on.")]), Robot(), tmp_path)
+    assert a.plan("I turned it on, check it for me", "en").reply == "The guard is on."  # asked again
+    assert "Nobody named Desk area" in a.models.asked[1][2]
+    a = in_place(Scripted([trip, trip]), Robot(), tmp_path)
+    got = a.plan("check it for me", "en")
+    assert got.steps == [] and got.reply == "Shall I go to Desk area, or do you mean something else?"
+    for said in ("is anybody at the desk?", "go to the nearest place"):
+        a = in_place(Scripted([trip]), Robot(), tmp_path)
+        assert [s.do for s in a.plan(said, "en").steps] == ["goto", "look", "home"]
+    a = in_place(Scripted([trip]), Robot(), tmp_path)
+    a.live = P.AssistantLive(steps=[], at=0, state="planning", turns=[P.AssistantTurn(at=time.time() - 20, who="assistant", text="Nobody at the desk area.")])
+    assert a.plan("check it again", "en").steps  # named a moment ago
+
+
+def test_it_is_told_what_a_guard_is_doing(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path), MockAdapter())
+    assert "guard" not in ck.assistant.do.robot_now()
+    at = time.mktime((2026, 1, 5, 19, 39, 0, 0, 0, -1))
+    ck.guard.session = P.GuardSession(id="x", started=at, until=at + 3600, where="dock")
+    ck.guard.live = P.GuardLive(session="x", where="dock", phase="watching", until=at + 3600)
+    assert "standing guard on its dock since 19:39, until 20:39, nobody seen so far" in ck.assistant.do.robot_now()
+    ck.guard.session.sightings = [P.GuardSighting(id="1", at=at + 60, x=0, y=0, verdict="person", by="agent")]
+    ck.guard.live = ck.guard.live.model_copy(update={"until": None})
+    assert "until somebody stops it, somebody seen 1 times so far, last at 19:40" in ck.assistant.do.robot_now()
+    ck.guard.live = None

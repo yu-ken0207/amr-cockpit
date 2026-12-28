@@ -48,6 +48,13 @@ Where a thing is comes from the vision model's box in the picture, straightened 
 1. The **planning model** turns the sentence into steps, shown in the drawer as a list.
 2. **Start** runs them. Starting takes control of the robot, as driving does; while somebody else has control, Start is refused.
 
+Two things need no Start, and no controls either, so they also run while someone else drives:
+
+- **Reading**: the records, how far something is, how the robot is.
+- **A look from where it stands** (*"what do you see now?"*), as long as the picture is light enough without the robot's light. In the dark, or when it has to turn or go anywhere, the plan waits for **Start**. When one look is all that was asked, what it saw is the answer, said once.
+
+**It does not make up a place.** When the plan goes to one place nobody named, now or before in the conversation, and nobody asked the robot to go anywhere (*"I turned it on, check it for me"*), the model is asked once more with that said; if it still wants to go there, the assistant asks instead of proposing it. What the robot is doing now (standing guard since when, until when and what was seen; which stop of a patrol; what is being delivered) is told to the models with every sentence, so such a question is answered from it.
+
 ### Carrying on, and when it asks again
 
 After each step the cockpit decides whether to ask the **decision model**:
@@ -532,7 +539,7 @@ python tools/assistant_exam.py --config cockpit.toml --save before.json
 python tools/assistant_exam.py --config cockpit.toml --compare before.json
 ```
 
-The sentences are in `tools/assistant_exam.toml`, each with what was said before it, the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file. An answer may hang on the minute it is asked in, since the time is in the prompt: `--clock 09:10,14:35,21:05` asks as if at each of these in turn.
+The sentences are in `tools/assistant_exam.toml`, each with what was said before it, what the robot is doing at the time (`now`), the steps a right plan has and the words a right answer has or must not have. Add those the assistant got wrong for you; `--questions mine.toml` takes another file. An answer may hang on the minute it is asked in, since the time is in the prompt: `--clock 09:10,14:35,21:05` asks as if at each of these in turn.
 
 ### Trying it on the robot
 

@@ -104,6 +104,7 @@ export function ModelsPage() {
             unit={t("models.unit.h")} onSave={(v) => limit({ photo_hours: v })} />
         </Item>
         <Toggle label={t("models.limit.tell")} hint={t("models.limit.tell.hint")} on={doc.limits.tell} onChange={(on) => limit({ tell: on })} />
+        <Toggle label={t("models.limit.lookout")} hint={t("models.limit.lookout.hint")} on={doc.limits.lookout} onChange={(on) => limit({ lookout: on })} />
       </Card>
       <Hint className={s.foot} more={t("models.limits.hint.more")}>{t("models.limits.hint")}</Hint>
       </Advanced>

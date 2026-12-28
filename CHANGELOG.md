@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- While the assistant runs a task, the cockpit watches for somebody lying on the floor and for smoke or flames. It stops, looks again, notifies at once with the photo and the place (an incident), and the task waits until somebody has it go on or sends the robot to its dock; after 15 minutes without an answer it goes back. When it cannot tell whether somebody lies there, it waits 2 minutes and then goes on. **Settings › Models › Limits** switches it off. See docs/assistant.md, What it keeps an eye on.
 - The assistant keeps a list for a task with two or more things: what came of each, when, and the photo that shows it. The task does not end while one has no result, and one that cannot be done does not end the others. See docs/assistant.md, The list.
 - Something said to the assistant while a step runs no longer stops the robot when that step stays as it is; "stop", "wait", "never mind", "cancel the task" and the like stop it at once. After "wait" it stands still until somebody says "go on" or presses it.
 - Looking around, the assistant shows all four photos, told as ahead, to the left, behind and to the right. A question about what it has seen in the conversation is answered from its photos, while the robot goes on.

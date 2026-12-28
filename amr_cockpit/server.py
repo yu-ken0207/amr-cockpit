@@ -79,6 +79,7 @@ from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots
 from . import drives as drives_mod
 from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
+from .lookout import Lookout, where_told
 from .sentry import Sentry, SentryStore, in_hours
 from .shelf_mover import SPACING_M, ShelfMover, place_of
 from .sim2real import Sim2Real
@@ -347,6 +348,7 @@ class Cockpit:
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
                                    cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell,
                                    ways=self._ways_ahead)
+        self.lookout = self.assistant.lookout = Lookout(self, doer)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self._idle_owner, self._used_at = None, time.time()
         robot.left_alone = self._idle
@@ -1686,7 +1688,7 @@ class Cockpit:
 
     def close_incident(self, iid: str, by: str, req: P.IncidentClose, may_drive: bool):
         """Close an incident; a fixed thing is marked where it was told (not told again there), and the sentry
-        guarding it walks on or goes home when asked (operators). A string says why not."""
+        guarding it, or the assistant's task on hold for it, goes on or home when asked (operators). A string says why not."""
         inc = self.incidents.store.get(iid)
         if inc is None:
             return "unknown"
@@ -1700,15 +1702,21 @@ class Cockpit:
         if req.outcome == "fixed_thing":
             if inc.source == "sentry":
                 self.mark_sentry_standing(inc.ref, inc.target, True)
+            elif inc.source == "assistant" and (at := where_told(inc.target)) is not None and self.map_id:
+                self.sentry_store.mark_standing(self.map_id, at, time.time())
             elif inc.source == "patrol":
                 run = self.patrol_store.run(inc.ref)
                 if run is not None and any(c.id == inc.target for c in run.changes):
                     self.change_normal(inc.ref, inc.target)
                 elif run is not None and any(f.id == inc.target for f in run.findings):
                     self.mark_normal(inc.ref, inc.target)
+        task = self.assistant.live if inc.source == "assistant" else None
+        waits_for_it = task is not None and task.hold is not None and (task.task, task.hold.target) == (inc.ref, inc.target)
         done = self.incidents.resolve(iid, by, req.outcome, req.note)
         if req.then is not None and guards_it:
             self.sentry.go_on(req.then)
+        if req.then is not None and waits_for_it:
+            self.lookout.decide(req.then, by)
         return done if done is not None else "closed"
 
     def mark_sentry_standing(self, sid: str, eid: str, on: bool) -> P.SentryEvent | None:
@@ -2107,6 +2115,8 @@ class Cockpit:
             if why := self.assistant.answer(msg.id, msg.choice, self.names.get(me, "")):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True)
+        elif kind == "assistant_hold":
+            return None if self.lookout.decide(msg.then, self.names.get(me, "")) else self._fail(kind, note="unknown_plan")
         elif kind == "stay":  # anyone's, like the stop button
             self.autohome.stay(msg.on)
         elif kind == "take":

@@ -24,6 +24,7 @@ ASK_S = 90.0  # a model that takes longer than this has failed
 CLAUDE_S = 180.0  # the CLI starts slower
 WARM_S = 240.0  # Ollama unloads a model idle for 5 minutes
 JOBS = ("plan", "decide", "look", "listen")
+WATCH = "watch"  # what the lookout asks beside a task (lookout.py): the looking model's too, but not counted in `asking`
 
 
 @dataclass
@@ -102,6 +103,7 @@ class Models:
                      "listen": {}, "limits": limits or {}}
         self.lock = threading.Lock()
         self.saved: dict = {}
+        self.asking = 0  # questions out now
         if self.path.exists():
             try:
                 self.saved = json.loads(self.path.read_text())
@@ -149,9 +151,10 @@ class Models:
         return self.settings()
 
     def job(self, name: str) -> Model | None:
-        """The model for job `name`; decisions and looking left empty take planning's server, and its model for
+        """The model for job `name` (the lookout's is looking's); decisions and looking left empty take planning's server, and its model for
         decisions; listening left empty takes planning's fallback, the smaller and quicker one. None when there is none
         (no planning model; looking without a model of its own)."""
+        name = "look" if name == WATCH else name
         s = self._raw()
         plan, j = s["plan"], s[name]
         if name == "look" and not j.get("model"):
@@ -174,6 +177,17 @@ class Models:
 
     # ---------- asking ----------
     def ask(self, name: str, system: str, user: str, images: list[bytes] | None = None) -> str:
+        if name == WATCH:
+            return self._ask(name, system, user, images)
+        with self.lock:
+            self.asking += 1
+        try:
+            return self._ask(name, system, user, images)
+        finally:
+            with self.lock:
+                self.asking -= 1
+
+    def _ask(self, name: str, system: str, user: str, images: list[bytes] | None) -> str:
         if name == "plan" and self._raw()["planner"] == "claude":
             try:
                 return claude(system, user)

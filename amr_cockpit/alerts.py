@@ -128,6 +128,14 @@ TEXT = {
                                                       "dock_failed": "It could not get onto its dock.",
                                                       "": "It failed and stopped: see the server log."},
         },
+        "lookout": {
+            "during": "Seen by the robot during the task “{goal}”.",
+            "waits": "The robot faces it and the task waits. After {minutes} minutes without an answer the robot goes back to its dock.",
+            "maybe": {"person_down": "⚠️ Somebody lying on the floor perhaps", "smoke": "⚠️ Smoke or a fire perhaps"},
+            "maybe_body": "Looking again did not settle it. The task goes on.",
+            "maybe_waits": "Looking again did not settle it. The robot faces it and the task waits. After {minutes} minutes without an answer the task goes on.", "fixed": "Somebody marked a fixed thing here. The task goes on.",
+            "again": "Smoke or a fire again", "again_body": "Perhaps what was told before. The task goes on.",
+            "nobody": "Nobody answered: {what}", "nobody_body": "After {minutes} minutes the robot goes back to its dock. The task “{goal}” was not finished."},
         "sentry": {
             "unsure_down": "⚠️ Sentry: somebody lying on the floor perhaps",
             "unsure_body": "The agent could not tell from nearer whether somebody lies there. The robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
@@ -250,6 +258,13 @@ TEXT = {
                                                   "dock_failed": "機器人無法回充電座。",
                                                   "": "發生錯誤而停止，請查看伺服器紀錄。"},
         },
+        "lookout": {
+            "during": "機器人執行「{goal}」時看到。", "waits": "機器人正面向該處，任務暫停中。{minutes} 分鐘內無人處理，會自動回充電座。",
+            "maybe": {"person_down": "⚠️ 疑似有人倒地", "smoke": "⚠️ 疑似冒煙或火光"},
+            "maybe_body": "再次查看後仍無法確定，任務繼續。",
+            "maybe_waits": "再次查看後仍無法確定。機器人正面向該處，任務暫停中。{minutes} 分鐘內無人回應，會繼續任務。", "fixed": "此處已標示為固定物品，任務繼續。",
+            "again": "再次看到煙霧或火光", "again_body": "可能是同一處，任務繼續。",
+            "nobody": "無人處理：{what}", "nobody_body": "已等候 {minutes} 分鐘，機器人回充電座。「{goal}」未完成。"},
         "sentry": {
             "unsure_down": "⚠️ 哨兵：疑似有人倒地",
             "unsure_body": "AI 靠近查看後仍無法確定。機器人繼續巡邏，點選標題可查看照片。",
@@ -375,6 +390,13 @@ TEXT = {
                                                   "dock_failed": "充電ドックに戻れませんでした。",
                                                   "": "エラーで止まりました。サーバーのログを見てください。"},
         },
+        "lookout": {
+            "during": "作業「{goal}」の途中で見つけました。", "waits": "ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ充電ドックに戻ります。",
+            "maybe": {"person_down": "⚠️ 人が倒れているかもしれません", "smoke": "⚠️ 煙や火かもしれません"},
+            "maybe_body": "もう一度見ても判断できませんでした。作業を続けます。",
+            "maybe_waits": "もう一度見ても判断できませんでした。ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ作業を続けます。", "fixed": "ここは固定物として登録されています。作業を続けます。",
+            "again": "また煙や火が見えます", "again_body": "同じものかもしれません。作業を続けます。",
+            "nobody": "返事がありません：{what}", "nobody_body": "{minutes} 分間待ちました。ロボットは充電ドックに戻ります。「{goal}」は終わっていません。"},
         "sentry": {
             "unsure_down": "⚠️ 見回り：人が倒れているかもしれない",
             "unsure_body": "近くから見ても AI は人が倒れているか判断できませんでした。ロボットはとどまらず見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
@@ -615,6 +637,41 @@ class Alerts(PatrolHooks):
         link = self.settings.get().messages.link
         self.channels.post(what != "done", {"title": self._t()["assistant"][what].format(title=title)[:200], "description": text[:1500],
                                             "color": COLOR["ok" if what == "done" else "medium"], **({"url": f"{link}/?chat={chat}"} if link else {})}, image)
+
+    # ---------- what the assistant came across during a task (lookout.py) ----------
+    def _chat_link(self, chat: str) -> dict:
+        link = self.settings.get().messages.link
+        return {"url": f"{link}/?chat={chat}" if chat else link} if link else {}
+
+    def lookout(self, kind: str, note: str, where: str, goal: str, chat: str, task: str, target: str, photo: str | None,
+                image: bytes | None, sure: bool = True, fixed: bool = False, again: bool = False, waits: int = 0) -> bool:
+        """Somebody lying down, or smoke: at once, an incident, whatever the task's own messages are set to. `sure` False:
+        perhaps, and `again`: seen to before; both without the mention. `waits`: minutes the task
+        waits for somebody. Whether it went out."""
+        t = self._t()
+        lt, title = t["lookout"], t["event"][SENTRY_KIND[kind]]
+        hold = sure and not again
+        fields = [{"name": t["where"], "value": where}, {"name": t["time"], "value": _hhmm(time.time())}]
+        after = (lt["waits"].format(minutes=round(GUARD_S / 60)) if hold else
+                 lt["again_body"] if again else lt["fixed"] if fixed else lt["maybe_waits"].format(minutes=waits) if waits else lt["maybe_body"])
+        message = {"title": f"[{t['sev']['high']}] {title}" if hold else lt["again"] if again else lt["maybe"][kind],
+                   "description": "\n".join(line for line in (note, lt["during"].format(goal=goal[:200]) if goal else "", after) if line),
+                   "color": COLOR["high" if hold else "medium"], "fields": fields, **self._chat_link(chat)}
+        if hold:
+            message = self._incident(message, SENTRY_KIND[kind], "assistant", task, target, title, where,
+                                     f"/api/assistant/photos/{photo}" if photo else None)
+        if not self.channels.ready():
+            return False
+        self.channels.post(hold, message, image)
+        return True
+
+    def lookout_unanswered(self, kind: str, where: str, goal: str, chat: str, minutes: int) -> None:
+        """Nobody said how the task goes on: with the mention, as somebody may still lie there."""
+        t = self._t()
+        lt = t["lookout"]
+        self.channels.post(True, {"title": lt["nobody"].format(what=t["event"][SENTRY_KIND[kind]]),
+                                  "description": lt["nobody_body"].format(minutes=minutes, goal=goal[:200]), "color": COLOR["medium"],
+                                  "fields": [{"name": t["where"], "value": where}], **self._chat_link(chat)})
 
     def patrol_skipped(self, name: str, at: float, code: str) -> None:
         """A scheduled patrol's time that came and went without it (scheduler.patrol_jobs)."""

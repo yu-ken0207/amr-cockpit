@@ -34,6 +34,7 @@ from .models import ModelFailed, Models
 if TYPE_CHECKING:
     from .actions import Earlier
     from .doable import Cannot
+    from .lookout import Lookout
 
 Limits = P.AssistantLimits
 
@@ -328,6 +329,7 @@ class Assistant:
         self._page = ""  # who the steps are done as: the page that pressed Start
         self._planned_s = 0.0
         self.last: P.StepReport | None = None  # how the latest step of this plan went
+        self.lookout: Lookout | None = None  # what it keeps an eye on beside a task (lookout.py); the server sets it
         self._over = threading.Event()  # no plan is running, and the last one is let go of
         self._over.set()
 
@@ -392,7 +394,7 @@ class Assistant:
     def _can_go_on(self, live: P.AssistantLive, text: str) -> bool:
         """With the lock held: a sentence said now need not stop the robot before it is thought over."""
         step = live.steps[live.at] if live.at < len(live.steps) else None
-        return self._decides and live.phase == "step" and not self._said and step is not None and step.do != "ask" and not HOLD.match(text)
+        return self._decides and live.phase == "step" and live.hold is None and not self._said and step is not None and step.do != "ask" and not HOLD.match(text)
 
     def _consider(self, chat: str) -> None:
         """Think over what was said while a step runs, which goes on meanwhile. The plan after that step is changed here; when the
@@ -1025,17 +1027,50 @@ class Assistant:
         return self._stop.is_set()
 
     def _held(self) -> bool:
-        """Stop the step running: somebody stopped the plan, or said something."""
-        return self._stop.is_set() or bool(self._said)
+        """Stop the step running: somebody stopped the plan, or said something, or the lookout saw something."""
+        return self._stop.is_set() or bool(self._said) or self._alarmed(cut=True)
+
+    # ---------- what cannot wait (lookout.py) ----------
+    def _alarmed(self, cut: bool = False) -> bool:
+        """The lookout saw something; `cut`: and the step now is one that is cut short for it."""
+        live = self.live
+        return self.lookout is not None and self.lookout.wanted and (not cut or live is not None and live.at < len(live.steps)
+                                                                     and live.steps[live.at].do in self.lookout.cuts)
+
+    def _see_to(self, cut: P.AssistantStep | None = None) -> bool:
+        """The task waits while the lookout looks again and, if need be, for a person. `cut`: the step cut short for it. False when the
+        plan has ended."""
+        assert self.lookout is not None
+        how = self.lookout.see_to(self._page, cut)
+        if self._stopped() or how != "on":  # the task is over: what was cut short does not go on
+            self._set(steps=[s.model_copy(update={"status": {"todo": "skipped", "running": "stopped"}.get(s.status, s.status)}) for s in self.live.steps])
+        if not self._stopped() and how != "on":  # back to the dock first
+            live = self.live
+            steps = live.steps
+            home = P.AssistantStep(do="home")
+            self._set(steps=[*steps, home.model_copy(update={"status": "running"})], at=len(steps), phase="step", change="", until=None)
+            rep = self.do(self._page, home, self._stopped, live.task)
+            self._mark(len(steps), rep.result, rep.reason)
+            if not self._stopped():
+                self._end(*{"home": ("stopped", "sent_home"), "nobody": ("failed", "nobody_came")}[how])
+                return False
+        if self._stopped():
+            self._end("stopped", self._stop_why)
+            return False
+        return True
 
     def _run(self, decide: bool, command: bool = False) -> None:
         self._shelf_left: tuple[str, str] | None = None  # the shelf the last move of one left somewhere, and why
         try:
+            if self.lookout is not None:
+                self.lookout.begin()
             self._loop(decide, command)
         except Exception as e:  # noqa: BLE001  never leave a plan "running" with nothing running it
             self._end("failed", f"error: {type(e).__name__}")
             raise
         finally:
+            if self.lookout is not None:
+                self.lookout.end()
             if self._shelf_left and not self._stopped():  # it gave up on it: somebody has to look
                 try:
                     text, photo = self.shelf_left(*self._shelf_left, self.live.task)
@@ -1050,7 +1085,7 @@ class Assistant:
 
     def _tell_over(self, live: P.AssistantLive) -> None:
         """Nobody has the conversation open: what came of the task goes to the notification channels, but for automatic ones."""
-        if self._by_auto or live.state == "stopped" and live.why != "low_battery" or self._seen(live.chat) or not self.limits.tell:
+        if live.why == "nobody_came" or self._by_auto or live.state == "stopped" and live.why != "low_battery" or self._seen(live.chat) or not self.limits.tell:
             return
         c = self.chats.get(live.chat)
         said = [t for t in c.turns if t.id > self._goal_line and t.who == "assistant" and not t.replaced] if c is not None else []
@@ -1107,9 +1142,19 @@ class Assistant:
             step = live.steps[live.at]
             self._mark(live.at, "running")
             rep = self.do(self._page, step, self._held, live.task)
+            done += 1
+            if self._alarmed() and not self._stopped():
+                cut, since = rep.reason == "interrupted", time.monotonic()
+                if not cut:
+                    self._mark(self.live.at, rep.result, rep.reason)
+                if not self._see_to(step if cut else None):
+                    return
+                t0 += time.monotonic() - since  # nobody's time but the emergency's
+                if cut:  # the step again, or what was said meanwhile
+                    self._mark(self.live.at, "todo")
+                    continue
             self._thought_over()
             live = self.live
-            done += 1
             if step.do in _modes():
                 t0 += rep.seconds  # a whole job keeps its own time
                 if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)
@@ -1345,6 +1390,11 @@ class Assistant:
         while not self._stopped():
             self._wake.wait(1.0)
             self._wake.clear()
+            if self._alarmed():
+                if not self._see_to():
+                    return False
+                if self.lookout.told_on:  # that is for the whole task
+                    self._said.append(("", "go on"))
             with self._lock:
                 said, self._said = list(self._said), []
                 if said and holding.is_go_on(said[-1][1]):
@@ -1383,6 +1433,11 @@ class Assistant:
             if self._said:  # something said instead of Start: think again with it
                 self._set(phase="step", change="", until=None)
                 return True
+            if self._alarmed():
+                if not self._see_to():
+                    return False
+                until = time.time() + self.limits.answer_s
+                self._set(until=until)
             if time.time() >= until:
                 self._end("stopped", "no_start")
                 return False

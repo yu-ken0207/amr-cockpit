@@ -53,6 +53,7 @@ export interface Protocol {
     | AssistantCommandMsg
     | AssistantStartMsg
     | AssistantAnswerMsg
+    | AssistantHoldMsg
     | AssistantStopMsg
     | AssistantModeMsg
     | AssistantViewMsg
@@ -1022,6 +1023,7 @@ export interface AssistantLive {
   offer: boolean;
   hands_off: boolean;
   until: number | null;
+  hold: AssistantHold | null;
   asides: string[];
   task: string;
   asks: number;
@@ -1213,6 +1215,20 @@ export interface AssistantQuestion {
   until: number;
 }
 /**
+ * The task waits: somebody lies on the floor, or there is smoke, and a person has to say how it goes on (lookout.py).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantHold".
+ */
+export interface AssistantHold {
+  kind: "person_down" | "smoke";
+  where: string;
+  since: number;
+  until: number;
+  target: string;
+  sure: boolean;
+}
+/**
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ResultMsg".
  */
@@ -1262,6 +1278,7 @@ export interface ResultMsg {
     | "assistant_say"
     | "assistant_start"
     | "assistant_answer"
+    | "assistant_hold"
     | "assistant_stop"
     | "assistant_command"
     | "assistant_mode";
@@ -1993,6 +2010,16 @@ export interface AssistantAnswerMsg {
   t: "assistant_answer";
   id: string;
   choice: string;
+}
+/**
+ * What is done about a task on hold (AssistantLive.hold): it goes on, or the robot goes to its dock and it is over.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AssistantHoldMsg".
+ */
+export interface AssistantHoldMsg {
+  t: "assistant_hold";
+  then: "continue" | "home";
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -3810,6 +3837,7 @@ export interface AssistantLimits {
   answer_s: number;
   photo_hours: number;
   tell: boolean;
+  lookout: boolean;
   call_name: string;
   rethink: boolean;
 }
@@ -4428,6 +4456,7 @@ export interface AssistantLimits1 {
   answer_s: number;
   photo_hours: number;
   tell: boolean;
+  lookout: boolean;
   call_name: string;
   rethink: boolean;
 }

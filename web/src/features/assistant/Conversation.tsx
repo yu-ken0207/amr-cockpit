@@ -8,18 +8,14 @@ import { useToast } from "../../ui/Toast";
 import { Icon } from "../../ui/Icon";
 import { blocks, lastSaid } from "./chat";
 import { useChat, useViewing } from "./chatState";
+import { left, useNow } from "./clock";
 import { Composer } from "./Composer";
+import { HoldNeeds } from "./Hold";
 import { stepText, whyText } from "./steps";
 import styles from "./chat.module.css";
 
 const ICON: Record<AssistantStep["status"], string> = { todo: "", running: "", ok: "✓", failed: "✕", stopped: "■", unsure: "?", skipped: "–" };
 const SHELF = ["move_shelf", "return_shelf", "deliver", "put_down"];
-
-/** Seconds left, as m:ss. */
-const left = (until: number, now: number) => {
-  const s = Math.max(0, Math.round(until - now));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
 
 const DONE: Record<AssistantItem["state"], string> = { todo: "", ok: "✓", failed: "✕", dropped: "–", undone: "" };
 
@@ -168,9 +164,6 @@ function Remember({ m }: { m: AssistantTurn }) {
   );
 }
 
-/** The cockpit's own time in seconds: a phone's clock may be off by more than the seconds counted here. */
-const useNow = () => useRobot().state?.at ?? Date.now() / 1000;
-
 /** A plan where it came up: each step done, running or to come, with how it went; while it runs, the way to stop it. */
 function Plan({ card, live, stop }: { card: AssistantCard; live: AssistantLive | null; stop: () => void }) {
   const { t, note, lang } = useI18n();
@@ -241,6 +234,7 @@ function Result({ m, task, doing }: { m: AssistantItem; task: string; doing: str
 function Needs({ live, mayRun, canAct, start, stop }: { live: AssistantLive; mayRun: boolean; canAct: boolean; start: () => void; stop: () => void }) {
   const { t } = useI18n();
   const now = useNow();
+  if (live.hold) return <HoldNeeds hold={live.hold} mayRun={mayRun} />;
   if (live.state === "running" && live.phase === "asking" && live.question) return <Question q={live.question} mayRun={mayRun} />;
   if (live.state === "running" && live.phase === "held") return <Held live={live} mayRun={mayRun} stop={stop} />;
   const waits = live.phase === "waiting_start";

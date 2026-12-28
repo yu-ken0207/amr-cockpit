@@ -783,13 +783,14 @@ class Cockpit:
     def _route_done(self, timeout: float = 180.0) -> str:
         return self._route_end(timeout)[0]
 
-    def _route_end(self, timeout: float = 180.0) -> tuple[str, P.Note | None]:
-        """How the route ended ("arrived", "failed", ...) and why, waiting at most `timeout`."""
+    def _route_end(self, timeout: float = 180.0, stopped: Callable[[], bool] = lambda: False) -> tuple[str, P.Note | None]:
+        """How the route ended ("arrived", "failed", ...) and why, waiting at most `timeout`; `stopped` ends the wait for the
+        robot's own return home."""
         if self.own_home == self.route.run_id:  # no route since: the robot's own return home (go_home), left to run
             self.own_home = None
             end = time.time() + timeout
             time.sleep(OWN_HOME_SHOWS_S)
-            while time.time() < end and not self._on_dock():
+            while time.time() < end and not self._on_dock() and not stopped():
                 _, status = self.robot.get("status")
                 if status is None or not status["command"]:
                     break

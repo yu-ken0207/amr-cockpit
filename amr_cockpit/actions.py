@@ -525,7 +525,10 @@ class Doer(Fine, Chores, Finding):
     def _wait_route(self, stopped, note: str) -> P.StepReport:
         ck = self.ck
         if ck.own_home == ck.route.run_id:  # the robot's own way home: no route to watch
-            ok = ck._route_end(GO_S)[0] == "arrived"
+            ok = ck._route_end(GO_S, stopped)[0] == "arrived"
+            if stopped() and not ok:
+                self._halt(ck.route.run_id)
+                return report("stopped", "interrupted", "stopped on the way")
             return report("ok", note=note) if ok else report("failed", "robot_error", "did not reach the dock")
         run, end = ck.route.run_id, time.monotonic() + GO_S
         while True:
@@ -539,20 +542,35 @@ class Doer(Fine, Chores, Finding):
                 return report("stopped" if reason_of(code) in ("taken_over", "cancelled") else "failed", code,
                               f"{note}: {code.replace('_', ' ')}")
             if stopped():
-                ck.route.cancel()
+                self._halt(run)
                 return report("stopped", "interrupted", "stopped on the way")
             if time.monotonic() > end:
-                ck.route.cancel()
+                self._halt(run)
                 return report("failed", "timeout", f"{note}: took too long")
+
+    def _halt(self, run: int) -> None:
+        """Stand still: the cockpit's route `run` and the command the robot is at. Ending the route alone leaves the robot driving
+        to where it was last sent (2026-12-29: told to wait, it said it had stopped and drove 4.6 m on). Not when the plan itself
+        was stopped: whoever did that has stopped the robot, and may have sent it somewhere else since."""
+        ck = self.ck
+        if ck.route.run_id != run:
+            return
+        if ck.assistant.stopping:
+            ck.route.cancel()
+        else:
+            ck._halt()
 
     def _leave_dock(self, stopped) -> P.StepReport | None:
         ck = self.ck
         if not ck._on_dock():
             return None
         ck.teleop.depart(None)
-        if not wait_while(ck._on_dock, stopped, 30.0):
-            return report("stopped", "interrupted") if stopped() else report("failed", "robot_error", "could not leave the dock")
-        time.sleep(2.0)  # it has left the dock: let it settle before it is sent on
+        if not wait_while(ck._on_dock, stopped, 30.0) and not stopped():
+            return report("failed", "robot_error", "could not leave the dock")
+        wait_while(lambda: True, stopped, 2.0)  # it has left the dock: let it settle before it is sent on
+        if stopped():
+            self._halt(ck.route.run_id)
+            return report("stopped", "interrupted")
         return None
 
     def picture(self) -> bytes | None:
@@ -936,7 +954,9 @@ class Doer(Fine, Chores, Finding):
             return ck.shelf_mover.shelf is not None or bool(status and status["command"])
         time.sleep(1.0)
         if not wait_while(moving, stopped, SHELF_S):
-            return report("stopped", "interrupted") if stopped() else report("failed", "timeout", f"{note}: took too long")
+            interrupted = stopped()
+            self._halt(ck.route.run_id)
+            return report("stopped", "interrupted") if interrupted else report("failed", "timeout", f"{note}: took too long")
         if stopped():
             return report("stopped", "interrupted")
         verb = note.split(" ")[0]

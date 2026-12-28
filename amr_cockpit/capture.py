@@ -938,6 +938,11 @@ class CaptureRunner:
             self.note = self.note or P.Note(code=why)
         self.route.cancel()
         self.teleop.stop_spin()
+        if not home:  # the route's end alone leaves the robot at its own command
+            try:
+                self.robot.cancel()
+            except Exception as e:  # noqa: BLE001  the run ends all the same; the robot reports what it does
+                _log(f"cancel failed: {type(e).__name__}")
 
     def _has(self, *flags) -> bool:
         with self.lock:

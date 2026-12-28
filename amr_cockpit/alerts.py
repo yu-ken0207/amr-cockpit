@@ -132,7 +132,8 @@ TEXT = {
             "during": "Seen by the robot during the task “{goal}”.",
             "waits": "The robot faces it and the task waits. After {minutes} minutes without an answer the robot goes back to its dock.",
             "maybe": {"person_down": "⚠️ Somebody lying on the floor perhaps", "smoke": "⚠️ Smoke or a fire perhaps"},
-            "maybe_body": "Looking again did not settle it. The task goes on.", "fixed": "Somebody marked a fixed thing here. The task goes on.",
+            "maybe_body": "Looking again did not settle it. The task goes on.",
+            "maybe_waits": "Looking again did not settle it. The robot faces it and the task waits. After {minutes} minutes without an answer the task goes on.", "fixed": "Somebody marked a fixed thing here. The task goes on.",
             "again": "Smoke or a fire again", "again_body": "Perhaps what was told before. The task goes on.",
             "nobody": "Nobody answered: {what}", "nobody_body": "After {minutes} minutes the robot goes back to its dock. The task “{goal}” was not finished."},
         "sentry": {
@@ -260,7 +261,8 @@ TEXT = {
         "lookout": {
             "during": "機器人執行「{goal}」時看到。", "waits": "機器人正面向該處，任務暫停中。{minutes} 分鐘內無人處理，會自動回充電座。",
             "maybe": {"person_down": "⚠️ 疑似有人倒地", "smoke": "⚠️ 疑似冒煙或火光"},
-            "maybe_body": "再次查看後仍無法確定，任務繼續。", "fixed": "此處已標示為固定物品，任務繼續。",
+            "maybe_body": "再次查看後仍無法確定，任務繼續。",
+            "maybe_waits": "再次查看後仍無法確定。機器人正面向該處，任務暫停中。{minutes} 分鐘內無人回應，會繼續任務。", "fixed": "此處已標示為固定物品，任務繼續。",
             "again": "再次看到煙霧或火光", "again_body": "可能是同一處，任務繼續。",
             "nobody": "無人處理：{what}", "nobody_body": "已等候 {minutes} 分鐘，機器人回充電座。「{goal}」未完成。"},
         "sentry": {
@@ -391,7 +393,8 @@ TEXT = {
         "lookout": {
             "during": "作業「{goal}」の途中で見つけました。", "waits": "ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ充電ドックに戻ります。",
             "maybe": {"person_down": "⚠️ 人が倒れているかもしれません", "smoke": "⚠️ 煙や火かもしれません"},
-            "maybe_body": "もう一度見ても判断できませんでした。作業を続けます。", "fixed": "ここは固定物として登録されています。作業を続けます。",
+            "maybe_body": "もう一度見ても判断できませんでした。作業を続けます。",
+            "maybe_waits": "もう一度見ても判断できませんでした。ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ作業を続けます。", "fixed": "ここは固定物として登録されています。作業を続けます。",
             "again": "また煙や火が見えます", "again_body": "同じものかもしれません。作業を続けます。",
             "nobody": "返事がありません：{what}", "nobody_body": "{minutes} 分間待ちました。ロボットは充電ドックに戻ります。「{goal}」は終わっていません。"},
         "sentry": {
@@ -641,15 +644,16 @@ class Alerts(PatrolHooks):
         return {"url": f"{link}/?chat={chat}" if chat else link} if link else {}
 
     def lookout(self, kind: str, note: str, where: str, goal: str, chat: str, task: str, target: str, photo: str | None,
-                image: bytes | None, sure: bool = True, fixed: bool = False, again: bool = False) -> bool:
+                image: bytes | None, sure: bool = True, fixed: bool = False, again: bool = False, waits: int = 0) -> bool:
         """Somebody lying down, or smoke: at once, an incident, whatever the task's own messages are set to. `sure` False:
-        perhaps, and `again`: seen to before; both without the mention, as the robot goes on. Whether it went out."""
+        perhaps, and `again`: seen to before; both without the mention. `waits`: minutes the task
+        waits for somebody. Whether it went out."""
         t = self._t()
         lt, title = t["lookout"], t["event"][SENTRY_KIND[kind]]
         hold = sure and not again
         fields = [{"name": t["where"], "value": where}, {"name": t["time"], "value": _hhmm(time.time())}]
         after = (lt["waits"].format(minutes=round(GUARD_S / 60)) if hold else
-                 lt["again_body"] if again else lt["fixed"] if fixed else lt["maybe_body"])
+                 lt["again_body"] if again else lt["fixed"] if fixed else lt["maybe_waits"].format(minutes=waits) if waits else lt["maybe_body"])
         message = {"title": f"[{t['sev']['high']}] {title}" if hold else lt["again"] if again else lt["maybe"][kind],
                    "description": "\n".join(line for line in (note, lt["during"].format(goal=goal[:200]) if goal else "", after) if line),
                    "color": COLOR["high" if hold else "medium"], "fields": fields, **self._chat_link(chat)}

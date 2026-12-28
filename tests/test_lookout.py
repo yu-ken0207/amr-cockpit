@@ -215,20 +215,62 @@ def test_somebody_at_the_edge_is_looked_at_again_facing_them(cockpit):
     assert ck.assistant.live.hold.kind == "person_down" and seen[:4] == [False, False, False, True]
 
 
-def test_somebody_seen_only_enlarged_is_told_as_perhaps(cockpit):
+def test_somebody_seen_only_enlarged_is_told_as_perhaps(cockpit, monkeypatch):
+    monkeypatch.setattr(lo, "MAYBE_S", 1.0)
     ck = cockpit(lambda kind, whole: "yes" if kind == "down" and not whole and not ck.sent else "no")
     go(ck)
     assert ended(ck).state == "done" and [m for m, *_ in ck.sent] == [False] and "may be lying" in said(ck)
 
 
-def test_not_sure_after_the_second_look_is_told_as_perhaps_and_it_goes_on(cockpit):
-    ck = cockpit(lambda kind, whole: "no" if kind == "smoke" or ck.sent else "unsure" if whole else "yes")
+def perhaps(ck):
+    """Somebody lies there perhaps: how the scene answers until it was told."""
+    return lambda kind, whole: "no" if kind == "smoke" or ck and ck[0].sent else "unsure" if whole else "yes"
+
+
+def test_not_sure_after_the_second_look_waits_a_little_and_goes_on(cockpit, monkeypatch):
+    monkeypatch.setattr(lo, "MAYBE_S", 2.0)
+    cks = []
+    ck = cockpit(perhaps(cks))
+    cks.append(ck)
     go(ck)
+    assert until(lambda: ck.assistant.live.hold is not None), said(ck)
+    hold, at = ck.assistant.live.hold, ck._pose()
+    assert (hold.kind, hold.sure, hold.until - hold.since) == ("person_down", False, 2.0) and not any(w in hold.where for w in (" up ", " left ", "right"))
+    time.sleep(1.0)
+    assert ck._pose() == pytest.approx(at, abs=0.05) and not moving(ck)
     live = ended(ck)
-    assert live.state == "done" and len(ck.sent) == 1
+    assert live.state == "done" and [s.status for s in live.steps] == ["ok"] and len(ck.sent) == 1
     mention, message, image = ck.sent[0]
-    assert not mention and "perhaps" in message["title"] and image and ck.incidents.store.all() == []
-    assert "may be lying" in said(ck) and "The task goes on" in said(ck)
+    assert not mention and "perhaps" in message["title"] and "waits" in message["description"] and image and ck.incidents.store.all() == []
+    assert "may be lying" in said(ck) and "Nobody answered" in said(ck) and "The task goes on" in said(ck)
+
+
+@pytest.mark.parametrize("then", ["home", "continue"])
+def test_a_perhaps_is_answered_like_a_sure_one(cockpit, then):
+    cks = []
+    ck = cockpit(perhaps(cks), ROUND)
+    cks.append(ck)
+    go(ck)
+    assert until(lambda: ck.assistant.live.hold is not None), said(ck)
+    assert tell(ck, then) is None
+    live = ended(ck)
+    assert (live.state, live.why) == (("stopped", "sent_home") if then == "home" else ("done", "")) and ck._on_dock()
+
+
+def test_told_to_wait_at_a_perhaps_it_stays_until_go_on(cockpit, monkeypatch):
+    monkeypatch.setattr(lo, "MAYBE_S", 3.0)
+    cks = []
+    ck = cockpit(perhaps(cks))
+    cks.append(ck)
+    go(ck)
+    assert until(lambda: ck.assistant.live.hold is not None), said(ck)
+    at = ck._pose()
+    ck.assistant.say("p1", "ann", "wait", "en")
+    assert until(lambda: ck.assistant.live.phase == "held", 5) and ck.assistant.live.hold is None
+    time.sleep(4.0)
+    assert ck.assistant.live.phase == "held" and ck._pose() == pytest.approx(at, abs=0.05) and "Nobody answered" not in said(ck)
+    ck.assistant.say("p1", "ann", "go on", "en")
+    assert ended(ck).state == "done"
 
 
 def test_a_fixed_thing_marked_there_holds_nothing_up(cockpit):

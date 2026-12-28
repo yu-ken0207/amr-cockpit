@@ -762,6 +762,11 @@
           "default": "",
           "title": "Target",
           "type": "string"
+        },
+        "sure": {
+          "default": true,
+          "title": "Sure",
+          "type": "boolean"
         }
       },
       "required": [
@@ -769,7 +774,8 @@
         "where",
         "since",
         "until",
-        "target"
+        "target",
+        "sure"
       ],
       "title": "AssistantHold",
       "type": "object"

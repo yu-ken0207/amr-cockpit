@@ -1226,6 +1226,7 @@ export interface AssistantHold {
   since: number;
   until: number;
   target: string;
+  sure: boolean;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

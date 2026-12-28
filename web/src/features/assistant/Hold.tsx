@@ -5,6 +5,8 @@ import banner from "../patrol/patrol.module.css";
 import styles from "./chat.module.css";
 import { left, useNow } from "./clock";
 
+const kind = (hold: AssistantHold) => (hold.kind === "person_down" && !hold.sure ? "sentry.kind.person_down_unsure" as const : `sentry.kind.${hold.kind}` as const);
+
 /** The task waits for somebody lying on the floor, or smoke: what was seen, how long it still waits, and the two choices. */
 export function HoldBanner({ hold }: { hold: AssistantHold }) {
   const { t } = useI18n();
@@ -12,8 +14,8 @@ export function HoldBanner({ hold }: { hold: AssistantHold }) {
   const now = useNow();
   return (
     <div className={`glass ${banner.banner}`} role="alert">
-      <div className={banner.bannerHead}>{t("hold.title", { what: t(`sentry.kind.${hold.kind}`) })}</div>
-      <div className={banner.nowLine}>{[hold.where, t("hold.until", { left: left(hold.until, now) })].filter(Boolean).join(t("sep"))}</div>
+      <div className={banner.bannerHead}>{t("hold.title", { what: t(kind(hold)) })}</div>
+      <div className={banner.nowLine}>{[hold.where, t(hold.sure ? "hold.until" : "hold.untilMaybe", { left: left(hold.until, now) })].filter(Boolean).join(t("sep"))}</div>
       {mayRun && <div className={banner.acts}><Choices /></div>}
     </div>
   );
@@ -25,8 +27,8 @@ export function HoldNeeds({ hold, mayRun }: { hold: AssistantHold; mayRun: boole
   const now = useNow();
   return (
     <div className={styles.needs}>
-      <p><b>{t("hold.title", { what: t(`sentry.kind.${hold.kind}`) })}</b></p>
-      <p className={styles.hint}>{t("hold.until", { left: left(hold.until, now) })}</p>
+      <p><b>{t("hold.title", { what: t(kind(hold)) })}</b></p>
+      <p className={styles.hint}>{t(hold.sure ? "hold.until" : "hold.untilMaybe", { left: left(hold.until, now) })}</p>
       {mayRun && <div className={styles.pair}><Choices /></div>}
     </div>
   );

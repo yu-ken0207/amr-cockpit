@@ -7,9 +7,10 @@ assistant's own questions. It watches only: a yes makes `wanted` true, which cut
 the assistant's loop then calls `see_to`, so that the robot is only ever driven from one place.
 
 `see_to`: a second look, standing still. Smoke: from where it is. Somebody lying: of the same part of the picture, then of
-the whole picture from GUARD_M away. A no: the task goes on, and it is not asked again from about there. Cannot tell:
-told as perhaps, without the mention, and the task goes on. A yes: told at once with the photo (an incident), and the
-task waits, the robot facing it, until a person has it go on or sends it to its dock, or nobody has for GUARD_S.
+the whole picture from GUARD_M away. A no: the task goes on, and it is not asked again from about there. A yes: told at
+once with the photo (an incident), and the task waits, the robot facing it, until a person has it go on or sends it to its
+dock, or nobody has for GUARD_S. Cannot tell: told as perhaps, without the mention; for somebody lying the task waits the
+same way, but only for MAYBE_S, and goes on when nobody answers; for smoke it goes on.
 
 Not on the dock, where the front camera would keep the lidar turning; nor while a patrol, the sentry or a guard has the
 robot, which watch for themselves; nor with nothing to answer the questions.
@@ -45,6 +46,7 @@ YIELD_S = 10.0  # it gives way to the assistant's own questions, but not for lon
 NO_DOWN_M = 1.0  # somebody lying: after a no, not asked again from within this of there, looking that way
 LYING_M = 1.0  # somebody lying reaches this far from their middle
 NEARER_M, LEGS = 2.0, 3  # it goes this much nearer to somebody lying at a time, and looks where they are again
+MAYBE_S = 120.0  # somebody lying perhaps: the task waits this long for a person, then goes on
 GAP_PX = 8  # black, between the two parts of the floor band
 LATE_M = 1.0  # the answer took so long that the robot is this far from where the picture was taken
 MOVED_M, TURNED = 0.3, math.radians(10)  # it went aside further than this: back before the task goes on
@@ -63,6 +65,8 @@ SAY = {
            "waits": "The task is on hold. Choose “Go on with the task” or “Back to the dock”; after {minutes} minutes without an answer it goes back.",
            "maybe_person_down": "Somebody may be lying on the floor, {where}; it could not tell from nearer.",
            "maybe_smoke": "There may be smoke, {where}; it could not tell.", "fixed": "Somebody marked a fixed thing here.",
+           "maybe_waits": "The task is on hold. Choose “Go on with the task” or “Back to the dock”; after {minutes} minutes without an answer it goes on.",
+           "maybe_nobody": "Nobody answered for {minutes} minutes. The task goes on.",
            "on": "The task goes on.", "again": "Smoke or a fire again, {where}, perhaps the same.",
            "home": "The task has ended and the robot goes back to its dock.",
            "nobody": "Nobody answered for {minutes} minutes. The task was not finished, and the robot goes back to its dock.",
@@ -73,6 +77,8 @@ SAY = {
               "waits": "任務暫停中，請選擇「繼續任務」或「回充電座」。{minutes} 分鐘內無人處理，會自動回充電座。",
               "maybe_person_down": "疑似有人倒地，位置：{where}。靠近查看後仍無法確定。",
               "maybe_smoke": "疑似有煙霧或火光，位置：{where}。停下查看後仍無法確定。", "fixed": "此處已標示為固定物品。",
+              "maybe_waits": "任務暫停中，請選擇「繼續任務」或「回充電座」。{minutes} 分鐘內無人回應，會繼續任務。",
+              "maybe_nobody": "{minutes} 分鐘內無人回應，任務繼續。",
               "on": "任務繼續。", "again": "再次看到煙霧或火光，位置：{where}，可能是同一處。",
               "home": "任務已結束，機器人回充電座。", "nobody": "{minutes} 分鐘內無人處理，任務未完成，機器人回充電座。",
               "left": "已完成 {done}/{of} 步，其餘未執行。", "held": "任務暫停中，請先選擇「繼續任務」或「回充電座」。"},
@@ -81,6 +87,8 @@ SAY = {
            "waits": "作業は中断しています。「作業を続ける」か「充電ドックへ」を選んでください。{minutes} 分間返事がなければ自動で戻ります。",
            "maybe_person_down": "人が倒れているかもしれません。場所：{where}。近くで見ても判断できませんでした。",
            "maybe_smoke": "煙か炎かもしれません。場所：{where}。止まって見ても判断できませんでした。", "fixed": "ここは固定物として登録されています。",
+           "maybe_waits": "作業は中断しています。「作業を続ける」か「充電ドックへ」を選んでください。{minutes} 分間返事がなければ作業を続けます。",
+           "maybe_nobody": "{minutes} 分間返事がなかったため、作業を続けます。",
            "on": "作業を続けます。", "again": "また煙か炎が見えます。場所：{where}。同じものかもしれません。",
            "home": "作業を終了し、充電ドックに戻ります。", "nobody": "{minutes} 分間返事がなかったため、作業を終えずに充電ドックに戻ります。",
            "left": "{of} 手順のうち {done} まで完了し、残りは行っていません。", "held": "作業は中断しています。先に「作業を続ける」か「充電ドックへ」を選んでください。"},
@@ -123,6 +131,7 @@ class Lookout:
         self.answer: tuple[str, str] | None = None  # while on hold: (continue or home, who)
         self.answered = threading.Event()
         self.over = threading.Event()  # the task is
+        self.waits = False  # somebody said to wait while it was on hold for a perhaps: it stays where it is
         self.known: list[Place] = []  # told about within KNOWN_S
         self.nothing: list[Place] = []  # a first yes that was none
         self.again_at = 0.0  # when smoke seen again was last told
@@ -155,7 +164,7 @@ class Lookout:
         answered). Also "on" when the task was stopped meanwhile. `cut`: the step cut short for it, which is done again."""
         a, s = self.ck.assistant, self.seen
         assert s is not None
-        self.answer = None
+        self.answer, self.waits = None, False
         stood = self._pose()
         self.ck._halt()
         _log(f"{s.kind} seen: looking again")
@@ -163,7 +172,7 @@ class Lookout:
             how = self._docked(s) if self.ck._on_dock() else self._smoke(s) if s.kind == "smoke" else self._down(s, page)
             if how != "on":
                 self.over.set()  # the task is: it only goes home now
-            elif not a.stopping:
+            elif not a.stopping and not self.waits:
                 self._back(page, stood, cut)
             return how
         finally:
@@ -355,28 +364,34 @@ class Lookout:
         return "on"
 
     def _maybe(self, kind: str, jpg: bytes | None, pose, xy, note: str, fixed: bool = False) -> str:
-        """Cannot tell, or a fixed thing is marked there: told so, at most every AGAIN_S, and the task goes on."""
+        """Cannot tell, or a fixed thing is marked there: told so, at most every AGAIN_S. For somebody lying perhaps the task waits
+        a little; for the others, and once the robot is on its dock, it goes on."""
         if time.time() - self.maybe_at.get(kind, 0) < AGAIN_S:
             _log(f"{kind} perhaps, once more: not told")
             return "on"
         self.maybe_at[kind] = time.time()
+        if kind == "person_down" and not fixed and not self.ck._on_dock():
+            return self._hold(kind, jpg, pose, xy, note, sure=False)
         where, photo, told, _ = self._tell(kind, jpg, pose, xy, note, sure=False, fixed=fixed)
         self._say(self._t(f"maybe_{kind}", where=where), self._t("fixed") if fixed else "", self._t("told" if told else "untold"), self._t("on"), photo=photo)
         return "on"
 
-    def _hold(self, kind: str, jpg: bytes, pose, xy, note: str) -> str:
-        """Told at once, and the task waits for somebody."""
-        a, minutes = self.ck.assistant, round(GUARD_S / 60)
+    def _hold(self, kind: str, jpg: bytes | None, pose, xy, note: str, sure: bool = True) -> str:
+        """Told at once, and the task waits for somebody; not `sure`: a shorter while, and then it goes on."""
+        wait = GUARD_S if sure else MAYBE_S
+        a, minutes, maybe = self.ck.assistant, max(1, round(wait / 60)), "" if sure else "maybe_"
         now = time.time()
         self.answered.clear()
-        where, photo, told, target = self._tell(kind, jpg, pose, xy, note)
-        a._set(hold=P.AssistantHold(kind=kind, target=target, where=where, since=now, until=now + GUARD_S))
-        self._say(self._t(kind, where=where), self._t("told" if told else "untold"), self._t("waits", minutes=minutes), photo=photo)
-        _log(f"{kind}: on hold")
+        where, photo, told, target = self._tell(kind, jpg, pose, xy, note, sure=sure, waits=minutes)
+        a._set(hold=P.AssistantHold(kind=kind, target=target, where=where, since=now, until=now + wait, sure=sure))
+        self._say(self._t(maybe + kind, where=where), self._t("told" if told else "untold"), self._t(maybe + "waits", minutes=minutes), photo=photo)
+        _log(f"{kind}{'' if sure else ' perhaps'}: on hold")
         heard = 0
         while not a.stopping and not self.ck.closed.is_set():
             self.answered.wait(TICK_S)
-            heard = self._hear(heard)
+            heard = self._hear(heard, sure)
+            if self.waits:  # somebody is there and wants it to stay: until they say to go on (assistant._hold)
+                return "on"
             if self.ck.teleop.drove_at > now:  # by hand: a person has the robot, and the task is over as it is on the way
                 a.stop("taken_over")
             if self.answer is not None:
@@ -384,14 +399,17 @@ class Lookout:
                 _log(f"{by or 'somebody'}: {then}")
                 self._say(self._t("on") if then == "continue" else self._t("home") + self._left())
                 return "on" if then == "continue" else "home"
-            if time.time() - now >= GUARD_S:
+            if time.time() - now >= wait:
                 _log("nobody answered")
+                if not sure:
+                    self._say(self._t("maybe_nobody", minutes=minutes))
+                    return "on"
                 self._say(self._t("nobody", minutes=minutes) + self._left())
                 self.ck.alerts.lookout_unanswered(kind, where, a.live.goal, a.live.chat, minutes)
                 return "nobody"
         return "on"
 
-    def _hear(self, heard: int) -> int:
+    def _hear(self, heard: int, sure: bool = True) -> int:
         """Something said instead of pressing: the two choices and a stop are taken in words too; anything else is heard once the task
         goes on, as what was said while it ran."""
         a, held, stop = self.ck.assistant, False, False
@@ -399,6 +417,7 @@ class Lookout:
             for who, text in a._said[heard:]:
                 then = "continue" if holding.is_go_on(text) else "home" if GO_HOME.fullmatch(text) else None
                 if then is None:
+                    self.waits = self.waits or not sure and holding.is_wait(text)
                     held, stop = True, stop or addressed.is_stop(text)
                     continue
                 a._said.remove((who, text))
@@ -406,7 +425,7 @@ class Lookout:
             heard = len(a._said)
         if stop:
             a.stop()
-        elif held and self.answer is None:
+        elif held and self.answer is None and not self.waits:
             self._say(self._t("held"))
         return heard
 
@@ -428,18 +447,19 @@ class Lookout:
         return gap + self._t("left", done=sum(s.status == "ok" for s in steps), of=len(steps))
 
     def _tell(self, kind: str, jpg: bytes | None, pose, xy, note: str, sure: bool = True, fixed: bool = False,
-              again: bool = False) -> tuple[str, str | None, bool, str]:
+              again: bool = False, waits: int = 0) -> tuple[str, str | None, bool, str]:
         """Keeps the photo with the task and tells: (where, in words; the photo; whether a message went out; the incident's
-        target, which says where so that it can be marked as a fixed thing later)."""
+        target, which says where so that it can be marked as a fixed thing later). `waits`: minutes the task waits for somebody."""
         ck, live = self.ck, self.ck.assistant.live
         x, y = xy or pose[:2]
-        where = ck.report_where(ck.map_id)(x, y)
+        where = ck.report_where(ck.map_id).near(x, y)
         photo = f"{live.task}/{self.doer._keep(live.task, jpg, pose)}" if jpg is not None else None
         sent = jpg
         if jpg is not None and ck.patrol_settings.sentry().mask_sent and (people := self.doer._people(jpg)):
             sent = privacy.mask(jpg, people)
         target = f"{kind} {x:.2f} {y:.2f}"
-        told = ck.alerts.lookout(kind, note, where, live.goal, live.chat, live.task, target, photo, sent, sure=sure, fixed=fixed, again=again)
+        told = ck.alerts.lookout(kind, note, where, live.goal, live.chat, live.task, target, photo, sent, sure=sure, fixed=fixed, again=again,
+                                 waits=waits)
         _log(f"told of {kind}{'' if sure else ' perhaps'}{' again' if again else ''}: {'sent' if told else 'no channel'}")
         if again:
             self._say(self._t("again", where=where), self._t("on"), photo=photo)

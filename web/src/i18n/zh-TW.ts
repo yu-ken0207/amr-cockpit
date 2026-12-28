@@ -1593,6 +1593,7 @@ export const zhTW: Messages = {
   "assistant.bar.step": "第 {n}/{of} 步：{what}",
   "hold.title": "任務暫停：{what}",
   "hold.until": "剩 {left}，無人處理會自動回充電座",
+  "hold.untilMaybe": "剩 {left}，無人回應會繼續任務",
   "hold.continue": "繼續任務",
   "hold.bar": "任務暫停，請選擇繼續或回充電座",
   "assistant.start": "開始",

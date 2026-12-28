@@ -1336,8 +1336,9 @@ class AssistantHold(Model):
     kind: Literal["person_down", "smoke"]
     where: str  # in words
     since: float
-    until: float  # nobody answered by then: back to the dock, and the task is over
+    until: float  # nobody answered by then: back to the dock, and the task is over (not sure: the task goes on)
     target: str = ""  # of its incident, whose ref is the task
+    sure: bool = True  # false: it could not tell from nearer
 
 
 class AssistantLive(Model):

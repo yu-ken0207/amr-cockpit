@@ -1593,6 +1593,7 @@ export const ja: Messages = {
   "assistant.bar.step": "{n}/{of} 番目：{what}",
   "hold.title": "作業を中断中：{what}",
   "hold.until": "残り {left}。返事がなければ充電ドックに戻ります",
+  "hold.untilMaybe": "残り {left}。返事がなければ作業を続けます",
   "hold.continue": "作業を続ける",
   "hold.bar": "作業を中断中：続けるか充電ドックに戻るかを選んでください",
   "assistant.start": "開始",

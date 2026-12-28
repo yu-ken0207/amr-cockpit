@@ -32,6 +32,7 @@ TEXT: dict[str, dict] = {
         "night": "哨兵報告", "run": "巡檢報告", "period": "期間報告",
         "made": "產生於 {at}", "to": "至", "days": "（{n} 天）",
         "beside": "{name}旁", "away": "{name}{way}約 {d:.0f} 公尺",
+        "off": "離{name}約 {d:.0f} 公尺", "nowhere": "附近沒有已存的地點",
         "ways": ["右方", "右上方", "上方", "左上方", "左方", "左下方", "下方", "右下方"],
         "unplaced": "地圖上 ({x:.1f}, {y:.1f})",
         "tile": {"coverage": "點位覆蓋率", "out": "外出時間佔比", "unseen": "最長未查看間隔", "events": "異常",
@@ -113,6 +114,7 @@ TEXT: dict[str, dict] = {
         "night": "Sentry report", "run": "Patrol report", "period": "Report for a span",
         "made": "made {at}", "to": "to", "days": " ({n} days)",
         "beside": "by {name}", "away": "{d:.0f} m {way} of {name}",
+        "off": "about {d:.0f} m from {name}", "nowhere": "no saved place nearby",
         "ways": ["right", "up and right", "up", "up and left", "left", "down and left", "down", "down and right"],
         "unplaced": "map ({x:.1f}, {y:.1f})",
         "tile": {"coverage": "Coverage", "out": "Time out", "unseen": "Longest unseen", "events": "Events",
@@ -198,6 +200,7 @@ TEXT: dict[str, dict] = {
         "night": "見回りレポート", "run": "巡回レポート", "period": "期間レポート",
         "made": "作成 {at}", "to": "〜", "days": "（{n} 日）",
         "beside": "{name}のそば", "away": "{name}の{way} 約 {d:.0f} m",
+        "off": "{name}から約 {d:.0f} m", "nowhere": "近くに登録した場所なし",
         "ways": ["右", "右上", "上", "左上", "左", "左下", "下", "右下"],
         "unplaced": "地図 ({x:.1f}, {y:.1f})",
         "tile": {"coverage": "ポイント網羅率", "out": "外出時間の割合", "unseen": "最長の見ていない間隔", "events": "異常",
@@ -300,6 +303,13 @@ class Where:
             return self.t["beside"].format(name=name)
         way = self.t["ways"][int(((math.degrees(math.atan2(y - ly, x - lx)) + 22.5) % 360) // 45)]
         return self.t["away"].format(name=name, way=way, d=d)
+
+    def near(self, x: float, y: float) -> str:
+        """The same without a way, for where no map is beside the words: "up" says nothing to somebody in the room."""
+        if not self.landmarks:
+            return self.t["nowhere"]
+        name, d = min(((n, math.hypot(lx - x, ly - y)) for n, lx, ly in self.landmarks), key=lambda m: m[1])
+        return self.t["beside"].format(name=name) if d < 1.5 else self.t["off"].format(name=name, d=d)
 
 
 def landmarks(places: list, routes: list[P.PatrolRoute], map_id: str | None, dock: str = "") -> list[tuple[str, float, float]]:

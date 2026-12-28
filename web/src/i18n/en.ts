@@ -1593,6 +1593,7 @@ export const en = {
   "assistant.bar.step": "Step {n} of {of}: {what}",
   "hold.title": "On hold: {what}",
   "hold.until": "{left} left, then it goes back to the dock",
+  "hold.untilMaybe": "{left} left, then the task goes on",
   "hold.continue": "Go on with the task",
   "hold.bar": "On hold: choose go on or back to the dock",
   "assistant.start": "Start",

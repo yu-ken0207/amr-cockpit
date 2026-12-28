@@ -83,6 +83,11 @@ change: say in "reply" that an administrator changes it in Settings, with no ste
 something is at one saved place ("is anybody by the printer?", "is the door open?", "are there boxes?"); false when it
 tells the robot to go, look or check, or says "now", and for everything else. The steps are the same either way: goto that
 place, one look, home.
+Never make up a task: a place they named neither now nor before in the conversation is one you go to only when what they ask for
+cannot mean another. A sentence that does not say what it is about ("check it for me", "is it right?", 幫我確認) is about what was said last;
+when that is something the robot does or how it is, answer it from "The robot now" below, with no steps. Talked of a mode (a guard, the sentry, a
+patrol) and they say they have turned it on: tell them whether it is on, where, since when and until when; do not ask what they mean. When "The robot now" names no mode, none is on,
+whatever was said or done before: say that it is not.
 "reply" says what the steps do and no more: with no steps, it never says "I will" nor that the robot is going
 anywhere, also when you said so before. The steps have not begun when it is read: "I will go to ..." (我會前往…), never "I am going now" (我現在前往…).
 Of what it passed on a way it knows nothing: it keeps pictures only of look, photo and patrol steps. Asked what it saw on the way without
@@ -191,6 +196,17 @@ CANNOT = """{asked}
 [You planned: {steps}
 That cannot be done: {why} They did not name that place, so choose another that fits what they asked, the next nearest if they want
 the nearest. If none fits, no steps.]"""
+
+# A place of the model's own: nobody named it, nor asked the robot to go anywhere ("check it for me" became a trip to the printer).
+NOT_NAMED = """{asked}
+[You planned: {steps}
+Nobody named {name}, and nobody asked the robot to go anywhere. What do they mean, going by what was said before and by what the robot is doing now?
+The robot now: {now}.
+When that answers it (they turned something on and want to know that it is), say how it stands in "reply", with no steps; a mode it does not name is not on. Only when it does not answer it, ask them in one short question, with no steps.]"""
+MEANT_TO_GO = {"en": "Shall I go to {name}, or do you mean something else?", "zh-TW": "是要我去{name}，還是指別的事？",
+               "ja": "{name}へ行きますか、それとも別のことですか？"}
+SENT_OFF = re.compile(r"去|到|往|過來|過去|找|走|搬|帶|送|繞|巡|逛|最近|最遠|隨便|行|来て|戻|探|運"
+                      r"|\b(go|going|come|drive|head|take|bring|carry|visit|find|nearest|closest|farthest|furthest|round|over to)\b", re.I)
 
 # After a question answered from a photo taken earlier: what it says, when that was, and whether to go now.
 EARLIER = {
@@ -881,6 +897,12 @@ class Assistant:
             if got.problem == "bad_answer":
                 got = checked(self.models.ask("plan", system, asked + UNUSABLE.format(why=got.detail or got.problem)), ctx, self.limits.max_steps)
             bad = self.cannot(got.steps) if not got.problem else None
+            if bad is None and (name := self._unasked(got.steps, asked, ctx)):
+                got = checked(self.models.ask("plan", system, NOT_NAMED.format(asked=asked, steps=[_step_json(s) for s in got.steps], name=name, now=ctx.get("now", "unknown"))),
+                              ctx, self.limits.max_steps)
+                if not got.problem and self._unasked(got.steps, asked, ctx):
+                    return P.AssistantPlan(reply=MEANT_TO_GO.get(lang, MEANT_TO_GO["en"]).format(name=name), steps=[])
+                bad = self.cannot(got.steps) if not got.problem else None
             if bad is None:
                 return got
             if bad.place and bad.place.casefold() not in text.casefold():  # it chose the place, not they: it may choose again
@@ -891,6 +913,23 @@ class Assistant:
         except (ModelFailed, OSError, ValueError) as e:
             return P.AssistantPlan(reply="", steps=[], problem="model_failed", detail=f"{type(e).__name__}: {e}")
         return P.AssistantPlan(reply=bad.said(lang), steps=[])  # in the cockpit's words, which promise nothing
+
+    def _unasked(self, steps: list[P.AssistantStep], asked: str, ctx: dict) -> str:
+        """The name of the only place these steps go to, when nobody named it in what was said (`asked`, the conversation so far
+        with it), remembered or asked the robot to go anywhere; "" otherwise."""
+        places = {s.place for s in steps if s.do == "goto"}
+        if len(places) != 1 or SENT_OFF.search(self._now_said(asked)):
+            return ""
+        name, note = next(((n, note) for i, n, note in ctx.get("places", []) if i in places), ("", ""))
+        said = _bits(asked + " " + " ".join(m.text for m in self.memory.all()))
+        if not name or _bits(f"{name} {note}") & said:
+            return ""
+        print(f"{time.strftime('%H:%M:%S')} assistant: nobody named {name}: not going there unasked", flush=True)
+        return name
+
+    @staticmethod
+    def _now_said(asked: str) -> str:
+        return asked.rsplit("They say now: ", 1)[-1]
 
     def _sounds_like(self, text: str, ctx: dict) -> str:
         """The saved place whose name sounds like what was heard or typed as another; "" for none."""
@@ -1654,8 +1693,19 @@ def _by_hand(steps: list[P.AssistantStep]) -> bool:
 
 
 def _hands_off(steps: list[P.AssistantStep]) -> bool:
-    from .actions import HANDS_OFF  # noqa: PLC0415
-    return all(s.do in HANDS_OFF for s in steps)
+    from .actions import hands_off  # noqa: PLC0415
+    return all(hands_off(s) for s in steps)
+
+
+def _free(s: P.AssistantStep) -> bool:
+    """Runs without Start: it only reads something, or looks from where the robot stands without its light."""
+    return s.do in _reads() or (s.do == "look" and s.lamp is False)
+
+
+def _bits(text: str) -> set[str]:
+    """What names are compared by: words of three letters or more, and every two characters of Chinese or Japanese side by side."""
+    runs = re.findall(r"[\u3040-\u30ff\u3400-\u9fff]+", text)
+    return {w.casefold() for w in re.findall(r"[^\W\d_\u3040-\u30ff\u3400-\u9fff]{3,}", text)} | {r[i:i + 2] for r in runs for i in range(len(r) - 1)}
 
 
 def _modes() -> set[str]:

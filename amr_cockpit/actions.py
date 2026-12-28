@@ -124,6 +124,11 @@ HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assist
 HANDS_OFF = READS | {"volume", "incident", "ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
 
 
+def hands_off(step: P.AssistantStep) -> bool:
+    """Needs no controls; a look that does not turn the light on is one more."""
+    return step.do in HANDS_OFF or (step.do == "look" and step.lamp is False)
+
+
 TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "光線過暗，無法判斷。", "ja": "暗くて判断できません。"}
 FIND_SAY = {  # what came of a search, for the person: not found, found
     "en": ("Did not find: {what}", "{what} (seen from {where})"),
@@ -159,8 +164,9 @@ MODE_LINES = {
               "also with a place to be looked at more often (`change`), is this step with its `start`, alone: it waits for its "
               "time and goes home by itself. It is no order, and `reply` calls it none. "
               "Already on, it goes on with the change. The last step of a plan when it starts now",
-    "guard": '{"do": "guard", "place": "<place id>" (left out: on its dock), "until": "HH:MM", "change": {...}}: stand still at '
-             "one place and tell when somebody comes. The last step of a plan",
+    "guard": '{"do": "guard", "place": "<place id>" (left out: on its dock), "until": "HH:MM" (left out: until somebody stops it), "change": {...}}: '
+             "stand still at one place and tell when somebody comes. Never ask where or until when: what they do not say is left out, and "
+             '"reply" says what that comes to (on its dock, until they stop it). The last step of a plan',
 }
 MODE_LINES = {k: v + (f'. "change" is for this time only, leave out what stays; all it may have: {modes.LINES[k]}'
                       if k in modes.LINES else "") for k, v in MODE_LINES.items()}
@@ -420,9 +426,9 @@ class Doer(Fine, Chores, Finding):
         if step.do not in {a.do for a in catalog(ck.robot, ck.models.can_look(), ck.alerts.channels.ready(),
                                                   ck.assistant_modes())} | {"point", "see_photo"}:
             return report("failed", "not_supported", f"this robot cannot {step.do}", started=t0, robot=self.robot_now())
-        if step.do not in HANDS_OFF and not ck.teleop.take(page):
+        if not hands_off(step) and not ck.teleop.take(page):
             return report("stopped", "taken_over", "somebody else has the controls", started=t0)
-        if self.paused and step.do not in HANDS_OFF and not (step.do == "patrol" and step.route == self.paused):
+        if self.paused and not hands_off(step) and not (step.do == "patrol" and step.route == self.paused):
             self.let_go("patrol_ended")  # something else instead of the patrol: it ends where the robot is
         self._fine_task(page if page.startswith("agent:") else task)
         before, docked = self._pose(), ck._on_dock()
@@ -458,12 +464,40 @@ class Doer(Fine, Chores, Finding):
             if status.get("shelf"):
                 bits.append(f"carrying shelf {status['shelf']}")
         if (busy := ck.busy_with()) is not None:
-            bits.append(busy.replace("_", " "))
+            bits.append(self._mode_now() or busy.replace("_", " "))
         if (s := ck.sentry.state()) is not None:
-            bits.append(f"the sentry is on until {time.strftime('%m-%d %H:%M', time.localtime(s.until))}")
+            bits.append(f"the sentry is on until {time.strftime('%m-%d %H:%M', time.localtime(s.until))}, now {s.phase}, "
+                        + (f"something seen {s.events} times so far" if s.events else "nothing seen so far"))
         if (o := ck.sentry.planned()) is not None:
             bits.append(f"the sentry is set to start at {time.strftime('%m-%d %H:%M', time.localtime(o.at))}")
         return ", ".join(bits)
+
+    def _mode_now(self) -> str:
+        """The mode that has the robot as a person would ask about it: where, since when, until when, what came of it. "" for
+        one without more to say than its name."""
+        ck, clock = self.ck, lambda at: time.strftime("%H:%M", time.localtime(at))
+        if (g := ck.guard.state()) is not None and (kept := ck.guard.session) is not None:
+            where = "on its dock" if g.spot is None else f"at {self.nearest(g.spot[0], g.spot[1]) or 'a point on the map'}"
+            seen = [x for x in kept.sightings if x.verdict != "not_person"]
+            return (f"standing guard {where} since {clock(kept.started)}, {f'until {clock(g.until)}' if g.until else 'until somebody stops it'}"
+                    + {"going": " (on its way there)", "charging": " (charging for a while)", "returning": " (on its way back there)"}.get(g.phase, "")
+                    + (f", somebody seen {len(seen)} times so far, last at {clock(seen[-1].at)}" if seen else ", nobody seen so far"))
+        if (p := ck.patrol.live) is not None:
+            at = "going home" if p.phase == "going_home" else f"at stop {min(p.index + 1, len(p.stops))} of {len(p.stops)}"
+            return (f"on the patrol {p.name} since {clock(p.started)}, {at}{', paused' if p.phase == 'paused' else ''}, "
+                    + (f"{p.findings} things noticed so far" if p.findings else "nothing noticed so far"))
+        if (f := ck.follow.live) is not None:
+            return "following somebody" + (", who is out of sight" if f.phase in ("lost", "searching") else "")
+        if (d := ck.delivery.live) is not None:
+            return f"delivering {d.shelf_name} to {d.to_name}, now " + {
+                "fetching": "fetching it", "carrying": "carrying it there", "waiting": f"waiting there since {clock(d.since)} for somebody to take things",
+                "returning": "taking it back"}[d.phase]
+        if (w := ck.guide.live) is not None:
+            return f"showing somebody the way to {w.to_name}"
+        if (s := ck.finder.live) is not None:
+            return f"looking for {s.what}, " + ("on its way back" if s.phase == "returning" else f"at place {min(s.place + 1, s.places)} of {s.places}") + (
+                f", found {len(s.found)} so far" if s.found else ", not found so far")
+        return ""
 
     def _where(self) -> str:
         """For the vision model: the saved place the robot is near, with its line from Settings › Places."""

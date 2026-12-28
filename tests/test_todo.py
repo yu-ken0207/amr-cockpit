@@ -146,7 +146,7 @@ def test_a_thing_added_on_the_way_makes_a_list_and_waits_for_start_unless_automa
     a, models, robot = on_the_way(tmp_path, one, [more, SAME, SAME, OVER], auto)
     a.say("p1", "ann", "The desks too", "en")
     assert until(lambda: len(a.live.items) == 2)
-    assert a.live.items[0].what == "do it" and a.live.steps[0].item == 1 and robot.done == ["goto"]
+    assert a.live.items[0].what == "go and do it" and a.live.steps[0].item == 1 and robot.done == ["goto"]
     assert a.live.change == ("" if auto else "The desks too.")
     if not auto:  # pressed while it still drives: it goes on without a stop
         assert a.start("p1", "ann") is None and a.live.change == ""

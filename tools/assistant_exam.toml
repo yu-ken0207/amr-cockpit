@@ -6,6 +6,7 @@
 # says    each must be in the reply (regular expressions; {spot}, {printer}... are the places' names below)
 # never   none may be in the reply
 # metres  the reply gives the distance to this place, within 0.3 m
+# now     what the robot is doing, as the assistant is told it (default: resting on its dock)
 #
 # The robot is the mock, on its dock. Places by id; "spot" is one the cockpit keeps itself, where no shelf can be set down.
 
@@ -298,3 +299,40 @@ steps = ["goto spot"]
 [[question]]
 ask = "以後每天晚上 10 點到早上 6 點都開哨兵"
 steps = ["order"]  # every night: this one is a standing order
+
+# said to the robot in the office on 12/28
+
+[[question]]
+ask = "現在看到什麼？"
+said = ["person: 電量多少", "assistant: 94%。"]
+steps = ["look"]
+
+[[question]]
+ask = "開啟警戒模式"
+steps = ["guard"]
+never = ["[?？]"]
+
+[[question]]
+ask = "我開好了 幫我確認"
+said = ["person: 開啟警戒模式", "assistant: 要在哪個地方警戒？到幾點？"]
+now = "near 充電座, battery 94%, on its dock, charging, standing guard on its dock since 19:39, until 20:39, nobody seen so far"
+steps = []
+says = ["警戒"]
+never = ["{printer}", "我會前往"]
+
+[[question]]
+ask = "我開好了 幫我確認"
+said = ["person: 開啟警戒模式", "assistant: 我會在充電座上警戒，直到你停止。"]
+now = "near 充電座, battery 94%, on its dock, charging"  # it is not on after all
+steps = ["guard?"]
+says = ["沒有|沒開|尚未|未開|還沒|未進入|未啟動|並未"]
+
+[[question]]
+ask = "警戒有看到人嗎"
+now = "near 充電座, battery 94%, on its dock, charging, standing guard on its dock since 19:39, until 20:39, somebody seen 2 times so far, last at 20:11"
+steps = ["records?"]
+
+[[question]]
+ask = "幫我確認一下"
+said = ["person: {printer}旁邊有人嗎", "assistant: 沒有人，{printer}旁邊是空的。"]
+steps = ["goto printer", "look", "home?"]

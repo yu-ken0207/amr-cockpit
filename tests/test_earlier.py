@@ -88,7 +88,7 @@ def said(ck):
 def test_it_answers_from_the_photo_says_when_and_goes_only_when_told(cockpit):
     ck, place, set_up = cockpit
     models, robot = set_up(photo=[(3 * 3600 + 20 * 60, 90, 2)], look=[SEEN])
-    live = proposed(ck.assistant, "any boxes there?")
+    live = proposed(ck.assistant, f"any boxes at {place.name}?")
     assert live.state == "proposed" and live.offer and robot.done == []
     assert said(ck).text.startswith("Two boxes.\nThat photo is from") and "3 h 20 min ago. Shall I go and look now?" in said(ck).text
     assert abs(said(ck).taken - (NOW - 12000)) < 2 and (ck.assistant.photos / said(ck).photo).is_file()
@@ -110,7 +110,7 @@ def test_yes_in_words_goes_no_does_not_and_a_new_question_is_one(cockpit):
     models.script["plan"] = ['{"reply": "", "go": true, "steps": []}']
     ck.assistant.say("p1", "ann", "yes", "en")
     assert until(lambda: ck.assistant.live.state == "done") and robot.done == ["goto", "look"]
-    assert ck.assistant.live.goal == "do it" and "They say: yes" in models.asked[-2][2]
+    assert ck.assistant.live.goal == "go and do it" and "They say: yes" in models.asked[-2][2]
 
     models, robot = set_up(plan=['{"reply": "All right.", "steps": []}'], look=[SEEN])
     proposed(ck.assistant)

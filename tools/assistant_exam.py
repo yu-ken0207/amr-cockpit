@@ -33,7 +33,7 @@ from amr_cockpit.server import Cockpit  # noqa: E402
 
 SPOT = (2.4, 2.2)  # about here on the mock's map, the nearest place to its dock
 NEAR_M = 0.3
-KEYS = {"ask", "said", "steps", "says", "never", "metres"}
+KEYS = {"ask", "said", "steps", "says", "never", "metres", "now"}
 
 
 def robot(names: dict[str, str]) -> MockAdapter:
@@ -120,7 +120,7 @@ def load(path: Path) -> tuple[dict[str, str], list[dict]]:
     for q in d["question"]:
         if odd := set(q) - KEYS:
             raise SystemExit(f"{path}: {q.get('ask')}: unknown {', '.join(sorted(odd))}")
-        out.append({k: v if k in ("steps", "metres") else named(v) for k, v in q.items()})
+        out.append({k: v if k in ("steps", "metres", "now") else named(v) for k, v in q.items()})
     return names, out
 
 
@@ -156,11 +156,13 @@ def main() -> int:
         if clock := [x.strip() for x in args.clock.split(",") if x.strip()]:  # an answer may hang on the minute it is asked in
             real, turn = ck.assistant.context, itertools.cycle(clock)
             ck.assistant.context = lambda: real() | {"time": datetime.now().strftime("%Y-%m-%d (%A) ") + next(turn)}
+        told = ck.assistant.context
         try:
             for n, q in enumerate(questions, 1):
                 if only and n not in only:
                     continue
                 ck.assistant.live = P.AssistantLive(steps=[], at=0, state="planning", turns=turns(q))
+                ck.assistant.context = lambda now=q.get("now"): told() | ({"now": now} if now else {})
                 t0 = time.monotonic()
                 with ThreadPoolExecutor(2) as pool:
                     plans = list(pool.map(lambda _, ask=q["ask"]: ck.assistant.plan(ask, args.lang), range(args.times)))

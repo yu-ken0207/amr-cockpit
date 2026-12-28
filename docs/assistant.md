@@ -101,6 +101,7 @@ What is on the list is kept by the cockpit (`todo.py`), not by a model:
 
 - A thing is done when the last step for it went well. A model may mark one done only where a step for it did go well, and give one up, or strike it, only with a reason.
 - The task does not end while a thing has no result: the model is asked again for what it left out, and if it leaves it out once more the plan goes on as it was.
+- A drive that does not get there puts a photo of what is ahead in the conversation.
 - A way that is blocked twice is given up, with the reason, and the next thing begun; one that fails does not end the others.
 - Once every step is done the model is asked once more, and tells what came of each. What the task did not get to, because it was stopped or reached a limit, is marked not done. Nothing that has a result, or was struck, is begun again then.
 
@@ -136,7 +137,7 @@ A plan ends when the model says it is done, with a line saying what it found, or
 
 Asked only how something is at a saved place (*"Is anybody by the printer?"*), the assistant does not set off: it answers from the latest photo of that place, says when it was taken and how long ago, and asks whether to go and look now. **Go and look now**, or saying yes, starts at once; **No, thanks** leaves the robot where it is. Told to go, look or check, or asked for how it is now, it plans the drive as usual.
 
-- A question about what it has seen in the conversation (*"How many bins did you see?"*) is answered from the photos shown there, without driving.
+- A question about what it has seen in the conversation (*"How many bins did you see?"*) is answered from the photos of the latest task, without driving; a robot under way goes on meanwhile. "Let me see" shows the photo itself.
 - Photos from patrols and those the assistant itself looked at count, on any robot whose photos are kept with where the camera stood. One is used when its camera stood within 1 m of the place and looked within 45° of how the robot stands there: about what it would see on arriving. Photos of the sentry have no position and are not used.
 - The latest visit is asked first, then the one before, three at most. Photos in the dark are skipped, so where the robot patrols only at night this mostly ends in the offer to go.
 - When none shows it, it says so and offers to go; it never guesses. People in patrol photos are masked; the vision model is told how many, so it can still say that somebody was there.

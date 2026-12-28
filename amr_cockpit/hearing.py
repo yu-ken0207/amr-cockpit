@@ -41,12 +41,12 @@ class Ears:
                 self._model = Whisper(self.name, device="cpu", compute_type="int8", download_root=str(self.folder))
         return self._model
 
-    def hear(self, audio: bytes, lang: str) -> str:
-        """What was said in `audio` (any format the browser records: WebM/Opus, Ogg, MP4), as text."""
+    def hear(self, audio: bytes, lang: str, words: str = "") -> str:
+        """What was said in `audio` (any format the browser records: WebM/Opus, Ogg, MP4), as text. `words`: names to expect."""
         with self._lock:
             model = self._load()
             segments, _ = model.transcribe(samples(audio), language=CODES.get(lang), vad_filter=True,
-                                           initial_prompt=PROMPTS.get(lang) or None, beam_size=5)
+                                           initial_prompt=PROMPTS.get(lang) or None, hotwords=words or None, beam_size=5)
             return "".join(s.text for s in segments if s.no_speech_prob <= NO_SPEECH).strip()  # out of silence it makes "thanks everyone"
 
     def warm(self) -> None:

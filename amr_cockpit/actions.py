@@ -430,7 +430,7 @@ class Doer(Fine, Chores, Finding):
             wait_while(lambda: time.time() - ck.robot.get("scan")[0] > 1.0 and ck.robot.waking(), stopped, WAKE_S)
         try:
             rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
-            if step.do not in ("go_back", "look_around"):
+            if step.do not in ("go_back", "look_around", "see_photo"):
                 self._was(before, docked)
             if step.do in ("goto", "point", "home"):
                 self.stood = ck.robot.get("pose")[1]
@@ -702,13 +702,24 @@ class Doer(Fine, Chores, Finding):
             res = self.ck.go(p.x, p.y, Finish(kind="place", place=p.id), p.name, via=[(q.x, q.y) for q in via])
             if not res.ok:
                 return report("failed", res.detail or "route_failed", f"no way there past {', '.join(q.name for q in via)}")
-            return self._wait_route(stopped, f"went to {p.name} past {', '.join(q.name for q in via)}")
+            return self._way(task, stopped, f"went to {p.name} past {', '.join(q.name for q in via)}")
         if why := self._failed(self.ck.handle(page, P.GotoMsg(t="goto", id=step.place or ""))):
             at = next((p for p in self.ck.places if p.id == step.place), None)
             if at is not None and REASONS.get(NOTE_REASON.get(why, why)) == "way" and (spot := doable.before_shelf(self.ck, at)) is not None:  # under the shelf there
                 return self._drive_to(*spot, at.name, stopped) or report("ok", note=f"went up to the shelf at {at.name}, and faces it")
             return report("failed", why, f"could not set off for {step.name or step.place}: {why.replace('_', ' ')}")
-        return self._wait_route(stopped, f"went to {step.name or step.place}")
+        return self._way(task, stopped, f"went to {step.name or step.place}")
+
+    def _way(self, task: str, stopped, note: str) -> P.StepReport:
+        """The drive's end; one that did not get there comes with a photo of what is ahead."""
+        r = self._wait_route(stopped, note)
+        if r.result == "failed" and REASONS.get(r.reason) == "way" and any(c.id == "front" for c in self.ck.robot.cameras):
+            try:
+                if (got := self._frame("front")) is not None:
+                    r = r.model_copy(update={"photo": self._keep(task, *got, camera="front")})
+            except Exception as e:  # noqa: BLE001  the drive's end is what counts
+                print(f"{time.strftime('%H:%M:%S')} assistant: no photo of the way: {type(e).__name__}", flush=True)
+        return r
 
     def _point(self, page, step, stopped, task):
         if (r := self._leave_dock(stopped)) is not None:
@@ -802,7 +813,9 @@ class Doer(Fine, Chores, Finding):
         f = self.photos / step.shot
         if not step.shot or not f.is_file():
             return report("failed", "no_camera", "that photo is no longer kept", found="That photo is no longer kept.", new=True)
-        question = step.question or "What does it show?"
+        if not step.question:  # they only want to see it: the page shows it (assistant.py)
+            return report("ok", note="showed the photo")
+        question = step.question
         try:
             answer, sure, seen, instead = self._asked(question, f.read_bytes(), "; it is not where this photo was taken: the photo is an earlier one, or one a person sent")
         except Exception as e:  # noqa: BLE001

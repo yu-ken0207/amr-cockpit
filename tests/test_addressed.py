@@ -280,3 +280,13 @@ def test_overheard_sound_goes_through_whisper_with_a_shorter_window(tmp_path):
     pytest.importorskip("av")
     assert ears.overhear(wav(2), "zh-TW", ZH) == [("去印表機。", 0.1)] and ears.overhear(wav(9), "zh-TW", ZH)
     assert asked == [(1000, ZH), (1300, ZH)] and ears._model.frames is None
+
+
+def test_a_drive_that_does_not_get_there_brings_a_photo_of_what_is_ahead(ck, monkeypatch):
+    do = ck.assistant.do
+    got = {"reason": "stuck"}
+    monkeypatch.setattr(do, "_wait_route", lambda stopped, note: P.StepReport(result="failed", reason=got["reason"]))
+    rep = do._way("20260101-000000", lambda: False, "went")
+    assert rep.photo and (do.photos / "20260101-000000" / rep.photo).is_file()
+    got["reason"] = "taken_over"
+    assert do._way("20260101-000000", lambda: False, "went").photo is None

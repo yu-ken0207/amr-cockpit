@@ -2899,7 +2899,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if not audio or len(audio) > hearing.MAX_BYTES:
             return JSONResponse({"detail": "no audio, or too long"}, status_code=413)
         try:
-            text = await asyncio.to_thread(ck.ears.hear, audio, lang)
+            text = await asyncio.to_thread(ck.ears.hear, audio, lang, " ".join(p.name for p in ck.places[:40]))
         except Exception as e:  # noqa: BLE001  audio it cannot read, or a model that would not load
             _log(f"assistant: could not hear: {type(e).__name__}: {e}")
             return JSONResponse({"detail": "could_not_hear"}, status_code=422)

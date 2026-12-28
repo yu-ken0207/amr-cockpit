@@ -202,6 +202,21 @@ def test_somebody_lying_is_faced_from_three_metres(cockpit, monkeypatch):
     assert "0 of 2 steps" in said(ck)
 
 
+def test_the_same_spot_doubted_twice_is_told_as_perhaps(cockpit, monkeypatch):
+    monkeypatch.setattr(lo, "MAYBE_S", 1.0)
+    ck = cockpit(lambda kind, whole: "no")
+    jpg = ck.robot.get("front")[1]
+    ck.assistant.live = P.AssistantLive(goal="go", steps=[], at=0, state="running", task="20260101-000000")
+    seen = lambda x, y, yaw, side=1: lo.Seen("person_down", jpg, (x, y, yaw), sides=(side,), note="legs")  # noqa: E731
+    w = ck.lookout
+    w._none(seen(1.0, 1.0, 0.0), None)
+    w._none(seen(2.0, 1.0, math.pi / 2), None)  # looking elsewhere
+    assert ck.sent == [] and len(w.doubted) == 2
+    w._none(seen(2.2, 1.0, 0.0), None)  # nearer, the same way
+    assert [m for m, *_ in ck.sent] == [False] and "perhaps" in ck.sent[0][1]["title"] and ck.incidents.store.all() == []
+    assert w.doubted == [] and [p.kind for p in w.known] == ["person_down"]
+
+
 def test_somebody_at_the_edge_is_looked_at_again_facing_them(cockpit):
     seen = []
 

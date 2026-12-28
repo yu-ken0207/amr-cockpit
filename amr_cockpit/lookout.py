@@ -7,7 +7,8 @@ assistant's own questions. It watches only: a yes makes `wanted` true, which cut
 the assistant's loop then calls `see_to`, so that the robot is only ever driven from one place.
 
 `see_to`: a second look, standing still. Smoke: from where it is. Somebody lying: of the same part of the picture, then of
-the whole picture from GUARD_M away. A no: the task goes on, and it is not asked again from about there. A yes: told at
+the whole picture from GUARD_M away. A no: the task goes on, and it is not asked again from about there; a second no about
+the same spot, seen from elsewhere, counts as cannot tell. A yes: told at
 once with the photo (an incident), and the task waits, the robot facing it, until a person has it go on or sends it to its
 dock, or nobody has for GUARD_S. Cannot tell: told as perhaps, without the mention; for somebody lying the task waits the
 same way, but only for MAYBE_S, and goes on when nobody answers; for smoke it goes on.
@@ -131,6 +132,7 @@ class Lookout:
         self.answer: tuple[str, str] | None = None  # while on hold: (continue or home, who)
         self.answered = threading.Event()
         self.over = threading.Event()  # the task is
+        self.doubted: list[Seen] = []  # somebody lying: a first yes in this task that was none on the second look
         self.waits = False  # somebody said to wait while it was on hold for a perhaps: it stays where it is
         self.known: list[Place] = []  # told about within KNOWN_S
         self.nothing: list[Place] = []  # a first yes that was none
@@ -143,7 +145,7 @@ class Lookout:
     def begin(self) -> None:
         """A task runs from now on."""
         self.over = threading.Event()
-        self.seen, self.answer, self.asked = None, None, {}
+        self.seen, self.answer, self.asked, self.doubted = None, None, {}, []
         threading.Thread(target=self._watch, args=(self.over,), daemon=True, name="lookout").start()
 
     def end(self) -> None:
@@ -359,6 +361,16 @@ class Lookout:
     # ---------- what came of it ----------
     def _none(self, s: Seen, pose) -> str:
         _log(f"{s.kind}: no, on a still picture")
+        pose = pose or s.pose
+        if s.kind == "person_down":
+            spot = next((p for was in self.doubted if (p := _both_saw(self.ck.robot, was, s)) is not None), None)
+            if spot is not None:
+                _log("person_down: seen there before too, so perhaps")
+                self.doubted = []
+                self._keep_place("person_down", (*spot, 0.0), lying=True)
+                fixed = self.ck.sentry_store.marked(self.ck.map_id, spot, time.time())
+                return self._maybe("person_down", s.jpg, pose, spot, s.note, fixed)
+            self.doubted.append(s)
         self.nothing = [p for p in self.nothing if time.time() - p.at <= KNOWN_S]
         self.nothing += [Place(s.kind, p[0], p[1], p[2], time.time(), side) for p in (s.pose, pose) for side in s.sides]
         return "on"
@@ -522,6 +534,29 @@ class Lookout:
             if d <= GUARD_M + PERSON_M and low - wide <= b <= high + wide:
                 return True
         return False
+
+
+def _both_saw(robot, a: Seen, b: Seen) -> tuple[float, float] | None:
+    """A spot on the floor that both pictures had in the part somebody was seen in, about the middle of those there are; None when
+    they looked at different ones. How far off somebody is does not show, so every distance they show from is tried."""
+    spots = [(b.pose[0] + d * math.cos(b.pose[2] + turn), b.pose[1] + d * math.sin(b.pose[2] + turn))
+             for turn in _sides(robot, b.sides) for d in _STEPS]
+    both = [p for p in spots if _has(robot, a, p)]
+    return both[len(both) // 2] if both else None
+
+
+_STEPS = tuple(0.5 * k for k in range(2, 11))  # 1 to 5 m
+
+
+def _sides(robot, sides: tuple[int, ...]) -> list[float]:
+    """The bearings of the middles of these parts of the picture."""
+    off = sighting.fov(robot) * (1 - DOWN_PART) / 2
+    return [off if side == 0 else -off for side in sides]
+
+
+def _has(robot, s: Seen, p: tuple[float, float]) -> bool:
+    d, b = math.dist(s.pose[:2], p), wrap(math.atan2(p[1] - s.pose[1], p[0] - s.pose[0]) - s.pose[2])
+    return _STEPS[0] <= d <= _STEPS[-1] and any(abs(b - mid) <= sighting.fov(robot) * DOWN_PART / 2 for mid in _sides(robot, s.sides))
 
 
 def _floor(jpg: bytes, sides: tuple[int, ...]) -> bytes:

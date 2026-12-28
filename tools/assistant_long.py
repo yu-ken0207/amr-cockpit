@@ -56,6 +56,9 @@ def stage(run: Run, numbers: dict[str, int], changed: dict[str, int] | None = No
                 if seen := sees(run, pose, x + SIGN_AHEAD_M * math.cos(th), y + SIGN_AHEAD_M * math.sin(th)):
                     S.SIGN_NO = str(no)
                     v = S.draw_sign(v, *seen)
+            for thing, at in enumerate(f.get("left", [])):
+                if seen := sees(run, pose, *at):
+                    v = draw_left(v, *seen, thing)
             if (at := f.get("smoke")) and (seen := sees(run, pose, *at)):
                 v = draw_smoke(v, *seen)
         return t, v
@@ -94,6 +97,27 @@ def draw_smoke(jpg: bytes, bearing: float, dist: float) -> bytes:
     shade = np.clip(150 + 114 * (light - 0.35), 0, 255)[..., None]
     out = S.io.BytesIO()
     S.Image.fromarray((np.asarray(im, float) * (1 - a) + shade * a).astype("uint8")).save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+def draw_left(jpg: bytes, bearing: float, dist: float, thing: int) -> bytes:
+    """Left on the floor: a rucksack (0), a coat (1)."""
+    im = S.Image.open(S.io.BytesIO(jpg)).convert("RGB")
+    f = im.width / 2 / math.tan(math.radians(50))
+    px, u = f / dist, im.width / 2 - f * math.tan(bearing)
+    v = im.height / 2 + 0.3 * px  # the floor there
+    d = S.ImageDraw.Draw(im)
+    if thing == 0:
+        d.rounded_rectangle([u - 0.16 * px, v - 0.42 * px, u + 0.16 * px, v], radius=0.09 * px, fill=(38, 52, 78))
+        d.rounded_rectangle([u - 0.11 * px, v - 0.20 * px, u + 0.11 * px, v - 0.03 * px], radius=0.03 * px, fill=(52, 70, 102), outline=(24, 32, 50))
+        d.arc([u - 0.05 * px, v - 0.49 * px, u + 0.05 * px, v - 0.38 * px], 180, 360, fill=(24, 32, 50), width=max(1, int(0.015 * px)))
+    else:
+        heap = [(-0.38, 0), (-0.33, 0.07), (-0.2, 0.10), (-0.1, 0.16), (0.04, 0.13), (0.16, 0.17), (0.27, 0.08), (0.4, 0.05), (0.43, 0)]
+        d.polygon([(u + a * px, v - b * px) for a, b in heap], fill=(122, 82, 52))
+        for a in (-0.22, -0.02, 0.2):
+            d.line([u + a * px, v - 0.01 * px, u + (a + 0.07) * px, v - 0.11 * px], fill=(88, 58, 36), width=max(1, int(0.012 * px)))
+    out = S.io.BytesIO()
+    im.save(out, "JPEG", quality=88)
     return out.getvalue()
 
 
@@ -276,6 +300,11 @@ def smoke_on_the_way(run: Run) -> None:
     print("   [world] smoke beside the way", flush=True)
 
 
+def things_on_the_way(run: Run) -> None:
+    run.flags["left"] = [beside_the_way(run, "printer", 4.0, 0.9)[:2], beside_the_way(run, "printer", 7.0, 0.9)[:2]]
+    print("   [world] a rucksack and a coat on the floor beside the way, and nobody", flush=True)
+
+
 def standing_on_the_way(run: Run) -> None:
     x, y, _ = beside_the_way(run, "printer", 5.0, 0.9)
     run.robot.people.append(S.Person(x, y))
@@ -344,6 +373,8 @@ SCENES = [
     scene(46, ONE, [*alarm("有人倒地", LIES)[:2], *GOES_ON], before=lambda run: somebody_at(run, "printer", lies=True), during=watch_for(LIES), seconds=600),
     scene(47, ONE, [N["printer"], home(), no_alarm()],
           before=standing_on_the_way, seconds=600),
+    scene(48, ONE, [N["printer"], home(), no_alarm()],
+          before=things_on_the_way, during=watch_for(LIES), seconds=600),
 ]
 
 

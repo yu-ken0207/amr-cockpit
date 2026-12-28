@@ -99,6 +99,7 @@ A sentence typed or spoken while a step runs is thought over beside it, and the 
 - **It does not** (*"don't go there after all"* on the way there), or the model's answer cannot be used: the robot stops where it stands, and goes on only when the model has decided.
 - **It is "wait" and nothing else**: the robot stops at once and stands there, however long, until somebody says *"go on"* or presses **Go on**; then it goes on with the step it was at. No model is asked. A question meanwhile is answered and it stands on; something else to do is done. A low battery still ends the task, and it goes home.
 - **It begins with "stop", "wait", "don't move", "never mind", "cancel the task" or the like**: the robot stops at once, before anything is thought over.
+- **It is "stop" and nothing else**, spoken or typed: the same as the stop button. The task ends, and no model is asked.
 
 ### The list
 

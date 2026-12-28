@@ -2098,6 +2098,9 @@ class Cockpit:
             if msg.photo and not PHOTO.fullmatch(msg.photo):
                 return self._fail(kind, detail="bad photo")
             chat = self.assistant.chats.pick(msg.chat, msg.opened)
+            if not msg.photo and addressed.is_stop(msg.text, self.models.limits().call_name.strip() or addressed.NAMES[msg.lang], typed=True) \
+                    and commands.stop_said(self, me, msg.lang, msg.text):
+                return P.ResultMsg(what=kind, ok=True, chat=chat)
             if why := self.assistant.say(me, self.names.get(me, ""), msg.text, msg.lang, chat, msg.photo, msg.replaces, msg.about):
                 return self._fail(kind, note=why)
             return P.ResultMsg(what=kind, ok=True, chat=chat)

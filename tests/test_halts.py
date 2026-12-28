@@ -88,3 +88,18 @@ def test_stop_ends_a_capture_where_the_robot_is(ck):
     assert until(lambda: ck.robot.goal is not None, 40) and drives(ck)
     ck.handle("p1", P.CancelMsg(t="cancel"))
     assert stands(ck)
+
+
+def test_a_typed_stop_ends_the_task_and_no_model_has_it_set_off_again(ck):
+    to = out(ck)
+    set_off(ck, [{"do": "goto", "place": to.id}], plan([{"do": "goto", "place": to.id}]))
+    assert drives(ck)
+    asked = len(ck.assistant.models.asked)
+    assert ck.handle("p1", P.AssistantSayMsg(t="assistant_say", text="停", lang="zh-TW")).ok
+    assert stands(ck, 4.0) and ck.assistant.live.state == "stopped" and len(ck.assistant.models.asked) == asked
+
+
+def test_with_nothing_to_stop_a_typed_stop_is_a_sentence(ck):
+    ck.assistant.models = Scripted([plan([], "Nothing is running.")])
+    ck.handle("p1", P.AssistantSayMsg(t="assistant_say", text="stop", lang="en"))
+    assert until(lambda: ck.assistant.live is not None and ck.assistant.live.turns[-1].text == "Nothing is running.", 5)

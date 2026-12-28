@@ -64,6 +64,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Told to wait, or interrupted by something said, the assistant ended the cockpit's route but not the robot's own command: it said it had stopped and the robot drove on to where it was last sent. The same went for shelves being carried, for leaving the dock, and for **Stop** during a capture. The robot now stands.
+- "Stop" and the like typed to the assistant is now the stop button, as when it is spoken: a model asked about it had the robot set off again.
 - A stop that reached the robot after the next drive had been sent ended that drive as well, told as "no way there": it is sent once more.
 - A stop pressed in the very moment a cute-mode greeting began was not heard.
 - A shelf could not be taken home when its home stands right against a wall: the cockpit now drives to in front of it, and the robot's own return does the rest.

@@ -104,12 +104,12 @@ def find_name(text: str, name: str) -> tuple[int, int, bool] | None:
     return (-best[1], -best[1] + n, False) if best[0] >= max(2, round(n * 0.66)) else None
 
 
-def is_stop(text: str, name: str = "") -> bool:
-    """Nothing but a stop, with the robot's name or without."""
+def is_stop(text: str, name: str = "", typed: bool = False) -> bool:
+    """Nothing but a stop, with the robot's name or without. `typed`: nobody misheard it."""
     said = bare(text)
     at = find_name(said, name)
     for t in {said, said[:at[0]] + said[at[1]:] if at else said}:
-        if STOP.fullmatch(t) or STOP_ALONE.fullmatch(t):
+        if STOP.fullmatch(t) or not typed and STOP_ALONE.fullmatch(t):
             return True
     return False
 

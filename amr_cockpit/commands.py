@@ -183,17 +183,19 @@ def stop(ck: Cockpit, me: str, pause: bool = False) -> bool:
     return stopped
 
 
-def stop_said(ck: Cockpit, me: str, lang: str) -> None:
-    """A stop word a listening page heard (addressed.py): as the stop button, a patrol and the sentry wait and the rest ends, and the
-    robot's own command too, whoever gave it. With nothing to stop, nothing is kept of it."""
+def stop_said(ck: Cockpit, me: str, lang: str, typed: str = "") -> bool:
+    """A stop word a listening page heard (addressed.py), or one `typed`: as the stop button, a patrol and the sentry wait and the
+    rest ends, and the robot's own command too, whoever gave it. With nothing to stop, nothing is kept of it, and False. No model is
+    asked: one that was (2026-12-29) had the robot set off again 3 s later."""
     waits = ck.assistant.live is None or ck.assistant.live.state not in ("running", "proposed")
     waits = waits and (ck.patrol.live is not None or ck.sentry.live is not None)
     stopped = stop(ck, me, pause=True)
     ck.cute.stop()
     ck._halt()
     if stopped:
-        ck.assistant.note(ck.names.get(me, ""), "/stop", TEXT.get(lang, TEXT["en"])["paused" if waits else "stopped"])
-        ck.audit.message(me, "assistant_command", {"name": "stop", "spoken": True})
+        ck.assistant.note(ck.names.get(me, ""), typed or "/stop", TEXT.get(lang, TEXT["en"])["paused" if waits else "stopped"])
+        ck.audit.message(me, "assistant_command", {"name": "stop"} | ({} if typed else {"spoken": True}))
+    return stopped
 
 
 def wait_said(ck: Cockpit, me: str, lang: str, text: str) -> bool:

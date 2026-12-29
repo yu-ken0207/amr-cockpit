@@ -36,7 +36,7 @@ export function TasksPage({ running, open, edit }: Props) {
     ...(patrols ? [
       { open: "patrol", name: "chip.patrol", hint: "tasks.patrol.hint", live: state?.patrol ? "chip.patrol.live" : null, next: "patrol" },
       { open: "sentry", name: "chip.sentry", hint: "chip.sentry.hint", live: state?.sentry ? "chip.sentry.live" : null, next: "sentry" },
-      { open: "guard", name: "chip.guard", hint: "chip.guard.hint", live: state?.guard ? "chip.guard.live" : null },
+      { open: "guard", name: "chip.guard", hint: "chip.guard.hint", live: state?.guard ? (state.guard.phase === "going_home" ? "mode.guard.home" : "chip.guard.live") : null },
       { open: "find", name: "chip.find", hint: "chip.find.hint", live: state?.find ? "chip.find.live" : null },
     ] as const : []),
     ...(has.shelves ? [{ open: "shelf", name: "chip.shelf", hint: "chip.shelf.hint", live: state?.delivery ? "chip.shelf.delivering" : null } as const] : []),

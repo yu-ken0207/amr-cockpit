@@ -286,13 +286,14 @@ class Lookout:
         return self._hold("smoke", jpg, pose, None, note or s.note)
 
     def _down(self, s: Seen, page: str) -> str:
-        """Of the same part of a still picture first (on the move they are blurred; a no: once more, facing it), then of the
-        whole picture from GUARD_M: the sentry has taken shoes and bags by a wall for somebody in a part of one, and not in
-        the whole. Not in the whole, and still in its middle enlarged: cannot tell."""
+        """Of the same part of a still picture first (on the move they are blurred; a
+        no: once more, facing it), then of the whole picture from GUARD_M: the sentry has taken shoes and bags by a wall for
+        somebody in a part of one, and not in the whole. Not in the whole, and still in its middle enlarged: cannot tell. By the
+        robot's own light where it is dark: a picture too dark to tell from was told as perhaps (2026-12-29, of an empty floor by the dock)."""
         if _moved(s.pose, self._pose() or s.pose, LATE_M, math.inf) and self._mine(page) and not self._loaded():
             self._drive(*s.pose)
         self._turn(wrap(s.pose[2] - (self._pose() or s.pose)[2]))
-        jpg, pose = self._picture()
+        jpg, pose = self._picture(lit=True)
         if jpg is not None:
             for side in s.sides:
                 part, box = floor_halves(jpg)[side]
@@ -301,7 +302,7 @@ class Lookout:
             said, note = got
             if said == "no" and not self._loaded() and (there := self._where(s.jpg)) is not None:  # where they were in the first
                 self._turn(wrap(s.pose[2] + there[0] - (self._pose() or s.pose)[2]))
-                box, (jpg, at) = None, self._picture()
+                box, (jpg, at) = None, self._picture(lit=True)
                 said, note = self._ask(DOWN_Q, floor_middle(jpg), at) if jpg is not None else (None, "")
             if said == "no":
                 return self._none(s, pose)
@@ -311,7 +312,7 @@ class Lookout:
         x, y = self._near(page, box, pose)
         if self.ck.assistant.stopping:
             return "on"
-        jpg, pose = self._picture()
+        jpg, pose = self._picture(lit=True)
         said, note = self._ask(DOWN_Q, jpg, pose) if jpg is not None and not too_dark(jpg) else (None, "")
         if said == "no" and self._ask(DOWN_Q, floor_middle(jpg), pose)[0] in ("yes", "unsure"):
             said = "unsure"  # small, or half behind something: seen only enlarged, so told as perhaps
@@ -327,7 +328,7 @@ class Lookout:
     def _near(self, page: str, part, pose) -> tuple[float, float]:
         """To GUARD_M from somebody lying, facing them, and where they are. Where: the model that looks finds them in the
         picture, and the lidar how far off (the nearest thing that way). When either cannot, it only turns to face them."""
-        jpg, at = self._picture()
+        jpg, at = self._picture(lit=True)
         b = sighting.bearing(self.ck.robot, jpg, part) if jpg is not None and part is not None else 0.0
         for leg in range(LEGS + 1):
             pose = at or pose
@@ -340,7 +341,7 @@ class Lookout:
             if self._drive(pose[0] + m * math.cos(pose[2] + b), pose[1] + m * math.sin(pose[2] + b), pose[2] + b) is not None:
                 break  # no way nearer: from where it is
             b = 0.0  # it faces them now
-            jpg, at = self._picture()
+            jpg, at = self._picture(lit=True)
         now = self._pose() or pose
         self._turn(wrap(math.atan2(y - now[1], x - now[0]) - now[2]))
         return x, y
@@ -487,8 +488,12 @@ class Lookout:
     def _pose(self) -> tuple[float, float, float] | None:
         return self.doer._pose()
 
-    def _picture(self) -> tuple[bytes | None, tuple[float, float, float] | None]:
-        """A picture taken standing still."""
+    def _picture(self, lit: bool = False) -> tuple[bytes | None, tuple[float, float, float] | None]:
+        """A picture taken standing still. `lit`: with the light on where it is dark, for this picture only (a Kachaka puts its light
+        out when it turns, so once for them all is not enough)."""
+        if lit:
+            with self.doer._lit(P.AssistantStep(do="look"), lambda: self.ck.assistant.stopping):
+                return self._picture()
         time.sleep(SETTLE_S)
         t, jpg = self.ck.robot.fresh("front", FRESH_S)
         pose = self._pose()

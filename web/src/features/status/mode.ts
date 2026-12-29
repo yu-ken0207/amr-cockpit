@@ -9,7 +9,7 @@ export function useMode(): string {
   if (!state) return t("link.connecting");
   const tp = state.teleop, st = state.status;
   if (state.assistant?.state === "running") return t("mode.assistant");
-  if (state.guard) return t("mode.guard");
+  if (state.guard) return t(state.guard.phase === "going_home" ? "mode.guard.home" : "mode.guard");
   if (tp.retrace.active) return t("mode.retracing");
   if (state.follow) return t("mode.following");
   if (state.guide) return t("mode.guiding");

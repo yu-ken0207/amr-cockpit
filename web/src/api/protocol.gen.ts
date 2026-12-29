@@ -972,7 +972,7 @@ export interface GuardLive {
   session: string;
   where: "dock" | "spot";
   spot: [number, number, number] | null;
-  phase: "going" | "learning" | "watching" | "looking" | "charging" | "returning";
+  phase: "going" | "learning" | "watching" | "looking" | "charging" | "returning" | "going_home";
   until: number | null;
   sightings: number;
   told: number;

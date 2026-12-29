@@ -347,7 +347,7 @@ class Cockpit:
                                    self._assistant_context, cfg.data_dir, self.models.limits(),
                                    ended=self._assistant_ended, earlier=doer.from_earlier, go=self._assistant_go,
                                    cannot=lambda steps: doable.cannot(self, steps), shelf_left=self.tell_shelf, tell=self._assistant_tell,
-                                   ways=self._ways_ahead, still=doer.still)
+                                   ways=self._ways_ahead, still=doer.still, docked=self._on_dock, pose=lambda: self.robot.get("pose")[1])
         self.lookout = self.assistant.lookout = Lookout(self, doer)
         self.orders = orders_mod.Orders(self, cfg.data_dir)
         self._idle_owner, self._used_at = None, time.time()

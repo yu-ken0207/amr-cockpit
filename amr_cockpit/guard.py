@@ -302,14 +302,14 @@ class Guard:
         if spot is not None:
             if not self._to_spot(spot, "going"):
                 return ("stopped", None) if self.stopping.is_set() else ("failed", P.Note(code="guard_unreachable"))
-        elif not self.on_dock() and not self._home():
+        elif not self.on_dock() and not self._home(True):
             return ("stopped", None) if self.stopping.is_set() else ("failed", P.Note(code="dock_failed"))
         while not self._over():
             charging = spot is not None and self.on_dock()
             if spot is not None and not charging and self._battery_low():
                 _log("battery low: home to charge")
                 self._update(phase="going")
-                if not self._home():
+                if not self._home(True):
                     return ("stopped", None) if self.stopping.is_set() else ("failed", P.Note(code="dock_failed"))
                 with self.lock:
                     self.session.charges += 1
@@ -565,8 +565,11 @@ class Guard:
             _log(f"could not get to the spot: {r.detail or 'no route'}")
         return False
 
-    def _home(self) -> bool:
+    def _home(self, guarding: bool = False) -> bool:
+        """`guarding`: part of the guard, so being stopped ends it (once over, the drive home is what is left to do)."""
         for _ in range(2):
+            if guarding and self.stopping.is_set():
+                return False
             r = self.go_home()
             if r.ok:
                 self.wait(LEG_TIMEOUT_S)
@@ -609,8 +612,8 @@ class Guard:
             if session is None:
                 return
             session.ended, session.outcome, session.note = time.time(), outcome, note
-        if session.spot is not None and not self.on_dock():  # off its dock: home (a failed spot too)
-            self._update(phase="going", target=None)
+        if not self.on_dock():  # home (a failed spot too)
+            self._update(phase="going_home", target=None)
             self._home()
         self.store.save(session)
         with self.lock:

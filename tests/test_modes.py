@@ -183,3 +183,5 @@ def test_a_step_sets_the_sentry_and_the_guard_for_this_time(tmp_path):
         assert until(lambda: ck.guard.state() is None, 30) and ck.guard.settings()[0].lights
     finally:
         ck.close()
+
+

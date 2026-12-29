@@ -480,7 +480,7 @@ class Doer(Fine, Chores, Finding):
             where = "on its dock" if g.spot is None else f"at {self.nearest(g.spot[0], g.spot[1]) or 'a point on the map'}"
             seen = [x for x in kept.sightings if x.verdict != "not_person"]
             return (f"standing guard {where} since {clock(kept.started)}, {f'until {clock(g.until)}' if g.until else 'until somebody stops it'}"
-                    + {"going": " (on its way there)", "charging": " (charging for a while)", "returning": " (on its way back there)"}.get(g.phase, "")
+                    + {"going": " (on its way there)", "charging": " (charging for a while)", "returning": " (on its way back there)", "going_home": " (over now: only driving back to its dock)"}.get(g.phase, "")
                     + (f", somebody seen {len(seen)} times so far, last at {clock(seen[-1].at)}" if seen else ", nobody seen so far"))
         if (p := ck.patrol.live) is not None:
             at = "going home" if p.phase == "going_home" else f"at stop {min(p.index + 1, len(p.stops))} of {len(p.stops)}"
@@ -1125,15 +1125,22 @@ class Doer(Fine, Chores, Finding):
         return report("ok", note=f"sentry from {time.strftime(when, time.localtime(at))} until "
                       f"{time.strftime(when, time.localtime(until))}")
 
+        def on(m) -> bool:  # over once it only drives home; a guard is while it goes to its place, or back there from charging
+            if m is ck.guard:
+                return m.session is not None and m.session.ended is None
+            return m.live is not None and getattr(m.live, "phase", "") not in ("going_home", "returning")
+        home = "" if ck._on_dock() or not any(m.live is not None for _, m in ended) else ", and drives back to its dock now"
+        return report("ok", note=f"ended {', '.join(n for n, _ in ended)}{home}")
     def _guard(self, page, step, stopped, task):
         ck = self.ck
         p = ck._place(step.place) if step.place else None
         until = modes.next_time(step.until, time.time()) if step.until else None
-        msg = P.GuardStartMsg(t="guard_start", where="spot" if p else "dock", x=p.x if p else None, y=p.y if p else None,
-                              yaw=p.theta if p else None, until=until, change=P.GuardChange(**step.change))
+        x, y, yaw = (p.x, p.y, p.theta) if p else (step.x, step.y, step.yaw)  # those of where it stands, "guard here"
+        msg = P.GuardStartMsg(t="guard_start", where="dock" if x is None else "spot", x=x, y=y, yaw=yaw, until=until,
+                              change=P.GuardChange(**step.change))
         if why := self._failed(ck.handle(page, msg)):
             return report("failed", why, f"could not stand guard: {why.replace('_', ' ')}")
-        return report("ok", note=f"standing guard at {p.name if p else 'its dock'}")
+        return report("ok", note=f"standing guard at {p.name if p else 'its dock' if x is None else 'where it stands'}")
 
     def _robot(self, page, step, stopped, task):
         names = {a["name"] for a in robot_actions(self.ck.robot)}

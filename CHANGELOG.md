@@ -63,6 +63,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Once a guard is ended, the pages say it is over and the robot is going back, not that it is still on guard.
+- In a dark room the second look at somebody who may be lying on the floor turns the front light on; a picture too dark to tell from no longer sends a notification and holds the task up.
+- Ending a guard while the robot is on its way to its place no longer waits for that drive, and a robot off its dock goes back to it.
+- Told to guard where it is, the assistant sets the guard there instead of at the dock.
 - A drive the cockpit cancelled at the corner of a keep-out zone, where the robot cut the corner, was told as no way there: the assistant now sets off once more from where it stands.
 - A phone that left the Wi-Fi went on showing the last state for minutes, and the space bar said the emergency stop was pressed when nothing had been sent: the page now takes a connection silent for 6 s for lost, and says that the stop was not sent.
 - The emergency stop waited behind whatever the same page had sent before it: up to 10 s behind a photo while the camera gave none. It now passes ahead, and nothing waits for a photo.

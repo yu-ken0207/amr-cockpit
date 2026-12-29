@@ -7974,7 +7974,8 @@
             "watching",
             "looking",
             "charging",
-            "returning"
+            "returning",
+            "going_home"
           ],
           "title": "Phase",
           "type": "string"

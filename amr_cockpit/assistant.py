@@ -45,6 +45,8 @@ TERMS = {"en": '"standing order", "Start" (the button), "the dock", "patrol", "s
                   "sentry 哨兵, a guard 警戒, a notification 通知, a photo 照片",
          "ja": "a standing order is 継続の指示, the Start button 「開始」, the dock 充電ドック, a patrol 巡回, the sentry 見回り, a guard 警戒"}
 WAY_SAID = {"en": "No way to {name}. This is what is ahead.", "zh-TW": "到不了「{name}」，前方是這樣。", "ja": "{name}へ行けません。前方の様子です。"}
+HERE = re.compile(r"現在的?位置|目前的?位置|這裡|這裏|這邊|原地|此處|\bhere\b|where (you|it) (are|is|stands?)|ここ|その場|この場", re.I)
+HERE_NAME = {"en": "where it stands", "zh-TW": "目前位置", "ja": "現在地"}
 PHOTO_SAID = {"en": "Photo taken.", "zh-TW": "拍好了。", "ja": "撮影しました。"}  # /photo
 TURNS_KEPT = 40  # lines of the conversation in `live`; all of them are in chats.py
 GOAL_HISTORY = 1500  # characters of what was said before a task that go with each decision in it
@@ -306,7 +308,8 @@ class Assistant:
                  shelf_left: Callable[[str, str, str], tuple[str, str | None]] = lambda shelf, why, task: ("", None),
                  tell: Callable[[str, str, str, str, str | None], None] = lambda what, chat, goal, text, photo: None,
                  ways: Callable[[list[P.AssistantStep], str], str] = lambda steps, lang: "",
-                 still: Callable[[P.AssistantStep], bool] = lambda step: False):
+                 still: Callable[[P.AssistantStep], bool] = lambda step: False, docked: Callable[[], bool] = lambda: False,
+                 pose: Callable[[], tuple | None] = lambda: None):
         """`do(page, step, stopped, task)`: does a step as page `page`, until it is over (actions.Doer).
         `context()`: what the models are told (see `_context`). `ended(page)`: the plan is over, however it ended
         (to let go of the controls if that page has gone; the fleet's tasks). `earlier(place, question, task, hours)`:
@@ -315,10 +318,11 @@ class Assistant:
         `shelf_left(shelf, why, task)`: tell people a shelf move was given up; the words and photo for the conversation.
         `tell(what, chat, goal, text, photo)`: a task of a conversation nobody has open is "done", "failed" or "waiting".
         `ways(steps, lang)`: a line on the places among them it has often not got to lately (ways.py).
-        `still(step)`: it is a look that does nothing to the robot, not even its light, so it needs no Start (actions.Doer.still)."""
+        `still(step)`: it is a look that does nothing to the robot, not even its light, so it needs no Start (actions.Doer.still).
+        `docked()`: the robot is on its dock; `pose()`: where it stands (x, y, yaw) on the map."""
         self.chats, self.memory, self.shortcuts = C.Chats(data_dir), C.Memory(data_dir), C.Shortcuts(data_dir)
         self.tell = tell
-        self.ways, self.still = ways, still
+        self.ways, self.still, self.docked, self.pose = ways, still, docked, pose
         self._one_look = False  # the plan is one look from where it stands: what it saw is told once
         self.views: dict[str, str] = {}  # the conversation each page shows
         self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
@@ -838,6 +842,10 @@ class Assistant:
             self._set(state="idle", steps=[])
             self._sum_up(chat)
             return
+        elif [s.do for s in plan.steps] == ["guard"] and not plan.steps[0].place and HERE.search(text) and (at := self.pose()) is not None:
+            # "guard where you are": without a place it would guard from its dock
+            here = {"x": round(at[0], 3), "y": round(at[1], 3), "yaw": round(at[2], 4), "name": HERE_NAME.get(self.lang, HERE_NAME["en"])}
+            plan = plan.model_copy(update={"steps": [plan.steps[0].model_copy(update=here)]})
         if plan.recent and self._from_earlier(plan.steps, task):
             return
         if chat:

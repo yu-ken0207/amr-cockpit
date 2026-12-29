@@ -1,6 +1,7 @@
 """The lookout (lookout.py): what is noticed beside the assistant's task, how the task waits, and how it goes on."""
 import json
 import math
+import sys
 import time
 
 import pytest
@@ -235,6 +236,29 @@ def test_somebody_seen_only_enlarged_is_told_as_perhaps(cockpit, monkeypatch):
     ck = cockpit(lambda kind, whole: "yes" if kind == "down" and not whole and not ck.sent else "no")
     go(ck)
     assert ended(ck).state == "done" and [m for m, *_ in ck.sent] == [False] and "may be lying" in said(ck)
+
+
+def test_in_the_dark_the_second_look_has_the_light_on_and_it_is_back_before_anybody_is_waited_for(cockpit, monkeypatch):
+    monkeypatch.setattr(lo, "MAYBE_S", 1.0)
+    lit, seen = [], []
+    monkeypatch.setattr("amr_cockpit.actions.is_dark", lambda jpg, dark: True)
+    ck = cockpit(lambda kind, whole: "no" if kind == "smoke" else seen.append(ck.level) or ("no" if ck.sent or len(seen) > 1 and whole else "yes"))
+    ck.level = 0
+
+    def light(which, level):
+        was, ck.level = ck.level, level
+        lit.append((which, level))
+        return was
+    monkeypatch.setattr(ck, "_light", light)
+    monkeypatch.setattr(ck.lookout, "_turn", lambda by: setattr(ck, "level", 0))  # it goes out as it turns
+    fresh, taken = ck.robot.fresh, []
+    monkeypatch.setattr(ck.robot, "fresh", lambda cam, age: (taken.append(ck.level) if sys._getframe(1).f_code is lo.Lookout._picture.__code__ else None) or fresh(cam, age))
+    go(ck)
+    assert until(lambda: len(lit) >= 2, 40), said(ck)
+    assert lit[:2] == [("front", 255), ("front", 0)]
+    assert until(lambda: ck.assistant.live.hold is not None, 40) and ck.level == 0
+    assert len(taken) >= 2 and set(taken) == {255}  # every one, though it went out in between
+    assert ended(ck).state == "done"
 
 
 def perhaps(ck):

@@ -1936,7 +1936,8 @@ class GuardLive(Model):
     spot: Pose | None = None
     # going: to its place; learning: how the room looks; watching; looking: at somebody; charging: on the dock,
     # watching from there; returning: to the spot after charging
-    phase: Literal["going", "learning", "watching", "looking", "charging", "returning"]
+    # going_home: over, and only driving back to its dock
+    phase: Literal["going", "learning", "watching", "looking", "charging", "returning", "going_home"]
     until: float | None = None
     sightings: int = 0
     told: int = 0

@@ -48,5 +48,9 @@
   .row { gap: 9px; }
   .thumb { width: 60px; height: 40px; }
   .row > i { display: none; }
+  .text > * { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .row { flex-wrap: wrap; } /* the mark goes under a long name */
+  .row .text { flex: 1 1 9em; }
+  .row > .look { margin-left: 122px; }
   .grid { grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 6px 8px; }
 }

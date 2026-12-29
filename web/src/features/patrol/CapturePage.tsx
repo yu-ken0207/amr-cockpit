@@ -226,7 +226,7 @@ export function CapturePage({ start: first }: { start?: string | null }) {
                   {r.quality && r.quality.targets ? `${t("sep")}${Math.round((r.quality.clear / r.quality.targets) * 100)}%` : ""}
                 </div>
               )}
-              <span className={`${styles.chip} ${c.tone}`}>{t(c.key)}{r.note ? `：${note(r.note)}` : ""}</span>
+              <span className={`${styles.chip} ${c.tone}`}>{t(c.key)}{r.note ? `${t("colon")}${note(r.note)}` : ""}</span>
             </button>
           );
         })}

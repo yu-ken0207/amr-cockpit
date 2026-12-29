@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useI18n } from "../../i18n";
 import { Hint } from "../../ui/Hint";
 import { within } from "./settings";
 import p from "../patrol/patrol.module.css";
@@ -51,18 +52,22 @@ export function TextField({ value, onSave, ...rest }: { value: string; onSave: (
 /** A number saved when it is left, kept within lo..hi on that step; anything else puts the stored one back. */
 export function NumberField({ value, onSave, lo, hi, step, unit, label }: { value: number; onSave: (v: number) => void; lo: number;
   hi: number; step: number; unit?: string; label: string }) {
+  const { t } = useI18n();
   const [text, setText] = useState(String(value));
+  const [beyond, setBeyond] = useState(false); // what was typed was out of its range, and another number was kept
   useEffect(() => setText(String(value)), [value]);
   const done = () => {
     const v = within(text, lo, hi, step);
+    setBeyond(text.trim() !== "" && (Number(text) < lo || Number(text) > hi));
     if (v == null || v === value) { setText(String(value)); return; }
     setText(String(v)); onSave(v);
   };
   return (
     <span className={s.number}>
       <input className="field" type="number" inputMode="decimal" min={lo} max={hi} step={step} value={text} aria-label={label}
-        onChange={(e) => setText(e.target.value)} onBlur={done}
+        onChange={(e) => { setText(e.target.value); setBeyond(false); }} onBlur={done}
         onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+      {beyond && <span className={s.unit} role="alert">{t("settings.range", { lo, hi })}</span>}
       {unit && <span className={s.unit}>{unit}</span>}
     </span>
   );

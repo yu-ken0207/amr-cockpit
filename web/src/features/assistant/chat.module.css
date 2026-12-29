@@ -102,8 +102,8 @@
 .elsewhere { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 14px 12px; padding: 9px 12px; border-radius: 12px; background: rgb(var(--tone) / .08); font-size: 15px; }
 .elsewhere span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer { position: relative; flex: none; display: grid; gap: 9px; padding: 11px 14px 13px; border-top: 1px solid var(--edge); background: var(--side); }
-.mode { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 15px; color: var(--ink-2); }
-.mode > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; font-size: 15px; color: var(--ink-2); }
+.mode > span { flex: 1 1 5.5em; min-width: 0; line-height: 1.25; }
 .mode > div { flex: none; display: flex; padding: 3px; border-radius: 11px; background: rgb(var(--tone) / .1); }
 .mode button { min-height: 34px; padding: 0 14px; border: none; border-radius: 8px; background: none; color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; }
 .mode button[aria-checked="true"] { background: var(--card); color: var(--deep); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }

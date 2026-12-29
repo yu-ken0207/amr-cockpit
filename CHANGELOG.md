@@ -75,8 +75,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Asked about somewhere it cannot go, the assistant no longer says it will go and look when nothing would happen.
 - After four photos that did not answer the same question, the assistant goes on and says it could not be seen, instead of moving about for more.
 - A standing order that only reads something, such as the battery every morning, now sends the answer and not just that it was done.
+- A number out of its range in Settings now says what may be entered, instead of being changed without a word.
+- What is written to the assistant and not sent yet is still there after leaving the page or loading it again.
 - Asked what it did today, the assistant also tells the tasks from the conversations, and what was not done and why.
 - Deleting a standing order by a sentence no longer shows half of its schedule after its name.
+- The hint beside Manual is no longer squeezed under the button on phones in English; records show the day when a sentry ended on another one.
 - Asked about past patrols, the assistant gives the reason in words, not as a code.
 - Told to forget something it was asked to remember, the assistant really deletes it; it used to say so and keep it.
 - Told to go home while it is on its dock, the assistant says so instead of starting a task.
@@ -93,6 +96,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The emergency stop waited behind whatever the same page had sent before it: up to 10 s behind a photo while the camera gave none. It now passes ahead, and nothing waits for a photo.
 - Speaking to the assistant without a model set answered with an error of the program: it now says that none is set, and where.
 - A stop the robot never got to was judged from the photo of what was ahead ("nobody in the meeting room", from the corridor): that photo no longer carries the stop's question, and a stop closed after hours gets none.
+- The audit log showed some changes as the request itself (POST /api/asks/...): they now have names.
+- On a phone, names in **Settings** and **Records** were squeezed to one character a line or cut.
 - Some messages showed "{codes}" where a detail was missing.
 - The report over a span ended yesterday, so last night was not in it.
 - Opening a record from **Records** could show another one until it had loaded, and on a phone stayed at the list; a day's patrols, sentries and guards are now listed by time.

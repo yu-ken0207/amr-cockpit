@@ -77,6 +77,9 @@
   .page { padding: 12px 12px 24px; }
   .addEvent { grid-template-columns: minmax(0, 1fr); }
   .text { width: 100%; }
+  .item:not(.stack) { flex-wrap: wrap; } /* what does not fit beside its name goes under it: never the name one character a line */
+  .item:not(.stack):not(:has(.text)) > .label { flex: 1 1 8em; }
+  .times { flex-wrap: wrap; }
   .item:not(.stack):has(.text) { flex-direction: column; align-items: stretch; gap: 8px; }
 }
 /* A channel: its line, and under it what it needs while it is open. */

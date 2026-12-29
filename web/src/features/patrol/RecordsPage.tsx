@@ -64,7 +64,7 @@ function Verdicts({ items }: { items: PatrolAnnotation[] }) {
       <b>AI</b>
       <span>
         {t(`patrol.ai.${a.verdict}`)}{a.severity ? `${t("sep")}${t(`patrol.ai.sev.${a.severity}`)}` : ""}
-        {a.note ? `：${a.note}` : ""}
+        {a.note ? `${t("colon")}${a.note}` : ""}
       </span>
     </div>
   ));
@@ -83,7 +83,7 @@ function Looks({ items, runId, caption, onPhoto }: {
       <div key={lk.at} className={styles.look}>
         <div className={styles.sub}>
           <b>{t("patrol.look.title")}</b>{t("sep")}{t("patrol.look.by", { who: name })}{t("sep")}{t(`patrol.look.outcome.${lk.outcome}`)}
-          {lk.note ? `：${lk.note}` : ""}
+          {lk.note ? `${t("colon")}${lk.note}` : ""}
         </div>
         {lk.photos.length > 0 && (
           <div className={styles.thumbs}>
@@ -112,6 +112,12 @@ function poseAt(track: PatrolTrack | null, t: number): Pose | null {
 
 /** Patrol records: each run by day, the path it drove, how each stop went, what it found, and a replay. `start`: a run's id, or
  *  "sentry:<id>" or "guard:<id>", to begin with. */
+/** When it ended, with the day when that is another one. */
+function endOf(from: number, to: number): string {
+  const [a, b] = [new Date(from * 1000), new Date(to * 1000)];
+  return a.toDateString() === b.toDateString() ? hhmm(to) : `${b.getMonth() + 1}/${b.getDate()} ${hhmm(to)}`;
+}
+
 export function RecordsPage({ start: first = null }: { start?: string | null }) {
   const { t, note } = useI18n();
   const toast = useToast();
@@ -268,7 +274,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                 onClick={() => setSelId(`sentry:${x.id}`)}>
                 <div className={styles.itemTitle}>{hhmm(x.started)} <small>{t("sentry.record.tag")}</small></div>
                 <div className={styles.itemSub}>
-                  {t("sentry.session", { start: hhmm(x.started), end: x.ended ? hhmm(x.ended) : "--:--", walks: x.walks.length,
+                  {t("sentry.session", { start: hhmm(x.started), end: x.ended ? endOf(x.started, x.ended) : "--:--", walks: x.walks.length,
                     events: x.events.length })}
                 </div>
               </button>
@@ -289,7 +295,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                       {bad ? <span className={styles.aiBadText}>{t("sep")}{t("patrol.ai.listAbnormal", { n: bad })}</span> : null}
                     </div>
                   )}
-                  <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}</span>
+                  <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `${t("colon")}${note(r.reason)}` : ""}</span>
                 </button>
               ) };
             }),

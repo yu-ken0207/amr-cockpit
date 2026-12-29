@@ -64,7 +64,7 @@ export function DryRunBanner() {
         <ol className={styles.dryStops}>
           {d.stops.map((s, i) => (
             <li key={i} className={styles[`dry_${s.state}`]}>
-              {s.home ? t("label.charger") : s.name}{s.state === "skipped" && s.note ? `：${note(s.note)}` : ""}
+              {s.home ? t("label.charger") : s.name}{s.state === "skipped" && s.note ? `${t("colon")}${note(s.note)}` : ""}
               {s.retried ? t("dry.retried") : ""}
             </li>
           ))}

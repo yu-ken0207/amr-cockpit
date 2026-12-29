@@ -14,6 +14,8 @@ import styles from "./chat.module.css";
 
 const LISTEN_S = 15; // a spoken sentence longer than this is cut
 const DOCK = "home";
+const DRAFT = "assistant-draft"; // what is written and not sent, kept in this tab when the page is left or loaded again
+const draft = () => { try { return sessionStorage.getItem(DRAFT) ?? ""; } catch { return ""; } };
 
 /** Where a sentence is written, spoken, or given a photo; "@" picks a place, "/" a command. `editing`: the sentence said another way. */
 export function Composer({ editing, stopEditing, fill, wide }: { editing: AssistantTurn | null; stopEditing: () => void; fill: { text: string; n: number } | null; wide: boolean }) {
@@ -23,7 +25,7 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
   const { state, hello, connected } = useRobot();
   const { locations, shelves } = useStatic();
   const { id, opened, live, auto, setAuto } = useChat();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(draft);
   const [cursor, setCursor] = useState(0);
   const [photo, setPhoto] = useState("");
   const [busy, setBusy] = useState<"" | "listening" | "hearing" | "sending">("");
@@ -62,6 +64,10 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
   const chosen = menu[picked];
   useEffect(() => { if (slashing) void api.slashCommands().then((got) => setCommands(got?.commands ?? [])); }, [slashing]);
   useEffect(() => setRow(0), [text]);
+  useEffect(() => {
+    if (editing) return;
+    try { if (text) sessionStorage.setItem(DRAFT, text); else sessionStorage.removeItem(DRAFT); } catch { /* private mode: not kept */ }
+  }, [text, editing]);
 
   const clear = () => { setText(""); setCursor(0); setPhoto(""); stopEditing(); };
   const go = (next: Next) => {

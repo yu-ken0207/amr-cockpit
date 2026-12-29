@@ -25,6 +25,19 @@ const REQUESTS: [RegExp, UiKey][] = [
   [/^\S+ \/api\/sentry\/.+$/, "audit.req.sentry"],
   [/^GET \/api\/guard\/sessions\/[^/]+\/originals\/.+$/, "audit.req.original"],
   [/^\S+ \/api\/phone$/, "audit.req.phone"],
+  [/^\S+ \/api\/asks\/.+$/, "audit.req.ask"],
+  [/^\S+ \/api\/orders\/.+$/, "audit.req.orders"],
+  [/^\S+ \/api\/assistant\/chats(\/.*)?$/, "audit.req.chats"],
+  [/^\S+ \/api\/assistant\/(memory|ways)(\/.*)?$/, "audit.req.memory"],
+  [/^\S+ \/api\/assistant\/shortcuts(\/.*)?$/, "audit.req.shortcuts"],
+  [/^\S+ \/api\/assistant\/models$/, "audit.req.models"],
+  [/^\S+ \/api\/places\/.+$/, "audit.req.places"],
+  [/^\S+ \/api\/patrol\/runs\/.+$/, "audit.req.judged"],
+  [/^\S+ \/api\/maps\/.+$/, "audit.req.maps"],
+  [/^\S+ \/api\/(cute|follow|guide)\/settings$/, "audit.req.modes"],
+  [/^\S+ \/api\/drives\/.+$/, "audit.req.drives"],
+  [/^\S+ \/api\/fleet\/.+$/, "audit.req.fleet"],
+  [/^\S+ \/api\/capture\/.+$/, "audit.req.capture"],
 ];
 
 /** Who signed in, drove, started or stopped what and changed which setting, when and from where (docs/audit.md).

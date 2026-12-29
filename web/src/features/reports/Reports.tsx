@@ -59,8 +59,8 @@ export function PeriodReport({ onClose }: { onClose?: () => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(!!onClose);
   const today = new Date();
-  const [to, setTo] = useState(iso(new Date(today.getTime() - 86400_000)));
-  const [from, setFrom] = useState(iso(new Date(today.getTime() - 30 * 86400_000)));
+  const [to, setTo] = useState(iso(today)) /* last night is in it */;
+  const [from, setFrom] = useState(iso(new Date(today.getTime() - 29 * 86400_000)));
   const ok = from && to && from <= to;
   if (!open) {
     return <button className="btn" style={{ width: "100%", marginBottom: 8 }} onClick={() => setOpen(true)}>{t("report.period")}</button>;

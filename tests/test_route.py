@@ -3,11 +3,13 @@ import math
 import threading
 import time
 
+import pytest
+
 from amr_cockpit import route_runner
 from amr_cockpit.adapters.base import CommandResult
 from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.protocol import Zone
-from amr_cockpit.route_runner import Finish, RouteRunner, before_goal, legs
+from amr_cockpit.route_runner import Finish, RouteRunner, before_goal, legs, onward
 
 ZONE = Zone(id="z", x1=0.5, y1=0.5, x2=1.5, y2=1.5)
 
@@ -427,3 +429,11 @@ def test_a_stop_that_comes_late_does_not_end_the_next_drive(fake):
     runner._cut_at = -100.0  # nobody stopped anything: it is not sent again
     assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
     assert runner.wait(runner.run_id, 10.0)[0] == "failed" and len(asked) == 1
+
+
+def test_the_way_on_is_told_from_the_way_that_was_planned():
+    way = [(0.0, 0.0), (0.0, 7.0), (5.0, 7.0)]
+    assert onward(way, (0.1, 3.0, 0.0)) == pytest.approx(math.pi / 2, abs=0.15)
+    assert onward(way, (0.0, 6.9, 2.0)) == pytest.approx(0.0, abs=0.15)  # round the corner, whichever way it looks
+    assert onward(way, (4.98, 7.0, 0.0)) is None  # there already
+    assert onward([], (0.0, 0.0, 0.0)) is None and onward(way, None) is None

@@ -66,8 +66,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Asked to clear the conversation or delete a photo or a record, the assistant says that it cannot; it used to say it was done.
 - Asked how much of the floor a patrol saw or how many changes it found, the assistant gives the numbers of the page instead of working some out.
 - Asked what was wrong in a patrol, the assistant now knows what the AI judged abnormal: that part of the record was always empty.
+- A patrol stop the robot could not get to is no longer marked normal by the AI from a photo taken outside it.
 - Asked whether a door is open, the assistant checks what it sees against the lidar: a closed glass door was told as open.
 - Stopped at a closed door, a glass one too, the assistant says so instead of trying to get in again and again; a move that was blocked comes with a photo.
+- The photo of a way that was blocked looks the way the robot was to go; after trying again and again it could show anything else.
 - Asked whether it is on, the assistant no longer says that no guard or sentry runs while one does.
 - Once a guard is ended, the pages say it is over and the robot is going back, not that it is still on guard.
 - Asked about somewhere it cannot go, the assistant no longer says it will go and look when nothing would happen.
@@ -78,16 +80,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Asked about past patrols, the assistant gives the reason in words, not as a code.
 - Told to forget something it was asked to remember, the assistant really deletes it; it used to say so and keep it.
 - Told to go home while it is on its dock, the assistant says so instead of starting a task.
+- When the robot cannot get through in a dark room, the photo of what is ahead is taken with its light on.
 - In a dark room the second look at somebody who may be lying on the floor turns the front light on; a picture too dark to tell from no longer sends a notification and holds the task up.
 - A task ended with a stop no longer says on its step that a new instruction came.
 - Ending a guard while the robot is on its way to its place no longer waits for that drive, and a robot off its dock goes back to it.
 - Told to guard where it is, the assistant sets the guard there instead of at the dock.
 - A drive the cockpit cancelled at the corner of a keep-out zone, where the robot cut the corner, was told as no way there: the assistant now sets off once more from where it stands.
 - Asked whether somebody left the lights on, the assistant lit the place itself and then could not tell: it now looks without its own light, and says so when the place is dark.
+- The table of past patrols says that a stop was closed after hours, and shows no judgement of one that was not reached.
 - Looking around in the dark, only the photo ahead was lit: the robot puts its light out while it turns, so the other three were black, and the assistant looked round the same spot again and again. Each direction now gets the light, and the same spot is looked round once in a task.
 - A phone that left the Wi-Fi went on showing the last state for minutes, and the space bar said the emergency stop was pressed when nothing had been sent: the page now takes a connection silent for 6 s for lost, and says that the stop was not sent.
 - The emergency stop waited behind whatever the same page had sent before it: up to 10 s behind a photo while the camera gave none. It now passes ahead, and nothing waits for a photo.
 - Speaking to the assistant without a model set answered with an error of the program: it now says that none is set, and where.
+- A stop the robot never got to was judged from the photo of what was ahead ("nobody in the meeting room", from the corridor): that photo no longer carries the stop's question, and a stop closed after hours gets none.
+- Some messages showed "{codes}" where a detail was missing.
+- The report over a span ended yesterday, so last night was not in it.
+- Opening a record from **Records** could show another one until it had loaded, and on a phone stayed at the list; a day's patrols, sentries and guards are now listed by time.
+- A patrol that left out only a stop closed after hours was told as incomplete every night, without saying which stop: such a run is complete, and otherwise the stops not reached are named. A sentry stopped before it had looked at any point no longer reads as "nothing found".
 - The card on the way to the dock read "Go to Send the robot to its dock".
 - What the assistant tells from the records says which days it counts: "this week" is since Monday, the page shows the last 7 days.
 - On its dock, a plan only to look no longer ends with going back to the dock.

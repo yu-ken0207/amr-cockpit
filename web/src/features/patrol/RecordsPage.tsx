@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type { PatrolAnnotation, PatrolChange, PatrolLook, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
@@ -12,6 +12,7 @@ import mapStyles from "../map/map.module.css";
 import { GuardRecord } from "../guard/GuardRecord";
 import { SentryRecord } from "../sentry/SentryRecord";
 import { BUILTIN_EVENTS, isBuiltinEvent, lookAsker } from "./events";
+import { missedStops, outcomeOf } from "./logic";
 import { usePatrol } from "./patrolState";
 import styles from "./patrol.module.css";
 
@@ -29,8 +30,8 @@ const CHANGE_MARK: Record<PatrolChange["kind"], string> = { new: "+", gone: "−
 const findingColor = (f: PatrolFinding) => (f.stage === "candidate" ? "#8e8e93" : FINDING_COLOR[f.kind]);
 
 export function outcomeChip(run: PatrolRun): { key: UiKey; n?: number; tone: string } {
-  const missing = run.stops.filter((s) => s.state !== "reached").length;
-  switch (run.outcome) {
+  const missing = missedStops(run).length;
+  switch (outcomeOf(run)) {
     case "completed": return { key: "patrol.outcome.completed", tone: styles.go! };
     case "incomplete": return { key: "patrol.outcome.incomplete", n: missing, tone: styles.orange! };
     case "running": return { key: "patrol.outcome.running", tone: styles.blue! };
@@ -135,7 +136,14 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
 
   useEffect(markSeen, [markSeen]); // looking at the records clears the mark on the records button
 
-  const run = pd.runs.find((r) => r.id === selId) ?? pd.runs[0] ?? null;
+  // what was asked for is not here yet: nothing, rather than another run's record
+  const waiting = !!selId?.includes(":") && !sentrySel && !guardSel;
+  const run = waiting ? null : pd.runs.find((r) => r.id === selId) ?? pd.runs[0] ?? null;
+  // on a phone the record is under the list: go to the one opened
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selId && !waiting && window.matchMedia("(max-width: 900px)").matches) body.current?.children[1]?.scrollIntoView({ block: "start" });
+  }, [selId, waiting]);
   const drove = !!run && run.outcome !== "skipped" && run.outcome !== "missed";
   useEffect(() => {
     setTrack(null);
@@ -238,13 +246,14 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
 
   const reached = run ? run.stops.filter((s) => s.state === "reached").length : 0;
   return (
-    <div className={styles.body}>
+    <div ref={body} className={styles.body}>
       <div className={styles.left}>
         <PeriodReport />
         {dayKeys.map((key) => (
           <div key={key}>
             <div className={styles.group}>{dayLabel(key)}</div>
-            {(guardDays.get(key) ?? []).map((x) => (
+            {[
+              ...(guardDays.get(key) ?? []).map((x) => ({ at: x.started, row: (
               <button key={x.id} className={`${styles.item} ${selId === `guard:${x.id}` ? styles.on : ""}`}
                 onClick={() => setSelId(`guard:${x.id}`)}>
                 <div className={styles.itemTitle}>{hhmm(x.started)} <small>{t("guard.record.tag")}</small></div>
@@ -253,8 +262,8 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                     told: x.sightings.filter((g) => g.told).length })}
                 </div>
               </button>
-            ))}
-            {(sentryDays.get(key) ?? []).map((x) => (
+            ) })),
+              ...(sentryDays.get(key) ?? []).map((x) => ({ at: x.started, row: (
               <button key={x.id} className={`${styles.item} ${selId === `sentry:${x.id}` ? styles.on : ""}`}
                 onClick={() => setSelId(`sentry:${x.id}`)}>
                 <div className={styles.itemTitle}>{hhmm(x.started)} <small>{t("sentry.record.tag")}</small></div>
@@ -263,14 +272,14 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                     events: x.events.length })}
                 </div>
               </button>
-            ))}
-            {(days.get(key) ?? []).map((r) => {
+            ) })),
+              ...(days.get(key) ?? []).map((r) => {
               const c = outcomeChip(r);
               const gotTo = r.stops.filter((s) => s.state === "reached").length;
               const found = r.findings.filter((f) => f.stage === "finding" && !f.normal).length;
               const bad = r.annotations.filter((a) => a.verdict === "abnormal").length;
               const changed = r.changes.filter((c) => !c.normal).length;
-              return (
+              return { at: r.started, row: (
                 <button key={r.id} className={`${styles.item} ${!sentrySel && !guardSel && r.id === run?.id ? styles.on : ""}`} onClick={() => setSelId(r.id)}>
                   <div className={styles.itemTitle}>{hhmm(r.started)} <small>{r.name}{r.trial ? `${t("paren", { x: t("patrol.trialTag") })}` : ""}{r.onboard ? `${t("paren", { x: t("patrol.onboardTag") })}` : ""}</small></div>
                   {r.outcome !== "skipped" && r.outcome !== "missed" && (
@@ -282,8 +291,9 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                   )}
                   <span className={`${styles.chip} ${c.tone}`}>{t(c.key, { n: c.n ?? 0 })}{r.reason ? `：${note(r.reason)}` : ""}</span>
                 </button>
-              );
-            })}
+              ) };
+            }),
+            ].sort((p, q) => q.at - p.at).map((x) => x.row)}
           </div>
         ))}
         {!pd.runs.length && !sentries.length && !guards.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}

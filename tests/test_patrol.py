@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from amr_cockpit import compare, coverage, patrol, privacy, recording
@@ -110,6 +111,23 @@ def test_drives_every_stop_takes_photos_goes_home_and_counts_as_the_trial(fake, 
     assert run.stops[0].photos == ["01-stop-front.jpg"] and store.photo(run.id, "01-stop-front.jpg") is not None
     assert lights == [("front", 255), ("front", 0)]  # on for the run, back as it was; no back camera, no back light
     assert store.route("r1").trial.run == run.id  # a full trial validates the route
+
+
+def test_the_photo_of_a_shut_way_looks_the_way_it_was_to_go(fake, tmp_path):
+    r, store, routes, runner, route, calls, _ = setup(fake, tmp_path, stops=("A", "C"))
+    routes.plan["C"] = ("failed", Note(code="route_stuck"))
+    routes.planned = [(-3.0, 0.0), (0.0, 0.0), (0.0, 4.0)]  # a door on its left; it looks along the hall
+    looks = []
+
+    def look(x, y, yaw):
+        looks.append((x, y, yaw))
+        routes.drive("look")
+        return CommandResult(ok=True)
+    runner.go_look = look
+    runner.start(route)
+    run = finish(runner)
+    assert looks == [(0.0, 0.0, pytest.approx(math.pi / 2))]
+    assert run.stops[1].photos == ["02-ahead-front.jpg"]
 
 
 def test_a_stop_that_cannot_be_reached_is_recorded_and_the_run_goes_on(fake, tmp_path):
@@ -698,3 +716,18 @@ def test_a_patrol_whose_robot_stops_answering_mid_way_ends_and_does_not_stay_run
     assert [s.state for s in run.stops] == ["reached", "skipped", "skipped"]
     assert [s.reason.code for s in run.stops[1:]] == ["robot_unreachable"] * 2
     assert run.outcome == "incomplete" and not run.docked and run.reason.code == "home_failed"
+
+
+def test_nobody_is_asked_about_a_stop_the_robot_did_not_get_to(fake, tmp_path):
+    events = []
+    _, store, routes, runner, route, _, _ = setup(fake, tmp_path, stops=("A", "B", "C"), events=events)
+    route = route.model_copy(update={"stops": [s.model_copy(update={"note": "Is anybody there?"}) for s in route.stops]})
+    store.save_route(route)
+    routes.plan["B"] = ("failed", Note(code="route_blocked", params={"codes": "22002"}))
+    routes.plan["C"] = ("failed", Note(code="goal_after_hours"))
+    runner.start(route)
+    run = finish(runner)
+    assert run.stops[1].photos and not run.stops[2].photos  # nothing is in the way of what is closed after hours
+    assert run.outcome == "incomplete"  # for B
+    asked = {e["stop"].id: e["stop"].note for e in events if e["event"] == "photo" and e.get("stop")}
+    assert asked == {"s0": "Is anybody there?", "s1": ""}

@@ -28,7 +28,7 @@ from .alerts import TEXT as ALERT_TEXT
 from .chores import Chores
 from .fine import Fine
 from .geometry import to_world
-from .route_runner import Finish
+from .route_runner import Finish, onward
 from .things import Finding, Things
 from .sentry import hours_end
 
@@ -42,6 +42,7 @@ PATROL_S = 4 * 3600.0
 SHELF_S = 900.0
 SHELF_THERE_M = 0.7  # a shelf moved to a place stands on it, or 0.4 m from it at its home
 POLL_S = 0.5
+SHUT_TURN = math.radians(20)  # farther off than this, it turns to the way that was shut before the photo of it
 TURN_W = 0.6  # rad/s, as find turns
 SAME_SPOT_M = 0.6  # looking all round from this near where it did shows nothing new
 SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
@@ -520,6 +521,7 @@ class Doer(Fine, Chores, Finding):
         if (o := ck.sentry.planned()) is not None:
             bits.append(f"the sentry is set to start at {time.strftime('%m-%d %H:%M', time.localtime(o.at))}")
         return ", ".join(bits)
+
     def _way_left(self, pose) -> str:
         """The rest of the drive under way, as the page counts it: how far, and about how long."""
         ck = self.ck
@@ -752,6 +754,7 @@ class Doer(Fine, Chores, Finding):
             return report("stopped" if result == "spin_cancelled" else "failed", result, result.replace("_", " "))
         self._relight(stopped)
         return None
+
     def _relight(self, stopped) -> None:
         """The front light on again where turning put it out: some robots do that by themselves (kachaka.py, TOF_LIGHT_S)."""
         on = getattr(getattr(self.ck, "lights", None), "front", None)
@@ -829,6 +832,7 @@ class Doer(Fine, Chores, Finding):
                 facts += "\nThe photo is bright enough: the dark is not why."
         return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer,
                       found=f"{question} {answer}\n{facts}".strip(), photo=name, new=True)
+
     def _lights_seen(self, jpg: bytes) -> str:
         """What a photo taken without the robot's own light tells of the room's: its lamps are seldom in the picture itself."""
         dark = is_dark(jpg, self.ck.cfg.assistant_dark)
@@ -863,12 +867,17 @@ class Doer(Fine, Chores, Finding):
         return r
 
     def _way(self, task: str, stopped, note: str) -> P.StepReport:
-        """The drive's end; one that did not get there comes with a photo of what is ahead."""
+        """The drive's end; one that did not get there comes with a photo of what is ahead on the way it was to go: having
+        tried again and again it looks anywhere."""
         r = self._wait_route(stopped, note)
         if r.result == "failed" and REASONS.get(r.reason) == "way" and any(c.id == "front" for c in self.ck.robot.cameras):
             try:
-                if (got := self._frame("front")) is not None:
-                    r = r.model_copy(update={"photo": self._keep(task, *got, camera="front")})
+                _, pose = self.ck.robot.get("pose")
+                yaw = onward(self.ck.route.planned, pose)
+                if yaw is not None and abs(turn := wrap(yaw - pose[2])) > SHUT_TURN and not stopped() \
+                        and not (self.ck.robot.get("status")[1] or {}).get("shelf"):
+                    self._spin(turn, stopped)
+                r = self._told_door(r, stopped, task)
             except Exception as e:  # noqa: BLE001  the drive's end is what counts
                 print(f"{time.strftime('%H:%M:%S')} assistant: no photo of the way: {type(e).__name__}", flush=True)
         return r

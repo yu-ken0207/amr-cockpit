@@ -701,6 +701,17 @@ def test_a_door_said_to_be_open_right_behind_something_may_be_of_glass(tmp_path,
     assert (rep.result, "glass" in rep.note) == (("ok", False) if sure else ("unsure", True)), rep
 
 
+def test_the_photo_of_a_way_that_is_shut_has_the_light_too(tmp_path, monkeypatch):
+    room = DarkRoom(tmp_path, SHUT)
+    room.ck.robot.cameras[0].id = "front"
+    monkeypatch.setattr(room.d, "_wait_route", lambda stopped, note: actions.report("failed", "stuck"))
+    room.ck.route, turned = SimpleNamespace(planned=[(0.0, 0.0), (0.0, 3.0)]), []  # shut on its left
+    monkeypatch.setattr(room.d, "_spin", lambda by, stopped: turned.append((round(by, 2), list(room.set))))
+    rep = room.d._way("t", lambda: False, "went")
+    assert turned == [(1.57, [])]  # to it first, and the light after: turning puts it out
+    assert room.set == [255, 0] and actions.brightness((room.d.photos / "t" / rep.photo).read_bytes()) > 60
+
+
 def test_too_dark_is_never_an_answer_and_no_light_is_no_failure(tmp_path):
     for room in (DarkRoom(tmp_path, SHUT, lights=False), DarkRoom(tmp_path, SHUT, reach=16.0)):  # none; one that does not reach
         rep = room.look()
@@ -733,6 +744,8 @@ def test_what_is_not_in_the_photo_is_no_answer_and_the_model_hears_that_it_turne
     assert (rep.result, rep.reason) == ("unsure", "not_in_view") and rep.found.startswith("Is the door shut? It is shut\n")
     assert "not in this photo" in rep.found and "90 degrees to the left of how it stood when it arrived" in rep.found
     assert "turn back" in actions.ADVICE[actions.REASONS[rep.reason]]
+
+
 def test_the_lamp_on_a_machine_is_no_question_about_the_room():
     for q in ("印表機的燈有沒有亮？", "機器上的指示燈是亮的嗎", "電源燈有沒有亮", "Is the light on the printer on?", "Is the power light on?", "プリンターのランプはついていますか", "表示灯はついていますか"):
         assert not actions.room_lights(q), q

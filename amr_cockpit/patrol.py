@@ -43,6 +43,7 @@ from . import compare, privacy
 from . import coverage as cv
 from .adapters.base import CommandResult, Place, RobotAdapter
 from .corridor import BAND, BaselineStore, Corridor
+from .geometry import wrap
 from .onway import OnTheWay
 from pydantic import TypeAdapter
 
@@ -50,7 +51,7 @@ from .protocol import (CompareSettings, Note, PatrolAnnotation, PatrolChange, Pa
                        PatrolEventType, PatrolFinding, PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun,
                        KeepOut, PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial)
 from .recording import Recorder, look_plan
-from .route_runner import RouteRunner
+from .route_runner import RouteRunner, onward
 
 POLL_S = 0.2
 FRAME_WAIT_S = 1.5  # how long to wait for a fresh camera frame at a stop
@@ -62,10 +63,18 @@ TRAIL_KEEP_DAYS = 30
 RUN_KEEP_DAYS = 365
 ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+
+
+def left_out(s: PatrolStopResult) -> bool:
+    """A stop in a zone that is closed after hours: not gone to on purpose, so nothing was missed."""
+    return s.state == "skipped" and s.reason is not None and s.reason.code == "goal_after_hours"
+
+
 RESULT_NOTES = {"no_route", "goal_in_zone", "goal_after_hours", "place_missing"}
 STOP_PHOTO = re.compile(r"^\d+-stop-(\w+)\.jpg$")
 LOOK_APPROACH_M = 1.5  # a closer look stands this far from the spot...
 LOOK_MAX_M = 6.0  # ...when it is no farther than this from the robot; otherwise the robot only turns to it
+SHUT_TURN = math.radians(20)  # farther off than this, it turns to the way that was shut before the photo of it
 LOOK_SHOTS = 3  # photos per camera, a second apart
 LOOK_MAX_PER_RUN = 3
 LIVE_PER_MIN = 10  # changes the fast layer hands to agents a minute, at most (an agent takes seconds over each)
@@ -127,8 +136,9 @@ def _write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
-def _event_stop(s: PatrolStop) -> PatrolEventStop:
-    return PatrolEventStop(id=s.id, name=s.name, note=s.note, x=s.x, y=s.y, cameras=list(s.cameras))
+def _event_stop(s: PatrolStop, there: bool = True) -> PatrolEventStop:
+    """`there` False: the photo is not of the stop, so what is to be looked at there is no question for it."""
+    return PatrolEventStop(id=s.id, name=s.name, note=s.note if there else "", x=s.x, y=s.y, cameras=list(s.cameras))
 
 
 class PatrolStore:
@@ -617,7 +627,7 @@ class PatrolRunner:
                 self.pause("patrol_driver")
                 continue
             if outcome != "arrived":
-                self._skip(i, why or Note(code="route_failed"), stop)
+                self._skip(i, why or Note(code="route_failed"), stop, onward(self.route.planned, self.robot.get("pose")[1]))
                 i += 1
                 continue
             self._stop_state(i, "here")
@@ -846,7 +856,7 @@ class PatrolRunner:
             names.append(name)
             ref_run, ref_cams = self.stop_refs.get(stop.id, (None, {}))
             ref = ref_cams.get(cam) if what == "stop" else None
-            self._event("photo", stop=_event_stop(stop), camera=cam, photo=name, purpose=what,
+            self._event("photo", stop=_event_stop(stop, what == "stop"), camera=cam, photo=name, purpose=what,
                         ref_run=ref_run if ref else None, ref_photo=ref)
         return names
 
@@ -938,9 +948,14 @@ class PatrolRunner:
             run = self.run
         self.store.save_run(run)
 
-    def _skip(self, i: int, why: Note, stop: PatrolStop | None = None) -> None:
-        """`stop` given: it was unreachable, so photograph what was ahead."""
-        photos = self._photos(i, ["front"], "ahead", stop) if stop is not None else []
+    def _skip(self, i: int, why: Note, stop: PatrolStop | None = None, yaw: float | None = None) -> None:
+        """`stop` given: it was unreachable, so photograph what was ahead; nothing is in the way of one closed after hours.
+        `yaw`: which way it could not go on; a robot that tried again and again looks anywhere (2026-12-29, along the hall
+        and not at the door that was shut)."""
+        pose = self.robot.get("pose")[1]
+        if yaw is not None and pose is not None and self.go_look is not None and abs(wrap(yaw - pose[2])) > SHUT_TURN and not self._interrupted():
+            self._go_look(pose[0], pose[1], yaw)
+        photos = self._photos(i, ["front"], "ahead", stop) if stop is not None and why.code != "goal_after_hours" else []
         _log(f"patrol stop {i + 1} skipped: {why.code}")
         self._stop_state(i, "skipped", why)
         self._record(i, state="skipped", reason=why, photos=photos)
@@ -1000,7 +1015,7 @@ class PatrolRunner:
     def _finish(self, route: PatrolRoute, geometry_at_start: str) -> None:
         with self.lock:
             run, flags, note = self.run, set(self.flags), self.abort_note
-        reached = all(s.state == "reached" for s in run.stops)
+        reached = all(s.state == "reached" or left_out(s) for s in run.stops)
         if "abort" in flags:
             outcome, reason = "aborted", note
         elif "end" in flags:

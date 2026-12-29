@@ -18,6 +18,7 @@ from . import zones as zone_ops
 from .adapters.base import CommandResult, RobotAdapter
 from .protocol import Note, RouteProgress, Zone
 
+ONWARD_M = 1.0  # this far along the way is looked at when it is shut
 ARRIVE_M = 0.4  # close enough to a corner to start the next leg
 MERGE_M = 0.3  # corners closer than this are merged
 ROOM_M = 0.15  # beyond the body's half width, how far straight lines between corners stay from zones
@@ -139,6 +140,26 @@ def legs(points: list[tuple[float, float]], final_yaw: float | None, zones: list
             yaw = math.atan2(y - pts[i - 1][1], x - pts[i - 1][0])
         out.append((x, y, yaw))
     return out
+
+
+def onward(points: list[tuple[float, float]], pose, m: float = ONWARD_M) -> float | None:
+    """The heading, from where the robot stands, of the planned way `m` farther along it than the point nearest to the
+    robot: where to look for what shut the way."""
+    if pose is None or len(points) < 2:
+        return None
+    best, at, k = math.inf, points[0], 0
+    for i, ((ax, ay), (bx, by)) in enumerate(zip(points, points[1:])):
+        n = (bx - ax) ** 2 + (by - ay) ** 2
+        t = max(0.0, min(1.0, ((pose[0] - ax) * (bx - ax) + (pose[1] - ay) * (by - ay)) / n)) if n else 0.0
+        q = (ax + t * (bx - ax), ay + t * (by - ay))
+        if (d := math.dist(q, pose[:2])) < best:
+            best, at, k = d, q, i
+    for p in points[k + 1:]:
+        if (d := math.dist(at, p)) >= m:
+            at = (at[0] + (p[0] - at[0]) * m / d, at[1] + (p[1] - at[1]) * m / d)
+            break
+        m, at = m - d, p
+    return math.atan2(at[1] - pose[1], at[0] - pose[0]) if math.dist(at, pose[:2]) > 0.1 else None
 
 
 class RouteRunner:

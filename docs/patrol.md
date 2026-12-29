@@ -127,7 +127,7 @@ Stage A:
 - **Events**: connect to `/ws?listen=events`. Such a connection gets no `state` messages and does not count as a page watching the robot, so a Kachaka left alone on its charger can rest its lidar (`rest_on_dock`). A plain `/ws` works too, as a page. Patrol events arrive as `{"t": "patrol_event", "seq", "event", "at", "run", "route", ...}` (`PatrolEventMsg` in `protocol.py`):
   - `started`: `stops`, each with `id`, `name`, `note` (what to check), `x`, `y`, `cameras`; and `events`, what the patrol watches for (see [patrol-v2.md](patrol-v2.md)): `id`, `name` (empty for a built-in one), `look_for`, `live`, `severity`, `reaction`, `discord`, `builtin`
   - `arrived`: `stop`
-  - `photo`: `stop`, `camera`, `photo` (file name), `purpose` (`stop`, or `ahead` when the stop was unreachable and this is what blocked it). A stop's photos follow its `arrived`, one per camera; the next `arrived` or `ended` closes the stop.
+  - `photo`: `stop`, `camera`, `photo` (file name), `purpose` (`stop`, or `ahead` when the stop was unreachable and this is what blocked it; its `stop` then has no `note`, as the photo does not show the stop). A stop's photos follow its `arrived`, one per camera; the next `arrived` or `ended` closes the stop.
   - `finding`: `finding` (people, stuck and detours as they happen; corridor obstacles when the run ends, since they are judged against the whole run)
   - `ended`: `outcome`
   - `annotated`: `annotation`, whenever any agent writes a verdict

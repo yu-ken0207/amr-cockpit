@@ -1,6 +1,6 @@
 import type { CaptureRun, DeliveryRun, DriveSummary, EvidencePhoto, FindRun, GuardSession, Incident, PatrolRun, SentrySession } from "../../api/protocol";
 import type { UiKey } from "../../i18n";
-import { lookAt } from "../patrol/logic";
+import { lookAt, missedStops, outcomeOf } from "../patrol/logic";
 
 /** What the timeline is filtered by. */
 export const GROUPS = ["incident", "patrol", "watch", "photo", "drive", "task"] as const;
@@ -41,8 +41,9 @@ const enc = encodeURIComponent;
 const minutes = (from: number, to: number) => Math.max(1, Math.round((to - from) / 60));
 
 function patrol(r: PatrolRun, t: T): Entry {
-  const missed = r.stops.filter((s) => s.state !== "reached").length;
-  const how = t(`patrol.outcome.${r.outcome}` as UiKey, { n: missed });
+  const missed = missedStops(r), outcome = outcomeOf(r);
+  const how = outcome === "incomplete" && missed.length <= 2 ? t("patrol.outcome.notReached", { names: missed.map((s) => s.name).join(t("changed.sep")) })
+    : t(`patrol.outcome.${outcome}` as UiKey, { n: missed.length });
   const changes = r.changes.filter((c) => !c.normal).length;
   const shot = r.stops.flatMap((s) => s.photos)[0];
   return {
@@ -65,7 +66,7 @@ export function timeline(k: Kept, t: T, since = 0): Entry[] {
       const shot = s.events.find((e) => e.photo)?.photo;
       return {
         group: "watch", tag: "chip.sentry", id: s.id, at: s.started,
-        title: t(s.events.length ? "records.sentry" : "records.sentry.none", { how: t(`sentry.record.outcome.${s.outcome}` as UiKey), n: s.events.length }),
+        title: t(s.events.length ? "records.sentry" : s.seen ? "records.sentry.none" : "records.sentry.nowhere", { how: t(`sentry.record.outcome.${s.outcome}` as UiKey), n: s.events.length }),
         note: t("records.sentry.seen", { seen: s.seen, points: s.points }),
         photo: shot ? `api/sentry/sessions/${enc(s.id)}/photos/${enc(shot)}` : null, look: false,
       };

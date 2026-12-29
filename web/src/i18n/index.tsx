@@ -37,6 +37,9 @@ function fill(text: string, params?: Params): string {
   return params ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m)) : text;
 }
 
+/** A note without one of its details (an old record, a robot that gave none) is said without it, never with "{codes}" in it. */
+export const bare = (text: string) => text.replace(/\s*[（(][^（()）]*\{\w+\}[^（()）]*[）)]/g, "").replace(/\s*\{\w+\}/g, "");
+
 interface I18n {
   lang: Lang;
   setLang: (lang: Lang) => void;
@@ -60,7 +63,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return {
       lang, setLang,
       t: (key, params) => fill(table.ui[key], params),
-      note: (n) => (n ? fill(table.notes[n.code], n.params) : ""),
+      note: (n) => (n ? bare(fill(table.notes[n.code] ?? n.code, n.params)) : ""),
       pick: (texts) => texts[lang] || texts.en || Object.values(texts).find(Boolean) || "",
     };
   }, [lang, setLang]);

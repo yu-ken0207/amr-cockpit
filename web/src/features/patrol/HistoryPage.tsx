@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { cellOf } from "./history";
+import { outcomeOf } from "./logic";
 import styles from "./history.module.css";
 import { usePatrol } from "./patrolState";
 
@@ -15,7 +16,7 @@ const isNight = (t: number) => { const h = new Date(t * 1000).getHours(); return
  * abnormal by the agent, or had changes near it says so in words; a cell opens beside the run before it.
  */
 export function HistoryPage() {
-  const { t, lang } = useI18n();
+  const { t, lang, note } = useI18n();
   const { routes, runs } = usePatrol();
   const lastRun = (id: string) => Math.max(0, ...runs.filter((x) => x.route === id).map((x) => x.started));
   const withRuns = routes.filter((r) => runs.some((x) => x.route === r.id)).sort((a, b) => lastRun(b.id) - lastRun(a.id)); // latest first
@@ -63,7 +64,7 @@ export function HistoryPage() {
                 {columns.map((r) => (
                   <th key={r.id} className={styles.runHead}>
                     <span className="num">{fmt(r.started)}</span>
-                    <small>{t(r.outcome === "completed" ? "history.run.completed" : r.outcome === "aborted" ? "history.run.aborted" : "history.run.incomplete")}</small>
+                    <small>{t(outcomeOf(r) === "completed" ? "history.run.completed" : r.outcome === "aborted" ? "history.run.aborted" : "history.run.incomplete")}</small>
                   </th>
                 ))}
               </tr>
@@ -74,9 +75,10 @@ export function HistoryPage() {
                   <th className={styles.stopName} scope="row">{s.name}</th>
                   {columns.map((r, col) => {
                     const c = cellOf(r, s.id);
+                    const skipped = c.stop?.state === "skipped"; // its photo, if any, is of somewhere else
                     const marks = [
-                      c.stop?.state === "skipped" && { key: "skipped", text: t("history.skipped"), cls: styles.markSkip },
-                      c.verdict?.abnormal && { key: "abnormal", text: t("history.abnormal"), cls: styles.markBad },
+                      skipped && { key: "skipped", text: t(c.stop?.reason?.code === "goal_after_hours" ? "history.closed" : "history.skipped"), cls: styles.markSkip },
+                      c.verdict?.abnormal && !skipped && { key: "abnormal", text: t("history.abnormal"), cls: styles.markBad },
                       c.changes > 0 && { key: "changes", text: t("history.changes", { n: c.changes }), cls: styles.markChange },
                     ].filter(Boolean) as { key: string; text: string; cls: string }[];
                     const isOpen = open?.stopId === s.id && open.col === col;
@@ -90,7 +92,8 @@ export function HistoryPage() {
                               <span className={styles.marks}>{marks.map((m) => <span key={m.key} className={`${styles.mark} ${m.cls}`}>{m.text}</span>)}</span>
                             )}
                           </button>
-                        ) : <span className={styles.noPhoto}>{c.stop ? t("history.noPhoto") : "—"}</span>}
+                        ) : skipped ? <span className={styles.noPhoto} title={note(c.stop?.reason)}>{marks[0]!.text}</span>
+                          : <span className={styles.noPhoto}>{c.stop ? t("history.noPhoto") : "—"}</span>}
                       </td>
                     );
                   })}
@@ -117,7 +120,7 @@ export function HistoryPage() {
               <figcaption>{t("history.this")}{t("sep")}{fmt(selected.run.started)}</figcaption>
             </figure>
           </div>
-          {selected.verdict?.note && (
+          {selected.verdict?.note && selected.stop?.state !== "skipped" && (
             <p className={styles.verdict}>
               <span className={`${styles.mark} ${selected.verdict.abnormal ? styles.markBad : selected.verdict.unclear ? styles.markSkip : styles.markOk}`}>
                 {t(selected.verdict.abnormal ? "history.abnormal" : selected.verdict.unclear ? "history.unclear" : "history.normal")}

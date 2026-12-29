@@ -1525,6 +1525,10 @@ class Cockpit:
             return JSONResponse({"detail": "unknown target"}, status_code=404)
         a = P.PatrolAnnotation(**(req.model_dump() | {"severity": req.severity if req.verdict == "abnormal" else None}),
                                kind=kinds[req.target], at=time.time())
+        if a.verdict == "normal" and any(s.id == a.target and s.state == "skipped" for s in run.stops):
+            # Its photo shows what was ahead when the robot could not get there: "nothing on the floor, nobody there" of a
+            # room behind a closed door (2026-12-29) is not to be read as all well, nor to clear anything.
+            a = a.model_copy(update={"verdict": "unclear", "note": ""})
         self.patrol_store.annotate(run_id, a)
         self.records_rev += 1
         self.events.add(event="annotated", at=a.at, run=run_id, route=run.route, annotation=a)

@@ -336,6 +336,20 @@ def test_a_change_in_the_way_that_alerted_at_once_still_gets_its_closer_look(tmp
     assert len(looks) == 2
 
 
+def test_a_stop_that_was_not_reached_is_never_all_well(tmp_path):
+    ck, _ = make(tmp_path, networks=["127.0.0.0/8"])
+    stop = {"x": 1.0, "y": 2.0, "note": "anybody there?", "photos": ["01-ahead-front.jpg"]}
+    run = P.PatrolRun.model_validate({"id": "20261109-220000", "route": "r1", "name": "R", "trial": False, "trigger": "schedule", "started": 1,
+                                      "ended": 2, "outcome": "incomplete", "stops": [
+                                          stop | {"id": "a", "name": "A", "state": "skipped"}, stop | {"id": "b", "name": "B", "state": "reached"}]})
+    ck.patrol_store.save_run(run)
+    agent = TestClient(create_app(ck), client=("127.0.0.1", 50000))
+    post = lambda t, v: agent.post(f"/api/patrol/runs/{run.id}/annotations", json={"target": t, "verdict": v, "note": "nobody there"}).json()  # noqa: E731
+    assert (post("a", "normal")["verdict"], post("a", "normal")["note"]) == ("unclear", "")
+    assert post("b", "normal")["verdict"] == "normal"
+    assert post("a", "abnormal")["note"] == "nobody there"  # what shut the way may be news
+
+
 def test_a_change_can_be_judged_by_an_agent_and_marked_normal(tmp_path):
     ck, c = make(tmp_path, networks=["127.0.0.0/8"])  # like a real setup: the agent runs on this machine
     c.post("/api/login", json={"password": "tok"})

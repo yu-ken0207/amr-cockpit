@@ -363,6 +363,7 @@ def test_an_agents_verdicts_sit_beside_the_run_and_the_latest_one_counts(fake, t
     got = store.run(run.id).annotations
     assert [(a.target, a.verdict, a.by) for a in got] == [("s0", "normal", "vlm"), ("s0", "abnormal", "person"),
                                                           ("s1", "normal", "vlm")]
+    assert store.runs_since(run.started)[0].annotations == got  # what the assistant and the period report read
     store.save_run(store.run(run.id))  # rewriting the run keeps its verdicts apart
     assert "annotations" not in (tmp_path / "patrol" / "runs" / run.id / "run.json").read_text()
     assert len(store.runs()[0].annotations) == 3

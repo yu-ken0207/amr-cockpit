@@ -45,6 +45,8 @@ def read(ck: Cockpit, step: P.AssistantStep, lang: str, now: datetime | None = N
     span = first.isoformat() if first == last else f"{first.isoformat()} to {last.isoformat()}"
     if step.about == "sentry":
         lines = _sentry(src, first, last, step.span == "last_night" or first == last, where, t)
+    elif step.about == "tasks":
+        lines = _tasks(ck, first, last)
     elif step.about in ("finds", "deliveries"):
         lines = _jobs(ck, step.about, first, last)
     else:
@@ -53,7 +55,9 @@ def read(ck: Cockpit, step: P.AssistantStep, lang: str, now: datetime | None = N
             span = f"{first.isoformat()} to {last.isoformat()}"
         p = reports.period(src, first, last, where)
         lines = {"patrols": _patrols, "health": _health, "incidents": _incidents}[step.about or "patrols"](p, t)
-    return "\n".join([f"Records, {step.about}, {span}:", *lines])[:MAX_CHARS]
+    # A page counting the last 7 days and an answer counting since Monday are both right, once it says so.
+    head = f"Records, {step.about}, {span}" + (" (say in the answer that it counts these days):" if first != last else ":")
+    return "\n".join([head, *lines])[:MAX_CHARS]
 
 
 def _some(lines: list[str]) -> list[str]:
@@ -125,15 +129,31 @@ def _patrols(p: reports.Period, t: dict) -> list[str]:
                       + (f" ({r.reason.code.replace('_', ' ')})" if r.reason else "") for r in not_run])
     bad = [(r, a) for r in ran for a in r.annotations if a.verdict == "abnormal"]
     if bad:
-        out.append("Judged abnormal:")
+        out.append("Judged abnormal by the AI (how many places changed is another number, with the latest runs):")
         out += _some([f"- {_at(a.at)} {r.name}: {next((s.name for s in r.stops if s.id == a.target), a.kind)}, {a.note}"
                       for r, a in bad])
+    if ran:  # the numbers of the page: asked for them without, it made some up from the stops (2026-12-29: 80% for 85%, 2 changes for 19)
+        out.append("The latest runs, latest first:")
+        out += [_run(r) for r in ran[:-6:-1]]
     return out
 
 
+def _run(r) -> str:
+    c = r.coverage
+    return (f"- {_at(r.started)} {r.name}: {sum(s.state == 'reached' for s in r.stops)} of {len(r.stops)} stops, "
+            + (f"floor seen (coverage) {round(100 * c.covered / c.target)}%, " if c is not None and c.target else "floor seen not recorded, ")
+            + (f"{sum(not c.normal for c in r.changes)} places changed since earlier runs, most of them everyday, " if r.compared else "not compared with earlier runs, ")
+            + f"{sum(f.stage == "finding" and not f.normal for f in r.findings)} things met on the way" + (f", {round(r.distance)} m" if r.distance else ""))
+
+
+REASON = {"goal_after_hours": "it is in an area the robot keeps out of after hours, so it was left out on purpose",
+          "goal_in_zone": "it is in an area the robot is to keep out of", "no_route": "no way there was found",
+          "route_stuck": "the way was blocked", "route_blocked": "the way was blocked", "place_missing": "the place is no longer saved"}
+
+
 def _reasons(got: list) -> str:
-    codes = Counter(s.reason.code.replace("_", " ") for _, s in got if s.reason)
-    return "; why: " + ", ".join(f"{c} {n}" for c, n in codes.most_common(3)) if codes else ""
+    codes = Counter(REASON.get(s.reason.code, s.reason.code.replace("_", " ")) for _, s in got if s.reason)
+    return "; why: " + ", ".join(f"{c} ({n} times)" for c, n in codes.most_common(3)) if codes else ""
 
 
 def _health(p: reports.Period, t: dict) -> list[str]:
@@ -161,6 +181,34 @@ def _incidents(p: reports.Period, t: dict) -> list[str]:
                         + (t["outcome"][i.outcome or "open"] if i.state == "closed" else
                            f"taken by {i.taken_by}" if i.state == "taken" else t["outcome"]["open"])
                         + (f" ({i.note})" if i.note else "") for i in reversed(p.incidents)])
+
+
+WHY = {"stuck": "the way was blocked", "unreachable": "it could not get there", "cancelled": "a person stopped it", "interrupted": "a person stopped it",
+       "taken_over": "a person drove by hand", "estop": "the emergency stop was pressed", "skipped": "the task was over before", "unsure": "it could not tell",
+       "too_dark": "it was too dark", "stopped": "stopped"}
+
+
+def _why(code: str) -> str:
+    return WHY.get(code, code.replace("_", " "))
+
+
+def _tasks(ck: Cockpit, first: date, last: date) -> list[str]:
+    """What the assistant was asked to do and what came of it; not the task that asks."""
+    got, now = [], ck.assistant.live.task if ck.assistant.live is not None else ""
+    for cid in ck.assistant.chats.ids():
+        said = ""
+        for t in c.turns if (c := ck.assistant.chats.get(cid)) is not None else ():
+            if t.who == "person":
+                said = t.text
+            card = t.plan
+            if card is None or card.state in ("proposed", "running") or card.task == now or card.why == "not_started" \
+                    or not first <= datetime.fromtimestamp(t.at).date() <= last or all(s.do in ("records", "status") for s in card.steps):
+                continue
+            left = [f"{s.do.replace('_', ' ')} {s.name or s.place or s.what or s.question or ''}".strip()[:60] + f" ({_why(s.reason or s.status)})" for i, s in enumerate(card.steps) if s.status in ("failed", "stopped", "skipped", "unsure")
+                    and not any(x.status == "ok" and (x.do, x.place, x.question) == (s.do, s.place, s.question) for x in card.steps[i + 1:])]  # a later try did it
+            got.append((t.at, f"- {_at(t.at)} asked: {said[:80]}: {'done' if card.state == 'done' else f'{card.state} before its end'}"
+                        + (f" ({_why(card.why)})" if card.why else "") + (f"; not done: {', '.join(left[:4])}" if left else "")))
+    return [f"{len(got)}, latest first:", *_some([line for _, line in sorted(got, reverse=True)])] if got else ["None then."]
 
 
 def _jobs(ck: Cockpit, about: str, first: date, last: date) -> list[str]:

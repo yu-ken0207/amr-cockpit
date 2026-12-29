@@ -33,6 +33,7 @@ The modes go between saved places. These are for what nobody saved a place for, 
 | `watch` | stand still and tell of anything that moves, by the lidar and the picture |
 | `save_place` | keep where it stands as a place of the cockpit's own; for an admin, as on the page |
 | `incident` | write something down for somebody to see to, with a photo ([Incidents](incidents.md)) |
+| `stop_mode` | end the guard, the sentry, a patrol or another mode that is on; anyone's, at once and without **Start**, like the stop button |
 | `check_self` | its lidar, cameras, position, battery, notifications and the errors of the last day |
 | `recall`, `goto_thing` | where it saw a thing before, kept by itself whenever it finds one; back to it |
 | `explore` | drive about the open floor, not only the saved places, until it sees a thing (20 spots or 10 minutes); what it sees from more than 1.3 m off counts only once it has gone up to it and sees it there too |
@@ -270,7 +271,7 @@ A mode's settings can be changed for one run: *"see the meeting room more often 
 
 ## Asking the records
 
-*"Did the sentry find anything last night?"*, *"which stop did the patrols miss most this week?"*: a `records` step reads what the cockpit has kept, and the decision model puts it into an answer.
+*"Did the sentry find anything last night?"*, *"which stop did the patrols miss most this week?"*: a `records` step reads what the cockpit has kept, and the decision model puts it into an answer. *"What did you do today?"* also reads what it was asked to do in the conversations, what came of it, and what was not done and why.
 
 | About | What is read |
 |---|---|

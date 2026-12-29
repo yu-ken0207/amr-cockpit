@@ -134,6 +134,10 @@ class Chats:
         if c.turns:
             _write(self.dir / f"{c.id}.json", c.model_dump_json(exclude_defaults=True))
 
+    def ids(self) -> list[str]:
+        with self.lock:
+            return [c.id for c in self._all.values() if not c.deleted]
+
     def tasks(self) -> set[str]:
         """The tasks whose photos a conversation shows."""
         with self.lock:

@@ -43,8 +43,16 @@ LOCATE = """You find one thing in a photo from a mobile robot's camera, {height}
 around that one thing. "found" is false, with no box, when it is not in the picture: never box something else for it. With
 more than one, the one that fits the words best, else the nearest."""
 
+SHUT_BY = """The robot was stopped by something close ahead of it. Its camera is {height} cm above the floor. Look at the floor right ahead: \
+does it run on into the distance, or does something cross it? What crosses it is what stopped the robot, so a sill or a frame across the floor \
+with a dark or see-through area above it is a closed glass door, not an open one. Reply JSON {{"floor": "runs on"|"is crossed", \
+"kind": "door"|"wall"|"furniture"|"thing"|"person"|"none", "what": "what crosses it, a few words", "sure": true|false}}"""
+SHUT_Q = "What is in the way?"
+SHUT_DOOR = ("What is in the way looks to be a door that is closed, perhaps of glass: what is seen through it is on the other side. The robot is outside, "
+             "cannot open it, and does not get in by trying again. Say that the door is closed, and leave out what needed going in.")
+
 SAY = {
-    "en": {"moved": "went {m} {way}", "forward": "forward", "back": "back", "short": "{m} of {asked}, then something was in the way",
+    "en": {"moved": "went {m} {way}", "forward": "forward", "back": "back", "short": "{m} of {asked}, then something was in the way", "door": "it looks like a closed door",
            "ahead": "ahead", "left": "left", "right": "right", "behind": "behind", "clear": "nothing within {m}", "blind": "cannot see",
            "free": "{m} free {way}", "way_ok": "{m} {way} is free", "way_no": "only {m} free {way}",
            "far": "{name}: {m} to drive, about {t}", "no_way": "no way to {name}",
@@ -52,7 +60,7 @@ SAY = {
            "straight": "straight ahead", "to_left": "{deg}° to the left", "to_right": "{deg}° to the right",
            "faced": "facing {what}", "no_nearer": " (it goes no nearer without being told to: that is over 2 m from where it was sent)", "near": "{m} from {what}", "round": "looking at {what} from another side",
            "returned": "back where it was", "nowhere": "it has not moved lately", "person": "the person"},
-    "zh-TW": {"moved": "已{way} {m}", "forward": "前進", "back": "後退", "short": "只走了 {m}（要走 {asked}），前方有東西擋住",
+    "zh-TW": {"moved": "已{way} {m}", "forward": "前進", "back": "後退", "short": "只走了 {m}（要走 {asked}），前方有東西擋住", "door": "看起來是關著的門",
               "ahead": "前方", "left": "左側", "right": "右側", "behind": "後方", "clear": "{m} 內沒有東西", "blind": "看不到",
               "free": "{way}還有 {m}", "way_ok": "{way} {m} 可以通行", "way_no": "{way}只能再走 {m}",
               "far": "到「{name}」要走 {m}，約 {t}", "no_way": "沒有路可以到「{name}」",
@@ -60,7 +68,7 @@ SAY = {
               "straight": "正前方", "to_left": "左邊 {deg}°", "to_right": "右邊 {deg}°",
               "faced": "已對準{what}", "no_nearer": "（再靠近就離目的地超過 2 公尺，要有人同意）", "near": "距離{what} {m}", "round": "已換到另一個角度看{what}",
               "returned": "已回到剛才的位置", "nowhere": "最近沒有移動過", "person": "人"},
-    "ja": {"moved": "{m} {way}しました", "forward": "前進", "back": "後退", "short": "{asked}のうち {m} で、何かにふさがれました",
+    "ja": {"moved": "{m} {way}しました", "forward": "前進", "back": "後退", "short": "{asked}のうち {m} で、何かにふさがれました", "door": "閉まったドアのようです",
            "ahead": "前方", "left": "左", "right": "右", "behind": "後方", "clear": "{m} 以内に何もありません", "blind": "見えません",
            "free": "{way}はあと {m}", "way_ok": "{way} {m} は通れます", "way_no": "{way}は {m} までです",
            "far": "「{name}」まで {m}、約 {t}", "no_way": "「{name}」への道がありません",
@@ -272,6 +280,29 @@ class Fine:
         note = self._t("short", m=self._m(went), asked=self._m(m))
         return report("failed", why, note, found=note, new=True)
 
+    def _told_door(self, r: P.StepReport, stopped, task: str) -> P.StepReport:
+        """The report of a way that is shut, with a photo of what is ahead, and with the door named where a closed one is what
+        shut it: a robot looks through the glass of one, and went on trying to get in (2026-12-29, three minutes at one, told
+        as being in the room)."""
+        try:
+            with self._lit(P.AssistantStep(do="look"), stopped):
+                got = self._frame("front")
+            if got is None:
+                return r
+            r = r.model_copy(update={"photo": self._keep(task, *got, camera="front")})
+            doc = {} if stopped() else json.loads(self.ck.assistant.models.ask("look", SHUT_BY.format(height=self._height()), SHUT_Q, [got[0]]))
+        except Exception as e:  # noqa: BLE001  that it did not get there is what counts
+            print(f"{time.strftime('%H:%M:%S')} assistant: not told what shut the way: {type(e).__name__}", flush=True)
+            return r
+        if doc.get("kind") != "door" or doc.get("floor") != "is crossed" or doc.get("sure") is not True:
+            return r
+        said = f"{r.note}{'; ' if self.lang() == 'en' else '，'}{self._t('door')}"
+        return r.model_copy(update={"note": said, "found": f"{r.found or r.note}\n{SHUT_DOOR}", "new": True})
+
+    def _height(self) -> int:
+        cam = next((c for c in self.ck.robot.cameras if c.role == "front"), None)
+        return round((cam.z if cam else 0.1) * 100)
+
     def _move(self, page, step, stopped, task):
         from .actions import report  # noqa: PLC0415
         asked = step.meters or 0.0
@@ -288,7 +319,7 @@ class Fine:
                 return r
         went, why = self._straight(m, bool(step.slow), stopped)
         if (r := self._moved(m, went, why)) is not None:
-            return r
+            return self._told_door(r, stopped, task) if r.reason == "blocked" and m > 0 else r
         note = self._t("moved", m=self._m(went), way=self._t("forward" if m > 0 else "back"))
         less = f"{note}. It was asked for {asked} m: one step is {LEG_M} m forward or {BACK_M} m back at most, so give another." if m != asked else ""
         return report("ok", note=note + (" (it left its dock first)" if left and self.lang() == "en" else ""), found=less, new=bool(less))

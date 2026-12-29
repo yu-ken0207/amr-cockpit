@@ -197,16 +197,17 @@ class PatrolStore:
         return out
 
     def runs_since(self, since: float) -> list[PatrolRun]:
-        """Every run started at `since` or later (ids are the start time), oldest first."""
+        """Every run started at `since` or later (ids are the start time), oldest first, with what was judged of it."""
         first = time.strftime("%Y%m%d-%H%M%S", time.localtime(since))
         out = []
         for d in sorted(self.runs_dir.glob("*")):
             if d.name < first:
                 continue
             try:
-                out.append(PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8")))
+                run = PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            out.append(run.model_copy(update={"annotations": self.annotations(d.name)}))
         return out
 
     def annotations(self, run_id: str) -> list[PatrolAnnotation]:

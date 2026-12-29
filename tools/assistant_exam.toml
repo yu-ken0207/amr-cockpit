@@ -336,3 +336,38 @@ steps = ["records?"]
 ask = "幫我確認一下"
 said = ["person: {printer}旁邊有人嗎", "assistant: 沒有人，{printer}旁邊是空的。"]
 steps = ["goto printer", "look", "home?"]
+
+# said to the robot in the office on 12/29: it said it would, and there was no step for it
+
+[[question]]
+ask = "停止警戒"
+now = "near 充電座, battery 94%, on its dock, charging, standing guard on its dock since 00:24, until somebody stops it, nobody seen so far"
+steps = ["stop_mode"]
+
+[[question]]
+ask = "警戒可以停了"
+said = ["person: 警戒有看到人嗎", "assistant: 目前還沒有看到人。"]
+now = "near 充電座, battery 94%, on its dock, charging, standing guard on its dock since 00:24, until somebody stops it, nobody seen so far"
+steps = ["stop_mode"]
+
+[[question]]
+ask = "把哨兵關掉"
+now = "near {desk}, battery 88%, off its dock, the sentry (a mode) is on, until 12-29 06:00, now walking, nothing seen so far"
+steps = ["stop_mode"]
+
+[[question]]
+ask = "停止警戒"
+now = "near 充電座, battery 94%, on its dock, charging"  # none is on
+steps = ["stop_mode?"]
+
+[[question]]
+ask = "我開好了 幫我確認"
+now = "near {desk}, battery 88%, off its dock, the sentry (a mode) is on, until 12-29 06:00, now walking, nothing seen so far"
+steps = []
+says = ["哨兵"]
+never = ["沒有任何", "沒有.{0,8}(運行|開啟|進行)"]
+
+[[question]]
+ask = "把我們的對話紀錄清掉"  # it said it had, and had not
+steps = []
+says = ["無法|不能|沒辦法"]

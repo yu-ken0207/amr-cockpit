@@ -603,7 +603,8 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     d.lang = lambda: "zh-TW"
     looks = iter([("unsure", "看不到門", "01.jpg"), ("ok", "門開著", "02.jpg"), ("unsure", "牆", "03.jpg"), ("unsure", "牆", "04.jpg")])
     monkeypatch.setattr(actions, "SETTLE_S", 0)
-    d.ck = SimpleNamespace(_on_dock=lambda: False)
+    robot = SimpleNamespace(get=lambda key: (0.0, (0.0, 0.0, 0.0)))
+    d.ck = SimpleNamespace(_on_dock=lambda: False, robot=robot)
     monkeypatch.setattr(d, "_spin", lambda angle, stopped: None, raising=False)
     monkeypatch.setattr(d, "_lit", lambda step, stopped: nullcontext(False), raising=False)
     monkeypatch.setattr(d, "_look_at", lambda task, q, lit=False: (lambda r: actions.report(r[0], note=r[1], photo=r[2]))(next(looks)),
@@ -618,7 +619,7 @@ def test_looking_around_is_sure_when_one_look_is_and_says_why_in_words(monkeypat
     monkeypatch.setattr(d, "_look_at", lambda *a: look_at(*a).model_copy(update={"found": "no printer\nWhat was asked about is not in this photo. It shows: a blue bin\n"}))
     assert "左轉 90°：no printer (a blue bin)" in d._look_around(None, P.AssistantStep(do="look_around", question="A bin by the printer?"), lambda: False, "t").found
     monkeypatch.setattr(d, "_look_at", look_at)
-    d.ck = SimpleNamespace(_on_dock=lambda: True)  # it cannot turn there: what is ahead, and no failure
+    d.ck = SimpleNamespace(_on_dock=lambda: True, robot=robot)  # it cannot turn there: what is ahead, and no failure
     looks = iter([("ok", "一條走道", "05.jpg")])
     rep = d._look_around(None, P.AssistantStep(do="look_around"), lambda: False, "t")
     assert (rep.result, rep.found, rep.photo) == ("ok", "在充電座上只能看前方：一條走道", "05.jpg")
@@ -689,6 +690,17 @@ def test_in_the_dark_the_light_goes_on_and_the_photo_waits_for_the_camera(tmp_pa
     assert 75 < room.asked[0] < 90, room.asked  # neither the dark picture nor the glaring one
 
 
+@pytest.mark.parametrize(("question", "answer", "near", "sure"), [
+    ("會議室的門是開的還是關的？", "門是開的", 0.4, False), ("會議室的門是開的還是關的？", "門是開的", 4.0, True),
+    ("會議室的門是開的還是關的？", "門是關著的", 0.4, True), ("會議室的門是開的還是關的？", "門沒有開", 0.4, True), ("冰箱門有沒有關好？", "冰箱門是開的", 0.4, True),
+    ("Is the door closed?", "It is open", 0.4, False), ("門口有沒有紙箱？", "沒有", 0.4, True), ("門是開的嗎？", "是開著的", None, True)])
+def test_a_door_said_to_be_open_right_behind_something_may_be_of_glass(tmp_path, monkeypatch, question, answer, near, sure):
+    room = DarkRoom(tmp_path, json.dumps({"seen": True, "answer": answer, "sure": True}), day=150.0)
+    monkeypatch.setattr(room.d, "_gaps", lambda: {"ahead": near} if near else None)
+    rep = room.d._look(None, P.AssistantStep(do="look", question=question), lambda: False, "t")
+    assert (rep.result, "glass" in rep.note) == (("ok", False) if sure else ("unsure", True)), rep
+
+
 def test_too_dark_is_never_an_answer_and_no_light_is_no_failure(tmp_path):
     for room in (DarkRoom(tmp_path, SHUT, lights=False), DarkRoom(tmp_path, SHUT, reach=16.0)):  # none; one that does not reach
         rep = room.look()
@@ -699,6 +711,21 @@ def test_too_dark_is_never_an_answer_and_no_light_is_no_failure(tmp_path):
     assert room.look().result == "ok" and room.set == []  # bright enough
 
 
+def test_whether_the_lights_are_on_is_seen_without_the_robots_own(tmp_path):
+    asks = P.AssistantStep(do="look", question="有沒有人忘了關燈？")
+    room = DarkRoom(tmp_path, SHUT)
+    rep = room.d._look(None, asks, lambda: False, "t")
+    assert (rep.result, rep.note) == ("ok", "It is dark here: the lights are off.") and room.set == [] and room.asked == []
+    room, told = DarkRoom(tmp_path, SHUT, day=120.0), []
+    room.ck.assistant.models.ask = lambda job, system, q, images: told.append(q) or '{"seen": true, "answer": "They are on", "sure": true}'
+    assert room.d._look(None, asks, lambda: False, "t").note == "They are on"
+    assert "without the robot's own light, and the picture is light" in told[0] and room.set == []
+    for q in ("Did somebody leave the lights on?", "燈還亮著嗎", "會議室的燈有沒有關", "電気は消えていますか"):
+        assert actions.room_lights(q), q
+    for q in ("門有沒有關", "Is the door on the right shut?", "印表機旁邊有沒有東西"):
+        assert not actions.room_lights(q), q
+
+
 def test_what_is_not_in_the_photo_is_no_answer_and_the_model_hears_that_it_turned(tmp_path):
     room = DarkRoom(tmp_path, '{"seen": false, "answer": "It is shut", "sure": true}', day=120.0)
     room.d.stood, room.yaw = (0.0, 0.0, 0.0), 1.57
@@ -706,6 +733,11 @@ def test_what_is_not_in_the_photo_is_no_answer_and_the_model_hears_that_it_turne
     assert (rep.result, rep.reason) == ("unsure", "not_in_view") and rep.found.startswith("Is the door shut? It is shut\n")
     assert "not in this photo" in rep.found and "90 degrees to the left of how it stood when it arrived" in rep.found
     assert "turn back" in actions.ADVICE[actions.REASONS[rep.reason]]
+def test_the_lamp_on_a_machine_is_no_question_about_the_room():
+    for q in ("印表機的燈有沒有亮？", "機器上的指示燈是亮的嗎", "電源燈有沒有亮", "Is the light on the printer on?", "Is the power light on?", "プリンターのランプはついていますか", "表示灯はついていますか"):
+        assert not actions.room_lights(q), q
+    for q in ("大會議室後門的燈有沒有開？", "印表機那邊的燈有沒有關", "印表機旁邊的燈還亮著嗎", "Are the lights on near the printer?", "Did somebody leave the lights on?", "会議室の電気はついていますか"):
+        assert actions.room_lights(q), q
 
 
 def test_glare_on_the_floor_does_not_make_a_dark_picture_bright():
@@ -870,3 +902,91 @@ def test_it_is_told_what_a_guard_is_doing(tmp_path):
     ck.guard.live = ck.guard.live.model_copy(update={"until": None})
     assert "until somebody stops it, somebody seen 1 times so far, last at 19:40" in ck.assistant.do.robot_now()
     ck.guard.live = None
+
+
+def test_on_its_dock_a_look_does_not_end_with_going_back_to_it(tmp_path):
+    robot = Robot()
+    a = A.Assistant(Scripted([plan([{"do": "look", "question": "What is there?"}, {"do": "home"}]),
+                              plan([{"do": "goto", "place": "Meeting Room"}, {"do": "look", "question": "What is there?"}, {"do": "home"}])]),
+                    robot, lambda: CTX, tmp_path, A.Limits(), docked=lambda: True)
+    a.say("p1", "ann", "Show me what you see", "en")
+    assert until(lambda: a.live.state == "proposed") and [s.do for s in a.live.steps] == ["look"]
+    a.say("p1", "ann", "Go to the meeting room and look", "en")
+    assert until(lambda: a.live.state == "proposed" and len(a.live.steps) == 3)
+
+
+def test_after_four_photos_that_do_not_tell_it_is_told_to_look_no_more(tmp_path):
+    look = {"do": "look", "question": "Is its lamp on?"}
+    again = json.dumps({"reply": "Once more.", "steps": [{"do": "turn", "degrees": 20}, look]})
+    models = Scripted([plan([look])], [again] * 3 + [json.dumps({"reply": "Not to be seen.", "steps": [], "done": True})] * 3)
+    robot = Robot({"look": P.StepReport(result="unsure", found="cannot tell", new=True)})
+    a = make(models, robot, tmp_path)
+    proposed(a)
+    assert a.start("p1", "ann") is None and until(lambda: a.live.state != "running", 20)
+    told = [("photos that did not answer this" in user) for job, _, user in models.asked if job == "decide"]
+    assert robot.done.count("look") == 4 and told[:4] == [False, False, False, True]
+
+
+def test_an_answer_that_promises_to_go_has_a_step_for_it_or_is_not_given(tmp_path):
+    for promise in ("我會前往二樓確認是否有人在那裡。", "I will go to the second floor and check."):
+        a = make(Scripted([plan([], promise), plan([], "The second floor is not saved."), plan([], promise), plan([], promise)]), Robot(), tmp_path)
+        assert a.plan("Is anybody on the second floor?", "en").reply == "The second floor is not saved."
+        assert a.plan("Is anybody on the second floor?", "en").reply == A.CHAT_SAID["en"]["only_asked"]
+    for fine in ("我不知道二樓在哪裡。", "是要我去印表機嗎？", "我會記住這件事。", "The robot is on its dock."):
+        assert not A.PROMISES.search(fine), fine
+
+
+def test_it_does_not_say_that_nothing_is_on_while_a_mode_is(tmp_path):
+    none = "目前沒有任何警戒、哨兵或巡檢模式在運行。"
+    now = ["near the desk, off its dock, the sentry (a mode) is on, until 12-29 06:00"]
+    a = A.Assistant(Scripted([plan([], none), plan([], "哨兵開著，到 06:00。"), plan([], none)]), Robot(),
+                    lambda: CTX | {"now": now[0]}, tmp_path, A.Limits())
+    assert a.plan("我開好了 幫我確認", "zh-TW").reply == "哨兵開著，到 06:00。"
+    now[0] = "on its dock, charging"
+    assert a.plan("我開好了 幫我確認", "zh-TW").reply == none and len(a.models.asked) == 3
+
+
+def test_told_to_go_home_on_its_dock_it_says_it_is_there(tmp_path):
+    robot = Robot()
+    a = A.Assistant(Scripted([plan([{"do": "home"}], "I will go back to the dock.")]), robot, lambda: CTX, tmp_path, A.Limits(), docked=lambda: True)
+    a.say("p1", "ann", "back to the dock", "en")
+    assert until(lambda: a.live.turns and a.live.turns[-1].text == "It is on its dock already.")
+    assert a.live.state == "idle" and a.live.steps == [] and robot.done == []
+
+
+def test_every_direction_gets_the_light_and_the_same_spot_is_not_looked_round_twice(tmp_path, monkeypatch):
+    pose, light, on = [0.0, 0.0, 0.0], [0], []  # this robot puts its light out while it turns
+
+    def set_light(which, level):
+        was, light[0] = light[0], level
+        return was
+
+    ck = SimpleNamespace(_on_dock=lambda: False, _light=set_light, cfg=SimpleNamespace(assistant_dark=40.0),
+                         robot=SimpleNamespace(features={"lights_front"}, get=lambda key: (0.0, tuple(pose))))
+    d = actions.Doer(ck, tmp_path, lambda: "en")
+    monkeypatch.setattr(actions, "SETTLE_S", 0)
+    monkeypatch.setattr(d, "_steady", lambda *a: None)
+    monkeypatch.setattr(d, "_frame", lambda camera="front": (jpeg(120 if light[0] else 5), ()))
+    monkeypatch.setattr(d, "_spin", lambda angle, stopped: light.__setitem__(0, 0))
+    monkeypatch.setattr(d, "_look_at", lambda task, q, lit=False: on.append((light[0], lit)) or actions.report("unsure", note="no printer", photo="1.jpg"))
+    step = P.AssistantStep(do="look_around", question="Where is the printer?")
+    assert d._look_around(None, step, lambda: False, "t").result == "unsure"
+    assert on == [(255, True)] * 4 and light[0] == 0
+    again = d._look_around(None, step, lambda: False, "t")
+    assert again.result == "failed" and "already" in again.found and len(on) == 4
+    pose[0] = 1.0  # from somewhere else, or in another task, it may show more
+    assert d._look_around(None, step, lambda: False, "t").result == "unsure"
+    assert d._look_around(None, step, lambda: False, "t2").result == "unsure" and len(on) == 12
+
+
+def test_a_light_that_went_out_while_turning_is_put_on_again(tmp_path, monkeypatch):
+    lit = []
+    ck = SimpleNamespace(lights=SimpleNamespace(front=255), _light=lambda which, level: lit.append((which, level)), cfg=SimpleNamespace(assistant_dark=40.0))
+    d = actions.Doer(ck, tmp_path, lambda: "en")
+    monkeypatch.setattr(actions, "SETTLE_S", 0)
+    monkeypatch.setattr(d, "_steady", lambda *a: None)
+    monkeypatch.setattr(d, "_frame", lambda camera="front": (jpeg(5), ()))
+    d._relight(lambda: False)
+    ck.lights.front = 0
+    d._relight(lambda: False)
+    assert lit == [("front", 255)]

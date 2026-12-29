@@ -1716,6 +1716,7 @@ export const zhTW: Messages = {
   "assistant.about.incidents": "事件",
   "assistant.about.finds": "尋找物品",
   "assistant.about.deliveries": "送貨",
+  "assistant.about.tasks": "對話中的任務",
   "assistant.span.last_night": "昨晚",
   "assistant.span.today": "今天",
   "assistant.span.yesterday": "昨天",
@@ -2200,6 +2201,7 @@ export const zhTW: Messages = {
 
 export const zhTWNotes: Record<NoteCode, string> = {
   on_dock: "在充電座上，請先按「離開充電座」",
+  no_model: "尚未設定助理使用的模型（設定 › 模型）",
   command_running: "機器人正在執行自身工作",
   robot_error: "機器人回報錯誤 {codes}，無法移動",
   carrying_shelf: "載運家具時無法手動駕駛",

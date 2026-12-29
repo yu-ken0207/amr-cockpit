@@ -39,7 +39,7 @@ interface MapState {
   grabPlace: (view: MapView, p: Vec2) => boolean; // a press: whether it took hold of the place being changed
   dragPlace: (p: Vec2) => boolean;
   dropPlace: (moved: boolean) => boolean;
-  nav: (Target & { leg?: number; legs?: number }) | null; // where the robot is driving to by itself
+  nav: (Target & { leg?: number; legs?: number; home?: boolean }) | null; // where the robot is driving to by itself
   preview: Target | null; // what the next Go would drive to
   route: Route | null;
   routeMissing: boolean;
@@ -145,7 +145,7 @@ export function MapStateProvider({ children }: { children: ReactNode }) {
   const nav: MapState["nav"] = following
     ? {
       x: following.goal[0], y: following.goal[1], leg: following.leg, legs: following.legs,
-      name: following.kind === "home" ? t("map.home.hint") : following.name || t("nav.pin"),
+      name: following.kind === "home" ? t("map.home") : following.name || t("nav.pin"), home: following.kind === "home",
     }
     : null;
 

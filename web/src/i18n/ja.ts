@@ -1716,6 +1716,7 @@ export const ja: Messages = {
   "assistant.about.incidents": "インシデント",
   "assistant.about.finds": "探し物",
   "assistant.about.deliveries": "配達",
+  "assistant.about.tasks": "会話での作業",
   "assistant.span.last_night": "昨夜",
   "assistant.span.today": "今日",
   "assistant.span.yesterday": "昨日",
@@ -2200,6 +2201,7 @@ export const ja: Messages = {
 
 export const jaNotes: Record<NoteCode, string> = {
   on_dock: "充電ドックにいます。先に「充電ドックから出る」を押してください",
+  no_model: "アシスタント用のモデルが設定されていません（設定 › モデル）",
   command_running: "ロボットが自分の作業を実行中です",
   robot_error: "ロボットがエラー {codes} を出しているため動きません",
   carrying_shelf: "家具を載せている間は手動運転できません",

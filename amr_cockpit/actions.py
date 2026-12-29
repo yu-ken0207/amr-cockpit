@@ -43,6 +43,7 @@ SHELF_S = 900.0
 SHELF_THERE_M = 0.7  # a shelf moved to a place stands on it, or 0.4 m from it at its home
 POLL_S = 0.5
 TURN_W = 0.6  # rad/s, as find turns
+SAME_SPOT_M = 0.6  # looking all round from this near where it did shows nothing new
 SETTLE_S = 0.8  # after a turn, before a picture: the camera catches up
 FRAME_OLD_S = 1.5
 # Dark: half of the picture is under [assistant] dark (0 to 255). The middle value and not the mean, which a lamp's glare
@@ -80,7 +81,7 @@ REASONS = {
     "timeout": "time",
     "interrupted": "said",
     "shelf_not_docked": "robot", "shelf_not_set_down": "robot", "shelf_not_there": "robot", "shelf_under": "robot",
-    "too_dark": "view", "not_in_view": "view", "too_far": "far", "name_taken": "cannot", "not_allowed": "cannot", "not_moved": "cannot",
+    "too_dark": "view", "not_in_view": "view", "too_far": "far", "name_taken": "cannot", "not_allowed": "cannot", "not_moved": "cannot", "not_on": "cannot",
     "busy": "busy", "lost": "guided", "nobody": "guided",
 }
 ADVICE = {
@@ -119,9 +120,13 @@ NOTE_REASON = {  # the cockpit's own note codes, as reasons
 }
 RETRY = {"way", "robot", "time", "guided"}
 READS = {"records", "see_photo", "status", "measure", "check_way", "check_self", "recall"}  # only read something: they run without Start and without the controls
+AT_ONCE = READS | {"stop_mode"}  # and ending a mode is anyone's, like the stop button
 MODES = {"find", "deliver", "guide", "sentry", "guard", "patrol"}  # whole jobs of the cockpit's: they keep their own time
 HANDED_OVER = {"sentry", "guard"}  # set going, and the task is over: the assistant does not stay on all night
-HANDS_OFF = READS | {"volume", "incident", "ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
+HANDS_OFF = AT_ONCE | {"volume", "incident", "ask", "notify", "wait", "order", "order_delete"}  # need no controls: the robot does not do anything
+
+
+HOW_MANY = re.compile(r"幾|多少|數一?數|數量|how many|number of|count|何[台個人脚本枚つ]|いくつ", re.I)
 
 
 def hands_off(step: P.AssistantStep) -> bool:
@@ -130,6 +135,44 @@ def hands_off(step: P.AssistantStep) -> bool:
 
 
 TOO_DARK = {"en": "Too dark to tell.", "zh-TW": "光線過暗，無法判斷。", "ja": "暗くて判断できません。"}
+# Asked whether the lights are on, the robot looks without its own: with it on, no photo can tell (2026-12-29).
+LIGHTS_ON = re.compile(r"關燈|開燈|沒關燈|燈.{0,6}(關|開|亮|著|暗)|(亮|開|關)著?.{0,2}燈|\b(lights?|lamps?)\b.{0,20}\b(on|off|out)\b|"
+                       r"\b(on|off|out)\b.{0,12}\blights?\b|(電気|照明|灯り).{0,8}(消|付|つ|点)", re.I)
+# ...but not of a machine's own lamp: "is the light on the printer on" is no question about the room (2026-12-29).
+LAMP_OF = re.compile(r"(機|器|螢幕|電腦|主機|面板|按鈕|鍵|插座|電源|指示|警示|警報|狀態|訊號|號誌)(上|裡|內)?面?的?(指示|電源|警示|狀態|小)?燈|"
+                     r"\b(printer|copier|machine|device|screen|monitor|computer|server|router|panel|button|indicator|status|power|warning|signal)\b.{0,20}\b(lights?|lamps?|leds?)\b|"
+                     r"\b(lights?|lamps?|leds?)\b.{0,8}\b(on|of) (the|a|its) (\w+ )?(printer|copier|machine|device|screen|monitor|computer|server|router|panel|button)\b|"
+                     r"(機|器|画面|パソコン|パネル|ボタン|電源|表示|警告)の?.{0,2}(ランプ|灯)", re.I)
+
+
+def room_lights(question: str) -> bool:
+    """Whether it asks if the lights of the place are on."""
+    return bool(LIGHTS_ON.search(question)) and not LAMP_OF.search(question)
+
+
+# Whether a door is open: the room behind a closed glass one is seen as if it were open, and the vision model said "open", sure, of
+# seven photos in nine of one (2026-12-29). The lidar measures the bottom rail of it.
+DOOR = re.compile(r"門|\bdoors?\b|ドア|扉", re.I)
+DOOR_OF = re.compile(r"(冰箱|櫃子?|烤箱|微波爐|洗衣機|車)的?門|\b(fridge|refrigerator|cabinet|cupboard|locker|oven|microwave|car)\b.{0,8}\bdoors?\b|(冷蔵庫|棚|車)の?(ドア|扉)", re.I)
+OPEN = re.compile(r"開|开|\bopen\b", re.I)
+SHUT = re.compile(r"關|关|閉|没有?開|沒有?(打)?開|[不未]是?(打)?開|\b(closed|shut|not open)\b", re.I)
+GLASS = ("The photo alone cannot tell a closed glass door from an open one. To know, move forward a little, facing the doorway: what is "
+         "in the way ends the move, and an open door lets the robot on.")
+DOOR_NEAR_M = 1.5  # something this near straight ahead of the robot, and the door said to be open
+
+
+def door_question(question: str) -> bool:
+    """Whether it asks if a door one goes through is open or shut."""
+    return bool(DOOR.search(question)) and not DOOR_OF.search(question) and bool(OPEN.search(question) or SHUT.search(question))
+
+
+def says_open(answer: str) -> bool:
+    return bool(OPEN.search(answer)) and not SHUT.search(answer)
+
+
+MAYBE_GLASS = {"en": "It looks open, but something stands {m} straight ahead: it may be a closed glass door.",
+               "zh-TW": "看起來是開著的，但正前方 {m}有東西，可能是關著的玻璃門。", "ja": "開いているように見えますが、正面 {m} に何かあります。閉まったガラスのドアかもしれません。"}
+LIGHTS_OFF = {"en": "It is dark here: the lights are off.", "zh-TW": "這裡很暗，燈是關著的。", "ja": "ここは暗く、照明は消えています。"}
 FIND_SAY = {  # what came of a search, for the person: not found, found
     "en": ("Did not find: {what}", "{what} (seen from {where})"),
     "zh-TW": ("未找到：{what}", "{what}（位於{where}）"),
@@ -233,10 +276,14 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
         out.append(Action("patrol", '{"do": "patrol", "route": "<route id>"}: run a saved patrol route from start to '
                           "end", "feature", big=True))
     out += [Action(do, line, "feature", big=True) for do, line in MODE_LINES.items() if do in can_run]
-    out.append(Action("records", '{"do": "records", "about": "sentry|patrols|health|incidents|finds|deliveries", "span": '
+    if on := [do for do in (*MODE_LINES, "patrol", "follow") if do in can_run or do == "patrol" and nav]:
+        out.append(Action("stop_mode", '{"do": "stop_mode"}: end the mode that is on now (a guard, the sentry, a patrol, a search...), when they '
+                          "want it off, over or stopped (停止警戒, 關掉哨兵). It is done at once, and nothing else in this list does it: "
+                          "without this step nothing is turned off", "common"))
+    out.append(Action("records", '{"do": "records", "about": "sentry|patrols|health|incidents|finds|deliveries|tasks", "span": '
                       '"last_night|today|yesterday|this_week|last_week|last_7_days|last_30_days"} (or "date": "YYYY-MM-DD" '
                       "for one day): read what the cockpit has on record (what the sentry saw, patrols and the stops "
-                      "they missed, errors and battery, incidents...); the robot does not move", "common"))
+                      "they missed, errors and battery, incidents; tasks: what you were asked to do in the conversations and what came of it, for \"what did you do today\" one step for tasks and one for patrols); the robot does not move", "common"))
     out += [Action("order", ORDER_LINE, "common", big=True),
             Action("order_delete", '{"do": "order_delete", "order": "<standing order id>"}: end a standing order. To change '
                    "one, delete it and make another", "common", big=True)]
@@ -250,7 +297,7 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
 TAKES = {
     "goto": "place via?", "wait": "seconds", "turn": "degrees? place? as_saved?", "status": "", "ask": "question options? default? aloud?", "notify": "text",
     "photo": "camera?", "see_photo": "photo question?", "look": "question camera? lamp?", "look_around": "question?", "home": "", "speak": "text", "lights": "light on",
-    "move_shelf": "shelf place", "return_shelf": "shelf", "patrol": "route change?", "records": "about span? date?", "robot": "action args?",
+    "move_shelf": "shelf place", "return_shelf": "shelf", "patrol": "route change?", "records": "about span? date?", "stop_mode": "", "robot": "action args?",
     "find": "what? person? change?", "deliver": "shelf place text? change?", "guide": "place change?", "sentry": "start? until? change?", "guard": "place? start? until? change?",
     "move": "meters slow?", "go_back": "", "measure": "", "check_way": "meters? place?", "locate": "what camera?", "face": "what? person?",
     "approach": "what? person? distance? slow?", "other_side": "what degrees?", "watch": "seconds?", "save_place": "text", "incident": "text", "check_self": "",
@@ -463,14 +510,26 @@ class Doer(Fine, Chores, Finding):
             bits.append({"charging": "on its dock, charging", "full": "on its dock, charged"}.get(status["power"], "off its dock"))
             if status.get("shelf"):
                 bits.append(f"carrying shelf {status['shelf']}")
+        if left := self._way_left(pose):
+            bits.append(left)
         if (busy := ck.busy_with()) is not None:
             bits.append(self._mode_now() or busy.replace("_", " "))
         if (s := ck.sentry.state()) is not None:
-            bits.append(f"the sentry is on until {time.strftime('%m-%d %H:%M', time.localtime(s.until))}, now {s.phase}, "
+            bits.append(f"the sentry (a mode) is on, until {time.strftime('%m-%d %H:%M', time.localtime(s.until))}, now {s.phase}, "
                         + (f"something seen {s.events} times so far" if s.events else "nothing seen so far"))
         if (o := ck.sentry.planned()) is not None:
             bits.append(f"the sentry is set to start at {time.strftime('%m-%d %H:%M', time.localtime(o.at))}")
         return ", ".join(bits)
+    def _way_left(self, pose) -> str:
+        """The rest of the drive under way, as the page counts it: how far, and about how long."""
+        ck = self.ck
+        p = ck.route.progress
+        if p is None or pose is None:
+            return ""
+        way = [tuple(pose[:2]), *p.corners[p.leg - 1:]]
+        m = sum(math.dist(a, b) for a, b in zip(way, way[1:], strict=False))
+        s = max(5, round(m / max(ck.robot.nav_speed, 0.05) / 5) * 5)
+        return f"driving to {p.name or ('its dock' if p.kind == 'home' else 'a point')}, {m:.1f} m to go, about {s} s"
 
     def _mode_now(self) -> str:
         """The mode that has the robot as a person would ask about it: where, since when, until when, what came of it. "" for
@@ -609,7 +668,7 @@ class Doer(Fine, Chores, Finding):
         after. Set also when it is said to be on already: some robots turn it off by themselves."""
         side = step.camera or "front"
         got, before = self._frame(side), None
-        if (got is not None and step.lamp is not False and f"lights_{side}" in self.ck.robot.features
+        if (got is not None and step.lamp is not False and not room_lights(step.question or "") and f"lights_{side}" in self.ck.robot.features
                 and is_dark(got[0], self.ck.cfg.assistant_dark)):
             try:
                 before = self.ck._light(side, 255)
@@ -691,7 +750,23 @@ class Doer(Fine, Chores, Finding):
         result = ck.teleop.spin_status()[2]
         if result and result != "spin_done":
             return report("stopped" if result == "spin_cancelled" else "failed", result, result.replace("_", " "))
+        self._relight(stopped)
         return None
+    def _relight(self, stopped) -> None:
+        """The front light on again where turning put it out: some robots do that by themselves (kachaka.py, TOF_LIGHT_S)."""
+        on = getattr(getattr(self.ck, "lights", None), "front", None)
+        if not on:
+            return
+        time.sleep(SETTLE_S)
+        got = self._frame()
+        if got is None or not is_dark(got[0], self.ck.cfg.assistant_dark):
+            return
+        try:
+            self.ck._light("front", on)
+        except Exception as e:  # noqa: BLE001  without its light it looks as it is
+            print(f"{time.strftime('%H:%M:%S')} assistant: the light did not go on again: {type(e).__name__}", flush=True)
+        else:
+            self._steady(stopped, brightness(got[0]))
 
     def _asked(self, question: str, jpg: bytes, where: str, masked: int = 0) -> tuple[str, bool, bool, str]:
         """What the vision model says of a photo: the answer, whether it is sure, whether what was asked about is in it, and
@@ -717,6 +792,8 @@ class Doer(Fine, Chores, Finding):
             if is_dark(jpg, ck.cfg.assistant_dark):  # there may be a lit one from before; else better go than guess
                 continue
             answer, sure, seen, _ = self._asked(question, jpg, where, shot.masked)
+            if door_question(question) and says_open(answer):  # perhaps through the glass: better go and measure
+                continue
             if answer and sure and seen:
                 return Earlier(shot.at, answer, self._save(task, jpg))
         return Earlier(max((s.at for s in shots), default=None))
@@ -728,19 +805,35 @@ class Doer(Fine, Chores, Finding):
         jpg, pose = got
         name = self._keep(task, jpg, pose, camera)
         facts = " ".join(x for x in (self._hidden_by_people(jpg, camera), f"The {camera} light was on for this photo." if lit else "", "It was taken behind the robot." if camera == "back" else self._turned()) if x)
+        about_lights = room_lights(question) and not lit and not getattr(getattr(self.ck, "lights", None), camera, 0)
+        if about_lights and too_dark(jpg, self.ck.cfg.assistant_dark):
+            said = LIGHTS_OFF.get(self.lang(), LIGHTS_OFF["en"])
+            return report("ok", note=said, found=f"{question} {said}\n{facts}".strip(), photo=name, new=True)
         if too_dark(jpg, self.ck.cfg.assistant_dark):  # a model finds something to say about black
             said = TOO_DARK.get(self.lang(), TOO_DARK["en"])
             return report("unsure", "too_dark", said, found=f"{question} {said}\n{facts}".strip(), photo=name, new=True)
         try:
-            answer, sure, seen, instead = self._asked(question, jpg, self._where())
+            answer, sure, seen, instead = self._asked(question + (self._lights_seen(jpg) if about_lights else ""), jpg, self._where())
         except Exception as e:  # noqa: BLE001
             return report("failed", "no_answer", f"the vision model gave no answer ({type(e).__name__})", photo=name)
         if not answer:
             return report("failed", "no_answer", "the vision model gave no answer", photo=name)
+        if seen and camera == "front" and door_question(question) and says_open(answer):
+            near = (self._gaps() or {}).get("ahead")
+            if near is not None and near < DOOR_NEAR_M:
+                answer, sure = MAYBE_GLASS.get(self.lang(), MAYBE_GLASS["en"]).format(m=self._m(near)), False
+                facts = f"{GLASS}\n{facts}"
         if not seen:  # whatever it answered: what it was asked about is not in the picture
             facts = f"What was asked about is not in this photo.{f' It shows: {instead}' if instead else ''}\n{facts}"
+            if not is_dark(jpg, self.ck.cfg.assistant_dark):
+                facts += "\nThe photo is bright enough: the dark is not why."
         return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer,
                       found=f"{question} {answer}\n{facts}".strip(), photo=name, new=True)
+    def _lights_seen(self, jpg: bytes) -> str:
+        """What a photo taken without the robot's own light tells of the room's: its lamps are seldom in the picture itself."""
+        dark = is_dark(jpg, self.ck.cfg.assistant_dark)
+        return (" (Taken without the robot's own light, and the picture is " + ("dark: the lights here are off, though one further away may be on"
+                if dark else "light: by day it may be daylight, otherwise lights are on") + ". Tell by how light the place is; the lamps themselves need not be in the picture.)")
 
     # ---------- the actions ----------
     def _goto(self, page, step, stopped, task):
@@ -894,11 +987,21 @@ class Doer(Fine, Chores, Finding):
         extra = "" if seen else f"\nWhat was asked about is not in this photo.{f' It shows: {instead}' if instead else ''}"
         return report("ok" if sure and seen else "unsure", "" if seen else "not_in_view", answer, found=f"{question} {answer}{extra}", new=True)
 
-    def _look_around(self, page, step, stopped, task):
-        with self._lit(step, stopped) as lit:
-            return self._around(step, stopped, task, lit)
+    _looked: tuple | None = None  # (task, thing on its list, (x, y)) of the last look all round that showed no answer
 
-    def _around(self, step, stopped, task, lit: bool) -> P.StepReport:
+    def _look_around(self, page, step, stopped, task):
+        _, pose = self.ck.robot.get("pose")
+        at = (task, step.item, tuple(pose[:2])) if pose is not None else None
+        was = self._looked
+        if at and was and was[:2] == at[:2] and math.dist(was[2], at[2]) < SAME_SPOT_M:  # four times at the printer, 40 s each (2026-12-29)
+            return report("failed", "not_in_view", "it has just looked all round from here", new=True, found="It has looked all round from "
+                          "here in this task already, with its light where it was dark: once more shows the same. Go and look from "
+                          "somewhere else, or tell them what was seen and what was not.")
+        rep = self._all_round(step, stopped, task)
+        self._looked = at if rep.result == "unsure" and not rep.reason else None
+        return rep
+
+    def _all_round(self, step, stopped, task) -> P.StepReport:
         lines, said, shots, photo, sure, best = [], [], [], None, False, 0
         turned, sides = (d.get(self.lang(), d["en"]) for d in (AROUND, SIDES))
         for k in range(4):
@@ -909,9 +1012,10 @@ class Doer(Fine, Chores, Finding):
                 return report("ok" if sure else "unsure", "" if sure else "blocked", note="\n".join(said),
                               found="\n".join([*lines, facing]), photo=photo, photos=shots, new=True)
             time.sleep(SETTLE_S)
-            if lit and k:
-                self._steady(stopped)
-            r = self._look_at(task, step.question or "What do you see?", lit)
+            # The light for each direction by itself: a robot may put it out while it turns (2026-12-29: ahead was lit, the
+            # other three were black, and the printer was behind).
+            with self._lit(step, stopped) as lit:
+                r = self._look_at(task, step.question or "What do you see?", lit)
             if r.result == "failed":
                 return r
             if r.result == "ok" and not sure:  # the photo that answers it is the one shown
@@ -927,6 +1031,8 @@ class Doer(Fine, Chores, Finding):
         if (r := self._spin(wrap(best * math.pi / 2 - 3 * math.pi / 2), stopped)) is not None and r.result == "stopped":
             return r
         faces = f"It now faces the {best * 90} degree look again." if best else "It now faces the way it did before."
+        if HOW_MANY.search(step.question or ""):  # 2, 2, 3 and 0 were told as "4 altogether" (2026-12-29)
+            lines.append("How many: give each direction's number as it is above, all four, and as the total only their sum (the same one may be in two photos: about).")
         return report("ok" if sure else "unsure", note="\n".join(said), found="\n".join([*lines, faces]), photo=photo, photos=shots, new=True)
 
     def _speak(self, page, step, stopped, task):
@@ -1125,12 +1231,30 @@ class Doer(Fine, Chores, Finding):
         return report("ok", note=f"sentry from {time.strftime(when, time.localtime(at))} until "
                       f"{time.strftime(when, time.localtime(until))}")
 
+    def _stop_mode(self, page, step, stopped, task):
+        """End what is on, a mode each: as its own button does, and told only once it is over."""
+        ck, ended = self.ck, []
+        for name, mode, end in (("the guard", ck.guard, ck.guard.stop), ("the search", ck.finder, ck.finder.stop), ("the delivery", ck.delivery, ck.delivery.stop),
+                                ("showing the way", ck.guide, lambda: ck.guide.stop("stopped")), ("following", ck.follow, lambda: ck.follow.stop("stopped")),
+                                ("the patrol", ck.patrol, ck.patrol.end)):
+            if mode.live is not None:
+                end()
+                ended.append((name, mode))
+        if not ended and ck.sentry.live is not None:  # one that only waits for a guard to end is not what they mean
+            ck.sentry.stop()
+            ended.append(("the sentry", ck.sentry))
+        if not ended:
+            return report("failed", "not_on", "nothing to end", found="No mode is on: there was nothing to end.", new=True)
         def on(m) -> bool:  # over once it only drives home; a guard is while it goes to its place, or back there from charging
             if m is ck.guard:
                 return m.session is not None and m.session.ended is None
             return m.live is not None and getattr(m.live, "phase", "") not in ("going_home", "returning")
+        if not wait_while(lambda: any(on(m) for _, m in ended), stopped, 20.0) and any(on(m) for _, m in ended):
+            still = ", ".join(n for n, m in ended if on(m))
+            return report("failed", "timeout", f"{still}: still on", found=f"{still} was told to end and is still on.", new=True)
         home = "" if ck._on_dock() or not any(m.live is not None for _, m in ended) else ", and drives back to its dock now"
         return report("ok", note=f"ended {', '.join(n for n, _ in ended)}{home}")
+
     def _guard(self, page, step, stopped, task):
         ck = self.ck
         p = ck._place(step.place) if step.place else None

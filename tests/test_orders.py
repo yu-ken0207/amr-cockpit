@@ -11,7 +11,7 @@ from amr_cockpit import protocol as P
 from tests.test_assistant import CTX, plan
 from tests.test_modes import cockpit, step, until
 
-KEEPS = {**CTX, "dos": [*CTX["dos"], "lights", "sentry", "order", "order_delete"], "orders": [("ab12", "photo at nine [at 09:00]")]}
+KEEPS = {**CTX, "dos": [*CTX["dos"], "lights", "sentry", "order", "order_delete"], "orders": [("ab12", "photo at nine [at 09:00 on days [0, 1, 2] (0 Monday)]")]}
 DAILY = {"kind": "time", "times": ["09:00"]}
 
 
@@ -187,3 +187,14 @@ def test_an_order_said_waits_for_start_and_is_seen_and_ended_in_the_settings(ck)
     assert web.put(f"/api/orders/{o.id}", json={"on": False}).json()["on"] is False
     assert web.put("/api/orders/none", json={"on": False}).status_code == 404
     assert web.delete(f"/api/orders/{o.id}").status_code == 200 and web.delete(f"/api/orders/{o.id}").status_code == 404
+
+
+def test_what_an_order_only_reads_is_in_the_message(ck, monkeypatch):
+    got = order(DAILY, [{"do": "status"}], text="Tell me the battery every day at nine")  # nothing of it was said, only "done"
+    o = ck.orders.add("Tell me the battery every day at nine", P.OrderWhen(**DAILY), [step(do="status")], False, "", "en")
+    asked = []
+    monkeypatch.setattr(ck.models, "ask", lambda job, system, q, images=None: asked.append(q) or '{"answer": "The battery is at 80%."}')
+    assert not got.problem and ck.orders.run(o.id).ok and until(lambda: ck.posts, 20) and "The battery is at 80%." in ck.posts[0][0]["description"] and "battery 80%" in asked[0]
+    monkeypatch.setattr(ck.models, "ask", lambda *a, **k: 1 / 0)
+    assert until(lambda: ck.assistant.live.state == "done" and ck.teleop.owner is None, 10) and ck.orders.run(o.id).ok and until(lambda: len(ck.posts) == 2, 20)
+    assert "battery 80%" in ck.posts[1][0]["description"]  # as it was read

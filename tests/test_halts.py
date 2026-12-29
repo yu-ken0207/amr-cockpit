@@ -98,6 +98,7 @@ def test_a_typed_stop_ends_the_task_and_no_model_has_it_set_off_again(ck):
     asked = len(ck.assistant.models.asked)
     assert ck.handle("p1", P.AssistantSayMsg(t="assistant_say", text="停", lang="zh-TW")).ok
     assert stands(ck, 4.0) and ck.assistant.live.state == "stopped" and len(ck.assistant.models.asked) == asked
+    assert (ck.assistant.live.steps[0].status, ck.assistant.live.steps[0].reason) == ("stopped", "cancelled")  # not "new words came"
 
 
 def test_with_nothing_to_stop_a_typed_stop_is_a_sentence(ck):

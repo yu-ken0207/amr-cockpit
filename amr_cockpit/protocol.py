@@ -49,7 +49,7 @@ NoteCode = Literal[
     "spin_running", "spin_done", "spin_blocked", "spin_cancelled", "spin_estop", "spin_busy", "spin_robot_error",
     "spin_stale", "follow_running", "follow_done", "follow_blocked", "follow_cancelled", "follow_estop", "follow_busy",
     "follow_robot_error", "follow_stale", "follow_off", "capture_running", "capture_stopped", "capture_taken_over", "capture_failed", "capture_nothing",
-    "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked",
+    "unknown_route", "other_map", "unknown_plan", "no_map", "not_docked", "no_model",
     "follow_me_running", "follow_me_unavailable",  # following a person (follow_me.py)
     "find_running", "no_agent", "find_nowhere",  # looking for something (finder.py)
     "delivery_running", "not_waiting",  # bringing something to someone (delivery.py)
@@ -991,7 +991,8 @@ AssistantDo = Literal["goto", "point", "home", "wait", "turn", "look_around", "s
                       "move", "go_back", "measure", "check_way", "locate", "face", "approach", "other_side",  # fine.py
                       "watch", "save_place", "incident", "check_self", "relocalize", "follow", "volume", "put_down",  # chores.py
                       "recall", "goto_thing", "explore",  # things.py
-                      "see_photo"]  # a photo of the conversation once more
+                      "see_photo",  # a photo of the conversation once more
+                      "stop_mode"]  # end the guard, the sentry, a patrol... that is on
 StepStatus = Literal["todo", "running", "ok", "failed", "stopped", "unsure", "skipped"]
 
 
@@ -1032,7 +1033,7 @@ class AssistantStep(Model):
     on: bool | None = None  # lights
     action: str | None = Field(None, max_length=60)  # robot: one of the adapter's own actions
     args: dict = Field(default_factory=dict)  # robot: its parameters
-    about: Literal["sentry", "patrols", "health", "incidents", "finds", "deliveries"] | None = None  # records: which
+    about: Literal["sentry", "patrols", "health", "incidents", "finds", "deliveries", "tasks"] | None = None  # records: which
     span: Literal["last_night", "today", "yesterday", "this_week", "last_week", "last_7_days", "last_30_days"] | None = None
     date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # records: one day (or the night it began), not a span
     what: str | None = Field(None, max_length=100)  # find, locate, face, approach, other_side: what is sought
@@ -1133,6 +1134,7 @@ class AssistantPlan(Model):
     go: bool = False  # agrees to go and look now, as was offered
     find_out: str = ""  # what the task is to find out by looking or measuring; empty for any other
     remember: str = ""  # what they want kept for every later conversation
+    forget: list[str] = Field(default_factory=list)  # the ids of what was remembered and is to be forgotten
     items: list[AssistantItem] = Field(default_factory=list)  # the things asked for, when there are two or more
 
 

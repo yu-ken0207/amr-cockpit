@@ -463,6 +463,7 @@ export interface Note {
     | "unknown_plan"
     | "no_map"
     | "not_docked"
+    | "no_model"
     | "follow_me_running"
     | "follow_me_unavailable"
     | "find_running"
@@ -1083,7 +1084,8 @@ export interface AssistantStep {
     | "recall"
     | "goto_thing"
     | "explore"
-    | "see_photo";
+    | "see_photo"
+    | "stop_mode";
   place: string | null;
   route: string | null;
   text: string | null;
@@ -1110,7 +1112,7 @@ export interface AssistantStep {
   args: {
     [k: string]: unknown;
   };
-  about: ("sentry" | "patrols" | "health" | "incidents" | "finds" | "deliveries") | null;
+  about: ("sentry" | "patrols" | "health" | "incidents" | "finds" | "deliveries" | "tasks") | null;
   span: ("last_night" | "today" | "yesterday" | "this_week" | "last_week" | "last_7_days" | "last_30_days") | null;
   date: string | null;
   what: string | null;
@@ -3033,6 +3035,7 @@ export interface SentryPoints {
         | "unknown_plan"
         | "no_map"
         | "not_docked"
+        | "no_model"
         | "follow_me_running"
         | "follow_me_unavailable"
         | "find_running"
@@ -3694,6 +3697,7 @@ export interface AssistantPlan {
   go: boolean;
   find_out: string;
   remember: string;
+  forget: string[];
   items: AssistantItem[];
 }
 /**

@@ -185,3 +185,50 @@ def test_a_step_sets_the_sentry_and_the_guard_for_this_time(tmp_path):
         ck.close()
 
 
+def test_ending_a_mode_by_a_sentence_ends_it_at_once_and_says_so_only_then(tmp_path):
+    from amr_cockpit.actions import catalog
+    from tests.test_assistant import Scripted
+    robot, ck = cockpit(tmp_path)
+    try:
+        assert "stop_mode" in {a.do for a in catalog(robot, True, True, ck.assistant_modes())}
+        rep = ck.assistant.do("me", step(do="stop_mode"), lambda: False, "")
+        assert (rep.result, rep.reason) == ("failed", "not_on") and "nothing to end" in rep.found
+        assert ck.teleop.take("me")
+        assert ck.assistant.do("me", step(do="guard"), lambda: False, "").result == "ok" and ck.guard.live is not None
+        ck.teleop.drop("me")
+        ck.assistant.models = Scripted([plan([{"do": "stop_mode"}], "I will end the guard.")])
+        ck.handle("other", P.AssistantSayMsg(t="assistant_say", text="turn the guard off", lang="en"))
+        assert until(lambda: ck.guard.live is None, 10)  # nobody pressed Start, and it is anyone's
+        assert until(lambda: ck.assistant.live.state == "done", 5) and ck.teleop.owner != "other"
+    finally:
+        ck.close()
+
+
+def test_a_guard_away_from_the_dock_is_over_when_told_so_and_guards_where_it_stands_when_asked(tmp_path):
+    from tests.test_assistant import Scripted
+    robot, ck = cockpit(tmp_path)
+    try:
+        assert ck.teleop.take("me")
+        to = max(ck.places, key=lambda p: abs(p.x) + abs(p.y))
+        assert ck.assistant.do("me", step(do="goto", place=to.id), lambda: False, "").result == "ok"
+        ck.assistant.models = Scripted([plan([{"do": "guard"}], "I will guard here."), plan([{"do": "stop_mode"}], "I will end it.")])
+        ck.handle("me", P.AssistantSayMsg(t="assistant_say", text="guard where you are", lang="en"))
+        assert until(lambda: ck.assistant.live.state == "proposed", 10)
+        at = robot.get("pose")[1]
+        assert ck.assistant.live.steps[0].name == "where it stands" and ck.assistant.live.steps[0].x == pytest.approx(at[0], abs=0.01)
+        assert ck.handle("me", P.AssistantStartMsg(t="assistant_start")).ok
+        assert until(lambda: ck.guard.live is not None and ck.guard.live.phase != "going", 20) and ck.guard.live.where == "spot"
+        t0 = time.monotonic()
+        ck.handle("me", P.AssistantSayMsg(t="assistant_say", text="turn the guard off", lang="en"))
+        assert until(lambda: [s.do for s in ck.assistant.live.steps] == ["stop_mode"] and ck.assistant.live.state == "done", 15)
+        assert ck.guard.live is None or ck.guard.live.phase == "going_home"  # and no page says it is on guard
+        assert ck.assistant.live.steps[0].status == "ok" and time.monotonic() - t0 < 10  # not once it is home again
+        assert until(lambda: ck.guard.live is None and ck._on_dock(), 90)
+        # told to end while it drives to its dock to guard from there
+        assert ck.assistant.do("me", step(do="goto", place=to.id), lambda: False, "").result == "ok"
+        assert ck.assistant.do("me", step(do="guard"), lambda: False, "").result == "ok"
+        time.sleep(1.0)
+        assert ck.assistant.do("me", step(do="stop_mode"), lambda: False, "").result == "ok"
+        assert until(lambda: ck.guard.live is None and ck._on_dock(), 90)
+    finally:
+        ck.close()

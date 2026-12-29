@@ -1448,6 +1448,13 @@
           "title": "Remember",
           "type": "string"
         },
+        "forget": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Forget",
+          "type": "array"
+        },
         "items": {
           "items": {
             "$ref": "#/$defs/AssistantItem"
@@ -1465,6 +1472,7 @@
         "go",
         "find_out",
         "remember",
+        "forget",
         "items"
       ],
       "title": "AssistantPlan",
@@ -1694,7 +1702,8 @@
             "recall",
             "goto_thing",
             "explore",
-            "see_photo"
+            "see_photo",
+            "stop_mode"
           ],
           "title": "Do",
           "type": "string"
@@ -1989,7 +1998,8 @@
                 "health",
                 "incidents",
                 "finds",
-                "deliveries"
+                "deliveries",
+                "tasks"
               ],
               "type": "string"
             },
@@ -10389,6 +10399,7 @@
             "unknown_plan",
             "no_map",
             "not_docked",
+            "no_model",
             "follow_me_running",
             "follow_me_unavailable",
             "find_running",
@@ -14723,6 +14734,7 @@
                 "unknown_plan",
                 "no_map",
                 "not_docked",
+                "no_model",
                 "follow_me_running",
                 "follow_me_unavailable",
                 "find_running",

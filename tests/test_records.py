@@ -2,6 +2,7 @@
 from datetime import date, datetime
 from types import SimpleNamespace
 
+from amr_cockpit import chats
 from amr_cockpit import protocol as P
 from amr_cockpit import records, reports
 from tests.test_reports import at, run, sources, walk
@@ -65,6 +66,16 @@ def test_the_stop_missed_most_comes_first_with_how_often():
     assert "03-05 06:00" not in read(Desk(runs=runs), "patrols", span="yesterday")
 
 
+def test_each_run_has_the_numbers_of_its_page():
+    r = run("1", 4, "incomplete", reached=1)
+    changes = [P.PatrolChange(id=f"c{i}", kind="new", x=1.0, y=2.0, size=0.3, in_way=False, judged=False, normal=i == 0) for i in range(4)]
+    r = r.model_copy(update={"compared": 8, "changes": changes, "coverage": P.PatrolCoverage.model_validate(
+        {"reach": 3.0, "light": 3.0, "target": 7074, "covered": 6018, "frames": 5, "blind": []})})
+    got = read(Desk(runs=[r]), "patrols", span="this_week")
+    assert "1 of 2 stops, floor seen (coverage) 85%, 3 places changed since earlier runs, most of them everyday, 0 things met on the way" in got, got
+    assert "not recorded, not compared" in read(Desk(runs=[run("1", 4, "completed")]), "patrols", span="this_week")
+
+
 def test_health_incidents_and_jobs():
     rows = [{"t": at(4, "10:00"), "up": True, "battery": 55, "errors": []}, {"t": at(4, "10:01"), "up": False, "battery": None}]
     said = read(Desk(rows=rows), "health", span="yesterday")
@@ -72,3 +83,23 @@ def test_health_incidents_and_jobs():
     assert "No incidents" in read(Desk(), "incidents", span="today")
     assert "Snacks to Desk: received" in read(Desk(), "deliveries", span="this_week")
     assert "None then" in read(Desk(), "finds", span="this_week")
+
+
+def test_the_tasks_of_the_conversations_are_told_with_what_was_not_done(tmp_path):
+    ck, store = Desk(), chats.Chats(tmp_path)
+    cid, day = store.new(), lambda hhmm: datetime.strptime(f"2026-03-05 {hhmm}", "%Y-%m-%d %H:%M").timestamp()
+
+    def task(hhmm, text, state, why="", **step):
+        store.add(cid, P.AssistantTurn(at=day(hhmm), who="person", text=text))
+        store.add(cid, P.AssistantTurn(at=day(hhmm) + 5, who="assistant", text="OK", plan=P.AssistantCard(
+            task=f"20260305-{hhmm.replace(':', '')}00", state=state, why=why, steps=[P.AssistantStep(do="goto", place="L1", name="Printer", **step)])))
+    task("08:00", "see to the printer", "done", status="ok")
+    task("08:20", "and again", "stopped", "cancelled", status="stopped", reason="cancelled")
+    card = store.get(cid).turns[1].plan  # the first try did not get there, the second did
+    card.steps.insert(0, card.steps[0].model_copy(update={"status": "failed", "reason": "stuck"}))
+    task("08:30", "not this one", "stopped", "not_started")
+    ck.assistant = SimpleNamespace(chats=store, live=SimpleNamespace(task="20260305-090000"))
+    got = read(ck, "tasks", span="today")
+    assert "2, latest first:" in got and "asked: and again: stopped before its end (a person stopped it); not done: goto Printer (a person stopped it)" in got
+    assert "asked: see to the printer: done\n" in got + "\n" and "not this one" not in got
+    assert "None then." in read(ck, "tasks", span="yesterday")

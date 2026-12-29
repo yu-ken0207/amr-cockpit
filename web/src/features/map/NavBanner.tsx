@@ -16,7 +16,7 @@ export function NavBanner() {
     <div className={`glass ${styles.banner}`} role="status">
       <div className={styles.arrow} aria-hidden>➤</div>
       <div className={styles.bannerText}>
-        <b>{t("nav.to", { name: nav.name })}</b>
+        <b>{nav.home ? nav.name : t("nav.to", { name: nav.name })}</b>
         <span>
           {route ? summary(route) : "…"}
           {nav.legs && nav.legs > 1 ? `${t("sep")}${t("nav.leg", { leg: nav.leg ?? 1, legs: nav.legs })}` : ""}

@@ -101,6 +101,22 @@ def test_something_in_the_way_ends_it_with_how_far_it_got(ck):
     assert r.reason == "blocked" and r.new and pose(ck)[0] < 3.7, r
 
 
+@pytest.mark.parametrize(("saw", "door"), [
+    ({"floor": "is crossed", "kind": "door", "what": "door sill", "sure": True}, True),
+    ({"floor": "is crossed", "kind": "furniture", "what": "a cart", "sure": True}, False),
+    ({"floor": "runs on", "kind": "door", "what": "none", "sure": True}, False),
+    ({"floor": "is crossed", "kind": "door", "what": "door sill", "sure": False}, False),
+    (None, False)])
+def test_a_door_that_shut_the_way_is_told_as_one(ck, monkeypatch, saw, door):
+    stand(ck, 3.0, 2.2, 0.0)
+    ck.robot.people[:] = [Person(3.9, 2.2)]
+    time.sleep(0.5)
+    monkeypatch.setattr(ck.assistant.models, "ask", lambda *a: json.dumps(saw) if saw else 1 / 0)
+    r = do(ck, do="move", meters=1.0)
+    assert r.reason == "blocked" and r.photo
+    assert ("closed door" in r.note and "cannot open it" in r.found) == door, r
+
+
 def test_on_its_own_it_stays_near_where_it_was_sent(ck):
     stand(ck, 3.0, 2.2, 0.0)
     assert do(ck, do="measure").result == "ok"

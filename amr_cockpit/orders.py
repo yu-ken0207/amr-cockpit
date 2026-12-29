@@ -37,6 +37,8 @@ TICK_S = 1.0
 SEEN_TICKS, SEEN_SCORE, FRESH_S = 3, 0.6, 2.0  # somebody in this many looks running
 QUIET_S = 600.0  # after an order of somebody seen was carried out, not again for this long
 DRIVEN_S = 60.0  # driven by hand this lately: whoever drives has it
+ANSWER = """A robot carried out a standing order and read something for it. Give what the order asks for from what was read, in {language}: one or
+two short sentences for a notification, only what was asked, nothing that was not read. Answer with JSON only: {{"answer": "..."}}"""
 PAGE = "agent:order:"  # how an order holds the controls: as an agent, so a person takes them at once
 AT_ONCE = {"notify", "speak", "photo", "lights"}  # what may be done when somebody is seen
 NOT_LATER = {"order", "order_delete", "ask", "records", "robot"}  # what needs somebody there, or a model
@@ -243,8 +245,22 @@ class Orders:
         seen = [t for t in live.turns if t.who == "assistant" and t.at >= self.began]
         photo = next((t.photo for t in reversed(seen) if t.photo), None)
         why = "" if live.state == "done" else live.why or live.state
-        self._over(o, why, "done" if not why else "failed", "\n".join(t.text for t in seen),
+        said = [t.text for t in seen]
+        if read := [r.found for s, r in ck.assistant.reports() if s.do in actions.READS and r.found]:
+            said.append(self._in_words(o, read))
+        self._over(o, why, "done" if not why else "failed", "\n".join(said),
                    (ck.assistant.photos / photo).read_bytes() if photo else None)
+
+    def _in_words(self, o: P.StandingOrder, read: list[str]) -> str:
+        """What it read (the battery, the records...) as the answer; as it was read when no model answers."""
+        from .assistant import LANGUAGES  # noqa: PLC0415
+        facts = "\n".join(read)
+        try:
+            return str(json.loads(self.ck.models.ask("decide", ANSWER.format(language=LANGUAGES.get(o.lang, "English")),
+                                                     f"The standing order: {o.text}\nWhat was read just now:\n{facts}"))["answer"])[:500]
+        except Exception as e:  # noqa: BLE001  told all the same
+            _log(f"no words for what it read: {type(e).__name__}")
+            return facts[:500]
 
     def _over(self, o: P.StandingOrder, why: str, how: str, said: str, photo: bytes | None = None) -> None:
         self.store.change(o.id, last=time.time(), last_why=why[:40], done=o.done + (not why), last_said=said[:500])

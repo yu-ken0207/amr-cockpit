@@ -1716,6 +1716,7 @@ export const en = {
   "assistant.about.incidents": "incident",
   "assistant.about.finds": "search",
   "assistant.about.deliveries": "delivery",
+  "assistant.about.tasks": "tasks from conversations",
   "assistant.span.last_night": "last night",
   "assistant.span.today": "today",
   "assistant.span.yesterday": "yesterday",
@@ -2203,6 +2204,7 @@ export type Messages = Record<UiKey, string>;
 
 export const enNotes: Record<NoteCode, string> = {
   on_dock: "On the dock: press Leave the dock first",
+  no_model: "No model is set for the assistant: Settings › Models",
   command_running: "The robot is busy with its own task",
   robot_error: "The robot reports error {codes} and will not move",
   carrying_shelf: "Carrying a shelf: manual driving is off",

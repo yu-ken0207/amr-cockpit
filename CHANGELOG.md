@@ -63,13 +63,38 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Asked to clear the conversation or delete a photo or a record, the assistant says that it cannot; it used to say it was done.
+- Asked how much of the floor a patrol saw or how many changes it found, the assistant gives the numbers of the page instead of working some out.
+- Asked what was wrong in a patrol, the assistant now knows what the AI judged abnormal: that part of the record was always empty.
+- Asked whether a door is open, the assistant checks what it sees against the lidar: a closed glass door was told as open.
+- Stopped at a closed door, a glass one too, the assistant says so instead of trying to get in again and again; a move that was blocked comes with a photo.
+- Asked whether it is on, the assistant no longer says that no guard or sentry runs while one does.
 - Once a guard is ended, the pages say it is over and the robot is going back, not that it is still on guard.
+- Asked about somewhere it cannot go, the assistant no longer says it will go and look when nothing would happen.
+- After four photos that did not answer the same question, the assistant goes on and says it could not be seen, instead of moving about for more.
+- A standing order that only reads something, such as the battery every morning, now sends the answer and not just that it was done.
+- Asked what it did today, the assistant also tells the tasks from the conversations, and what was not done and why.
+- Deleting a standing order by a sentence no longer shows half of its schedule after its name.
+- Asked about past patrols, the assistant gives the reason in words, not as a code.
+- Told to forget something it was asked to remember, the assistant really deletes it; it used to say so and keep it.
+- Told to go home while it is on its dock, the assistant says so instead of starting a task.
 - In a dark room the second look at somebody who may be lying on the floor turns the front light on; a picture too dark to tell from no longer sends a notification and holds the task up.
+- A task ended with a stop no longer says on its step that a new instruction came.
 - Ending a guard while the robot is on its way to its place no longer waits for that drive, and a robot off its dock goes back to it.
 - Told to guard where it is, the assistant sets the guard there instead of at the dock.
 - A drive the cockpit cancelled at the corner of a keep-out zone, where the robot cut the corner, was told as no way there: the assistant now sets off once more from where it stands.
+- Asked whether somebody left the lights on, the assistant lit the place itself and then could not tell: it now looks without its own light, and says so when the place is dark.
+- Looking around in the dark, only the photo ahead was lit: the robot puts its light out while it turns, so the other three were black, and the assistant looked round the same spot again and again. Each direction now gets the light, and the same spot is looked round once in a task.
 - A phone that left the Wi-Fi went on showing the last state for minutes, and the space bar said the emergency stop was pressed when nothing had been sent: the page now takes a connection silent for 6 s for lost, and says that the stop was not sent.
 - The emergency stop waited behind whatever the same page had sent before it: up to 10 s behind a photo while the camera gave none. It now passes ahead, and nothing waits for a photo.
+- Speaking to the assistant without a model set answered with an error of the program: it now says that none is set, and where.
+- The card on the way to the dock read "Go to Send the robot to its dock".
+- What the assistant tells from the records says which days it counts: "this week" is since Monday, the page shows the last 7 days.
+- On its dock, a plan only to look no longer ends with going back to the dock.
+- The assistant blamed the dark when the thing was simply not in a photo that is bright enough.
+- Asked "how much longer?" on the way, the assistant had no time to give: it now knows the distance left and about how long, as the map shows them.
+- Asked how many there are while looking around, the assistant gave a total that was not the sum of what it saw in each direction.
+- Told to end the guard or the sentry, the assistant said so and nothing ended: there was no step for it. It now ends whatever mode is on, at once and without **Start**, and says so only once it is over. It also no longer says that no sentry runs while one walks.
 - Told to wait, or interrupted by something said, the assistant ended the cockpit's route but not the robot's own command: it said it had stopped and the robot drove on to where it was last sent. The same went for shelves being carried, for leaving the dock, and for **Stop** during a capture. The robot now stands.
 - "Stop" and the like typed to the assistant is now the stop button, as when it is spoken: a model asked about it had the robot set off again.
 - A stop that reached the robot after the next drive had been sent ended that drive as well, told as "no way there": it is sent once more.

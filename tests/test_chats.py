@@ -310,3 +310,18 @@ def test_what_changes_from_minute_to_minute_comes_last_in_the_prompt(tmp_path):
     one, two = (s for j, s, _ in models.asked if j == "plan")
     same = next(i for i, (x, y) in enumerate(zip(one, two)) if x != y)
     assert len(one) - same < 200 and "09:41" in two[same - 5:] and "4.2 m" in two[same:]
+
+
+def test_what_is_to_be_forgotten_is_gone_and_only_then_it_says_so(tmp_path):
+    none = {"steps": [], "reply": "Done, I have forgotten everything."}
+    models = Scripted([json.dumps(none | {"forget": [2, 9, "1"]}), json.dumps(none | {"reply": "I remember nothing like it.", "forget": []}), SAY])
+    a = make(models, Robot(), tmp_path)
+    a.memory.put("Rex is the shelf", "ann")
+    a.memory.put("The old place is the printer", "ann")  # the newest is the first
+    cid = say(a, "forget what Rex is")
+    assert "2. Rex is the shelf" in models.asked[0][1] and [m.text for m in a.memory.all()] == ["The old place is the printer"]
+    assert texts(a, cid)[-1] == "Forgotten: Rex is the shelf"
+    say(a, "forget about the cat", cid)
+    assert texts(a, cid)[-1] == "I remember nothing like it." and len(a.memory.all()) == 1
+    say(a, "did anyone leave a bag?", cid)
+    assert '"forget"' not in models.asked[-1][1]

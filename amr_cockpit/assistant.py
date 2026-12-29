@@ -80,7 +80,8 @@ never put another action in its place. When it cannot be done at the place they 
 "reply" says only that it cannot be done there and at which places, by name, it can, and asks which. To find something out from the camera use "look"; when the answer decides
 what comes next, plan up to the look only. "change" of a mode holds for this time only. What it does not list (the top speed,
 keep-out zones, masking people, alerts, the battery it goes home at), and anything to be different from now on, you cannot
-change: say in "reply" that an administrator changes it in Settings, with no steps. At most {max_steps} steps.
+change: say in "reply" that an administrator changes it in Settings, with no steps. Nor can you clear or delete a conversation, a photo,
+a record or a map: say that you cannot and that nothing was deleted, and that a conversation is deleted from the list of conversations on this page. At most {max_steps} steps.
 "recent" is whether a photo from a few hours ago may answer first: true when the sentence is only a question about how
 something is at one saved place ("is anybody by the printer?", "is the door open?", "are there boxes?"); false when it
 tells the robot to go, look or check, or says "now", and for everything else. The steps are the same either way: goto that
@@ -125,6 +126,9 @@ SEEN = re.compile(r"(剛剛?|剛才|之前|你|有).{0,4}(看到|看見|拍到).
                   r"|(何|誰|いくつ|何人).*見(え|まし|た)|見えましたか", re.I)
 SEEN_NOT = re.compile(r"去|回來|再|然後|\bgo\b|\bthen\b|行って", re.I)  # there is something to do in it too
 SEEN_MOST = 8  # photos
+LOOKS = 4  # photos that did not tell the same thing (2026-12-29: seven of a printer whose lamp a low camera never sees, for two minutes)
+LOOKED_ENOUGH = """That makes {n} photos that did not answer this. Do not move or look for it again: go on with the rest of the task, and say at the end
+that it could not be seen from here."""
 LOOKED = """
 [You have looked at the photos, the robot goes on meanwhile:
 {found}
@@ -158,6 +162,11 @@ they call a thing or a place, how they like something done), that in one short s
 ("Look at bins from close by", "Rex is the shelf"); "" for everything else, and never what a "standing
 order" does. Something wrong to be written down for somebody to see to is an "incident" step instead, not remembered.
 Only the page keeps it: do not say in "reply" that you have. A sentence that is only that has no steps."""
+FORGET = """
+They may want something forgotten that people asked you to remember. Those are, by number:
+{lines}
+Give also "forget": the numbers of the ones they mean, or [] when they mean none of these. The cockpit forgets them and says so: do not say in
+"reply" that you have. When they mean none of these, say in "reply" that you remember nothing like it. A sentence that is only that has no steps."""
 SEE_PHOTO = ('{{"do": "see_photo", "photo": <1 to {n}>, "question": "<about it>"}}: look once more at a photo of this conversation, by its number; '
              "for a question about a photo already there, and for one about what it has seen in this conversation (\"how many bins did you see?\"): one "
              "step for each photo that may show it, and it drives nowhere again. \"Just now\" means the photos of the latest task: {k} to {n}. "
@@ -176,6 +185,7 @@ TOLD_TO = re.compile(r"記住|記得|記下|remember|keep in mind|覚えて|覚�
 # made other plans worse (a shelf move became a delivery, an incident only a note).
 YES = re.compile(r"\s*(出發|好|好的|好啊|好喔|可以|可以了|行|對|是|是的|沒錯|開始|開始吧|走吧|去吧|確認|確定|執行|ok|okay|yes|yep|sure|go|go ahead|start"
                  r"|はい|お願い|お願いします|開始して|行って)[\s。.!！~～]*", re.I)  # said while a plan waits for Start: Start
+FORGETS = re.compile(r"忘掉|忘記(?!關|帶|拿|鎖|收)|(別|不要|不用|不必)再?記|\bforget\b|忘れて|覚えなくて", re.I)
 LASTING = re.compile(r"以後|每次|都要|不要再|叫做|叫它|稱為|就是|指的是|always|never|every time|from now on|\bcall (it|this|that)|\bis called|\bmeans\b"
                      r"|これから|今後|いつも|毎回|と呼", re.I)
 ONLY_ASKS = "\n[They only want to know. Answer from what you know now, or read the records; go nowhere and do nothing else.]"
@@ -183,15 +193,21 @@ CHAT_SAID = {
     "en": {"busy": "A task is running in the conversation “{title}”. Say it there, or stop that task first.",
            "busy_other": "The robot is busy with another task. Stop it first, or wait until it is over.",
            "only_asked": "I cannot tell from here. To have me go and look, say so.",
-           "no_memory": "There is no room to remember more. Delete something under Settings, Remembered."},
+           "no_memory": "There is no room to remember more. Delete something under Settings, Remembered.",
+           "forgot": "Forgotten: {what}",
+           "at_dock": "It is on its dock already."},
     "zh-TW": {"busy": "「{title}」這個對話的任務正在執行。請到那裡說，或先停止該任務。",
               "busy_other": "機器人正在執行其他工作。請先停止，或等它完成。",
               "only_asked": "目前無法得知。需要去查看的話，請直接說要去哪裡。",
-              "no_memory": "已記住的內容達到上限，請先到設定的「記住的事」刪除一些。"},
+              "no_memory": "已記住的內容達到上限，請先到設定的「記住的事」刪除一些。",
+              "forgot": "已忘記：{what}",
+              "at_dock": "已經在充電座上了。"},
     "ja": {"busy": "「{title}」の会話の作業が実行中です。そちらで伝えるか、先に止めてください。",
            "busy_other": "ロボットはほかの作業中です。先に止めるか、終わるまでお待ちください。",
            "only_asked": "今はわかりません。見に行かせるときは、そう言ってください。",
-           "no_memory": "これ以上覚えられません。設定の「覚えたこと」で削除してください。"}}
+           "no_memory": "これ以上覚えられません。設定の「覚えたこと」で削除してください。",
+           "forgot": "忘れました：{what}",
+           "at_dock": "すでに充電ドックにいます。"}}
 
 # A plan with a step that cannot be done: once more, when where to was left open.
 CANNOT = """{asked}
@@ -286,6 +302,17 @@ FIND_LAST = """
 what was tried.]"""
 UNUSABLE = """
 [Your answer could not be used: {why}. Give the whole JSON again, put right.]"""
+NONE_ON = re.compile(r"(沒有|沒|未|並未|無)(任何|在|正在|處於|開啟).{0,20}(模式|警戒|哨兵|巡檢)|\bno (mode|guard|sentry|patrol)\b.{0,20}\b(on|running|active)\b|(モード|警戒|巡回).{0,12}(していません|ありません)", re.I)
+MODE_ON = re.compile(r"\(a mode\) is on|standing guard|on the patrol ")  # as Doer.robot_now has it
+ONE_IS_ON = """
+[You answered: {reply}
+That is not so. The robot now: {now}. Give the whole JSON again, with a "reply" that says what is on.]"""
+PROMISED = """
+[You answered: {reply}
+That says you do something, and there is no step for it, so nothing would happen. Give the whole JSON again: with the steps, or, when it cannot be
+done or the place is not saved, a "reply" that says so and promises nothing.]"""
+PROMISES = re.compile(r"我(會|將|馬上|現在|這就)(會|將|立刻|馬上|先)?(為您|幫您|幫你)?(前往|過去|去|回到|返回|尋找|開始)|"
+                      r"\bI('ll| will| am going to)( now)? (go|drive|head|look for|find|return|start|take)\b|(向かいます|見に行きます|行ってきます|戻ります)", re.I)
 FIND_ASKS = 12  # decisions in a task to find something out: a model that does not find it goes round in circles after that
 WAY_TRIES = 3  # times it sets off for a place it cannot get to, waiting longer each time
 PUSHES = 2  # times it is told what it has not tried before it may give up
@@ -582,6 +609,7 @@ class Assistant:
                 else:
                     kept = self._to_remember(text, plan.remember, chat, line, lang)
                     said = words["only_asked"] if about and plan.steps else (words["busy"].format(title=title) if title else words["busy_other"]) if plan.steps else plan.reply
+                    said = self._forgotten(plan.forget, lang) or said
                     if said or kept:
                         self._turn("assistant", said, chat=chat, **kept)
         finally:
@@ -739,6 +767,16 @@ class Assistant:
             return {}
         return {"remember": what, "remember_state": "kept"}
 
+    @staticmethod
+    def _promises(got: P.AssistantPlan) -> bool:
+        """It says it goes and does something, and has no step for it (2026-12-29: "I will go to the second floor and check", and nothing came)."""
+        return not got.problem and not got.steps and not got.go and not got.remember and PROMISES.search(got.reply) is not None
+
+    def _forgotten(self, ids: list[str], lang: str) -> str:
+        """Forget these: what the answer says of it, in the cockpit's own words (2026-12-29: the model said it had, and it was still there)."""
+        gone = [m.text for m in self.memory.all() if m.id in ids and self.memory.remove(m.id)]
+        return CHAT_SAID.get(lang, CHAT_SAID["en"])["forgot"].format(what="; ".join(gone) if lang == "en" else "；".join(gone)) if gone else ""
+
     def offered_memory(self, chat: str, line: int, keep: bool, by: str) -> str | None:
         """The answer to "shall I remember that?"; None when taken."""
         c = self.chats.get(chat)
@@ -831,17 +869,26 @@ class Assistant:
                 self._say(EARLIER.get(self.lang, EARLIER["en"])["cannot"])
             return
         if plan.problem:  # the page says why: the model failed, its answer made no sense, a place not saved
+            print(f"{time.strftime('%H:%M:%S')} assistant: no plan: {plan.problem}: {plan.detail[:300]}", flush=True)
             with self._lock:
                 self._fault(chat, line, plan.problem)
             self._set(state="failed", why=plan.problem, steps=[])
             return
         with self._lock:
             kept = self._to_remember(text, plan.remember, chat, line, self.lang)
+            if forgot := self._forgotten(plan.forget, self.lang):
+                plan = plan.model_copy(update={"reply": f"{forgot} {plan.reply}" if plan.steps else forgot})
         if not plan.steps:  # a question, or something it cannot do: the answer is the reply
             self._say(plan.reply, **kept)
             self._set(state="idle", steps=[])
             self._sum_up(chat)
             return
+        if self.docked():
+            if all(s.do == "home" for s in plan.steps):  # nothing to start
+                self._say(CHAT_SAID.get(self.lang, CHAT_SAID["en"])["at_dock"], **kept)
+                self._set(state="idle", steps=[])
+                return
+            plan = plan.model_copy(update={"steps": _stays(plan.steps)})
         elif [s.do for s in plan.steps] == ["guard"] and not plan.steps[0].place and HERE.search(text) and (at := self.pose()) is not None:
             # "guard where you are": without a place it would guard from its dock
             here = {"x": round(at[0], 3), "y": round(at[1], 3), "yaw": round(at[2], 4), "name": HERE_NAME.get(self.lang, HERE_NAME["en"])}
@@ -906,6 +953,9 @@ class Assistant:
         system += (FIND_PLAN if self.limits.rethink else "") + self._remembered()
         if TOLD_TO.search(text) or LASTING.search(text):
             system += REMEMBER
+        kept = self.memory.all() if FORGETS.search(text) else None
+        if kept is not None:
+            system += FORGET.format(lines="\n".join(f"{i}. {m.text}" for i, m in enumerate(kept, 1)) or "(nothing)")
         system += NOW.format(**_now(ctx))
         asked = self._with_history(text, chat, line)
         try:
@@ -915,15 +965,21 @@ class Assistant:
                 return P.AssistantPlan(reply=MEANT.get(lang, MEANT["en"]).format(name=name), steps=[])
             if got.problem == "bad_answer":
                 got = checked(self.models.ask("plan", system, asked + UNUSABLE.format(why=got.detail or got.problem)), ctx, self.limits.max_steps)
+            if not got.problem and not got.steps and NONE_ON.search(got.reply) and MODE_ON.search(now := str(ctx.get("now", ""))):
+                got = checked(self.models.ask("plan", system, asked + ONE_IS_ON.format(reply=got.reply, now=now)), ctx, self.limits.max_steps)
+            if self._promises(got):
+                got = checked(self.models.ask("plan", system, asked + PROMISED.format(reply=got.reply)), ctx, self.limits.max_steps)
+                if self._promises(got):
+                    return P.AssistantPlan(reply=CHAT_SAID.get(lang, CHAT_SAID["en"])["only_asked"], steps=[])
             bad = self.cannot(got.steps) if not got.problem else None
             if bad is None and (name := self._unasked(got.steps, asked, ctx)):
                 got = checked(self.models.ask("plan", system, NOT_NAMED.format(asked=asked, steps=[_step_json(s) for s in got.steps], name=name, now=ctx.get("now", "unknown"))),
                               ctx, self.limits.max_steps)
-                if not got.problem and self._unasked(got.steps, asked, ctx):
+                if not got.problem and (self._unasked(got.steps, asked, ctx) or self._promises(got)):
                     return P.AssistantPlan(reply=MEANT_TO_GO.get(lang, MEANT_TO_GO["en"]).format(name=name), steps=[])
                 bad = self.cannot(got.steps) if not got.problem else None
             if bad is None:
-                return got
+                return got.model_copy(update={"forget": _meant(answer, kept)}) if kept else got
             if bad.place and bad.place.casefold() not in text.casefold():  # it chose the place, not they: it may choose again
                 again = CANNOT.format(asked=asked, steps=[_step_json(s) for s in got.steps], why=bad.said("en"))
                 got = checked(self.models.ask("plan", system, again), ctx, self.limits.max_steps)
@@ -1017,6 +1073,10 @@ class Assistant:
             self._page, self.last, self._by_auto, self._one_look = page, None, False, False
         threading.Thread(target=self._run, args=(False,), daemon=True, name="assistant").start()
         return True
+
+    def reports(self) -> list[tuple[P.AssistantStep, P.StepReport]]:
+        """How the steps of the latest task went."""
+        return list(self._reports)
 
     def _begin(self, goal: str, steps: list[P.AssistantStep], by: str, task: str) -> None:
         """With the lock held."""
@@ -1217,6 +1277,9 @@ class Assistant:
                 t0 += rep.seconds  # a whole job keeps its own time
                 if rep.result == "ok":  # done: a model that puts it in once more waits for Start (it delivered twice)
                     self._approved_keys.discard(_key(step))
+            if step.do == "look" and rep.result == "unsure" and sum(
+                    s.do == "look" and s.question == step.question and r.result == "unsure" for s, r in reports) >= LOOKS - 1:
+                rep = rep.model_copy(update={"found": rep.found + "\n" + LOOKED_ENOUGH.format(n=LOOKS)})
             reports.append((step, rep))
             self.last = rep
             if step.shelf:
@@ -1564,6 +1627,8 @@ class Assistant:
                 return
             steps = [s.model_copy(update={"status": "skipped"}) if s.status == "todo" and state != "done" else s
                      for s in live.steps]
+            if state == "stopped":  # no new words were acted on: the step ended for what ended the task
+                steps = [s.model_copy(update={"reason": why}) if i == live.at and s.reason == "interrupted" else s for i, s in enumerate(steps)]
             self.live = live.model_copy(update={"state": state, "why": why, "phase": "step", "question": None,
                                                 "change": "", "until": None, "steps": steps,
                                                 "items": todo.over(live.items), "at": len(steps) if state == "done" else live.at})
@@ -1708,8 +1773,8 @@ def _tries(reason: str | None) -> int:
 
 
 def _reads() -> set[str]:
-    from .actions import READS  # noqa: PLC0415
-    return READS
+    from .actions import AT_ONCE  # noqa: PLC0415
+    return AT_ONCE
 
 
 def _by_hand(steps: list[P.AssistantStep]) -> bool:
@@ -1720,6 +1785,22 @@ def _by_hand(steps: list[P.AssistantStep]) -> bool:
 def _hands_off(steps: list[P.AssistantStep]) -> bool:
     from .actions import hands_off  # noqa: PLC0415
     return all(hands_off(s) for s in steps)
+
+
+def _stays(steps: list[P.AssistantStep]) -> list[P.AssistantStep]:
+    """On its dock and going nowhere: no "back to the dock" at the end of it, which nobody asked for."""
+    from .actions import hands_off  # noqa: PLC0415
+    rest = [s for s in steps if s.do != "home"]
+    return rest if rest and all(hands_off(s) or s.do in ("look", "photo", "speak", "lights") for s in rest) else steps
+
+
+def _meant(answer: str, kept: list[P.AssistantMemory]) -> list[str]:
+    """The ids of what a model says is to be forgotten."""
+    try:
+        given = json.loads(answer).get("forget")
+    except (ValueError, AttributeError):  # asked again since
+        return []
+    return [kept[i - 1].id for i in dict.fromkeys(given) if type(i) is int and 0 < i <= len(kept)] if isinstance(given, list) else []
 
 
 def _free(s: P.AssistantStep) -> bool:
@@ -1853,7 +1934,7 @@ def checked(answer: str, ctx: dict, max_steps: int = 30) -> P.AssistantPlan:
         if step.do == "order_delete" and step.order not in dict(ctx.get("orders", [])):
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail=f"no order {step.order}")
         if step.do == "order_delete":
-            step = step.model_copy(update={"name": dict(ctx["orders"])[step.order].rsplit(" [", 1)[0][:200]})
+            step = step.model_copy(update={"name": dict(ctx["orders"])[step.order].split(" [at ", 1)[0].split(" [on seeing ", 1)[0][:200]})
         if step.do == "records" and step.about is None:
             return P.AssistantPlan(reply="", steps=[], problem="bad_answer", detail="records about nothing")
         if step.do == "turn" and step.degrees is None and not step.place:

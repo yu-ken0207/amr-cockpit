@@ -665,3 +665,35 @@ def test_a_robot_left_standing_may_rest_its_sensors_until_somebody_uses_it(tmp_p
     stands()
     ck.cute.settings = ck.cute.settings.model_copy(update={"enabled": True})  # it looks out for somebody calling
     assert not ck._idle()
+
+
+def test_the_emergency_stop_does_not_wait_behind_a_slow_command(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", allow_networks=["127.0.0.0/8"]), MockAdapter())
+    slow, done, handle = threading.Event(), [], ck.handle
+
+    def handled(me, msg):
+        if msg.t == "lights":
+            slow.wait(10)  # the robot does not answer
+        if msg.t == "photo":
+            time.sleep(1.0)  # the camera gives no picture
+        res = handle(me, msg) if msg.t in ("estop", "estop_release") else None
+        done.append(msg.t)
+        return res
+
+    ck.handle = handled
+    with TestClient(create_app(ck), client=("127.0.0.1", 5000)).websocket_connect("/ws") as ws:
+        for m in ({"t": "lights", "which": "front", "intensity": 0}, {"t": "take"}, {"t": "estop"}, {"t": "estop_release"}):
+            ws.send_text(json.dumps(m))
+        end = time.time() + 3
+        while "estop" not in done and time.time() < end:
+            time.sleep(0.01)
+        assert done == ["estop"] and ck.teleop.estop is not None
+        slow.set()
+        while len(done) < 4 and time.time() < end + 3:
+            time.sleep(0.01)
+        assert done == ["estop", "lights", "take", "estop_release"]
+        ws.send_text(json.dumps({"t": "photo"}))
+        ws.send_text(json.dumps({"t": "take"}))
+        while len(done) < 6 and time.time() < end + 8:
+            time.sleep(0.01)
+        assert done[4:] == ["take", "photo"]

@@ -34,6 +34,7 @@ export const zhTW: Messages = {
   "owner.hint": "同時只有一人能駕駛",
   "estop.button": "緊急停止",
   "estop.buttonHint": "任何人都能按",
+  "estop.notSent": "未連線，緊急停止沒有送出",
   "estop.active": "緊急停止中",
   "estop.byYou": "本人操作",
   "estop.byOther": "他人按下",

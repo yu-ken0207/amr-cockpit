@@ -82,3 +82,11 @@ def test_without_a_build_command_nothing_is_sent(tmp_path):
     c.post("/api/login", json={"password": "tok"})
     assert not c.get("/api/capture").json()["can_build"]
     assert c.post("/api/capture/runs/x/build").status_code == 409
+
+
+def test_odd_names_are_not_found(tmp_path):
+    client = TestClient(create_app(Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())))
+    client.post("/api/login", json={"password": "tok"})
+    assert client.get("/api/twin/stream/%E5%89%8D").status_code == 404
+    assert client.get("/assets/%00").status_code == 404
+    assert client.delete("/api/patrol/routes/%00/baseline").status_code == 404

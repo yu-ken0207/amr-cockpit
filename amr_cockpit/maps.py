@@ -243,7 +243,7 @@ class MapArchive:
         p = self._path(map_id)
         if not (p / "meta.json").exists():
             return
-        tmp = p / "places.tmp"
+        tmp = p / f"places.{threading.get_ident()}.tmp"  # two at once: when the map and the places arrive together
         tmp.write_text(json.dumps([{"id": q.id, "name": q.name, "x": q.x, "y": q.y, "theta": q.theta} for q in places],
                                   ensure_ascii=False), encoding="utf-8")
         tmp.replace(p / "places.json")

@@ -16,6 +16,7 @@ type Listener<T> = (value: T) => void;
 // Close codes the server uses to refuse a connection
 const UNAUTHORIZED = 4401;
 const FORBIDDEN = 4403;
+const SILENT_MS = 6000;
 
 export function isOwner(s: LinkSnapshot): boolean {
   return !!s.state && !!s.hello && s.state.teleop.owner === s.hello.you;
@@ -40,9 +41,22 @@ export class RobotLink {
   private openListeners = new Set<() => void>();
   private retry: number | undefined;
 
+  private heard = 0; // when the cockpit last said anything (performance.now)
+
   start(): void {
     this.connect();
-    setInterval(() => this.send({ t: "ping", ts: performance.now() }), 1000);
+    setInterval(() => {
+      this.watch(performance.now());
+      this.send({ t: "ping", ts: performance.now() });
+    }, 1000);
+  }
+
+  /** The state comes ten times a second. A phone that walked out of the Wi-Fi has a connection that is neither closed nor
+   *  alive, for minutes: the page would go on showing the last state, and a stop pressed there would go nowhere. */
+  watch(now: number): void {
+    if (!this.snap.connected || now - this.heard < SILENT_MS) return;
+    this.update({ connected: false, state: null });
+    this.reconnect();
   }
 
   /** Connect again right away, for example after signing in. */
@@ -65,8 +79,11 @@ export class RobotLink {
     return canAct(this.snap);
   }
 
-  send(msg: ClientMsg): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  /** False when there is no connection to send it on. */
+  send(msg: ClientMsg): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
   }
 
   /**
@@ -122,6 +139,7 @@ export class RobotLink {
       this.retry = window.setTimeout(() => this.connect(), 1000);
     };
     ws.onmessage = (ev) => {
+      this.heard = performance.now();
       if (typeof ev.data !== "string") {
         this.tofListeners.forEach((cb) => cb(ev.data as ArrayBuffer));
         return;

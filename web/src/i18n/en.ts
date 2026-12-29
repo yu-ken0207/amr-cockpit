@@ -34,6 +34,7 @@ export const en = {
   "owner.hint": "Only one person can drive at a time. Driving makes it yours; let go here so others can drive.",
   "estop.button": "STOP",
   "estop.buttonHint": "Emergency stop: anyone can press it. Viewers can also press Space.",
+  "estop.notSent": "No connection: the emergency stop was not sent",
   "estop.active": "Emergency stop",
   "estop.byYou": "You pressed it",
   "estop.byOther": "Someone else pressed it",

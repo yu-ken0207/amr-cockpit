@@ -21,7 +21,7 @@ describe("control", () => {
   it("only watches until the first command, which takes control", () => {
     const sent: string[] = [];
     const link = new RobotLink();
-    link.send = (m) => { sent.push(m.t); };
+    link.send = (m) => { sent.push(m.t); return true; };
     Object.assign(link, { snap: snap(null) });
     expect(link.act({ t: "home" })).toBe(true);
     Object.assign(link, { snap: snap("me") });
@@ -29,5 +29,21 @@ describe("control", () => {
     Object.assign(link, { snap: snap("someone") });
     expect(link.act({ t: "home" })).toBe(false);
     expect(sent).toEqual(["take", "home", "cancel"]);
+  });
+});
+
+describe("a silent connection", () => {
+  it("is taken for lost once nothing came for a few seconds, and opened again", () => {
+    const link = new RobotLink();
+    let again = 0;
+    link.reconnect = () => { again++; };
+    Object.assign(link, { snap: snap("me"), heard: 1000 });
+    link.watch(6900);
+    expect(link.snapshot.connected).toBe(true);
+    link.watch(7001);
+    expect(link.snapshot).toMatchObject({ connected: false, state: null });
+    link.watch(9000); // connecting: nothing to give up yet
+    expect(again).toBe(1);
+    expect(link.send({ t: "estop" })).toBe(false);
   });
 });

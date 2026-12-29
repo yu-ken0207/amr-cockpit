@@ -124,7 +124,7 @@ export function useDriveKeys(enabled: boolean): DriveControls {
 
   const brake = useCallback(() => {
     if (link.isOwner) stop();
-    else if (!link.snapshot.state?.estop) { link.send({ t: "estop" }); toast(t("estop.pressed"), true); }
+    else if (!link.snapshot.state?.estop) toast(t(link.snapshot.connected && link.send({ t: "estop" }) ? "estop.pressed" : "estop.notSent"), true);
   }, [link, stop, toast, t]);
 
   const press = useCallback((key: keyof DriveKeys, down: boolean) => {

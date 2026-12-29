@@ -760,7 +760,14 @@ class Doer(Fine, Chores, Finding):
             if at is not None and REASONS.get(NOTE_REASON.get(why, why)) == "way" and (spot := doable.before_shelf(self.ck, at)) is not None:  # under the shelf there
                 return self._drive_to(*spot, at.name, stopped) or report("ok", note=f"went up to the shelf at {at.name}, and faces it")
             return report("failed", why, f"could not set off for {step.name or step.place}: {why.replace('_', ' ')}")
-        return self._way(task, stopped, f"went to {step.name or step.place}")
+        said = f"went to {step.name or step.place}"
+        began = time.time()  # the clock of the alert
+        r = self._way(task, stopped, said)
+        # Held back at the corner of a keep-out zone the robot cut on its own way: from where it stands now the way is another.
+        if r.result == "failed" and getattr(self.ck.teleop, "zone_alert_at", 0.0) > began and not stopped() \
+                and not self._failed(self.ck.handle(page, P.GotoMsg(t="goto", id=step.place or ""))):
+            r = self._way(task, stopped, said)
+        return r
 
     def _way(self, task: str, stopped, note: str) -> P.StepReport:
         """The drive's end; one that did not get there comes with a photo of what is ahead."""

@@ -1,6 +1,7 @@
 """Stopped, held or interrupted, the robot itself stands: by where it is, not by what the cockpit says of it. On 2026-12-29 the
 assistant said it had stopped and the robot drove 4.6 m on: only the cockpit's route had ended, not the robot's own command."""
 import math
+import threading
 import time
 
 import pytest
@@ -103,3 +104,20 @@ def test_with_nothing_to_stop_a_typed_stop_is_a_sentence(ck):
     ck.assistant.models = Scripted([plan([], "Nothing is running.")])
     ck.handle("p1", P.AssistantSayMsg(t="assistant_say", text="stop", lang="en"))
     assert until(lambda: ck.assistant.live is not None and ck.assistant.live.turns[-1].text == "Nothing is running.", 5)
+
+
+def test_held_back_at_the_corner_of_a_zone_it_tries_once_more_from_there(ck, monkeypatch):
+    monkeypatch.setattr("amr_cockpit.route_runner.LATE_CANCEL_S", 0.0)  # its own second try is for another case
+    to, got = out(ck), []
+    step = P.AssistantStep(do="goto", place=to.id, name=to.name)
+    t = threading.Thread(target=lambda: got.append(ck.assistant.do("p1", step, lambda: False, "t")))
+    t.start()
+    assert drives(ck)
+    with ck.teleop.lock:
+        ck.teleop.zone_alert, ck.teleop.zone_alert_at = P.Note(code="nav_zone_stop"), time.time()
+    ck.robot.cancel()
+    time.sleep(1.0)
+    with ck.teleop.lock:
+        ck.teleop.zone_alert = None
+    t.join(90)
+    assert got and got[0].result == "ok" and math.dist(ck.robot.get("pose")[1][:2], (to.x, to.y)) < 0.5

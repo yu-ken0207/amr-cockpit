@@ -63,6 +63,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A drive the cockpit cancelled at the corner of a keep-out zone, where the robot cut the corner, was told as no way there: the assistant now sets off once more from where it stands.
+- A phone that left the Wi-Fi went on showing the last state for minutes, and the space bar said the emergency stop was pressed when nothing had been sent: the page now takes a connection silent for 6 s for lost, and says that the stop was not sent.
+- The emergency stop waited behind whatever the same page had sent before it: up to 10 s behind a photo while the camera gave none. It now passes ahead, and nothing waits for a photo.
 - Told to wait, or interrupted by something said, the assistant ended the cockpit's route but not the robot's own command: it said it had stopped and the robot drove on to where it was last sent. The same went for shelves being carried, for leaving the dock, and for **Stop** during a capture. The robot now stands.
 - "Stop" and the like typed to the assistant is now the stop button, as when it is spoken: a model asked about it had the robot set off again.
 - A stop that reached the robot after the next drive had been sent ended that drive as well, told as "no way there": it is sent once more.

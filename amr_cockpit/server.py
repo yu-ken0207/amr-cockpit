@@ -2495,6 +2495,8 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
     @app.middleware("http")
     async def check_access(request: Request, call_next):
         path = route_path(request)
+        if "\0" in path:  # no file or record has such a name, and looking for one fails
+            return JSONResponse({"detail": "not found"}, status_code=404)
         role = access.needed(request.method, path)
         asks = who(request) if role is not None or path == "/api/logout" else None
         if role is not None:
@@ -3218,7 +3220,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.get("/api/twin/stream/{camera_id}")
     async def twin_stream(camera_id: str):
         """The twin cockpit's MJPEG stream of a camera, passed through (Patrol > Twin sync)."""
-        if not re.fullmatch(r"[\w-]{1,32}", camera_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", camera_id):
             return PlainTextResponse("unknown camera", status_code=404)
         try:
             up = await asyncio.to_thread(ck.twin.camera, camera_id)
@@ -3975,6 +3977,39 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     await sock.send_bytes(frame["w"].to_bytes(2, "little") + frame["h"].to_bytes(2, "little") + frame["data"])
                 await asyncio.sleep(1 / STATE_HZ)
 
+        async def carry_out(msg) -> None:
+            if msg.t == "drop":  # before: letting control go ends the drive being recorded
+                ck.drives.event(me, msg.t)
+            try:
+                reply = await asyncio.to_thread(ck.handle, me, msg)
+            except Exception as e:  # noqa: BLE001  one failed command must not drop the connection
+                _log(f"{msg.t} failed: {type(e).__name__}: {e}")
+                reply = ck._fail(_what(msg.t), detail=f"{type(e).__name__}: {str(e)[:150]}") \
+                    if _what(msg.t) in typing.get_args(P.CommandKind) else None
+            if msg.t != "drop":
+                ck.drives.event(me, msg.t, reply)
+            ck.audit.message(me, msg.t, msg.model_dump(exclude={"t"}), getattr(reply, "ok", True))
+            if reply is not None:
+                try:
+                    await sock.send_text(reply.model_dump_json())
+                except (WebSocketDisconnect, RuntimeError):  # the page went meanwhile
+                    pass
+
+        async def one_by_one() -> None:
+            while (msg := await line.get()) is not None:
+                try:
+                    if isinstance(msg, asyncio.Task):
+                        await msg
+                    elif msg.t == "ping":
+                        await sock.send_text(P.PongMsg(ts=msg.ts).model_dump_json())
+                    else:
+                        await carry_out(msg)
+                except Exception as e:  # noqa: BLE001  those behind it are still carried out
+                    _log(f"a message was not carried out: {type(e).__name__}: {e}")
+
+        line: asyncio.Queue = asyncio.Queue(500)
+        aside: set[asyncio.Task] = set()
+        worker = asyncio.create_task(one_by_one())
         pusher = asyncio.create_task(push())
         try:
             while True:
@@ -3985,7 +4020,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                     _log(f"ignored a bad message: {e.errors()[:1]}")
                     continue
                 if msg.t == "ping":
-                    await sock.send_text(P.PongMsg(ts=msg.ts).model_dump_json())
+                    await line.put(msg)
                     continue
                 if msg.t == "frames_seen":  # a camera stream's frames got through (pacing.py)
                     ck.paces.seen(msg.stream, msg.n)
@@ -4003,22 +4038,22 @@ def create_app(cockpit: Cockpit) -> FastAPI:
                         tof["on"] = msg.on
                         robot.store.watch("tof", 1 if msg.on else -1)
                     continue
-                if msg.t == "drop":  # before: letting control go ends the drive being recorded
-                    ck.drives.event(me, msg.t)
-                try:
-                    reply = await asyncio.to_thread(ck.handle, me, msg)
-                except Exception as e:  # noqa: BLE001  one failed command must not drop the connection
-                    _log(f"{msg.t} failed: {type(e).__name__}: {e}")
-                    reply = ck._fail(_what(msg.t), detail=f"{type(e).__name__}: {str(e)[:150]}") \
-                        if _what(msg.t) in typing.get_args(P.CommandKind) else None
-                if msg.t != "drop":
-                    ck.drives.event(me, msg.t, reply)
-                ck.audit.message(me, msg.t, msg.model_dump(exclude={"t"}), getattr(reply, "ok", True))
-                if reply is not None:
-                    await sock.send_text(reply.model_dump_json())
+                # One after the other, as they were sent: each may wait for the robot. The emergency stop does not wait
+                # behind them (what was sent after it waits for it), and nothing waits for a photo (seconds, while the
+                # camera gives none).
+                if msg.t in ("estop", "photo"):
+                    task = asyncio.create_task(carry_out(msg))
+                    aside.add(task)
+                    task.add_done_callback(aside.discard)
+                    if msg.t == "estop":
+                        await line.put(task)
+                else:
+                    await line.put(msg)
         except WebSocketDisconnect:
-            pass
+            await line.put(None)  # what was sent before the page went is still done
+            await worker
         finally:
+            worker.cancel()
             pusher.cancel()
             ck.names.pop(me, None)
             ck.open_pages.discard(me)

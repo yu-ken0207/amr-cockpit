@@ -34,6 +34,7 @@ export const ja: Messages = {
   "owner.hint": "同時に操作できるのは 1 人だけです。運転すると自分の操作になり、ここで手放すと他の人が操作できます。",
   "estop.button": "非常停止",
   "estop.buttonHint": "非常停止:誰でも押せます。操作していない人は Space でも押せます",
+  "estop.notSent": "未接続のため、緊急停止は送信されていません",
   "estop.active": "非常停止中",
   "estop.byYou": "あなたが押しました",
   "estop.byOther": "他の人が押しました",

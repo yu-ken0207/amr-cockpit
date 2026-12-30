@@ -1,0 +1,24 @@
+name: Support for a robot
+description: You have a robot the cockpit cannot drive yet, or you tried it on one.
+labels: [enhancement]
+body:
+  - type: input
+    id: robot
+    attributes:
+      label: Robot
+      placeholder: Maker and model
+    validations:
+      required: true
+  - type: textarea
+    id: api
+    attributes:
+      label: How can it be driven?
+      description: ROS 2 with Nav2, an SDK, a REST API? Links to its documentation help.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Trying it out
+      options:
+        - label: I can test an adapter on the robot

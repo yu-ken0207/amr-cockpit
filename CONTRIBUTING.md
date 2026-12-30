@@ -48,7 +48,7 @@ Every message between the browser and the server is defined once, in `amr_cockpi
 
 ## Adding a robot
 
-Subclass `RobotAdapter` in `amr_cockpit/adapters/base.py` and register it in `adapters/__init__.py`. The README section [Adding a robot](README.md#adding-a-robot) lists what to fill in; `adapters/mock.py` is the smallest example and `adapters/ros2.py` the most general. The UI only shows what your adapter lists in `features`, so you can start with driving and add more later.
+Subclass `RobotAdapter` in `amr_cockpit/adapters/base.py` and register it in `adapters/__init__.py`. The section [Adding a robot](docs/development.md#adding-a-robot) lists what to fill in; `adapters/mock.py` is the smallest example and `adapters/ros2.py` the most general. The UI only shows what your adapter lists in `features`, so you can start with driving and add more later.
 
 If your adapter talks to real hardware, describe in the pull request how you tested it on the robot.
 

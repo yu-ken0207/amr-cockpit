@@ -24,7 +24,7 @@ Examples of what we want to hear about:
 Not a vulnerability in AMR Cockpit itself:
 
 - The robot's own API being open on the network (the Kachaka API has no password; turn it off when you are not using it).
-- Running with sign-in turned off (`token = ""`) on a network you do not trust, or exposing the cockpit to the internet without a proxy. See [Configuration](README.md#configuration).
+- Running with sign-in turned off (`token = ""`) on a network you do not trust, or exposing the cockpit to the internet without a proxy. See [Configuration](docs/setup.md#configuration).
 - The limits listed in [Safety: what it does and does not do](README.md#safety-what-it-does-and-does-not-do). AMR Cockpit is not a safety-rated system.
 
 ## Running it safely

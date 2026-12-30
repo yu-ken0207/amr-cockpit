@@ -1,0 +1,39 @@
+name: Something does not work
+description: The cockpit or the robot did something it should not have, or did not do what it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problems: please use **Security › Report a vulnerability** instead. You may write in English, 繁體中文 or 日本語."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. A screenshot helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: robot
+    attributes:
+      label: Robot
+      options: [Simulated robot, Kachaka, ROS 2 with Nav2, My own adapter]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`pip show amr-cockpit`, the Docker tag, or the commit."
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Chrome on a laptop, Safari on a phone
+  - type: textarea
+    id: log
+    attributes:
+      label: Server log around that time
+      description: "As a service: `journalctl --user -u amr-cockpit`. Take out addresses, names and tokens first."
+      render: text

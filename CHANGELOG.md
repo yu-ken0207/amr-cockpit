@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Updating from 0.4.0
+
+The configuration file only gained fields. Look at these:
+
+- For photos to be judged (smoke, somebody lying down, what changed) and for the assistant, set a model in **Settings › Models**. `gemma4:12b` runs on a graphics card with 12 GB. With none, the assistant stays off and photos are judged only by an agent of your own, if one is connected.
+- One message each morning replaces the summary after every patrol and every sentry night (**Settings › Notifications**).
+- A webhook of your own: `text` is empty in messages about something found; the sentence is in `title`, its parts in `fields`.
+- A client of your own: the `assistant_run` message and `/api/assistant/plan` are gone, use `assistant_say`, `assistant_start` and `assistant_answer`.
+
 ### Added
 
 - Every stop's photo is compared with the one an earlier patrol took there, without the lidar: what is new on the floor or gone, with a box round it. What only the photos show is written down in the record (**Photos compared**), not sent. Needs the model for the sentry and patrols. See docs/patrol.md, Judging the photos.
@@ -276,7 +287,8 @@ The first release: a browser console for driving and running mobile robots.
 - English, Japanese and Traditional Chinese.
 - Sign-in with a token, with trusted networks that need none.
 
-[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.1.0...v0.2.0

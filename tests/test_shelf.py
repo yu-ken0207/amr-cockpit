@@ -12,6 +12,7 @@ from amr_cockpit.adapters.kachaka import KachakaAdapter
 from amr_cockpit.adapters.mock import SHELF, MockAdapter
 from amr_cockpit.config import Config
 from amr_cockpit.protocol import Zone
+from amr_cockpit.route_runner import RouteRunner
 from amr_cockpit.server import Cockpit
 from amr_cockpit.shelf_mover import ShelfMover, place_of
 
@@ -43,6 +44,21 @@ def test_a_shelf_still_on_board_at_the_end_is_reported(fake):
     assert not ok and why.code == "shelf_not_set_down"
     r.data["status"]["shelf"] = None
     assert mover._set_down(1) == (True, None)
+
+
+def test_a_fetch_cancelled_while_it_was_sent_is_stopped(fake):
+    r = fake(pose=(0.0, 0.0, 0.0))
+    mover = ShelfMover(r, route=RouteRunner(r, lambda: []), go=None, carried=None, out=None)
+    mover.job, calls = 1, []
+
+    def fetch(shelf):
+        mover.cancel()
+        calls.append("fetch")
+        return CommandResult(ok=True)
+    r.return_shelf = fetch
+    r.cancel = lambda: calls.append("stop")
+    assert mover._fetch(1, SHELF, None, True) == (False, None) and calls == ["fetch", "stop"]
+    assert mover._fetch(1, SHELF, None, True) == (False, None) and calls == ["fetch", "stop"]  # nor sent at all
 
 
 ZONES = [Zone(id="low", x1=3.5, y1=0.0, x2=4.5, y2=2.0),  # across the way from the dock to the shelf

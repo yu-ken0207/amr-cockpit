@@ -81,6 +81,7 @@ The configuration file only gained fields. Look at these:
 
 ### Fixed
 
+- A stop pressed just as a route or a shelf move sent the robot its next command could be overtaken by that command, and the robot drove on. No command is sent for a drive that was stopped, and one already on its way is stopped as well.
 - The simulated robot no longer cuts the end of a wall and stands there: it turns for the next corner once it is at this one, and keeps room to turn.
 - The assistant's list says that a photo was taken in the page's language, and an incident somebody has taken is readable on a light page.
 - An English notification starts with a capital letter.

@@ -175,6 +175,7 @@ class RouteRunner:
         self._cut_at = 0.0  # when a route was cancelled last (time.monotonic())
         self.outcomes: dict[int, tuple[str, Note | None]] = {}  # run id -> ("arrived" | "failed" | "cancelled", why)
         self.done = threading.Condition(self.lock)
+        self.sending = threading.Lock()  # held while a command is on its way to the robot (_ask)
 
     @property
     def alert(self) -> Note | None:
@@ -241,14 +242,26 @@ class RouteRunner:
 
     def _ask(self, run: int, what: str, call) -> CommandResult:
         """A command to the robot; one it does not answer (a timeout, the link down) is asked again, and after
-        ASK_TRIES is a command that failed."""
+        ASK_TRIES is a command that failed. Never for a run that was cancelled: one command at a time, and one that
+        was on its way while its run was cancelled is stopped before the next run may send its own. On 2026-12-31 a
+        simulated robot told to stop and go home got the cancelled route's command after both, and drove on."""
         for k in range(ASK_TRIES):
-            try:
-                return call()
-            except Exception as e:  # noqa: BLE001  whatever the link threw: the route ends, it does not hang
-                _log(f"{what}: the robot did not answer ({type(e).__name__}), {k + 1}/{ASK_TRIES}")
-                if k + 1 < ASK_TRIES and self._current(run):
-                    time.sleep(ASK_WAIT_S)
+            with self.sending:  # cancel() does not wait for this: a stop is never held up by a slow link
+                if not self._current(run):
+                    return CommandResult(ok=False, detail="cancelled")
+                try:
+                    result = call()
+                except Exception as e:  # noqa: BLE001  whatever the link threw: the route ends, it does not hang
+                    result = None  # it may drive all the same
+                    _log(f"{what}: the robot did not answer ({type(e).__name__}), {k + 1}/{ASK_TRIES}")
+                if not self._current(run):
+                    _log(f"{what}: cancelled while it was sent; stopping the robot")
+                    self._cancel()
+                    return CommandResult(ok=False, detail="cancelled")
+            if result is not None:
+                return result
+            if k + 1 < ASK_TRIES:
+                time.sleep(ASK_WAIT_S)
         return CommandResult(ok=False, detail="robot_unreachable")
 
     def _run(self, run: int, steps, finish: Finish) -> None:
@@ -287,6 +300,8 @@ class RouteRunner:
                 result = self._ask(run, "return a shelf", lambda: self.robot.return_shelf(finish.shelf))
             else:
                 result = self._ask(run, "go to a pose", lambda: self.robot.move_to_pose(x, y, yaw))  # noqa: B023
+            if result.detail == "cancelled":
+                return
             why: Note | None = None
             if not result.ok:
                 _log(f"route leg {i + 1}/{n} refused: code={result.code} {result.detail}")
@@ -340,6 +355,8 @@ class RouteRunner:
             if k:
                 _log(f"route: home, but not charging; trying the dock again ({k + 1}/{DOCK_TRIES})")
             result = self._ask(run, "return home", self.robot.return_home)
+            if result.detail == "cancelled":
+                return None
             if not result.ok:
                 _log(f"route leg {legs}/{legs} refused: code={result.code} {result.detail}")
                 why = Note(code="robot_unreachable") if result.detail == "robot_unreachable" else None

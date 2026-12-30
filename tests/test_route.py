@@ -431,6 +431,49 @@ def test_a_stop_that_comes_late_does_not_end_the_next_drive(fake):
     assert runner.wait(runner.run_id, 10.0)[0] == "failed" and len(asked) == 1
 
 
+def test_a_command_on_its_way_when_the_route_is_cancelled_is_stopped_before_the_next_goes_out(fake):
+    """2026-12-31: the cancelled route's command reached a simulated robot after the stop and the way home."""
+    r = _recording_robot(fake)
+    going, let = threading.Event(), threading.Event()
+    arrive = r.move_to_pose
+
+    def slow(x, y, yaw):
+        if not going.is_set():
+            going.set()
+            let.wait(5)
+        return arrive(x, y, yaw)
+    r.move_to_pose = slow
+    r.cancel = lambda: r.calls.append(("stop",)) or CommandResult(ok=True)
+    runner = RouteRunner(r, lambda: [])
+    assert runner.start([(0, 0), (5, 0)], Finish(kind="point"), "pin").ok
+    assert going.wait(5)
+    t0 = time.time()
+    runner.cancel()
+    r.cancel()
+    assert time.time() - t0 < 0.5  # a stop does not wait for the command that is on its way
+    assert runner.start([(0, 0), (2, 2)], Finish(kind="point"), "next").ok
+    time.sleep(0.2)
+    let.set()
+    assert runner.wait(runner.run_id, 10)[0] == "arrived"
+    assert r.calls == [("stop",), ("pose", 5, 0), ("stop",), ("pose", 2, 2)]
+
+
+def test_a_cancelled_route_does_not_ask_again(fake, monkeypatch):
+    monkeypatch.setattr(route_runner, "ASK_WAIT_S", 0.01)
+    r = fake(pose=(0.0, 0.0, 0.0))
+    runner, asked, stops = RouteRunner(r, lambda: []), [], []
+
+    def cancelled_meanwhile(x, y, yaw):
+        asked.append(1)
+        runner.cancel()
+        raise TimeoutError("Deadline Exceeded")
+    r.move_to_pose = cancelled_meanwhile
+    r.cancel = lambda: stops.append(1)
+    assert runner.start([(0, 0), (2, 0)], Finish(kind="point"), "pin").ok
+    time.sleep(0.5)
+    assert len(asked) == 1 and len(stops) == 1  # it may have arrived all the same
+
+
 def test_the_way_on_is_told_from_the_way_that_was_planned():
     way = [(0.0, 0.0), (0.0, 7.0), (5.0, 7.0)]
     assert onward(way, (0.1, 3.0, 0.0)) == pytest.approx(math.pi / 2, abs=0.15)

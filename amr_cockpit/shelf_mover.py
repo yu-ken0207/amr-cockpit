@@ -152,6 +152,10 @@ class ShelfMover:
             code = started.detail if started.detail in ("goal_in_zone", "no_route") else "route_failed"
             return False, Note(code=code)
         run = self.route.run_id
+        if not self._current(job):  # cancelled while its way was planned: it set off after the stop
+            self.route.cancel()
+            self.robot.cancel()
+            return False, None
         while self._current(job):
             outcome, why = self.route.wait(run, 0.5)
             _, pose = self.robot.get("pose")
@@ -191,7 +195,14 @@ class ShelfMover:
 
     def _fetch(self, job: int, shelf: ShelfInfo, place: str | None, whole: bool) -> tuple[bool, Note | None]:
         """The robot's own command, to its end (`whole`) or until the shelf is on board."""
-        result = self.robot.move_shelf(shelf.id, place) if place else self.robot.return_shelf(shelf.id)
+        with self.route.sending:  # a route started after a stop waits until this one is stopped too
+            if not self._current(job):
+                return False, None
+            try:
+                result = self.robot.move_shelf(shelf.id, place) if place else self.robot.return_shelf(shelf.id)
+            finally:
+                if not self._current(job):  # cancelled while it was sent: it may have come after the stop
+                    self.robot.cancel()
         if not result.ok:
             _log(f"fetching the shelf refused: code={result.code} {result.detail}")
             return False, Note(code="shelf_not_docked")

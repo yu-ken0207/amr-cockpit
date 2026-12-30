@@ -29,7 +29,7 @@
 
 .chip { flex: none; font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .waiting { background: #c1272d; color: #fff; }
-.taken { background: rgb(var(--accent-rgb) / .2); color: #64b5ff; }
+.taken { background: rgb(var(--accent-rgb) / .2); color: var(--deep); }
 .real { background: rgba(255, 69, 58, .2); color: var(--bad-ink); }
 .done { background: rgb(var(--tone) / .1); color: var(--ink-2); }
 

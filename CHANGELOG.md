@@ -71,6 +71,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - The simulated robot no longer cuts the end of a wall and stands there: it turns for the next corner once it is at this one, and keeps room to turn.
+- The assistant's list says that a photo was taken in the page's language, and an incident somebody has taken is readable on a light page.
+- An English notification starts with a capital letter.
+- With no looking model set, the assistant no longer says what is in a photo it took: it says that nobody has looked at it.
 - Asked to clear the conversation or delete a photo or a record, the assistant says that it cannot; it used to say it was done.
 - Asked how much of the floor a patrol saw or how many changes it found, the assistant gives the numbers of the page instead of working some out.
 - Asked what was wrong in a patrol, the assistant now knows what the AI judged abnormal: that part of the record was always empty.

@@ -192,7 +192,7 @@ def test_something_new_in_the_way_since_earlier_runs_alerts(tmp_path):
     al.change(run, near)
     al.change(run, away)
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    assert [p[1]["title"] for p in d.posts] == ["near Printer: something new in the way (0.3 m)"]
+    assert [p[1]["title"] for p in d.posts] == ["Near Printer: something new in the way (0.3 m)"]
 
 
 
@@ -235,7 +235,7 @@ def test_somebody_met_on_the_way_is_news_only_after_hours(tmp_path):
     al.verdict(run_with_a_stop(started=local(1, "10:00")), "f1", "after_hours", "somebody", live_run=True)
     assert d.posts == []
     al.finding(run_with_a_stop(id="r2", started=local(1, "22:00")), met, live_run=True)
-    assert len(d.posts) == 1 and d.posts[0][1]["title"].startswith("between Printer and the dock: ")
+    assert len(d.posts) == 1 and d.posts[0][1]["title"].startswith("Between Printer and the dock: ")
 
 
 def test_what_the_lidar_found_and_an_agent_judged_normal_is_not_told(tmp_path):
@@ -250,11 +250,11 @@ def test_what_the_lidar_found_and_an_agent_judged_normal_is_not_told(tmp_path):
     al.change(run, box)
     said.update(c7="normal", c8="unclear")
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    assert [p[1]["title"] for p in d.posts] == ["near Printer: something new in the way (0.4 m)"]  # c8 stays, c7 does not
+    assert [p[1]["title"] for p in d.posts] == ["Near Printer: something new in the way (0.4 m)"]  # c8 stays, c7 does not
     al.cleared(run, "c7", "the same bin as before")
     assert len(d.posts) == 1  # c7 was never told: nothing to take back
     al.cleared(run, "c8", "a chair")
-    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "near Printer: the AI looked at the photo, nothing wrong"
+    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "Near Printer: the AI looked at the photo, nothing wrong"
 
 
 def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
@@ -265,7 +265,7 @@ def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
     al.finding(run, PatrolFinding(id="f1", kind="person", at=1, x=2, y=3, after="Printer", before=""), live_run=True)
     al.cleared(run, "f1", "a coat on a chair")
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "between Printer and the dock: the AI looked at the photo, nothing wrong"
+    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "Between Printer and the dock: the AI looked at the photo, nothing wrong"
 
 
 def test_a_robot_at_a_new_address_is_told_with_both_addresses(tmp_path):
@@ -322,7 +322,7 @@ def test_a_first_seen_change_waits_a_run_and_one_in_a_record_only_area_is_only_r
     ck.alerts.verdict(third, "c2", "new_object", "a bag by a desk", True)
     ck.alerts.verdict(third, "c2", "person_down", "someone on the floor", True)  # urgent: told wherever it is
     ck.alerts._rest(third)  # what is left at its end (ended() waits for agents on a thread of its own)
-    assert [p[1]["title"] for p in d.posts] == ["🚨 about 7 m from A: someone on the floor"]
+    assert [p[1]["title"] for p in d.posts] == ["🚨 About 7 m from A: someone on the floor"]
     ck.patrol_settings.update(P.PatrolSettingsUpdate(events=ck.patrol_settings.events(),
                                                      compare=P.CompareSettings(persist=False)))
     assert ck._held(third, third.changes[0]) is None  # switched off: told at once

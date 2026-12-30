@@ -202,7 +202,7 @@ export const en = {
   "theme.light": "Light",
   "theme.dark": "Dark",
   "tile.battery": "Battery",
-  "tile.incidents": "{n} incidents",
+  "tile.incidents": "Incidents: {n}",
   "home.front": "Front camera",
   "cam.live": "Show live",
   "home.rear": "Rear camera",

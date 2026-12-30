@@ -61,6 +61,8 @@ def test_the_actions_come_from_the_robots_features_and_its_own():
     assert {"goto", "wait", "turn", "status", "ask", "notify", "photo", "home", "speak", "lights", "patrol", "robot"} <= set(dos)
     assert "look" not in dos and "look_around" not in dos  # no vision model
     assert {"look", "look_around"} <= {a.do for a in actions.catalog(r, can_look=True)}
+    photo = {can: next(a.line for a in actions.catalog(r, can_look=can) if a.do == "photo") for can in (False, True)}
+    assert "cannot see it yourself" in photo[False] and "cannot see" not in photo[True]  # it said "nobody there" from a photo nobody looked at
     assert "notify" in dos and "notify" not in {a.do for a in actions.catalog(r, False, can_notify=False)}  # no channel
     r.features = frozenset(r.features - {"speech", "docking", "lights_front", "lights_back"})
     dos = [a.do for a in actions.catalog(r, can_look=False)]

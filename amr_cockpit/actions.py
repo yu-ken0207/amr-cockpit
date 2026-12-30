@@ -224,6 +224,13 @@ class Action:
     big: bool = False  # adding one is a big change (it waits for Start again)
 
 
+# Without a looking model a photo is only kept. Not told so, the planning model asked "is anybody there?" took one and
+# said that nobody was (2026-12-30).
+NOT_SEEN = ('. You never learn what a photo shows: no looking model is set. Asked whether something is there or how it '
+            'looks, say in the reply that you can take a photo for them to look at but cannot see it yourself, and that a '
+            'looking model is chosen in Settings, Models; never say what is or is not in a photo')
+
+
 def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: set[str] = frozenset()) -> list[Action]:
     """The actions robot `r` is offered; looking needs a vision model (`can_look`), notifying a channel set up, and
     a mode what it needs (`can_run`, Cockpit.assistant_modes)."""
@@ -248,7 +255,8 @@ def catalog(r: RobotAdapter, can_look: bool, can_notify: bool = True, can_run: s
     behind = '; "camera": "back" for what is behind it' if any(c.role == "back" for c in r.cameras) else ""
     out += small_steps(r, can_look, nav) + chores(r, nav, can_run)
     if r.cameras:
-        out.append(Action("photo", '{"do": "photo"}: take a photo with the front camera and keep it' + behind, "feature"))
+        out.append(Action("photo", '{"do": "photo"}: take a photo with the front camera and keep it' + behind
+                          + ("" if can_look else NOT_SEEN), "feature"))
         if can_look:
             out += [
                 Action("look", '{"do": "look", "question": "<about what the camera sees>"}: take a photo and answer '
@@ -892,7 +900,7 @@ class Doer(Fine, Chores, Finding):
 
     def _home(self, page, step, stopped, task):
         if self.ck._on_dock():
-            return report("ok", note="already on its dock")
+            return report("ok", note=self._c("docked"))
         if why := self._failed(self.ck.handle(page, P.HomeMsg(t="home"))):
             return report("failed", why, f"could not set off home: {why.replace('_', ' ')}")
         return self._wait_route(stopped, "went back to the dock")
@@ -952,7 +960,7 @@ class Doer(Fine, Chores, Finding):
         d = self.photos / task
         last = sorted(d.glob("*.jpg"))[-1] if task and d.exists() and any(d.glob("*.jpg")) else None
         ck.alerts.channels.post(False, {"title": (step.text or "")[:250]}, last.read_bytes() if last else None)
-        return report("ok", note="message sent")
+        return report("ok", note=self._c("sent"))
 
     def _photo(self, page, step, stopped, task):
         with self._lit(step, stopped):
@@ -963,7 +971,8 @@ class Doer(Fine, Chores, Finding):
         if got is None:
             return report("failed", "no_camera", "the camera gave no photo")
         name = self._keep(task, *got, camera=camera)
-        return report("ok", note="took a photo", photo=name)
+        return report("ok", note=self._c("photo"), photo=name,
+                      found="" if self.ck.models.can_look() else "Nobody has looked at this photo: what it shows is not known.")
 
     def still(self, step: P.AssistantStep) -> bool:
         """A look from where the robot stands that does nothing to it: the picture is light enough without its light."""

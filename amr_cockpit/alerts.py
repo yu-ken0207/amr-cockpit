@@ -397,7 +397,8 @@ class Alerts(PatrolHooks):
         return TEXT.get(self.settings.get().messages.language, TEXT["en"])
 
     def _say(self, key: str, **words) -> str:
-        return self._t()["say"][key].format(**words)
+        said = self._t()["say"][key].format(**words)
+        return said if key == "perhaps" else said[:1].upper() + said[1:]  # that one is put into another line
 
     def _room(self, x: float, y: float) -> str:
         """A spot as somebody in the building knows it (never as coordinates), when the server can say."""

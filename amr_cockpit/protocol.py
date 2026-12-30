@@ -1398,6 +1398,7 @@ class AssistantModels(Model):
     decide: AssistantModel = AssistantModel()
     look: AssistantModel = AssistantModel()
     listen: AssistantModel = AssistantModel()  # whether what a listening page heard was said to the robot
+    judge: AssistantModel = AssistantModel()  # what the sentry, the guard and patrols photograph (judge.py)
     limits: AssistantLimits = AssistantLimits()
 
 
@@ -1822,7 +1823,7 @@ class SentryEvent(Model):
     # somebody lying down perhaps: the agent could not tell from nearer (or the picture was too dark): told without
     # the mention, not guarded, and it walks on
     unsure: bool = False
-    standing: bool = False  # somebody said it is a thing standing there: not told again
+    standing: bool = False  # somebody said it is a thing standing there: not told again; smoke: the same as a false alarm from there
 
 
 class SentryWalk(Model):

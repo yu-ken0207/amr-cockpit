@@ -1,7 +1,7 @@
 """Questions about what a camera sees, for an agent to answer (docs/asks.md).
 
-The cockpit does not judge pictures itself: a mode that needs to know whether a door is shut or a box is in view
-asks, and an agent watching the events (a WebSocket on /ws?listen=events from an agent host) answers. Each question
+A mode that needs to know whether a door is shut or a box is in view asks. With a model set for it in Settings › Models the
+cockpit answers by itself (judge.py) and no agent is asked. With none, an agent watching the events (a WebSocket on /ws?listen=events from an agent host) answers. Each question
 goes out as an `ask` message with its photo; the agent fetches the photo (GET /api/asks/{id}/photo, unmasked, agent
 hosts only) and posts an answer (POST /api/asks/{id}/answer). The one asking waits up to its timeout; without an
 agent listening, or with no answer in time, it gets None and carries on as it can. examples/vlm_agent.py is a
@@ -17,14 +17,15 @@ from collections import OrderedDict
 from typing import Callable
 
 from . import protocol as P
+from .judge import Judge
 
 KEEP = 200  # questions kept (and their photos), for agents to fetch and answer
 DEFAULT_TIMEOUT_S = 30.0
 
 
 class Asks:
-    def __init__(self, emit: Callable[[P.AskMsg], None]):
-        self.emit = emit
+    def __init__(self, emit: Callable[[P.AskMsg], None], judge: Judge | None = None):
+        self.emit, self.judge = emit, judge
         self.lock = threading.Lock()
         self.items: OrderedDict[str, dict] = OrderedDict()  # id -> {"msg", "jpg", "answer", "done"}
         self.listening = 0  # agents watching the events now
@@ -34,15 +35,24 @@ class Asks:
             self.listening = max(0, self.listening + n)
 
     @property
+    def own(self) -> bool:
+        """The cockpit's model answers, not an agent."""
+        return self.judge is not None and self.judge.set
+
+    @property
     def answerable(self) -> bool:
+        if self.own:
+            return self.judge.ready
         with self.lock:
             return self.listening > 0
 
     def ask(self, kind: str, question: str, jpg: bytes, camera: str, pose: tuple[float, float, float] | None = None,
             context: dict | None = None, timeout: float = DEFAULT_TIMEOUT_S) -> P.AskAnswer | None:
-        """Ask and wait for the answer (None: no agent, or none in time)."""
+        """Ask and wait for the answer (None: nobody to answer, or none in time)."""
         if not self.answerable:
             return None
+        if self.own:
+            return self.judge.yes_no(question, jpg, timeout)
         qid = uuid.uuid4().hex[:12]
         msg = P.AskMsg(id=qid, at=time.time(), kind=kind, question=question, camera=camera,
                        x=None if pose is None else round(pose[0], 3), y=None if pose is None else round(pose[1], 3),

@@ -142,6 +142,9 @@ def test_its_time_comes_and_the_steps_run_without_a_model_and_what_was_seen_is_s
         def close(self):
             pass
 
+        def job(self, name):
+            return None
+
         def can_look(self):
             return True
 

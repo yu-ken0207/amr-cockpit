@@ -81,6 +81,8 @@ host = "192.0.2.10"      # the robot's IP address
 # api_key = ""             # for servers that want one
 # voice = true             # speak commands; needs pip install "amr-cockpit[voice]"
 # whisper_model = "medium" # about 1.5 GB, downloaded on the first spoken command
+# [assistant.judge]        # judges the photos of the sentry, the guard and patrols (docs/asks.md); a vision model, quick rather than large
+# model = "gemma4:12b"     # url, api_key and extra are those above unless given here
 
 # [webrtc]                 # STUN/TURN servers, for camera video over WebRTC across routers (docs/remote.md)
 # ice_servers = [{ urls = "stun:stun.cloudflare.com:3478" }]

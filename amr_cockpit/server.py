@@ -43,6 +43,8 @@ from . import orders as orders_mod
 from .own_places import OwnPlaces, is_own
 from . import hearing
 from .asks import Asks, WithLooker
+from .judge import Judge
+from .patrol_judge import PatrolJudge
 from .actions import DOCK, Doer, reason_of
 from .assistant import Assistant, PlaceNotes, checked, vetted
 from .models import Model as ModelSpec
@@ -136,12 +138,16 @@ class Events:
     def __init__(self, keep: int = 200):
         self.lock = threading.Lock()
         self.items: collections.deque = collections.deque(maxlen=keep)
+        self.follow: Callable[[P.PatrolEventMsg], None] | None = None  # the cockpit's own judge (patrol_judge.py)
         self.seq = 0
 
     def add(self, **fields) -> None:
         with self.lock:
             self.seq += 1
-            self.items.append(P.PatrolEventMsg(seq=self.seq, **fields))
+            msg = P.PatrolEventMsg(seq=self.seq, **fields)
+            self.items.append(msg)
+        if self.follow is not None:
+            self.follow(msg)
 
     def add_ask(self, msg: P.AskMsg) -> None:
         with self.lock:
@@ -218,7 +224,11 @@ class Cockpit:
         self.patrol_store.close_unfinished()
         self.baselines = BaselineStore(cfg.data_dir)
         self.events = Events()
-        self.asks = Asks(self.events.add_ask)
+        self.judge = Judge(lambda: self.models, lambda: self.patrol_settings.get().messages.language)
+        self.asks = Asks(self.events.add_ask, self.judge)
+        self.patrol_judge = PatrolJudge(self.judge, raw=lambda run, name: self.patrol.raw_photo(run, name), stored=self._stored_photo,
+                                        annotate=lambda run, req: self.annotate(run, req))
+        self.events.follow = self.patrol_judge.event
         self.records_rev = 0
         self.people, self.masking = shared.people, shared.masking  # how patrol photos are masked, said at start
         self.look_model, self.looks_line = shared.look_model, shared.looks_line  # comparing looks, if installed
@@ -337,7 +347,7 @@ class Cockpit:
         self.models = Models(cfg.data_dir, ModelSpec(cfg.assistant_url, cfg.assistant_model, cfg.assistant_key,
                                                      cfg.assistant_extra, cfg.assistant_fallback)
                              if cfg.assistant_url and cfg.assistant_model else None,
-                             decide=cfg.assistant_decide, look=cfg.assistant_look, planner=cfg.assistant_planner,
+                             decide=cfg.assistant_decide, look=cfg.assistant_look, judge=cfg.assistant_judge, planner=cfg.assistant_planner,
                              limits=cfg.assistant_limits)
         self.place_notes = PlaceNotes(cfg.data_dir)
         self.own_places = OwnPlaces(cfg.data_dir)
@@ -408,7 +418,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.orders, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models,
+        for part in (self.scheduler, self.orders, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models, self.judge, self.patrol_judge,
                      *([self.people_log] if self.people_log else []), self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -1704,6 +1714,8 @@ class Cockpit:
             and guarding.event is not None and guarding.event.id == inc.target
         if req.then is not None and not may_drive:
             return "not_allowed"
+        if inc.source == "sentry" and inc.kind == "smoke_fire":
+            self._smoke_was(inc.ref, inc.target, req.outcome == "real")
         if req.outcome == "fixed_thing":
             if inc.source == "sentry":
                 self.mark_sentry_standing(inc.ref, inc.target, True)
@@ -1723,6 +1735,15 @@ class Cockpit:
         if req.then is not None and waits_for_it:
             self.lookout.decide(req.then, by)
         return done if done is not None else "closed"
+
+    def _smoke_was(self, sid: str, eid: str, real: bool) -> None:
+        """Somebody said what the smoke the sentry told of was: none is kept with its photo, for the next time it is seen from there."""
+        s = self.sentry_store.session(sid)
+        ev = next((e for e in s.events if e.id == eid), None) if s is not None else None
+        photo = self.sentry_store.photo(sid, ev.photo) if ev is not None and ev.photo else None
+        if ev is None or ev.kind != "smoke" or (photo is None and not real):
+            return
+        self.sentry_store.mark_lamp(s.map_id, (ev.from_x, ev.from_y, ev.heading), None if real else photo.read_bytes(), time.time())
 
     def mark_sentry_standing(self, sid: str, eid: str, on: bool) -> P.SentryEvent | None:
         """Somebody says what the sentry told about is a thing standing there (on), or takes that back (docs/sentry.md):

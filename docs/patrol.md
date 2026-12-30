@@ -112,6 +112,10 @@ Robots whose built-in navigation ignores cockpit keep-out zones (the cockpit can
 1. **Go home**, auto-home on low battery, and shelf moves follow a cockpit-planned route around the zones, and hand over to the robot's own command only for the final approach. Done: a shelf move drives to near the shelf, leaves the pick-up to the robot's own shelf command, and carries it along a route planned for the shelf's width (`shelf_mover.py`).
 2. The navigation watchdog cancels **predictively**: it projects the robot about one second ahead at its current speed and cancels before the body reaches a zone, instead of on contact.
 
+## Judging the photos
+
+With a model set in **Settings › Models › Sentry and patrols** ([asks.md](asks.md)) the cockpit judges each run by itself: every stop's photos against its note (**what to check here**), what was met on the way, and the changes since earlier runs, with the verdicts described below, by `cockpit`. A stop judged abnormal is compared with its photo of an earlier round first, which only ever takes back a false alarm. In the message language set.
+
 ## Agent API
 
 The cockpit exposes patrols to external agents so a reviewer or decision-maker can be plugged in without touching the cockpit itself. Three stages, all implemented.

@@ -120,6 +120,9 @@ def test_find_looks_round_the_saved_places_with_the_looking_model(tmp_path):
             def close(self):
                 pass
 
+            def job(self, name):
+                return None
+
             def can_look(self):
                 return True
 

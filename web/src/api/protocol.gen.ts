@@ -3777,6 +3777,7 @@ export interface AssistantModels {
   decide: AssistantModel1;
   look: AssistantModel2;
   listen: AssistantModel3;
+  judge: AssistantModel4;
   limits: AssistantLimits;
 }
 /**
@@ -3822,6 +3823,19 @@ export interface AssistantModel2 {
  * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
  */
 export interface AssistantModel3 {
+  url: string;
+  model: string;
+  api_key: string;
+  key_set: boolean;
+  extra: {
+    [k: string]: unknown;
+  };
+  fallback: string;
+}
+/**
+ * One job's model in Settings › Models. The key is never sent back: key_set says there is one.
+ */
+export interface AssistantModel4 {
   url: string;
   model: string;
   api_key: string;
@@ -4470,7 +4484,7 @@ export interface AssistantLimits1 {
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "AssistantModel".
  */
-export interface AssistantModel4 {
+export interface AssistantModel5 {
   url: string;
   model: string;
   api_key: string;

@@ -23,7 +23,7 @@ from . import protocol as P
 ASK_S = 90.0  # a model that takes longer than this has failed
 CLAUDE_S = 180.0  # the CLI starts slower
 WARM_S = 240.0  # Ollama unloads a model idle for 5 minutes
-JOBS = ("plan", "decide", "look", "listen")
+JOBS = ("plan", "decide", "look", "listen", "judge")
 WATCH = "watch"  # what the lookout asks beside a task (lookout.py): the looking model's too, but not counted in `asking`
 
 
@@ -94,13 +94,13 @@ def claude(system: str, user: str, model: str = "", timeout: float = CLAUDE_S) -
 
 
 class Models:
-    """The three jobs as set now: the config's, with what Settings › Models saved over them."""
+    """The jobs as set now: the config's, with what Settings › Models saved over them."""
 
     def __init__(self, data_dir: Path, plan: Model | None, decide: dict | None = None, look: dict | None = None,
-                 planner: str = "model", limits: dict | None = None):
+                 planner: str = "model", limits: dict | None = None, judge: dict | None = None):
         self.path = Path(data_dir) / "assistant" / "models.json"
         self.base = {"planner": planner, "plan": _dict(plan), "decide": decide or {}, "look": look or {},
-                     "listen": {}, "limits": limits or {}}
+                     "listen": {}, "judge": judge or {}, "limits": limits or {}}
         self.lock = threading.Lock()
         self.saved: dict = {}
         self.asking = 0  # questions out now
@@ -153,11 +153,11 @@ class Models:
     def job(self, name: str) -> Model | None:
         """The model for job `name` (the lookout's is looking's); decisions and looking left empty take planning's server, and its model for
         decisions; listening left empty takes planning's fallback, the smaller and quicker one. None when there is none
-        (no planning model; looking without a model of its own)."""
+        (no planning model; looking, and judging what the sentry and patrols see, without a model of its own)."""
         name = "look" if name == WATCH else name
         s = self._raw()
         plan, j = s["plan"], s[name]
-        if name == "look" and not j.get("model"):
+        if name in ("look", "judge") and not j.get("model"):
             return None
         url, model = j.get("url") or plan.get("url", ""), j.get("model") or name == "listen" and plan.get("fallback") or plan.get("model", "")
         if not url or not model:
@@ -212,7 +212,7 @@ class Models:
         while not self._warm_stop.wait(wait):
             wait = WARM_S
             seen = set()
-            for name in ("plan", "decide", "look"):  # the listening one only while a page listens
+            for name in ("plan", "decide", "look", "judge"):  # the listening one only while a page listens
                 m = self.job(name)
                 if m is None or (m.url, m.model) in seen or ":11434" not in m.url:
                     continue  # only Ollama unloads models by itself

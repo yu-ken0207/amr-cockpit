@@ -353,7 +353,7 @@ What changes from minute to minute (the time, where the robot is, its battery, h
 
 ## Models
 
-Four jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
+Five jobs, each with its own model, set in **Settings › Models** (admins) or in the config:
 
 | Job | When | Wants | Suggested |
 |---|---|---|---|
@@ -361,8 +361,9 @@ Four jobs, each with its own model, set in **Settings › Models** (admins) or i
 | Decisions | when something new comes up | quick: the robot stands still while it thinks | a ~12 B model (gemma4:12b) |
 | Listening | each sentence a page that [listens all the time](#listening-all-the-time) hears | quick | a ~12 B model (gemma4:12b) |
 | Looking | each look-and-answer step | understands low, wide photos; open questions too | a vision model (gemma4:12b) |
+| Sentry and patrols | their photos, not the assistant's ([asks.md](asks.md)) | quick: a question about every two seconds | a small vision model (gemma4:12b) |
 
-A job left empty uses the planning model (listening: its fallback). Each may have a fallback model, tried when the first fails or times out. Models on an Ollama server are kept loaded while the cockpit runs (Ollama unloads an idle model, and loading takes seconds).
+A job left empty uses the planning model (listening: its fallback), except looking and the sentry's and patrols', which are then not done by a model. Each may have a fallback model, tried when the first fails or times out. Models on an Ollama server are kept loaded while the cockpit runs (Ollama unloads an idle model, and loading takes seconds).
 
 ```toml
 [assistant]
@@ -377,6 +378,9 @@ model = "gemma4:12b"                    # url, api_key and extra are those of pl
 
 [assistant.look]
 model = "gemma4:12b"                    # a vision model; without it there is no look-and-answer step
+
+[assistant.judge]
+model = "gemma4:12b"                    # judges the photos of the sentry, the guard and patrols; without it, an agent does
 
 [assistant.limits]
 max_steps = 30

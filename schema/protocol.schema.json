@@ -1321,6 +1321,17 @@
             "fallback": ""
           }
         },
+        "judge": {
+          "$ref": "#/$defs/AssistantModel",
+          "default": {
+            "url": "",
+            "model": "",
+            "api_key": "",
+            "key_set": false,
+            "extra": {},
+            "fallback": ""
+          }
+        },
         "limits": {
           "$ref": "#/$defs/AssistantLimits",
           "default": {
@@ -1343,6 +1354,7 @@
         "decide",
         "look",
         "listen",
+        "judge",
         "limits"
       ],
       "title": "AssistantModels",

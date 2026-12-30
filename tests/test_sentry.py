@@ -1,6 +1,7 @@
 """The sentry (sentry.py): its hours, its records, and walking the simulated office."""
 import inspect
 import io
+import json
 import math
 import threading
 import time
@@ -921,3 +922,85 @@ def test_no_stretch_starts_before_the_map_is_in(tmp_path, quick):
     assert ck.sentry._wanted(time.time()) is None
     ck.refresh_map()
     assert ck.sentry._wanted(time.time())[0] == "manual"
+
+
+# ---------- a false alarm known from there, and the cockpit's own model ----------
+def own_model(ck, monkeypatch, says):
+    """The cockpit's model for the pictures, answering `says(prompt, images)`: a dict, or None for not answering at all."""
+    from amr_cockpit import judge
+    ck.models.saved = {"judge": {"url": "http://192.0.2.9:11434/v1", "model": "looker"}}
+
+    def chat(m, system, prompt, images=None, timeout=0):
+        got = says(prompt, images or [])
+        if got is None:
+            raise OSError("no route")
+        return json.dumps(got)
+    monkeypatch.setattr(judge, "chat", chat)
+
+
+def test_the_same_as_a_false_alarm_is_told_quietly_and_a_new_fire_there_aloud(tmp_path, quick, monkeypatch):
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    more, pairs = {"now": "no"}, []
+
+    def says(prompt, images):
+        if len(images) == 2:
+            pairs.append(images[0])
+            return {"seen": "", "answer": more["now"], "note": "a light on a machine"}
+        return {"answer": "yes" if "smoke" in prompt else "no", "note": "a light"}
+    own_model(ck, monkeypatch, says)
+    monkeypatch.setattr(ck.sentry.store, "lamp", lambda *a, **k: b"then")
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: ck.sentry.no_smoke, 150, "compared with the photo of then")
+        wait_for(lambda: ck.sentry.session.events, 10, "recorded")
+        ev = ck.sentry.session.events[0]
+        assert pairs[0] == b"then" and ev.kind == "smoke" and ev.standing and phase(ck) != "guarding"
+        assert "sentry_no_agent" not in told.kinds()
+        more["now"] = "yes"
+        wait_for(lambda: phase(ck) == "guarding", 150, "more than then: told and guarded")
+        assert not ck.sentry.session.events[-1].standing
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_the_model_out_of_reach_is_told_once_and_told_when_back(tmp_path, quick, monkeypatch):
+    from amr_cockpit import judge
+    robot, ck, told = started(tmp_path, walk_min=6, rest_min=1)
+    monkeypatch.setattr(judge, "RETRY_S", 0.5)
+    up = {"now": False}
+    own_model(ck, monkeypatch, lambda prompt, images: {"answer": "no", "note": ""} if up["now"] else None)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: "sentry_no_agent" in told.kinds(), 60, "told it does not answer")
+        assert phase(ck) == "walking"
+        up["now"] = True
+        wait_for(lambda: "sentry_sees_again" in told.kinds(), 60, "told it answers again")
+        assert told.kinds().count("sentry_no_agent") == 1
+    finally:
+        ck.sentry.stop()
+        ck.close()
+
+
+def test_what_was_closed_as_no_smoke_is_kept_with_its_photo_until_smoke_there_is_real(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    st, now = ck.sentry_store, time.time()
+    ev = P.SentryEvent(id="e1", kind="smoke", at=now, from_x=4.0, from_y=11.0, heading=1.0, photo="e01-front.jpg")
+    st.save(P.SentrySession(id="20261230-000000", trigger="schedule", started=now - 60, until=now + 60, map_id="mock-office", events=[ev]))
+    st.save_photo("20261230-000000", "e01-front.jpg", b"lamp")
+    try:
+        def closed(outcome):
+            inc = ck.incidents.open("smoke_fire", "sentry", "20261230-000000", "e1", "smoke")
+            return ck.close_incident(inc.id, "ann", P.IncidentClose(outcome=outcome), True)
+        assert st.lamp("mock-office", (4.0, 11.0, 1.0), now) is None
+        assert closed("false_alarm").state == "closed"
+        assert st.lamp("mock-office", (4.5, 11.5, 1.2), now) == b"lamp"  # from about there, looking about that way
+        assert st.lamp("mock-office", (4.0, 11.0, 1.5), now) is None and st.lamp("mock-office", (5.2, 11.0, 1.0), now) is None and st.lamp("mock-office", (9.0, 11.0, 1.0), now) is None
+        assert st.lamp("another map", (4.0, 11.0, 1.0), now) is None
+        assert st.lamp("mock-office", (4.0, 11.0, 1.0), now + sn.LAMP_KEEP_S + 60) is None
+        closed("fixed_thing")  # the same view: one photo, not two
+        assert len(st._lamps()) == 1 and len(list((st.dir / "lamps").glob("*.jpg"))) == 1
+        closed("real")
+        assert st.lamp("mock-office", (4.0, 11.0, 1.0), now) is None and not list((st.dir / "lamps").glob("*.jpg"))
+    finally:
+        ck.close()

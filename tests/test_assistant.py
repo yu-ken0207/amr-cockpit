@@ -84,6 +84,9 @@ class Scripted:
         self.asked: list = []
         self.ready = True
 
+    def job(self, name):
+        return None
+
     def can_look(self):
         return True
 

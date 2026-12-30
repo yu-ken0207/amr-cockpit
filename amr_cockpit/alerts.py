@@ -157,15 +157,18 @@ TEXT = {
                     "estop": "The emergency stop was pressed.", "battery": "The battery is low.",
                     "patrol": "A patrol is running.", "guard": "The robot is standing guard.", "stuck": "The robot is stuck and cannot get back to its charger: somebody needs to look, or its battery runs down there. It tries again every 15 minutes."},
             "back": "It goes on by itself once the robot has been left alone for 5 minutes.",
-            "no_agent": "Sentry: no agent answers",
-            "no_agent_body": "Smoke and somebody lying down need an agent to look at the pictures; until one answers, "
-                             "the sentry only watches for people.",
+            "no_agent": "Sentry: cannot look for smoke or somebody lying down",
+            "no_agent_body": "No AI is set to look at the pictures (Settings › Models › Sentry and patrols). The sentry only watches for people.",
+            "model_down_body": "The AI model that looks at the pictures does not answer. The sentry goes on and only watches for people. A message follows when it answers again.",
+            "sees_again": "Sentry: looking for smoke and somebody lying down again",
+            "same_title": "Sentry: the same as a false alarm before",
+            "same_body": "It looks like smoke or flames, and the same as in the photo closed as a false alarm here. The robot walks on.",
             "summary": "Sentry: {start} to {end}", "daily": "Sentry so far (since {start})",
             "walked": "Walked {n} times, {minutes:.0f} min, {m:.0f} m", "points": "Points seen: {seen} of {points}",
             "area": "{name}: every {every} min, late {late} times, at most {worst:.0f} min unseen",
             "area_name": "Priority area {n}",
             "events": "Told: {list}", "nothing": "Nothing seen.",
-            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "person_down_unsure": "lying down perhaps {n}", "smoke": "smoke {n}"},
+            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "person_down_unsure": "lying down perhaps {n}", "smoke": "smoke {n}", "smoke_same": "a false alarm again {n}"},
             "unreachable": "Could not get to {n} points: {list}", "pauses": "Paused {n} times",
             "home_failed": "Did not get onto the dock {n} times (it tried again by itself)",
             "low": "Sentry: not on the dock, battery {b} %", "low_body": "It could not get back onto its dock and keeps trying. Please put it on the dock.",
@@ -283,14 +286,18 @@ TEXT = {
             "why": {"someone": "有人正在使用機器人。", "someone_else": "有人透過駕駛台以外的方式控制機器人。",
                     "estop": "有人按了緊急停止。", "battery": "電量不足。", "patrol": "排程巡檢進行中。", "guard": "機器人警戒中。", "stuck": "機器人卡住且無法回充電座，請到現場查看。每 15 分鐘自動重試。"},
             "back": "機器人閒置 5 分鐘後會自動繼續。",
-            "no_agent": "哨兵：判讀服務未連線",
-            "no_agent_body": "判讀服務連線前，哨兵只偵測人員，無法判斷冒煙與倒地。",
+            "no_agent": "哨兵：目前無法判斷冒煙與倒地",
+            "no_agent_body": "尚未設定看照片的 AI 模型（設定 › 模型 › 哨兵和巡檢），哨兵只偵測人員。",
+            "model_down_body": "看照片的 AI 模型沒有回應。哨兵繼續巡邏，只偵測人員。恢復後會再通知。",
+            "sees_again": "哨兵：已恢復判斷冒煙與倒地",
+            "same_title": "哨兵：和之前的誤報相同",
+            "same_body": "看起來像冒煙或火光，但和此處之前標為誤報的照片相同。機器人繼續巡邏。",
             "summary": "哨兵結束：{start} 至 {end}", "daily": "哨兵目前進度（{start} 起）",
             "walked": "巡邏 {n} 趟，共 {minutes:.0f} 分鐘、{m:.0f} 公尺", "points": "已查看的點：{seen}/{points}",
             "area": "{name}：每 {every} 分鐘查看一次，逾時 {late} 次，最長 {worst:.0f} 分鐘未查看",
             "area_name": "重點區 {n}",
             "events": "已通知：{list}", "nothing": "未發現異常。",
-            "count": {"person": "偵測到人員 {n} 次", "person_down": "有人倒地 {n} 次", "person_down_unsure": "疑似有人倒地 {n} 次", "smoke": "冒煙 {n} 次"},
+            "count": {"person": "偵測到人員 {n} 次", "person_down": "有人倒地 {n} 次", "person_down_unsure": "疑似有人倒地 {n} 次", "smoke": "冒煙 {n} 次", "smoke_same": "和之前誤報相同 {n} 次"},
             "unreachable": "未到達的位置 {n} 個：{list}", "pauses": "暫停 {n} 次",
             "home_failed": "回充電座失敗 {n} 次（已自動重試）",
             "low": "哨兵：無法回充電座，電量剩 {b}%", "low_body": "機器人無法回充電座，正在自動重試。請將機器人放回充電座。",
@@ -415,14 +422,18 @@ TEXT = {
             "why": {"someone": "誰かがロボットを使っています。", "someone_else": "コックピット以外からロボットが操作されています。",
                     "estop": "非常停止が押されました。", "battery": "バッテリーが少なくなっています。", "patrol": "巡回中です。", "guard": "ロボットが警戒中です。", "stuck": "ロボットが動けなくなり、充電ドックにも戻れません。誰かが見に行かないと、その場でバッテリーが切れます。15 分ごとに自分でもう一度試します。"},
             "back": "ロボットが 5 分間使われなければ、自動で再開します。",
-            "no_agent": "見回り：判定サービスにつながっていません",
-            "no_agent_body": "煙と倒れている人の判定には AI が写真を見る必要があります。つながるまでは人がいるかだけを見ます。",
+            "no_agent": "見回り：煙と倒れている人を判定できません",
+            "no_agent_body": "写真を見る AI モデルが設定されていません（設定 › モデル › 見回りと巡回）。人がいるかだけを見ます。",
+            "model_down_body": "写真を見る AI モデルが応答しません。見回りを続け、人がいるかだけを見ます。戻ったらお知らせします。",
+            "sees_again": "見回り：煙と倒れている人の判定を再開しました",
+            "same_title": "見回り：以前の誤報と同じ",
+            "same_body": "煙や炎のように見えますが、ここで誤報とされた写真と同じです。ロボットは見回りを続けます。",
             "summary": "見回り終了：{start}〜{end}", "daily": "見回りの途中経過（{start} から）",
             "walked": "{n} 回、計 {minutes:.0f} 分、{m:.0f} m 歩きました", "points": "見た地点：{seen}/{points}",
             "area": "{name}：{every} 分ごと、遅れ {late} 回、最長 {worst:.0f} 分見ていない",
             "area_name": "重点エリア {n}",
             "events": "通知：{list}", "nothing": "異常は見つかりませんでした。",
-            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "person_down_unsure": "倒れているかもしれない人 {n} 回", "smoke": "煙 {n} 回"},
+            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "person_down_unsure": "倒れているかもしれない人 {n} 回", "smoke": "煙 {n} 回", "smoke_same": "以前の誤報と同じ {n} 回"},
             "unreachable": "行けなかった地点 {n} か所：{list}", "pauses": "一時停止 {n} 回",
             "home_failed": "充電ドックに戻れなかった {n} 回（自動で再試行）",
             "low": "見回り：充電ドックに戻れません、バッテリー残り {b}%", "low_body": "ロボットが充電ドックに戻れず、再試行を続けています。ドックに戻してください。",
@@ -846,6 +857,10 @@ class Alerts(PatrolHooks):
         # a thing taken for somebody: one press on the page the link opens, and it is not told again (somebody there)
         # or told without the mention and not guarded (lying down)
         hint = {"person": st["standing_hint"], "person_down": st["standing_hint_down"]}.get(ev.kind, "")
+        if ev.kind == "smoke" and ev.standing:  # as in the photo of a false alarm from there: without the mention, no incident
+            self.channels.post(False, {"title": st["same_title"], "description": "\n".join(l for l in (ev.note, st["same_body"]) if l),
+                                       "color": COLOR["low"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
+            return True
         if ev.unsure:  # somebody lying down perhaps: without the mention, and it walked on
             body = (st["marked_body"], "") if ev.standing else (st["unsure_body"], hint)
             self.channels.post(False, {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, *body) if l),
@@ -937,10 +952,15 @@ class Alerts(PatrolHooks):
         st = self._t()["sentry"]
         self.channels.post(False, {"title": st["resumed"], "color": COLOR["ok"], **self._sentry_link(s.id)})
 
-    def sentry_no_agent(self, s: SentrySession) -> None:
+    def sentry_no_agent(self, s: SentrySession, down: bool = False) -> None:
+        """Nobody looks at its pictures: none set, or (`down`) the model set does not answer."""
         st = self._t()["sentry"]
-        self.channels.post(False, {"title": st["no_agent"], "description": st["no_agent_body"], "color": COLOR["medium"],
-                               **self._sentry_link(s.id)})
+        self.channels.post(False, {"title": st["no_agent"], "description": st["model_down_body" if down else "no_agent_body"],
+                                   "color": COLOR["medium"], **self._sentry_link(s.id)})
+
+    def sentry_sees_again(self, s: SentrySession) -> None:
+        st = self._t()["sentry"]
+        self.channels.post(False, {"title": st["sees_again"], "color": COLOR["ok"], **self._sentry_link(s.id)})
 
     def sentry_summary(self, s: SentrySession, since: float, final: bool) -> None:
         """What a stretch did since `since`: at its end, or once a day in a stretch over days off."""
@@ -956,7 +976,7 @@ class Alerts(PatrolHooks):
                                            worst=a.worst_min))
         events = [e for e in s.events if e.at >= since]
         if events:
-            counts = collections.Counter("person_down_unsure" if e.unsure else e.kind for e in events)
+            counts = collections.Counter("person_down_unsure" if e.unsure else "smoke_same" if e.kind == "smoke" and e.standing else e.kind for e in events)
             lines.append(st["events"].format(list=t["sep"].join(st["count"][k].format(n=n) for k, n in counts.items())))
         else:
             lines.append(st["nothing"])

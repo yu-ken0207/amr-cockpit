@@ -54,7 +54,7 @@ def ck(tmp_path):
     assert until(lambda: ck.map is not None and ck.places and ck.robot.get("scan")[1] is not None)
     ck.people = None
     ck.eye = Eye(ck)
-    ck.assistant.models = ck.models = SimpleNamespace(ask=ck.eye.ask, can_look=lambda: True, ready=True, close=lambda: None)
+    ck.assistant.models = ck.models = SimpleNamespace(ask=ck.eye.ask, job=lambda name: None, can_look=lambda: True, ready=True, close=lambda: None)
     ck.doer = ck.assistant.do
     ck.teleop.take("p1")
     yield ck

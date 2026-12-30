@@ -91,6 +91,11 @@ GUARD_M = 3.0  # and stays this far from somebody lying down
 # ...for this long, told; then it goes home and tells that nobody answered. On 2026-11-28, a Saturday, it took a
 # pair of shoes by a wall for somebody lying there and stood facing them for two hours, until its battery was low.
 GUARD_S = 15 * 60.0
+LAMP_KEEP_S = 60 * 86400.0  # what somebody said was no smoke is kept this long after it was last seen
+# ...and is the same seen from this near, looking this near the same way: narrow, since a fire elsewhere in the room is none of it
+# (the light on a printer told as flames four times in December 2026 was seen from within 0.13 m and one degree)
+LAMP_M, LAMP_TURN = 1.0, math.radians(15)
+BLIND_S = 120.0  # the model that looks out of reach this long: told
 # A picture darker than this (mean of its grey levels, 0 to 255) shows nobody, whatever a detector boxes in it: on
 # 2026-11-28 two all but black frames (8.6 and 15.6; the lit office is about 65) were told as somebody there.
 DARK = 20.0
@@ -307,6 +312,50 @@ class SentryStore:
             tmp.write_text(json.dumps(kept), encoding="utf-8")
             tmp.replace(self.dir / "standing.json")
 
+    # what looked like smoke or flames from a place, looking one way, and was none, somebody said (closing its incident)
+    def _lamps(self) -> list[dict]:
+        try:
+            return json.loads((self.dir / "lamps.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def _keep_lamps(self, lamps: list[dict]) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / "lamps.json.tmp"
+        tmp.write_text(json.dumps(lamps), encoding="utf-8")
+        tmp.replace(self.dir / "lamps.json")
+        names = {it["photo"] for it in lamps}
+        for p in (self.dir / "lamps").glob("*.jpg"):
+            if p.name not in names:
+                p.unlink(missing_ok=True)
+
+    def lamp(self, map_id: str | None, pose, now: float, seen: bool = False) -> bytes | None:
+        """The photo of what was no smoke from about `pose`, looking about that way; None: nothing known there. `seen`: it was
+        seen again just now, and is kept on."""
+        with self.lock:
+            lamps = self._lamps()
+            it = next((it for it in reversed(lamps) if _same_view(it, map_id, pose) and now - it["last"] <= LAMP_KEEP_S), None)
+            if it is None:
+                return None
+            if seen:
+                it["last"] = now
+                self._keep_lamps(lamps)
+        try:
+            return (self.dir / "lamps" / it["photo"]).read_bytes()
+        except OSError:
+            return None
+
+    def mark_lamp(self, map_id: str | None, pose, jpg: bytes | None, now: float) -> None:
+        """Somebody said what was told of from `pose` was no smoke (`jpg` its photo), or, with None, that it was."""
+        with self.lock:
+            lamps = [it for it in self._lamps() if not _same_view(it, map_id, pose) and now - it["last"] <= LAMP_KEEP_S]
+            if jpg is not None:
+                (self.dir / "lamps").mkdir(parents=True, exist_ok=True)
+                name = f"{round(now * 1000)}.jpg"
+                (self.dir / "lamps" / name).write_bytes(jpg)
+                lamps.append({"map": map_id, "x": round(pose[0], 2), "y": round(pose[1], 2), "yaw": round(pose[2], 3), "photo": name, "last": now})
+            self._keep_lamps(lamps)
+
     def save_photo(self, sid: str, name: str, jpg: bytes) -> None:
         d = self.dir / sid / "photos"
         d.mkdir(parents=True, exist_ok=True)
@@ -326,6 +375,11 @@ class SentryStore:
         for p in self.dir.iterdir():
             if SAFE.match(p.name) and p.name < cut:
                 shutil.rmtree(p, ignore_errors=True)
+
+
+def _same_view(it: dict, map_id: str | None, pose) -> bool:
+    return (it["map"] == map_id and math.hypot(it["x"] - pose[0], it["y"] - pose[1]) <= LAMP_M
+            and abs(math.remainder(it["yaw"] - pose[2], math.tau)) <= LAMP_TURN)
 
 
 def look_headings(cams: list[tuple[float, float]]) -> list[float]:
@@ -921,6 +975,21 @@ class Sentry:
             if session is not None:
                 self.store.save(session)
 
+    def _tell_blind(self) -> None:
+        """Nobody looks at the pictures (no model and no agent, or the model out of reach for BLIND_S): told once, and again when
+        somebody does. It goes on watching for people meanwhile."""
+        if self.alerts is None or self.session is None:
+            return
+        if self.asks.answerable:
+            if self.no_agent_told:
+                self.no_agent_told = False
+                self.alerts.sentry_sees_again(self.session)
+            return
+        since = self.asks.judge.down_since if self.asks.own else None
+        if not self.no_agent_told and (not self.asks.own or (since is not None and time.time() - since >= self._minutes(BLIND_S / 60))):
+            self.no_agent_told = True
+            self.alerts.sentry_no_agent(self.session, self.asks.own)
+
     # ---------- walking ----------
     def _walk(self, why: str, only_due: bool) -> str:
         """One walk: point to point until its time is up ("time"), the due points are seen ("nowhere"), the battery
@@ -942,9 +1011,7 @@ class Sentry:
             self.walking = True
             self.pending = None
             self._update(phase="walking", walk_until=None if only_due else until, next_walk=None)
-        if not self.asks.answerable and not self.no_agent_told and self.alerts is not None:
-            self.no_agent_told = True
-            self.alerts.sentry_no_agent(self.session)
+        self._tell_blind()
         mounts = {c.id: c for c in self.robot.cameras if c.id in LOOK_CAMERAS}
         self.cams = [c for c in LOOK_CAMERAS if c in mounts] or ["front"]
         self.headings = look_headings([(mounts[c].yaw if c in mounts else 0.0, sighting.fov(self.robot, c))
@@ -968,6 +1035,7 @@ class Sentry:
                         if before is not None:
                             lamps[which] = before
             while True:
+                self._tell_blind()
                 if self._ending():
                     how = "ending"
                     break
@@ -1439,7 +1507,32 @@ class Sentry:
             _log("no smoke on a still picture, says the agent")
             self._update(phase="walking", target=None)
             return "walk"
+        if jpg is not None and self._same_lamp(jpg, pose, s.note):
+            self._update(phase="walking", target=None)
+            return "walk"
         return self._guard("smoke", None, s.note)
+
+    def _same_lamp(self, jpg: bytes, pose, note: str) -> bool:
+        """Told of from here before, and somebody closed it as a false alarm or a fixed thing: this picture is looked at beside the
+        photo of then. Nothing more in it than in that: recorded and told quietly, once a stretch, and the walk goes on. Anything
+        more, or no clear no: told as ever."""
+        now = time.time()
+        before = self.store.lamp(self.map_id(), pose, now)
+        if before is None or not self.asks.own:
+            return False
+        got = self.asks.judge.more_smoke(before, jpg, ASK_TIMEOUT_S)
+        if got is None or got.answer != "no":
+            _log("smoke where a false alarm was" + (f": {got.note}" if got is not None else ", and no answer to whether it is the same"))
+            return False
+        self.store.lamp(self.map_id(), pose, now, seen=True)
+        with self.lock:
+            self.no_smoke.append((pose[0], pose[1], pose[2], now))
+            told = self.session is None or any(e.kind == "smoke" and e.standing and math.hypot(e.from_x - pose[0], e.from_y - pose[1]) <= LAMP_M
+                                               for e in self.session.events)
+        _log(f"the same as the false alarm from here before: {got.note}")
+        if not told:
+            self._record("smoke", None, jpg, pose, [], note, standing=True)
+        return True
 
     def _front_on(self, s: Sighting) -> Sighting:
         """Somebody seen by another camera: it turns to look that way with the front camera, which the rest goes by

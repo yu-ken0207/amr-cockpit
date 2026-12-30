@@ -3,10 +3,10 @@ import { api } from "../../api/rest";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../ui/Toast";
 
-/** What a sentry event is called: somebody lying down perhaps apart from somebody lying down. */
+/** What a sentry event is called: somebody lying down perhaps apart from somebody lying down, and a false alarm seen again. */
 export function useEventName() {
   const { t } = useI18n();
-  return (ev: SentryEvent) => (ev.unsure ? t("sentry.kind.person_down_unsure") : t(`sentry.kind.${ev.kind}`));
+  return (ev: SentryEvent) => (ev.unsure ? t("sentry.kind.person_down_unsure") : ev.kind === "smoke" && ev.standing ? t("sentry.kind.smoke_same") : t(`sentry.kind.${ev.kind}`));
 }
 
 /** "A thing standing there", for somebody the sentry told about: one press and somebody there is not told again,

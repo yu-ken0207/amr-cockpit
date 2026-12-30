@@ -1,8 +1,19 @@
-# Questions for an agent
+# Questions about a photo
 
-The cockpit does not judge pictures itself. A mode that needs to know whether a door is shut, a window open, the lights off or a cardboard box in view asks an agent, which answers from the photo. This keeps the cockpit the robot's body and its safety layer, and the judging with whatever brain is plugged in (the small example here, or an agent of your own).
+A mode that needs to know whether there is smoke, somebody lies on the floor, a door is shut or a box is in view asks a question about a photo, answerable yes or no. Two can answer: a model of your own set in the cockpit, or an agent, a program of yours beside it.
 
-## How it goes
+## A model set in the cockpit
+
+**Settings › Models › Sentry and patrols** (or `[assistant.judge]` in the config) takes the address of an OpenAI-compatible server, such as Ollama, and a model that takes images. With one set, the cockpit judges by itself (`judge.py`, `patrol_judge.py`): the sentry's and the guard's questions, a patrol's checks, finding things, and the photos of a patrol (each stop, what was met on the way, the changes since earlier runs). No agent is asked then. Agents may still follow runs and write verdicts of their own ([patrol.md](patrol.md#agent-api)).
+
+- **Which model**: a small and quick one. The sentry asks about every two seconds while it walks. gemma4:12b runs on a graphics card with 12 GB.
+- **Keep the model server up to date**: on 2026-12-30 the same gemma4:12b, asked the same about the same photos, took an indicator light for flames under Ollama 0.31.1 on Windows (4 of 32 pictures: four photos, cropped and lit in eight ways each) and never under 0.40.0 on Linux, while both found real flames equally (20 of 20). Which of the two made the difference was not told apart.
+- **When it does not answer** three times running it is left alone and tried every 30 seconds. The modes go on meanwhile as with nobody to ask: the sentry watches for people only, and says so after two minutes and again when the model is back. A patrol stop none of whose photos were judged says so in the record, and is not called normal.
+- It is no smoke detector: a small flame far off or thin smoke is easily missed. Keep the building's own.
+
+## An agent
+
+With no model set, questions go to agents: for a judgment of your own making, a detector trained for the place, say.
 
 1. An agent connects to `/ws?listen=events` from an agent host (the `[agent] allow_networks` in the config). While at least one does, questions are asked; with none, a mode that needs answers carries on without them and says so (a check comes out unknown).
 2. The cockpit sends an `ask` message (`AskMsg`): its `id`, `kind` (`check`, `find`, `sentry` or `other`), the `question` in plain words, answerable yes or no, the `camera`, where it stood and looked (`x`, `y`, `yaw`, map frame), a `context` (the run, the stop, the check) and `timeout_s`.
@@ -23,5 +34,6 @@ The model's thinking is turned off; with gemma4:12b on an RTX 5070 an answer too
 
 ## Used by
 
+- The sentry ([sentry.md](sentry.md)) and the guard ([guard.md](guard.md)).
 - Patrol checks ([patrol.md](patrol.md#checks)): door, window, lights, nobody, or any question, at a stop.
 - Find ([find.md](find.md)): whether what it looks for is in view, at each step of a turn round.

@@ -229,7 +229,11 @@ class World:
         return buf.getvalue()
 
     # ---------- planning (for the simulated navigation) ----------
-    def plan(self, start, goal, clearance: float = 0.18) -> list[tuple[float, float]] | None:
+    def plan(self, start, goal) -> list[tuple[float, float]] | None:
+        """The shortest path with room to turn on the spot everywhere, else the one its body fits through."""
+        return self._plan(start, goal, 0.27) or self._plan(start, goal, 0.18)
+
+    def _plan(self, start, goal, clearance: float) -> list[tuple[float, float]] | None:
         """Shortest path on a 0.1 m grid that keeps `clearance` from walls."""
         k = 2  # 0.1 m cells
         solid = self.solid

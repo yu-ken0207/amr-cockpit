@@ -4,8 +4,9 @@ import time
 
 import pytest
 
-from amr_cockpit.adapters.mock import DOCK_POSE, MockAdapter
+from amr_cockpit.adapters.mock import DOCK_POSE, HZ, MockAdapter
 from amr_cockpit.adapters.mock_world import World
+from amr_cockpit.geometry import rect_perimeter, to_world
 
 
 def test_planner_goes_around_the_wall():
@@ -97,3 +98,22 @@ def test_a_simulated_robot_can_be_a_twin_put_where_poses_say(monkeypatch):
         assert math.hypot(pose[0] - 3.0, pose[1] - 2.0) > 0.05  # left alone, it drives
     finally:
         robot.close()
+
+
+def test_it_drives_round_the_end_of_a_wall():
+    """From the printer to the dock through the door at x = 8: it cut that corner, touched the wall and stood there."""
+    r = MockAdapter()
+    r.pose = [12.6, 2.4, -0.15]
+    assert r.return_home().ok
+    dt = 1 / HZ
+    for _ in range(100 * HZ):
+        v, w = r._target(1e9)
+        x, y, yaw = r.pose
+        if r.goal.get("phase") == "back":
+            return
+        yaw += w * dt
+        x, y = x + v * math.cos(yaw) * dt, y + v * math.sin(yaw) * dt
+        body = to_world(rect_perimeter(r.body.x0, r.body.x1, r.body.y0, r.body.y1, 0.04), x, y, yaw)
+        assert not r.world.blocked(body[:, 0], body[:, 1]).any(), (x, y)
+        r.pose = [x, y, yaw]
+    raise AssertionError("not home")

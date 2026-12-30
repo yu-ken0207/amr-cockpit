@@ -36,6 +36,7 @@ SHELF_OUT = 0.4  # how far the robot drives out from under a shelf it set down
 WALK = [(2.4, 1.2, 3.0), (4.5, 1.2, 0), (6.5, 2.0, 0), (7.4, 3.6, 0), (9.5, 3.6, 0), (12.8, 2.0, 4.0),
         (12.8, 5.0, 0), (10.0, 5.5, 0), (8.6, 3.6, 0), (7.4, 3.6, 0), (6.5, 2.0, 0), (4.5, 1.6, 0), (2.4, 1.2, 6.0)]
 WALK_SPEED, WALK_START_M, WALK_WAIT_M = 0.3, 2.0, 3.5  # as fast as the robot may follow
+CORNER_M = 0.12  # it turns for the next corner of its way this near one: sooner, it cuts the corner into the wall
 DETECT_M = 6.0  # the robot's own person detector sees people this far
 # Someone following the robot: along the way it went, keeping TRAIL_GAP_M from it, at most TRAIL_SPEED.
 TRAIL_GAP_M, TRAIL_SPEED, TRAIL_STEP_M = 1.1, 0.45, 0.1
@@ -178,7 +179,7 @@ class MockAdapter(RobotAdapter):
                 return 0.0, 0.0
             return -min(0.1, -behind + 0.02), float(np.clip(2.0 * wrap(dyaw - yaw), -0.5, 0.5))
         path = goal["path"]
-        while len(path) > 1 and math.hypot(path[0][0] - x, path[0][1] - y) < 0.35:
+        while len(path) > 1 and math.hypot(path[0][0] - x, path[0][1] - y) < CORNER_M:
             path.pop(0)
         gx, gy = path[0]
         dist = math.hypot(gx - x, gy - y)

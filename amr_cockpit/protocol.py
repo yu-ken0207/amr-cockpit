@@ -1868,7 +1868,7 @@ class SentrySession(Model):
     events: list[SentryEvent] = []
     pauses: list[SentryPause] = []
     areas: list[SentryAreaReport] = []
-    summed_at: float | None = None  # the last summary went out (once a day in a stretch over days off)
+    summed_at: float | None = None  # in records up to 0.4: when its last summary went out
     unseen_s: float | None = None  # the longest a point went between two passes in this stretch (s)...
     unseen_at: Vec2 | None = None  # ...and that point
 
@@ -2130,7 +2130,7 @@ class ChannelTest(Model):
 class MessageSettings(Model):
     """What messages say and which go out, whatever channel they go to."""
     link: str = Field("", max_length=200)  # this cockpit's address as people open it, for links in messages
-    summary: bool = True  # a message at the end of every run, also when nothing was found
+    digest: str = Field("07:00", pattern=HHMM + "|^$")  # when the one message on how the night went goes out; "": none
     foreign: bool = True  # a message when somebody else starts a command on the robot or takes manual control
     offline: bool = True  # a message when the robot stops answering for a while, and when it is back
     language: Literal["en", "zh-TW", "ja"] = "en"  # of the messages: the page's language when last saved
@@ -2404,6 +2404,33 @@ class PatrolChange(Model):
     normal: bool = False  # someone said this is normal: it is not reported again
 
 
+class PatrolSeenThing(Model):
+    """A thing one of two photos of a stop shows and the other does not."""
+    name: str
+    what: Literal["new", "gone"]
+    box: tuple[float, float, float, float]  # (x0, y0, x1, y1), shares of the photo: this run's for new, the earlier one's for gone
+
+
+class PatrolSeen(Model):
+    """What differs between a stop's photo and an earlier run's of the same stop, found from the photos alone. Only
+    recorded, not told."""
+    id: str
+    stop: str
+    camera: str
+    photo: str
+    ref_run: str
+    ref_photo: str
+    at: float
+    things: list[PatrolSeenThing]
+    matters: bool = False  # not an everyday change (a chair moved)
+    note: str = ""  # one sentence: what is different
+    said: Literal["real", "normal"] | None = None  # what somebody who looked at it said
+
+
+class PatrolSeenSaid(Model):
+    said: Literal["real", "normal"] | None
+
+
 class PatrolCoverageCells(Model):
     """The cells behind a run's coverage, for drawing: (i, j) holds x from i * cell to (i + 1) * cell."""
     cell: float
@@ -2434,6 +2461,7 @@ class PatrolRun(Model):
     compared: int = 0  # earlier runs at the same time of day this one was compared with
     changes: list[PatrolChange] = []  # what differs from them, largest first
     annotations: list[PatrolAnnotation] = []  # what agents said about stops and findings (kept in their own file)
+    seen: list[PatrolSeen] = []  # what the stops' photos show against the earlier run's (kept in their own file)
 
 
 class PatrolEventStop(Model):

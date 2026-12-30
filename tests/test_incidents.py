@@ -45,8 +45,7 @@ def test_only_the_kinds_set_open_an_incident_and_the_same_thing_is_one_incident(
     a = desk.open("person_down", "sentry", "s1", "e1", "哨兵：有人倒地", "會議室旁")
     assert a is not None and desk.open("person_down", "sentry", "s1", "e1", "again").id == a.id
     assert desk.live() == P.IncidentsLive(open=1, waiting=1, rev=desk.rev)
-    msg = desk.message(a, {"title": "x", "description": "有人倒地"})
-    assert msg["url"] == f"{LINK}/?incident={a.id}" and msg["description"].endswith("開啟連結接手處理。")
+    assert desk.message(a, {"title": "x"}) == {"title": "x", "url": f"{LINK}/?incident={a.id}"}
     assert I.IncidentStore(tmp_path).get(a.id) == a  # kept on disk
 
 
@@ -56,11 +55,11 @@ def test_taking_and_closing_tell_the_others_and_closing_says_what_it_was(tmp_pat
     a = desk.open("smoke_fire", "patrol", "r1", "stop1", "冒煙或火光")
     taken = desk.take(a.id, "王小明")
     assert taken.state == "taken" and taken.taken_by == "王小明"
-    assert ch.sent[-1] == (False, ch.sent[-1][1]) and ch.sent[-1][1]["title"] == "王小明已接手處理"
+    assert ch.sent[-1] == (False, ch.sent[-1][1]) and ch.sent[-1][1]["title"] == "冒煙或火光：王小明已接手處理"
     assert desk.take(a.id, "someone else").taken_by == "王小明"  # once
     done = desk.resolve(a.id, "", "real", " 關掉了咖啡機 ")
     assert done.state == "closed" and done.outcome == "real" and done.note == "關掉了咖啡機"
-    assert ch.sent[-1][1]["title"] == "有人已結案：屬實" and "關掉了咖啡機" in ch.sent[-1][1]["description"]
+    assert ch.sent[-1][1]["title"] == "冒煙或火光：有人已結案，屬實" and "關掉了咖啡機" in ch.sent[-1][1]["description"]
     assert desk.resolve(a.id, "x", "false_alarm") is None and desk.take(a.id, "x") is None
     b = desk.open("smoke_fire", "patrol", "r1", "stop1", "冒煙或火光")  # the same thing after it was closed: a new one
     assert b.id != a.id
@@ -71,17 +70,17 @@ def test_taking_and_closing_tell_the_others_and_closing_says_what_it_was(tmp_pat
 def test_nobody_taking_it_is_told_again_then_once_to_the_other_channel(tmp_path):
     ch = Channels()
     desk = I.Desk(I.IncidentStore(tmp_path), settings(tmp_path, remind_min=5, reminders=2, escalate_to="line"), ch)
-    a = desk.open("person_down", "sentry", "s1", "e1", "哨兵：有人倒地", at=1000.0)
+    a = desk.open("person_down", "sentry", "s1", "e1", "哨兵：有人倒地", "會議室旁", at=1000.0)
     desk.tick(1000 + 4 * 60)
     assert ch.sent == []
     desk.tick(1000 + 5 * 60)
-    assert len(ch.sent) == 1 and ch.sent[0][0] is True and "第 1 次提醒，共 2 次" in ch.sent[0][1]["description"]
+    assert len(ch.sent) == 1 and ch.sent[0][0] is True and ch.sent[0][1]["title"] == "哨兵：有人倒地，會議室旁：已 5 分鐘無人接手（第 1 次提醒，共 2 次）"
     desk.tick(1000 + 6 * 60)  # five minutes from the last one
     assert len(ch.sent) == 1
     desk.tick(1000 + 10 * 60)
     assert len(ch.sent) == 2 and ch.to == []
     desk.tick(1000 + 15 * 60)
-    assert ch.to and ch.to[0][0] == "line" and ch.to[0][1] is True and "已通知 3 次" in ch.to[0][2]["description"]
+    assert ch.to and ch.to[0][0] == "line" and ch.to[0][1] is True and "已通知 3 次" in ch.to[0][2]["title"]
     desk.tick(1000 + 60 * 60)
     assert len(ch.sent) == 2 and len(ch.to) == 1
     inc = desk.store.get(a.id)
@@ -225,8 +224,8 @@ def test_giving_up_waiting_is_the_next_reminder_in_one_message(tmp_path):
     ch = Channels()
     st = settings(tmp_path, remind_min=5, reminders=3)
     desk = I.Desk(I.IncidentStore(tmp_path), st, ch)
-    al = Alerts.__new__(Alerts)
-    al.settings, al.channels, al.desk = st, ch, desk
+    al = Alerts(st, ch, lambda *a: None)
+    al.desk = desk
     now = time.time()
     a = desk.open("smoke_fire", "sentry", "s1", "e1", "哨兵：冒煙或火光", at=now - 15 * 60)
     desk.tick(now - 10 * 60)
@@ -237,7 +236,7 @@ def test_giving_up_waiting_is_the_next_reminder_in_one_message(tmp_path):
     desk.tick(now + 4)
     assert len(ch.sent) == 3  # two reminders and this one, not four
     mention, m = ch.sent[-1]
-    assert mention and "第 3 次提醒，共 3 次" in m["description"] and m["url"].endswith(f"incident={a.id}")
+    assert mention and "15 分鐘無人處理" in m["title"] and desk.store.get(a.id).reminders == 3 and m["url"].endswith(f"incident={a.id}")
     desk.take(a.id, "ann")
     al.sentry_unanswered(s, ev, 15)  # somebody is on it: only that it went home
-    assert "提醒" not in ch.sent[-1][1]["description"] and desk.store.get(a.id).reminders == 3
+    assert "無人處理" in ch.sent[-1][1]["title"] and desk.store.get(a.id).reminders == 3

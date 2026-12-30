@@ -22,20 +22,20 @@ SENTRY_KIND = {"person": "after_hours", "person_down": "person_down", "smoke": "
 COLOR = {"waiting": 0xE67E22, "taken": 0x3498DB, "closed": 0x2ECC71}
 
 TEXT = {
-    "en": {"take": "Open the link to take it.", "someone": "Someone",
-           "reminded": "Nobody has taken it", "reminded_body": "Nobody has taken it for {minutes} minutes (reminder {n} of {of}).",
-           "escalated": "Nobody has taken it", "escalated_body": "Told {n} times since {at} and nobody has taken it.",
-           "taken": "{who} is on it", "closed": "Closed by {who}: {outcome}",
+    "en": {"someone": "Someone",
+           "reminded": "{what}: nobody has taken it for {minutes} minutes (reminder {n} of {of})",
+           "escalated": "{what}: told {n} times since {at} and nobody has taken it",
+           "at": "{title}, {where}", "taken": "{what}: {who} is on it", "closed": "{what}: closed by {who}, {outcome}",
            "outcome": {"real": "real", "false_alarm": "false alarm", "fixed_thing": "a fixed thing"}},
-    "zh-TW": {"take": "請開啟連結接手處理。", "someone": "有人",
-              "reminded": "仍無人接手", "reminded_body": "已 {minutes} 分鐘無人接手（第 {n} 次提醒，共 {of} 次）。",
-              "escalated": "無人接手", "escalated_body": "{at} 起已通知 {n} 次，仍無人接手。",
-              "taken": "{who}已接手處理", "closed": "{who}已結案：{outcome}",
+    "zh-TW": {"someone": "有人",
+              "reminded": "{what}：已 {minutes} 分鐘無人接手（第 {n} 次提醒，共 {of} 次）",
+              "escalated": "{what}：{at} 起已通知 {n} 次，仍無人接手",
+              "at": "{title}，{where}", "taken": "{what}：{who}已接手處理", "closed": "{what}：{who}已結案，{outcome}",
               "outcome": {"real": "屬實", "false_alarm": "誤報", "fixed_thing": "固定物品"}},
-    "ja": {"take": "リンクを開いて対応してください。", "someone": "誰か",
-           "reminded": "まだ誰も対応していません", "reminded_body": "{minutes} 分間、誰も対応していません({of} 回中 {n} 回目のお知らせ)。",
-           "escalated": "誰も対応していません", "escalated_body": "{at} から {n} 回知らせましたが、誰も対応していません。",
-           "taken": "{who}が対応しています", "closed": "{who}が完了しました:{outcome}",
+    "ja": {"someone": "誰か",
+           "reminded": "{what}：{minutes} 分間、誰も対応していません（{of} 回中 {n} 回目のお知らせ）",
+           "escalated": "{what}：{at} から {n} 回知らせましたが、誰も対応していません",
+           "at": "{title}、{where}", "taken": "{what}：{who}が対応しています", "closed": "{what}：{who}が完了しました、{outcome}",
            "outcome": {"real": "本物", "false_alarm": "誤報", "fixed_thing": "固定物"}},
 }
 
@@ -118,15 +118,12 @@ class Desk:
         return f"{link}/?incident={inc.id}" if inc is not None and link else ""
 
     def message(self, inc: Incident | None, message: dict) -> dict:
-        """A message as it goes out for an incident: its link opens the incident, and it says to take it."""
-        if inc is None:
-            return message
-        out = dict(message)
+        """A message as it goes out for an incident: its link opens the incident, where somebody takes it."""
         url = self.url(inc)
-        if url:
-            out["url"] = url
-            out["description"] = "\n".join(x for x in (message.get("description", ""), self._t()["take"]) if x)
-        return out
+        return {**message, "url": url} if url else message
+
+    def _what(self, inc: Incident) -> str:
+        return self._t()["at"].format(title=inc.title, where=inc.where) if inc.where else inc.title
 
     # ---------- opening, taking, closing ----------
     def open(self, kind: str, source: str, ref: str, target: str, title: str, where: str = "",
@@ -165,8 +162,7 @@ class Desk:
             self.store.save(inc)
             self.rev += 1
         t = self._t()
-        self.channels.post(False, self.message(inc, {"title": t["taken"].format(who=by or t["someone"]),
-                                                     "description": inc.title, "color": COLOR["taken"]}))
+        self.channels.post(False, self.message(inc, {"title": t["taken"].format(what=self._what(inc), who=by or t["someone"]), "color": COLOR["taken"]}))
         return inc
 
     def resolve(self, iid: str, by: str, outcome: IncidentOutcome, note: str = "") -> Incident | None:
@@ -184,9 +180,8 @@ class Desk:
             self.store.save(inc)
             self.rev += 1
         t = self._t()
-        desc = "\n".join(x for x in (inc.title, inc.note) if x)
-        self.channels.post(False, {"title": t["closed"].format(who=by or t["someone"], outcome=t["outcome"][outcome]),
-                                   "description": desc, "color": COLOR["closed"],
+        self.channels.post(False, {"title": t["closed"].format(what=self._what(inc), who=by or t["someone"], outcome=t["outcome"][outcome]),
+                                   "description": inc.note, "color": COLOR["closed"],
                                    **({"url": self.url(inc)} if self.url(inc) else {})})
         return inc
 
@@ -236,27 +231,25 @@ class Desk:
                 self._escalate(inc, now, cfg.escalate_to, cfg.reminders)
 
     def _remind(self, inc: Incident, now: float, of: int) -> None:
-        t = self._t()
-        inc, body = self._reminded(inc, now, of)
-        self.channels.post(True, self.message(inc, {"title": f"[{t['reminded']}] {inc.title}",
-                                                    "description": "\n".join(x for x in (body, inc.where) if x),
-                                                    "color": COLOR["waiting"]}), self._photo(inc))
+        inc = self._reminded(inc, now)
+        said = self._t()["reminded"].format(what=self._what(inc), minutes=round((now - inc.at) / 60), n=inc.reminders, of=of)
+        self.channels.post(True, self.message(inc, {"title": said, "color": COLOR["waiting"]}), self._photo(inc))
 
-    def count_reminder(self, source: str, ref: str, target: str) -> tuple[Incident | None, str]:
+    def count_reminder(self, source: str, ref: str, target: str) -> Incident | None:
         """Another message goes out about this thing now (the sentry gave up waiting): while nobody has taken its incident that message is
-        the next reminder. The incident, and what the reminder would say ("" when none is left)."""
-        inc, cfg, now = self.find(source, ref, target), self.settings.incidents(), time.time()
-        if inc is None or inc.state != "open" or inc.reminders >= cfg.reminders:
-            return inc, ""
-        return self._reminded(inc, now, cfg.reminders)
+        the next reminder. The incident, if there is one."""
+        inc = self.find(source, ref, target)
+        if inc is None or inc.state != "open" or inc.reminders >= self.settings.incidents().reminders:
+            return inc
+        return self._reminded(inc, time.time())
 
-    def _reminded(self, inc: Incident, now: float, of: int) -> tuple[Incident, str]:
+    def _reminded(self, inc: Incident, now: float) -> Incident:
         with self.lock:
             inc = inc.model_copy(update={"reminders": inc.reminders + 1,
                                          "steps": [*inc.steps, IncidentStep(at=now, what="reminded")]})
             self.store.save(inc)
             self.rev += 1
-        return inc, self._t()["reminded_body"].format(minutes=round((now - inc.at) / 60), n=inc.reminders, of=of)
+        return inc
 
     def _escalate(self, inc: Incident, now: float, kind: str, told: int) -> None:
         t = self._t()
@@ -266,10 +259,8 @@ class Desk:
             self.store.save(inc)
             self.rev += 1
         at = time.strftime("%H:%M", time.localtime(inc.at))
-        body = t["escalated_body"].format(n=told + 1, at=at)
-        self.channels.post_to(kind, True, self.message(inc, {"title": f"[{t['escalated']}] {inc.title}",
-                                                             "description": "\n".join(x for x in (body, inc.where) if x),
-                                                             "color": COLOR["waiting"]}), self._photo(inc))
+        said = t["escalated"].format(what=self._what(inc), n=told + 1, at=at)
+        self.channels.post_to(kind, True, self.message(inc, {"title": said, "color": COLOR["waiting"]}), self._photo(inc))
 
     def _photo(self, inc: Incident) -> bytes | None:
         try:

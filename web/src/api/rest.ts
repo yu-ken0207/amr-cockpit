@@ -178,6 +178,10 @@ export const api = {
     request<PatrolRun>(`api/patrol/runs/${encodeURIComponent(run)}/changes/${encodeURIComponent(change)}/normal`, { method: "POST" }),
   markNormal: (run: string, finding: string) =>
     request<PatrolRun>(`api/patrol/runs/${encodeURIComponent(run)}/findings/${encodeURIComponent(finding)}/normal`, { method: "POST" }),
+  patrolRun: (run: string) => request<PatrolRun>(`api/patrol/runs/${encodeURIComponent(run)}`),
+  /** Somebody says what the photos beside each other showed: real, or as it should be. */
+  seenSaid: (run: string, seen: string, said: "real" | "normal") =>
+    request<PatrolRun>(`api/patrol/runs/${encodeURIComponent(run)}/seen/${encodeURIComponent(seen)}`, json("POST", { said })),
   resetBaseline: (route: string) => request<unknown>(`api/patrol/routes/${encodeURIComponent(route)}/baseline`, { method: "DELETE" }),
   captureInfo: () => request<CaptureInfo>("api/capture"),
   captureEstimate: (settings: CaptureSettings, points: [number, number][] = []) =>

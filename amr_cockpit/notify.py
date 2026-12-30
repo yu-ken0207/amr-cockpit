@@ -1,7 +1,6 @@
 """Sending messages out: to Discord, Slack, Telegram, LINE, or any program that takes a webhook.
 
-A message is one dict, whatever it goes to: `title`, and optionally `description`, `color`, `fields` (each with
-`name` and `value`) and `url`, with a photo beside it. Each channel puts it its own way.
+A message is one dict, whatever it goes to: `title`, and optionally `description`, `color` and `url`, with a photo beside it; `data` is for a program only: what the sentence says, apart. Each channel puts it its own way.
 
 Every channel has a queue and a thread of its own, so a slow or failing one never holds up a patrol or another
 channel. When the network is down messages wait, in order, and go out once it is back (for up to MAX_AGE_S), each
@@ -205,9 +204,7 @@ class Outbox:
 
 def _discord(c: dict, mention: bool, m: dict, image: bytes | None, made: float) -> tuple[bool, str]:
     at = datetime.datetime.fromtimestamp(made, datetime.timezone.utc).isoformat(timespec="seconds")
-    embed = {**m, "timestamp": at}
-    if "fields" in m:
-        embed["fields"] = [{**f, "inline": True} for f in m["fields"]]
+    embed = {**{k: v for k, v in m.items() if k != "data"}, "title": m["title"][:256], "timestamp": at}  # the most it takes
     if image is not None:
         embed["image"] = {"url": "attachment://photo.jpg"}
     payload = {"content": c["mention"][:2000] if mention else "", "embeds": [embed],
@@ -222,7 +219,6 @@ def _slack(c: dict, mention: bool, m: dict, image: bytes | None, made: float) ->
     def esc(text: str) -> str:
         return html.escape(text, quote=False)  # &, < and > are the three Slack wants escaped
     card = {"fallback": esc(m["title"]), "title": esc(m["title"]), "text": esc(m.get("description", "")),
-            "fields": [{"title": esc(f["name"]), "value": esc(f["value"]), "short": True} for f in m.get("fields", [])],
             "ts": int(made)}
     if "url" in m:
         card["title_link"] = m["url"]
@@ -255,7 +251,7 @@ def _line(c: dict, mention: bool, m: dict, image: bytes | None, made: float) -> 
 def _webhook(c: dict, mention: bool, m: dict, image: bytes | None, made: float) -> tuple[bool, str]:
     """Any program of yours (docs/notifications.md): the message as JSON, the photo as another part beside it."""
     body = {"title": m["title"], "text": m.get("description", ""), "mention": mention, "at": made,
-            "fields": {f["name"]: f["value"] for f in m.get("fields", [])}, "url": m.get("url", "")}
+            "fields": m.get("data", {}), "url": m.get("url", "")}
     if image is None:
         return _post(c["secret"], body)
     return _post_form(c["secret"], {"message": json.dumps(body, ensure_ascii=False)}, "photo", image)
@@ -289,7 +285,7 @@ def telegram_chats(token: str) -> list[TelegramChat]:
 
 def _text(m: dict, made: float) -> str:
     """A message as plain text, for channels without cards."""
-    lines = [m["title"], m.get("description", ""), *(f"{f['name']}: {f['value']}" for f in m.get("fields", []))]
+    lines = [m["title"], m.get("description", "")]
     if time.time() - made > LATE_S:
         lines.append(time.strftime("%m-%d %H:%M", time.localtime(made)))
     return "\n".join(line for line in (*lines, m.get("url", "")) if line)

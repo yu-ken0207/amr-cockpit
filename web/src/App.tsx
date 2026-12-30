@@ -143,6 +143,14 @@ function Cockpit({ signIn }: { signIn: () => void }) {
     history.replaceState(null, "", location.pathname);
   }, []);
 
+  useEffect(() => { // a patrol's message: ?run=<id> opens its record; the morning message: ?records=1 the records
+    const q = new URLSearchParams(location.search);
+    const run = q.get("run");
+    if (!run && !q.has("records")) return;
+    history.replaceState(null, "", location.pathname);
+    if (run) setPatrolOpen({ tab: "records", record: run }); else goTo("records");
+  }, []);
+
   useEffect(() => { // the assistant's message: ?chat=<id> opens its conversation
     const id = new URLSearchParams(location.search).get("chat");
     if (!id) return;

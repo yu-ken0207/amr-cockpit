@@ -21,7 +21,7 @@ SLACK = "https://hooks.slack.com/services/T000/B000/example"
 TELEGRAM = "1234567:" + "x" * 35  # shaped like a bot's token
 LINE = "y" * 60
 MESSAGE = {"title": "[High] Smoke", "description": "by the <printer> & door", "color": 0xFF453A,
-           "fields": [{"name": "Where", "value": "Printer"}], "url": "http://robot:8960"}
+           "data": {"Where": "Printer"}, "url": "http://robot:8960"}
 JPG = b"\xff\xd8jpg"
 
 
@@ -75,7 +75,7 @@ def test_discord_gets_a_card_with_the_photo_attached(tmp_path, net):
     assert ok and req.full_url == DISCORD and req.get_header("User-agent").startswith("amr-cockpit/")
     assert b'name="payload_json"' in req.data and b'"attachment://photo.jpg"' in req.data and JPG in req.data
     body = json.loads(send(st, net, "discord", mention=False)[2].data)
-    assert body["content"] == "" and body["embeds"][0]["fields"][0]["inline"] and "timestamp" in body["embeds"][0]
+    assert body["content"] == "" and "data" not in body["embeds"][0] and "timestamp" in body["embeds"][0]
 
 
 def test_slack_gets_a_card_with_its_own_escapes(tmp_path, net):
@@ -90,7 +90,7 @@ def test_slack_gets_a_card_with_its_own_escapes(tmp_path, net):
 def test_telegram_gets_the_photo_with_the_text_under_it_or_after_it_when_long(tmp_path, net):
     st = store(tmp_path, telegram={"secret": TELEGRAM, "target": "-100123"})
     _, _, req = send(st, net, "telegram", image=JPG)
-    assert req.full_url.endswith("/sendPhoto") and JPG in req.data and b"Where: Printer" in req.data and b"-100123" in req.data
+    assert req.full_url.endswith("/sendPhoto") and JPG in req.data and b"by the" in req.data and b"-100123" in req.data
     body = json.loads(send(st, net, "telegram", mention=False)[2].data)
     assert body["disable_notification"] and body["text"].startswith("[High] Smoke\nby the <printer>")  # plain text: no escapes
     net.sent.clear()

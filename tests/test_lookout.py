@@ -130,7 +130,7 @@ def test_smoke_is_told_at_once_and_the_task_goes_on_when_told_to(cockpit):
     at, hold = ck._pose(), ck.assistant.live.hold
     assert hold.kind == "smoke" and hold.where and hold.until - hold.since == lo.GUARD_S and ck.assistant.live.state == "running"
     mention, message, image = ck.sent[0]
-    assert mention and "Smoke" in message["title"] and image and any(f["value"] == hold.where for f in message["fields"])
+    assert mention and "smoke" in message["title"] and image and hold.where in message["data"].values() and hold.where in message["title"]
     assert until(lambda: "on hold" in said(ck), 5) and "notification has been sent" in said(ck)
     inc = ck.incidents.store.all()[0]
     assert (inc.kind, inc.source, inc.ref, inc.state) == ("smoke_fire", "assistant", ck.assistant.live.task, "open")
@@ -280,7 +280,7 @@ def test_not_sure_after_the_second_look_waits_a_little_and_goes_on(cockpit, monk
     live = ended(ck)
     assert live.state == "done" and [s.status for s in live.steps] == ["ok"] and len(ck.sent) == 1
     mention, message, image = ck.sent[0]
-    assert not mention and "perhaps" in message["title"] and "waits" in message["description"] and image and ck.incidents.store.all() == []
+    assert not mention and "perhaps" in message["title"] and "waits" in message["title"] and image and ck.incidents.store.all() == []
     assert "may be lying" in said(ck) and "Nobody answered" in said(ck) and "The task goes on" in said(ck)
 
 
@@ -329,7 +329,7 @@ def test_nobody_answers_and_it_goes_back_to_its_dock(cockpit, monkeypatch):
     live = ended(ck)
     assert [i.state for i in live.items] == ["undone", "undone"]
     assert (live.state, live.why) == ("failed", "nobody_came") and ck._on_dock() and "Nobody answered" in said(ck)
-    assert [m for m, *_ in ck.sent] == [True, True] and "Nobody answered" in ck.sent[1][1]["title"]
+    assert [m for m, *_ in ck.sent] == [True, True] and "nobody came" in ck.sent[1][1]["title"]
     assert ck.incidents.store.all()[0].state == "open"  # the robot never says it is over
 
 

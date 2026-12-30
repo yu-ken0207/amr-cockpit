@@ -161,25 +161,3 @@ def test_without_the_extra_a_pdf_says_how_to_get_it(tmp_path, monkeypatch):
         assert c.get(f"/api/reports/night/{date.today()}.csv").status_code == 200
     finally:
         ck.close()
-
-
-def test_a_summary_message_links_its_report(tmp_path):
-    from amr_cockpit.alerts import Alerts
-    sent = []
-
-    class Channels:
-        def post(self, urgent, embed, image=None):
-            sent.append(embed)
-
-    ck, _ = make(tmp_path)
-    try:
-        ck.patrol_settings.update(P.PatrolSettingsUpdate(events=ck.patrol_settings.events(), messages=P.MessageSettings(language="zh-TW", link="https://cockpit.example")))
-        alerts = Alerts(ck.patrol_settings, Channels(), lambda *a: None)
-        alerts.where = lambda x, y: "會議室旁"
-        s = P.SentrySession(id="a", trigger="schedule", started=at(2, "22:00"), until=at(3, "06:00"), ended=at(3, "06:00"),
-                            outcome="done", unreachable=[(1.0, 1.0)])
-        alerts.sentry_summary(s, s.started, True)
-        body = sent[-1]["description"]
-        assert "報告（PDF）：https://cockpit.example/?report=night/2026-03-02" in body and "會議室旁" in body
-    finally:
-        ck.close()

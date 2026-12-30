@@ -5,7 +5,7 @@ When. By itself in its hours when `scheduled` is on: on work days from `start` u
 that is earlier), on days off all day; which days are work days, and the holidays, are the patrol settings' work
 hours. Start runs it from now until Stop or the end of the hours it is in (or comes to); Stop ends it until its
 hours come round again. One stretch of it is a session, kept with its walks, what it saw and its pauses, and told
-in a summary at its end (and at `end` each day of a stretch over days off).
+of in the morning message (digest.py).
 
 How it walks. In turns, `walk_min` walking and `rest_min` on the dock. Walking, it goes from point to point and
 looks all round at each: from the fewest headings, equal turns apart, from which its cameras see all round between
@@ -778,7 +778,7 @@ class Sentry:
             self.alerts.sentry_started(session)
 
     def _close(self, outcome: str) -> None:
-        """Ends the stretch (the lock held): the record, the summary."""
+        """Ends the stretch (the lock held): the record."""
         s = self.session
         if s is None:
             return
@@ -798,8 +798,6 @@ class Sentry:
         self.change = None
         self.flags.discard("stop")
         _log(f"ended: {outcome}")
-        if self.alerts is not None:
-            self.alerts.sentry_summary(done, done.summed_at or done.started, True)
 
     # ---------- a stretch: resting and walking in turn ----------
     def _stretch(self) -> None:
@@ -807,7 +805,6 @@ class Sentry:
             self._home()
         while not self._ending():
             self._take_once(time.time())
-            self._daily_summary()
             if self.paused is not None:
                 self._paused()
                 continue
@@ -1806,27 +1803,6 @@ class Sentry:
         return out
 
     # ---------- the rest ----------
-    def _daily_summary(self) -> None:
-        """In a stretch over days off, a summary at the hours' `end` each day."""
-        s, _ = self.settings()
-        with self.lock:
-            session = self.session
-        if session is None or self.alerts is None:
-            return
-        since = session.summed_at or session.started
-        lt = datetime.fromtimestamp(since)
-        due = lt.replace(hour=int(s.end[:2]), minute=int(s.end[3:]), second=0, microsecond=0)
-        if due.timestamp() <= since:
-            due += timedelta(days=1)
-        now = time.time()
-        if now >= due.timestamp() and session.until - now > 60.0:
-            with self.lock:
-                self.session = self.session.model_copy(update={"summed_at": now, "seen": self._seen_count(),
-                                                               "areas": self._area_reports(self.session)})
-                session = self.session
-            self.store.save(session)
-            self.alerts.sentry_summary(session, since, False)
-
     def _battery(self) -> int | None:
         _, status = self.robot.get("status")
         return status.get("battery") if status else None

@@ -79,6 +79,7 @@ from .recording import Recorder
 from .route_runner import Finish, RouteRunner
 from .scheduler import BATTERY_MIN, QUIET_S, Jobs, Scheduler, patrol_jobs, slots_between
 from . import drives as drives_mod
+from .digest import Digest
 from .drives import DriveRecorder, DriveStore
 from .guard import Guard, GuardStore
 from .lookout import Lookout, where_told
@@ -227,7 +228,7 @@ class Cockpit:
         self.judge = Judge(lambda: self.models, lambda: self.patrol_settings.get().messages.language)
         self.asks = Asks(self.events.add_ask, self.judge)
         self.patrol_judge = PatrolJudge(self.judge, raw=lambda run, name: self.patrol.raw_photo(run, name), stored=self._stored_photo,
-                                        annotate=lambda run, req: self.annotate(run, req))
+                                        annotate=lambda run, req: self.annotate(run, req), saw=self._saw)
         self.events.follow = self.patrol_judge.event
         self.records_rev = 0
         self.people, self.masking = shared.people, shared.masking  # how patrol photos are masked, said at start
@@ -320,7 +321,13 @@ class Cockpit:
         self.alerts.where = lambda x, y: self.report_where(self.map_id)(x, y)
         self.incidents = incidents.Desk(incidents.IncidentStore(cfg.data_dir), self.patrol_settings,
                                         self.alerts.channels, photo=self._incident_photo)
+        self.alerts.room = lambda x, y: self.report_where(self.map_id).near(x, y)
         self.alerts.desk = self.incidents
+        self.digest = Digest(cfg.data_dir, self.patrol_settings, sessions=self.sentry_store.sessions_since, runs=self.patrol_store.runs_since,
+                             incidents=self.incidents.store.since, near=lambda map_id, x, y: self.report_where(map_id).near(x, y),
+                             why=lambda code: self.alerts.why(code), busy=lambda: self.patrol.live is not None or self.patrol_judge.busy,
+                             judged=lambda: self.judge.set, post=lambda m: self.alerts.channels.post(False, m))
+        self.alerts.log, self.alerts.blind = self.digest.told, self.digest.blind
         self.sentry_layout: tuple | None = None  # (map, zones revision, spacing) -> the turning points
         self.sentry = Sentry(robot, self.teleop, self.sentry_store,
                              settings=lambda: (self.patrol_settings.sentry(), self.patrol_settings.hours()),
@@ -403,6 +410,7 @@ class Cockpit:
             threading.Thread(target=self._reversing_light_loop, daemon=True, name="reversing-light").start()
         self.twin.start()
         self.incidents.start()
+        self.digest.start()
         self.models.start()
         self.audit.start()
         if {"map", "navigation"} <= set(self.robot.features):
@@ -418,7 +426,7 @@ class Cockpit:
         """End the loops start() began, the robot adapter's too, each within a round of its own (the server's
         shutdown, and tests: a cockpit left running keeps a simulated robot drawing camera frames)."""
         self.closed.set()
-        for part in (self.scheduler, self.orders, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.audit, self.models, self.judge, self.patrol_judge,
+        for part in (self.scheduler, self.orders, self.sentry, self.guard, self.drives, self.health, self.cute, self.autohome, self.incidents, self.digest, self.audit, self.models, self.judge, self.patrol_judge,
                      *([self.people_log] if self.people_log else []), self.teleop, self.twin, self.robot, *([self.tunnel] if self.tunnel and not self.in_fleet else [])):
             part.close()
 
@@ -1507,6 +1515,19 @@ class Cockpit:
             self.patrol_store.accept(run.route, c.kind, cells, run_id)
         self.records_rev += 1
         return run
+
+    def _saw(self, run_id: str, seen: P.PatrolSeen) -> None:
+        self.patrol_store.saw(run_id, seen)
+        self.records_rev += 1
+
+    def seen_said(self, run_id: str, seen_id: str, said: str | None):
+        """Somebody looked at what the photos showed and says what it is: real, or as it should be."""
+        run = self.patrol_store.run(run_id)
+        one = next((x for x in run.seen if x.id == seen_id), None) if run else None
+        if one is None:
+            return JSONResponse({"detail": "unknown photo"}, status_code=404)
+        self._saw(run_id, one.model_copy(update={"said": said}))
+        return self.patrol_store.run(run_id)
 
     def mark_normal(self, run_id: str, finding_id: str):
         """Someone looked at a finding and says it belongs there: mark it, and teach the route's baseline."""
@@ -3359,6 +3380,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         if not isinstance(out, JSONResponse):
             ck.incidents.marked_fixed("patrol", run_id, change_id, name_of(request))
         return out
+
+    @app.post("/api/patrol/runs/{run_id}/seen/{seen_id}")
+    async def patrol_seen_said(run_id: str, seen_id: str, body: P.PatrolSeenSaid):
+        return await asyncio.to_thread(ck.seen_said, run_id, seen_id, body.said)
 
     @app.get("/api/maps/moving")
     async def maps_moving() -> P.MapMoving:

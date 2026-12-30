@@ -8,7 +8,7 @@ const doc = {
   hours: { days: [0, 1, 2, 3, 4], start: "07:00", end: "20:00", holidays: [] },
   sentry: { scheduled: true } as unknown as PatrolSettings["sentry"],
   guard: { home_at: 30 } as unknown as PatrolSettings["guard"],
-  messages: { link: "http://robot:8960", summary: true, foreign: false, offline: true, language: "en" },
+  messages: { link: "http://robot:8960", digest: "07:00", foreign: false, offline: true, language: "en" },
   incidents: { kinds: ["person_down", "smoke_fire"], remind_min: 5, reminders: 3, escalate_to: null },
 } as PatrolSettings;
 

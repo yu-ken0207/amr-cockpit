@@ -12,6 +12,21 @@ The cockpit sends a message when a patrol, the sentry or the guard finds somethi
 
 People are masked in photos. Set **Link in messages** to the address people open the cockpit at, so a message leads to the live camera or the record.
 
+## What is sent
+
+**At once, one sentence each**, with the photo: what was found and where, by the nearest patrol stop or saved place. *🚨 By the printer: smoke or flames, the robot stays and watches.* The link opens the record, the live camera or the incident; everything else is there. Only what somebody should know now is sent this way; everyday changes are written down.
+
+### The morning message
+
+One message a day, at the time set in **Settings › Notifications** (07:00; it can be switched off), in place of a summary after every run and every night of the sentry:
+
+- **A quiet night**: *Last night: nothing found. The sentry went out 14 times. 06:00 Morning round: all 12 stops normal.*
+- **Something to look at**: each thing told since the last one, with what came of it: nobody has confirmed it, somebody is on it, closed as real, a false alarm or a fixed thing.
+- **What was not looked at** is always said: stops not reached, photos too poor to tell or not judged, a patrol or a sentry that did not set off and why, points the sentry could not get to, and the hours the model did not answer. Its title then says that not everything was looked at, so that a night nobody watched never reads as a quiet one.
+- Changes only written down are counted.
+
+It waits up to 45 minutes for a patrol that is still out. When the cockpit was not running at the time, it goes out up to three hours late, and later than that it goes into the next one. Nothing is sent when neither the sentry nor a patrol was to go out. Code: `amr_cockpit/digest.py`.
+
 ## Setting each up
 
 **Discord.** In the channel: *Edit channel › Integrations › Webhooks*. Make one and paste its URL.
@@ -33,8 +48,8 @@ LINE accounts have a monthly number of messages, counted per person who gets one
 
 ```json
 {
-  "title": "[High] Someone lying on the floor",
-  "text": "Seen from the corridor.",
+  "title": "🚨 Printer: someone lying on the floor",
+  "text": "",
   "fields": {"Route": "Night round", "Where": "Printer", "Time": "22:14"},
   "url": "http://192.0.2.10:8960",
   "mention": true,
@@ -42,7 +57,7 @@ LINE accounts have a monthly number of messages, counted per person who gets one
 }
 ```
 
-With a photo it is `multipart/form-data` instead: the JSON in the part `message`, the JPEG in the part `photo`. Any 2xx answer counts as delivered.
+`fields` has the sentence's parts for messages about something found, named in the language of the messages, and is empty for others. With a photo it is `multipart/form-data` instead: the JSON in the part `message`, the JPEG in the part `photo`. Any 2xx answer counts as delivered.
 
 ## When something is in the way
 

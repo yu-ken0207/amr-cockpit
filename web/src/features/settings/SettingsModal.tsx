@@ -148,7 +148,13 @@ function Notify({ doc, save }: PageProps) {
           <TextField label={t("patrol.set.link")} placeholder="http://192.0.2.10:8960" value={m.link} maxLength={200}
             onSave={(v) => to({ link: v })} />
         </Item>
-        <Toggle label={t("patrol.set.summary")} on={m.summary} onChange={(v) => to({ summary: v })} />
+        <Item label={t("patrol.set.digest")} hint={t("patrol.set.digestHint")} more={t("patrol.set.digestHint.more")} onLabel={() => to({ digest: m.digest ? "" : "07:00" })}>
+          <span className={s.inline}>
+            {m.digest && <input type="time" className={p.picker} value={m.digest} aria-label={t("patrol.set.digest")}
+              onChange={(e) => TIME.test(e.target.value) && to({ digest: e.target.value })} />}
+            <Switch on={!!m.digest} label={t("patrol.set.digest")} onChange={(v) => to({ digest: v ? "07:00" : "" })} />
+          </span>
+        </Item>
         <Toggle label={t("patrol.set.foreign")} on={m.foreign} onChange={(v) => to({ foreign: v })} />
         <Toggle label={t("patrol.set.offline")} on={m.offline} onChange={(v) => to({ offline: v })} />
       </Card>

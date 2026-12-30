@@ -1,0 +1,42 @@
+/* An earlier round's photo and this round's, side by side; under each other on a narrow page, this round's first. */
+.wrap { container-type: inline-size; width: 100%; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two figure { margin: 0; min-width: 0; }
+.two figcaption { font-size: 16px; color: var(--ink-2); margin-bottom: 6px; }
+.two figcaption b { color: var(--ink); margin-right: 8px; }
+.ph { position: relative; border-radius: 10px; overflow: hidden; background: #111; }
+.ph img { display: block; width: 100%; }
+.box { position: absolute; border: 3px solid #ff6a1a; border-radius: 6px; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
+.tag {
+  position: absolute; bottom: 100%; margin-bottom: 6px; padding: 2px 10px; border-radius: 6px;
+  background: var(--accent); color: var(--on); font-size: 16px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+.tag.under { bottom: auto; top: 100%; margin: 6px 0 0; }
+.tag.left { left: -3px; }
+.tag.right { right: -3px; }
+.small .two { gap: 6px; }
+.small .box { border-width: 2px; }
+.small .tag { display: none; }
+.small figcaption { font-size: 14px; margin-bottom: 3px; }
+.small figcaption span { display: none; }
+@container (max-width: 560px) {
+  .wrap:not(.small) .two { grid-template-columns: 1fr; }
+  .big .two { grid-template-columns: 1fr; }
+  .big .now { order: -1; }
+}
+
+/* the large view */
+.shade { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.card { width: min(1140px, 100%); padding: 24px; border-radius: 16px; background: var(--glass-strong); border: 1px solid var(--edge); color: var(--ink); }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 17px; }
+.place { color: var(--ink-2); }
+.state { color: var(--deep); font-weight: 600; white-space: nowrap; }
+.said { font-size: 24px; line-height: 1.35; font-weight: 600; margin: 4px 0 16px; }
+.actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+.actions :global(.btn) { min-height: 46px; padding: 0 20px; font-size: 17px; }
+.spacer { flex: 1; }
+@media (max-width: 700px) {
+  .shade { padding: 0; place-items: start stretch; }
+  .card { border-radius: 0; min-height: 100%; padding: 16px; }
+  .said { font-size: 21px; margin-bottom: 12px; }
+}

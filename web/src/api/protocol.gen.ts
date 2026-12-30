@@ -2358,6 +2358,7 @@ export interface PatrolRun {
   compared: number;
   changes: PatrolChange[];
   annotations: PatrolAnnotation[];
+  seen: PatrolSeen[];
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2414,6 +2415,41 @@ export interface PatrolBlindSpot {
   y: number;
   size: number;
   cells: number;
+}
+/**
+ * What differs between a stop's photo and an earlier run's of the same stop, found from the photos alone. Only
+ * recorded, not told.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolSeen".
+ */
+export interface PatrolSeen {
+  id: string;
+  stop: string;
+  camera: string;
+  photo: string;
+  ref_run: string;
+  ref_photo: string;
+  at: number;
+  things: PatrolSeenThing[];
+  matters: boolean;
+  note: string;
+  said: ("real" | "normal") | null;
+}
+/**
+ * A thing one of two photos of a stop shows and the other does not.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PatrolSeenThing".
+ */
+export interface PatrolSeenThing {
+  name: string;
+  what: "new" | "gone";
+  /**
+   * @minItems 4
+   * @maxItems 4
+   */
+  box: [number, number, number, number];
 }
 /**
  * The path a run drove, about once a second; the photos taken on the way (`frames`, both cameras; older runs
@@ -3353,7 +3389,7 @@ export interface PatrolSettings {
  */
 export interface MessageSettings {
   link: string;
-  summary: boolean;
+  digest: string;
   foreign: boolean;
   offline: boolean;
   language: "en" | "zh-TW" | "ja";

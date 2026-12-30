@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import type { Incident, IncidentClose, IncidentStep } from "../../api/protocol";
+import type { Incident, IncidentClose, IncidentStep, PatrolRun } from "../../api/protocol";
 import { api } from "../../api/rest";
 import { useI18n, type UiKey } from "../../i18n";
 import { useRobot } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
 import { useLayout } from "../../ui/useLayout";
+import { BeforeAfter } from "../patrol/BeforeAfter";
+import { pairOfTarget } from "../patrol/compare";
 import s from "./incidents.module.css";
 
 type Outcome = IncidentClose["outcome"];
@@ -104,6 +106,9 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
   const guards = onHold || inc.source === "sentry" && sentry?.phase === "guarding" && sentry.session === inc.ref && sentry.event?.id === inc.target;
   const [then, setThen] = useState<"continue" | "home" | "">(guards && mayRun ? "continue" : "");
   const [busy, setBusy] = useState(false);
+  const [run, setRun] = useState<PatrolRun | null>(null); // a patrol's: its photos beside the earlier round's
+  useEffect(() => { if (inc.source === "patrol") void api.patrolRun(inc.ref).then(setRun); }, [inc.source, inc.ref]);
+  const pair = run && pairOfTarget(run, inc.target, (c) => t(`patrol.change.${c.kind}`), (name) => t("patrol.compare.gone", { name }));
   const goOn = inc.source === "assistant" ? "hold.continue" : "sentry.continue";
 
   const take = async () => {
@@ -134,7 +139,7 @@ function Detail({ inc, changed }: { inc: Incident; changed: (inc: Incident) => v
         <Chip inc={inc} />
       </div>
       <p className="dim">{[when(inc.at, lang), inc.where].filter(Boolean).join(t("sep"))}</p>
-      {inc.photo && <img className={s.photo} src={inc.photo.replace(/^\//, "")} alt={inc.title} />}
+      {pair ? <BeforeAfter pair={pair} /> : inc.photo && <img className={s.photo} src={inc.photo.replace(/^\//, "")} alt={inc.title} />}
       {inc.state === "closed" && inc.note && <p className={s.note}>{inc.note}</p>}
       <ul className={s.steps}>
         <li><span className="num dim">{when(inc.at, lang)}</span>{t("incident.step.told")}</li>

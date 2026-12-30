@@ -54,6 +54,8 @@ class PatrolSettingsStore:
             for e in doc.get("events", []):
                 if "discord" in e:
                     e["tell"] = e.pop("discord")
+        if "summary" in (m := doc.get("messages", {})) and not m.pop("summary"):  # saved up to 0.4, a message per run and stretch
+            m["digest"] = ""
         return doc
 
     def events(self) -> list[PatrolEventType]:

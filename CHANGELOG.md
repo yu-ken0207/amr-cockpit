@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Every stop's photo is compared with the one an earlier patrol took there, without the lidar: what is new on the floor or gone, with a box round it. What only the photos show is written down in the record (**Photos compared**), not sent. Needs the model for the sentry and patrols. See docs/patrol.md, Judging the photos.
+- Records and incidents show the earlier photo and this one side by side, the thing in a box with its name, under each other on a phone. The two can still be wiped over each other.
+- A message each morning (07:00, **Settings › Notifications**) says how the night went: the sentry's walks, the patrols, what came of each thing told, and what was not looked at (stops not reached, hours without a model). See docs/notifications.md.
 - The cockpit judges the photos of the sentry, the guard and patrols by itself with a model set in **Settings › Models › Sentry and patrols** (`[assistant.judge]`), in English, Traditional Chinese or Japanese; no agent has to run beside it. With none set, agents are asked as before. When the model does not answer, the sentry goes on, watches for people, and says so, and again when it is back. See docs/asks.md.
 - Smoke told of and closed as a false alarm or a fixed thing is known from there: seen again and the same as in its photo, it is told once a night without the mention, and the robot does not stay. See docs/sentry.md.
 - While the assistant runs a task, the cockpit watches for somebody lying on the floor and for smoke or flames. It stops, looks again, notifies at once with the photo and the place (an incident), and the task waits until somebody has it go on or sends the robot to its dock; after 15 minutes without an answer it goes back. When it cannot tell whether somebody lies there, it waits 2 minutes and then goes on. **Settings › Models › Limits** switches it off. See docs/assistant.md, What it keeps an eye on.
@@ -50,6 +53,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Messages about something found are one sentence, with the photo and the link, and say where by the nearest stop or saved place, no longer by map coordinates. For a webhook of your own, `text` is empty in them; `fields` has the parts.
+- The summaries after every patrol run and every night of the sentry are gone: the morning message takes their place. Whoever had them switched off has it off too. What a run found and did not tell while it drove still goes out when it ends.
 - Leaving the dock no longer moves the buttons under the map: the button itself says it is leaving, one dock button shows at a time, and messages appear over the map, not over the buttons.
 - With `rest_on_dock`, an open page no longer wakes a robot at rest on its charger, so its lidar stays quiet: the page shows each camera's last picture and when it was taken, and **Show live** streams it for a minute. A camera that wakes nothing (`quiet`, the Kachaka's back one) streams all the time. A robot standing off its charger rests them too, after a minute with nobody driving and nothing running; a drive key then waits a moment for the lidar.
 - The assistant's look round ends facing the way that answered, else the way it stood before.

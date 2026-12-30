@@ -10236,10 +10236,11 @@
           "title": "Link",
           "type": "string"
         },
-        "summary": {
-          "default": true,
-          "title": "Summary",
-          "type": "boolean"
+        "digest": {
+          "default": "07:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$|^$",
+          "title": "Digest",
+          "type": "string"
         },
         "foreign": {
           "default": true,
@@ -10264,7 +10265,7 @@
       },
       "required": [
         "link",
-        "summary",
+        "digest",
         "foreign",
         "offline",
         "language"
@@ -12379,6 +12380,14 @@
           },
           "title": "Annotations",
           "type": "array"
+        },
+        "seen": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PatrolSeen"
+          },
+          "title": "Seen",
+          "type": "array"
         }
       },
       "required": [
@@ -12403,7 +12412,8 @@
         "coverage",
         "compared",
         "changes",
-        "annotations"
+        "annotations",
+        "seen"
       ],
       "title": "PatrolRun",
       "type": "object"
@@ -12544,6 +12554,133 @@
         "skip"
       ],
       "title": "PatrolSchedule",
+      "type": "object"
+    },
+    "PatrolSeen": {
+      "additionalProperties": false,
+      "description": "What differs between a stop's photo and an earlier run's of the same stop, found from the photos alone. Only\nrecorded, not told.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "stop": {
+          "title": "Stop",
+          "type": "string"
+        },
+        "camera": {
+          "title": "Camera",
+          "type": "string"
+        },
+        "photo": {
+          "title": "Photo",
+          "type": "string"
+        },
+        "ref_run": {
+          "title": "Ref Run",
+          "type": "string"
+        },
+        "ref_photo": {
+          "title": "Ref Photo",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "things": {
+          "items": {
+            "$ref": "#/$defs/PatrolSeenThing"
+          },
+          "title": "Things",
+          "type": "array"
+        },
+        "matters": {
+          "default": false,
+          "title": "Matters",
+          "type": "boolean"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "said": {
+          "anyOf": [
+            {
+              "enum": [
+                "real",
+                "normal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Said"
+        }
+      },
+      "required": [
+        "id",
+        "stop",
+        "camera",
+        "photo",
+        "ref_run",
+        "ref_photo",
+        "at",
+        "things",
+        "matters",
+        "note",
+        "said"
+      ],
+      "title": "PatrolSeen",
+      "type": "object"
+    },
+    "PatrolSeenThing": {
+      "additionalProperties": false,
+      "description": "A thing one of two photos of a stop shows and the other does not.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "what": {
+          "enum": [
+            "new",
+            "gone"
+          ],
+          "title": "What",
+          "type": "string"
+        },
+        "box": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Box",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "what",
+        "box"
+      ],
+      "title": "PatrolSeenThing",
       "type": "object"
     },
     "PatrolSettings": {

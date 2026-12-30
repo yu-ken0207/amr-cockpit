@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/rest";
-import type { PatrolAnnotation, PatrolChange, PatrolLook, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
+import type { PatrolAnnotation, PatrolChange, PatrolLook, PatrolCoverageCells, PatrolFinding, PatrolRun, PatrolSeen, PatrolTrack, Pose, SentrySession, GuardSession } from "../../api/protocol";
 import { useI18n, type UiKey } from "../../i18n";
 import { useStatic } from "../../state/robot";
 import { useToast } from "../../ui/Toast";
@@ -11,6 +11,8 @@ import { useMapCanvas } from "../map/useMapCanvas";
 import mapStyles from "../map/map.module.css";
 import { GuardRecord } from "../guard/GuardRecord";
 import { SentryRecord } from "../sentry/SentryRecord";
+import { BeforeAfter, CompareView } from "./BeforeAfter";
+import { pairOfChange, pairOfSeen, type Pair } from "./compare";
 import { BUILTIN_EVENTS, isBuiltinEvent, lookAsker } from "./events";
 import { missedStops, outcomeOf } from "./logic";
 import { usePatrol } from "./patrolState";
@@ -126,8 +128,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
   const pd = usePatrol();
   const [selId, setSelId] = useState<string | null>(first);
   const [big, setBig] = useState<{ src: string; caption: string } | null>(null);
-  const [cmp, setCmp] = useState<{ before: string; after: string; caption: string } | null>(null);
-  const [wipe, setWipe] = useState(50);
+  const [cmp, setCmp] = useState<string | null>(null); // the change or the stop's photo looked at large
   const [track, setTrack] = useState<PatrolTrack | null>(null);
   const [cells, setCells] = useState<PatrolCoverageCells | null>(null);
   const [showCover, setShowCover] = useState(true);
@@ -228,20 +229,23 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
 
   const changeNormal = (c: PatrolChange) => {
     if (!run) return;
-    void api.changeNormal(run.id, c.id).then((r) => { if (r) pd.reload(); else toast(t("toast.zoneSaveFailed"), true); });
+    void api.changeNormal(run.id, c.id).then((r) => { if (r) { pd.reload(); setCmp(null); } else toast(t("toast.zoneSaveFailed"), true); });
   };
   const nearStop = (c: PatrolChange) => {
     const s = run?.stops.reduce<{ name: string; d: number } | null>((b, s) => {
       const d = Math.hypot(s.x - c.x, s.y - c.y);
       return !b || d < b.d ? { name: s.name, d } : b;
     }, null);
-    return s && s.d <= 3 ? t("patrol.change.near", { name: s.name }) : `(${c.x.toFixed(1)}, ${c.y.toFixed(1)})`;
+    return s && s.d <= 3 ? t("patrol.change.near", { name: s.name }) : s ? t("patrol.change.off", { name: s.name, m: Math.round(s.d) }) : "";
   };
-  const compareView = (c: PatrolChange) => {
-    if (!run || !c.photo || !c.ref_run || !c.ref_photo) return;
-    setWipe(50);
-    setCmp({ before: api.patrolPhoto(c.ref_run, c.ref_photo), after: api.patrolPhoto(run.id, c.photo),
-      caption: `${t(`patrol.change.${c.kind}`)}${t("sep")}${nearStop(c)}` });
+  const gone = (name: string) => t("patrol.compare.gone", { name });
+  const changePair = (c: PatrolChange) => (run ? pairOfChange(run.id, c, t(`patrol.change.${c.kind}`)) : null);
+  const stopName = (id: string) => run?.stops.find((x) => x.id === id)?.name ?? "";
+  const saidOf = (x: PatrolSeen) => x.note || x.things.map((y) => (y.what === "new" ? y.name : gone(y.name))).join(t("sep"));
+  const stateOf = (x: PatrolSeen) => t(x.said ? `patrol.seen.${x.said}` : x.matters ? "patrol.seen.look" : "patrol.seen.everyday");
+  const say = (x: PatrolSeen, said: "real" | "normal") => {
+    if (!run) return;
+    void api.seenSaid(run.id, x.id, said).then((r) => { if (r) { pd.reload(); setCmp(null); } else toast(t("toast.zoneSaveFailed"), true); });
   };
 
   const markNormal = (f: PatrolFinding) => {
@@ -249,6 +253,22 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
     void api.markNormal(run.id, f.id).then((r) => { if (r) pd.reload(); else toast(t("toast.zoneSaveFailed"), true); });
   };
   const show = (name: string, caption: string) => { if (run) setBig({ src: api.patrolPhoto(run.id, name), caption }); };
+
+  const large = (() => {
+    const c = run?.changes.find((x) => x.id === cmp), x = run?.seen.find((y) => y.id === cmp);
+    const pair: Pair | null = c ? changePair(c) : x && run ? pairOfSeen(run.id, x, gone) : null;
+    if (!pair) return null;
+    if (x) {
+      return <CompareView key={cmp} pair={pair} place={stopName(x.stop)} state={stateOf(x)} said={saidOf(x)} marked={x.matters} onClose={() => setCmp(null)} actions={<>
+        {x.said !== "real" && <button className="btn primary" onClick={() => say(x, "real")}>{t("patrol.seen.confirm")}</button>}
+        {x.said !== "normal" && <button className="btn" onClick={() => say(x, "normal")}>{t("patrol.seen.isNormal")}</button>}
+      </>} />;
+    }
+    const said = run!.annotations.filter((a) => a.target === c!.id).at(-1);
+    const state = c!.normal ? t("patrol.normalDone") : said ? t(`patrol.ai.${said.verdict}`) : "";
+    return <CompareView key={cmp} pair={pair} place={nearStop(c!)} state={state} said={said?.note || t(`patrol.change.${c!.kind}`)} marked onClose={() => setCmp(null)}
+      actions={!c!.normal && <button className="btn" onClick={() => changeNormal(c!)}>{t("patrol.seen.isNormal")}</button>} />;
+  })();
 
   const reached = run ? run.stops.filter((s) => s.state === "reached").length : 0;
   return (
@@ -418,26 +438,36 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
                         <div className={styles.sub}>{nearStop(c)}{c.varies ? `${t("sep")}${t("patrol.change.varies")}` : ""}</div>
                         {c.normal && <div className={styles.sub}>{t("patrol.normalDone")}</div>}
                         <Verdicts items={run.annotations.filter((a) => a.target === c.id)} />
-                        {(c.photo || c.ref_photo) && (
-                          <div className={styles.pair}>
-                            {c.ref_run && c.ref_photo ? (
-                              <button className={styles.pairImg} title={t("patrol.change.before")} onClick={() => compareView(c)}>
-                                <img src={api.patrolPhoto(c.ref_run, c.ref_photo)} alt={t("patrol.change.before")} loading="lazy" />
-                                <span>{t("patrol.change.before")}</span>
-                              </button>
-                            ) : <span />}
-                            {c.photo && (
-                              <button className={styles.pairImg} title={t("patrol.change.after")}
-                                onClick={() => (c.ref_photo ? compareView(c) : show(c.photo!, t(`patrol.change.${c.kind}`)))}>
-                                <img src={api.patrolPhoto(run.id, c.photo)} alt={t("patrol.change.after")} loading="lazy" />
-                                <span>{t("patrol.change.after")}</span>
-                              </button>
-                            )}
-                          </div>
+                        {changePair(c) ? (
+                          <button className={styles.pairOpen} aria-label={t("patrol.compare.open")} onClick={() => setCmp(c.id)}>
+                            <BeforeAfter pair={changePair(c)!} small />
+                          </button>
+                        ) : c.photo && (
+                          <button className={styles.thumb} style={{ marginTop: 8 }} onClick={() => show(c.photo!, t(`patrol.change.${c.kind}`))}>
+                            <img src={api.patrolPhoto(run.id, c.photo)} alt={t("patrol.change.after")} loading="lazy" />
+                          </button>
                         )}
                         {!c.normal && (
                           <button className={styles.mini} style={{ marginTop: 8 }} onClick={() => changeNormal(c)}>{t("patrol.normal")}</button>
                         )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {run.seen.length > 0 && (
+              <>
+                <div className={styles.secHead}><span>{t("patrol.seen.title")}</span><span>{t("patrol.seen.quiet")}</span></div>
+                <div className={styles.card}>
+                  {[...run.seen].sort((a, b) => Number(b.matters) - Number(a.matters)).map((x) => (
+                    <div key={x.id} className={styles.row}>
+                      <div className={styles.main}>
+                        <div className={styles.name}>{saidOf(x)}</div>
+                        <div className={styles.sub}>{stopName(x.stop)}{t("sep")}{stateOf(x)}</div>
+                        <button className={styles.pairOpen} aria-label={t("patrol.compare.open")} onClick={() => setCmp(x.id)}>
+                          <BeforeAfter pair={pairOfSeen(run.id, x, gone)} marked={x.matters} small />
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -523,22 +553,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
           <div><img src={big.src} alt={big.caption} /><p>{big.caption}</p></div>
         </div>
       )}
-      {cmp && (
-        <div className={styles.light} onClick={() => setCmp(null)} role="dialog" aria-label={cmp.caption}>
-          <div onClick={(e) => e.stopPropagation()}>
-            <div className={styles.wipe}>
-              <img src={cmp.before} alt={t("patrol.change.before")} />
-              <img src={cmp.after} alt={t("patrol.change.after")} style={{ clipPath: `inset(0 0 0 ${wipe}%)` }} />
-              <span className={styles.wipeLine} style={{ left: `${wipe}%` }} />
-              <span className={styles.wipeTag} style={{ left: 10 }}>{t("patrol.change.before")}</span>
-              <span className={styles.wipeTag} style={{ right: 10 }}>{t("patrol.change.after")}</span>
-            </div>
-            <input type="range" min={0} max={100} value={wipe} aria-label={t("patrol.change.slider")}
-              onChange={(e) => setWipe(Number(e.target.value))} style={{ width: "100%", marginTop: 10 }} />
-            <p>{cmp.caption}</p>
-          </div>
-        </div>
-      )}
+      {large}
     </div>
   );
 }

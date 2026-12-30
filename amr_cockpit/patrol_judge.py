@@ -23,6 +23,7 @@ from .judge import Judge
 BY = "cockpit"
 ASK_S = 60.0
 NOTE_MAX = 200
+THINGS_MAX = 5  # of one pair of photos: more than that is another view, not things put down
 RANK = {"low": 0, "medium": 1, "high": 2}
 ALONE = {"person_down", "smoke_fire", "after_hours"}  # judged by the one photo: urgent, or about people
 # The upper 60 % of a photo darker than this (mean grey, 0 to 255) shows too little to call anything normal. Of the photos
@@ -66,6 +67,12 @@ The event's id is one of: {events}. People in the photos are blurred on purpose.
 BOXED = ("\nThe red box in each photo is where the lidar measured a difference. Compare only what is inside the boxes, and say in \"what\" what is in them.")
 STOP_CHANGE = """On the left a photo of a patrol stop from an earlier round, on the right one from this round: the same place, the same way. At this stop is checked: {focus}
 Answer JSON only: {{"changed": true or false, "what": "one sentence in {language}: what is different", "event": an event's id or null, "severity": "low", "medium" or "high"}}. The event's id is one of: {events}. People in the photos are blurred on purpose. When only the light or the angle differs a little, or you see no difference, "changed" is false."""
+
+FIND = """Two photos of the same place, taken by a patrol robot, its camera a few centimetres above the floor. The first is from an earlier round, the second from this round. Answer JSON only:
+{{"floor_before": ["each thing standing or lying on the open floor in the first photo"], "floor_now": ["the same for the second photo"], "items": [{{"name": "the thing, in {language}", "what": "new" or "gone", "box_2d": [ymin, xmin, ymax, xmax]}}, ...]}}
+Look over the whole floor of each photo first, near and far, left and right. "items" are then the things on the floor that are only in the second photo ("new") or only in the first ("gone"). box_2d is where it is, 0 to 1000, in the second photo for "new" and in the first for "gone".
+Leave out people, and differences of light, shadow, reflections or angle. No such thing: "items": []."""
+WHERE = 'Where in this photo is this: {name}? Answer JSON only: {{"box_2d": [ymin, xmin, ymax, xmax]}}, 0 to 1000, tight around all of it, its top and its foot too. Not there: {{"box_2d": null}}.'
 
 SAID = {
     "en": {"lying": "Somebody is lying on the floor. ", "after_hours": "Somebody there after hours. ", "everyday": "Everyday change: {}",
@@ -230,6 +237,40 @@ def needs_comparing(v: Verdict | None, events: list) -> bool:
     return not (v.event and (v.event in ALONE or v.event not in {e.id for e in events if e.builtin}))
 
 
+def things_from(doc: dict | None) -> list[P.PatrolSeenThing]:
+    """What a FIND answer names, with its box as shares of the photo; one it cannot place is left out."""
+    out = []
+    items = doc.get("items") if doc else None
+    for i in items if isinstance(items, list) else []:
+        box = _box(i.get("box_2d")) if isinstance(i, dict) else None
+        name = clip(str(i.get("name") or "").strip())[:60] if box else ""
+        if name and i.get("what") in ("new", "gone"):
+            out.append(P.PatrolSeenThing(name=name, what=i["what"], box=box))
+    return out[:THINGS_MAX]
+
+
+def _box(b) -> tuple[float, float, float, float] | None:
+    """A model's [ymin, xmin, ymax, xmax] of 0 to 1000 as (x0, y0, x1, y1) of 0 to 1."""
+    if not isinstance(b, list) or len(b) != 4 or not all(isinstance(v, (int, float)) for v in b):
+        return None
+    y0, x0, y1, x1 = (min(1.0, max(0.0, v / 1000)) for v in b)
+    return (x0, y0, x1, y1) if x1 - x0 > 0.004 and y1 - y0 > 0.004 else None
+
+
+def _around(box: tuple, times: float, least: float) -> tuple[float, float, float, float]:
+    """A window round a box, `times` its size and `least` of the photo at least, inside the photo."""
+    out = []
+    for a, b in ((box[0], box[2]), (box[1], box[3])):
+        size = min(1.0, max((b - a) * times, least))
+        lo = min(max(0.0, (a + b - size) / 2), 1.0 - size)
+        out.append((lo, lo + size))
+    return out[0][0], out[1][0], out[0][1], out[1][1]
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
 class Looks:
     """The questions to the model about one photo or two."""
 
@@ -257,6 +298,44 @@ class Looks:
             return Verdict("unclear", None, clip(self.said["dark"].format(v.note)))
         return v
 
+    def compare(self, before: bytes, now: bytes, events: list) -> tuple[list[P.PatrolSeenThing], bool, str] | None:
+        """A stop's photo beside an earlier round's, without the lidar: the things new or gone, whether they matter, and
+        one sentence. None when the model did not answer, or nothing can be told in the dark."""
+        if too_dark(before) or too_dark(now):
+            return None
+        doc = self.judge.look(FIND.format(language=self.judge.language()), [before, now], ASK_S)
+        if doc is None:
+            return None
+        things = [t.model_copy(update={"box": self.placed(t, now if t.what == "new" else before)}) for t in things_from(doc)]
+        if not things:
+            return [], False, ""
+        size = Image.open(io.BytesIO(now)).size
+        x0, y0, x1, y1 = (f(t.box[i] for t in things) for i, f in enumerate((min, min, max, max)))
+        box = tuple(round(v * s) for v, s in zip(_around((x0, y0, x1, y1), 1.2, 0.06), size * 2))
+        doc = self.judge.look(CHANGE.format(language=self.judge.language(), events=_names(events)) + BOXED.replace("the lidar measured", "there may be")
+                              + ' Do not name the box itself in "what".',
+                              [side_by_side(before, now, boxes=(box, box))], ASK_S)
+        if doc is not None and doc.get("clear") is not False and doc.get("changed") is False:  # looked at again: nothing there
+            return [], False, ""
+        v = change_verdict(doc, events, self.said)
+        what = clip(str((doc or {}).get("what") or "").strip().rstrip("。."))
+        return things, v is not None and v.verdict == "abnormal", what
+
+    def placed(self, t: P.PatrolSeenThing, jpg: bytes) -> tuple[float, float, float, float]:
+        """Its box looked for again in the photo cut to what is round it: of the whole photo a small model gets the
+        sides right and the top and foot not."""
+        im = Image.open(io.BytesIO(jpg)).convert("RGB")
+        cut = _around(t.box, 2.5, 0.35)
+        px = [round(v * s) for v, s in zip(cut, im.size * 2)]
+        buf = io.BytesIO()
+        im.crop(px).save(buf, "JPEG", quality=90)
+        b = _box((self.judge.look(WHERE.format(name=t.name), [buf.getvalue()], ASK_S) or {}).get("box_2d"))
+        if b is None:
+            return t.box
+        w, h = cut[2] - cut[0], cut[3] - cut[1]
+        again = (cut[0] + b[0] * w, cut[1] + b[1] * h, cut[0] + b[2] * w, cut[1] + b[3] * h)
+        return again if _overlap(again, t.box) else t.box
+
     def against_before(self, v: Verdict, before: bytes, now: bytes, focus: str, events: list) -> Verdict:
         """A stop's photo beside its earlier one, only to take back a false alarm: the robot never stops quite where it did,
         so a difference seen there adds none."""
@@ -273,13 +352,16 @@ def _names(events: list) -> str:
 
 class PatrolJudge:
     """Follows the runs of one robot. `raw(run, photo)`: the frame before masking; `stored(run, photo)`: the masked one;
-    `annotate(run, AnnotationRequest)`: writes a verdict."""
+    `annotate(run, AnnotationRequest)`: writes a verdict; `saw(run, PatrolSeen)`: what a stop's photo shows against an
+    earlier run's, which is only recorded."""
 
     def __init__(self, judge: Judge, raw: Callable[[str, str], bytes | None], stored: Callable[[str, str], bytes | None],
-                 annotate: Callable[[str, P.AnnotationRequest], object]):
+                 annotate: Callable[[str, P.AnnotationRequest], object], saw: Callable[[str, P.PatrolSeen], object] = lambda run, s: None):
         self.judge, self.looks = judge, Looks(judge)
-        self.raw, self.stored, self.annotate = raw, stored, annotate
+        self.raw, self.stored, self.annotate, self.saw = raw, stored, annotate, saw
+        self.left = 0  # events and comparisons not yet seen to
         self.todo: queue.Queue = queue.Queue()
+        self.lock = threading.Lock()
         self.thread: threading.Thread | None = None
         self.run: str | None = None  # the run judged; None: none, or one that began with no model set
         self._close()
@@ -301,17 +383,29 @@ class PatrolJudge:
             self.thread = threading.Thread(target=self._work, daemon=True, name="patrol-judge")
             self.thread.start()
         name = e.photo if e.event == "photo" else e.finding.photo if e.event == "finding" and e.finding else None
-        self.todo.put((e, self.raw(e.run, name) if name else None))
+        self._put(self.handle, e, self.raw(e.run, name) if name else None)
+
+    def _put(self, what: Callable, *args) -> None:
+        with self.lock:
+            self.left += 1
+        self.todo.put((what, args))
+
+    @property
+    def busy(self) -> bool:
+        return self.left > 0
 
     def close(self) -> None:
         self.todo.put(None)
 
     def _work(self) -> None:
         while (item := self.todo.get()) is not None:
+            what, args = item
             try:
-                self.handle(*item)
+                what(*args)
             except Exception:  # noqa: BLE001  one photo that fails is only one
                 print("judging a patrol photo failed:\n" + traceback.format_exc(), flush=True)
+            with self.lock:
+                self.left -= 1
 
     # ---------- one by one ----------
     def handle(self, e: P.PatrolEventMsg, jpg: bytes | None) -> None:
@@ -361,6 +455,18 @@ class PatrolJudge:
         want = len(at.cameras) if at else 0
         if (want and self.seen >= want) or (v is not None and any(x.id == v.event and x.live for x in self.events)):
             self._flush()
+        if e.purpose == "stop" and e.ref_run and e.ref_photo:
+            self._put(self.compare, e, self.events)  # after what has come in meanwhile: verdicts first, the robot is still near
+
+    def compare(self, e: P.PatrolEventMsg, events: list) -> None:
+        """The photo beside the earlier run's: what is new or gone, found without the lidar, goes into the record."""
+        before, now = self.stored(e.ref_run, e.ref_photo), self.stored(e.run, e.photo)
+        got = self.looks.compare(before, now, events) if before is not None and now is not None else None
+        if got is None or not got[0]:
+            return
+        things, matters, note = got
+        self.saw(e.run, P.PatrolSeen(id=e.photo.rsplit(".", 1)[0], stop=e.stop.id if e.stop else "", camera=e.camera or "", photo=e.photo,
+                                     ref_run=e.ref_run, ref_photo=e.ref_photo, at=e.at, things=things, matters=matters, note=note))
 
     def _change(self, c: P.PatrolChange) -> None:
         if not (c.photo and c.ref_run and c.ref_photo):

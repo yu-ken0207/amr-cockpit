@@ -23,7 +23,7 @@ VIEWER_WRITES = re.compile(r"/api/(account/password|phone"  # their own; a phone
                            r"|patrol/runs/[^/]+/(annotations|looks)|asks/[^/]+/answer"  # agents': by network ([agent])
                            r"|incidents/[^/]+/(take|close))")  # whoever is on duty, not only who drives
 OPERATOR_WRITES = re.compile(r"/api/(dry-run|sim2real|assistant/(hear|overhear|chats/.+|memory(/.+)?|ways/.+|shortcuts(/.+)?)|agent/(plan|step)|fleet/tasks(/[^/]+)?|twin/sync/[^/]+"
-                             r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings)/.+|patrol/record-only|capture/.+"
+                             r"|patrol/routes/.+|patrol/runs/[^/]+/(changes|findings|seen)/.+|patrol/record-only|capture/.+"
                              r"|sentry/.+|orders/[^/]+|(follow|guide|cute)/settings|drives/[^/]+/keep|onboard/take-back)")
 ADMIN_WRITES = re.compile(r"/api/(setup/.+|channels/.+|accounts(/.+)?|patrol/settings|zones|maps/(align|move)|fleet/align/[^/]+"
                           r"|assistant/models|places/notes|places/own(/.+)?"  # the assistant's models, a line on each place

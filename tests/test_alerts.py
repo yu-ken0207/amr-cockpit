@@ -10,7 +10,7 @@ from amr_cockpit.adapters.mock import MockAdapter
 from amr_cockpit.alerts import Alerts
 from amr_cockpit.config import Config
 from amr_cockpit.patrol_settings import PatrolSettingsStore, SettingsError, at_work
-from amr_cockpit.protocol import (PatrolAnnotation, PatrolChange, PatrolCoverage, PatrolEventType, PatrolFinding,
+from amr_cockpit.protocol import (PatrolAnnotation, PatrolChange, PatrolEventType, PatrolFinding,
                                   PatrolLook, PatrolRun, PatrolRunStop, PatrolSettingsUpdate, WorkHours)
 from amr_cockpit.server import Cockpit, create_app
 
@@ -49,7 +49,7 @@ def test_settings_saved_when_there_was_discord_only_keep_their_choices(tmp_path)
                     "language": "ja"}}))
     s = PatrolSettingsStore(tmp_path).get()
     assert not s.events[0].tell and s.events[-1].id == "e1" and s.events[-1].tell
-    assert s.messages.language == "ja" and not s.messages.summary and s.messages.link == "http://robot:8960"
+    assert s.messages.language == "ja" and s.messages.digest == "" and s.messages.link == "http://robot:8960"
 
 
 def test_settings_refuse_what_they_cannot_use(tmp_path):
@@ -81,54 +81,47 @@ def run_with_a_stop(**over):
                         "started": 0, "outcome": "running", "stops": [stop], **over})
 
 
-def test_live_events_go_out_at_once_the_others_in_the_summary(tmp_path):
+def test_live_events_go_out_at_once_and_the_others_in_one_sentence_when_the_run_ends(tmp_path):
     st = PatrolSettingsStore(tmp_path)
+    update(st, link="http://robot:8960")
     d = FakeChannels()
     al = Alerts(st, d, lambda run, name: b"masked jpg" if name == "01-stop-front.jpg" else None)
+    kept = []
+    al.log = lambda *a: kept.append(a)
     run = run_with_a_stop()
     al.verdict(run, "s1", "person_down", "someone on the floor", live_run=True)
     assert len(d.posts) == 1
-    content, embed, image = d.posts[0]
-    assert content is True and embed["title"] == "[High] Someone lying on the floor" and image == b"masked jpg"
-    assert "closer look" in embed["description"]
+    mention, message, image = d.posts[0]
+    assert mention is True and message["title"] == "🚨 Printer: someone on the floor" and image == b"masked jpg"
+    assert "description" not in message and message["url"] == "http://robot:8960/?run=r1"
     al.verdict(run, "s1", "person_down", "again", True)
     assert len(d.posts) == 1  # once per spot
     al.verdict(run, "s1", "new_object", "a box", True)
-    assert len(d.posts) == 1  # not live: in the summary
     al.verdict(run, "s1", "door_open", "open", True)  # not told by default
     al.finding(run, PatrolFinding(id="f1", kind="obstacle", at=1, x=2, y=3, after="Printer", before="", size=0.4,
                                   stage="finding"), live_run=False)
     al.finding(run, PatrolFinding(id="f2", kind="obstacle", at=1, x=2, y=3, after="", before="", stage="candidate"),
                live_run=False)  # a candidate is not a finding yet
+    assert len(d.posts) == 1  # not live: when it ends
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    assert len(d.posts) == 2
-    summary = d.posts[1][1]["description"]
-    assert "a box" in summary and "between Printer and the dock" in summary and "open" not in summary
+    assert len(d.posts) == 2 and d.posts[1][0] is False
+    assert d.posts[1][1]["title"] == "Night round: 2 things found (Printer, between Printer and the dock)"
+    assert [(k[0], k[1], k[2]) for k in kept] == [("patrol", "r1", "s1"), ("patrol", "r1", "s1"), ("patrol", "r1", "f1")]
 
 
-def test_a_quiet_run_gets_a_short_summary_unless_switched_off(tmp_path):
-    st = PatrolSettingsStore(tmp_path)
+def test_a_quiet_run_sends_nothing(tmp_path):
     d = FakeChannels()
-    al = Alerts(st, d, lambda run, name: None)
-    cov = PatrolCoverage(reach=3.0, light=3.0, target=200, covered=172, frames=300)
-    al.ended(run_with_a_stop(outcome="completed", ended=60, coverage=cov))
-    assert "Nothing found" in d.posts[0][1]["description"] and d.posts[0][1]["color"] == 0x30D158
-    assert "Photos show 86% of what the lidar saw within 3 m of the way" in d.posts[0][1]["description"]
-    update(st, summary=False, language="zh-TW")
-    al.ended(run_with_a_stop(outcome="completed", ended=60))
-    assert len(d.posts) == 1
+    Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None).ended(run_with_a_stop(outcome="completed", ended=60))
+    assert d.posts == []  # the morning message has it (digest.py)
 
 
-def test_the_summary_lists_the_live_alerts_too_without_their_photo_again(tmp_path):
-    st = PatrolSettingsStore(tmp_path)
+def test_what_was_told_while_it_drove_is_not_told_again_when_it_ends(tmp_path):
     d = FakeChannels()
-    al = Alerts(st, d, lambda run, name: name.encode())
+    al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: name.encode())
     run = run_with_a_stop()
     al.verdict(run, "s1", "person_down", "someone on the floor", live_run=True)
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    _, embed, image = d.posts[-1]
-    assert "Someone lying on the floor: Printer (someone on the floor) (alerted at the time)" in embed["description"]
-    assert embed["color"] == 0xFF453A and image is None  # the live alert already showed the photo
+    assert len(d.posts) == 1
 
 
 def waited_for(posts, n):
@@ -138,7 +131,7 @@ def waited_for(posts, n):
     return len(posts) >= n
 
 
-def test_the_summary_waits_for_the_last_verdicts_and_a_later_one_goes_on_its_own(tmp_path, monkeypatch):
+def test_what_a_run_found_waits_for_the_last_verdicts_and_a_later_one_goes_on_its_own(tmp_path, monkeypatch):
     monkeypatch.setattr(alerts_mod, "SETTLE_POLL_S", 0.01)
     st = PatrolSettingsStore(tmp_path)
     d, settled = FakeChannels(), {"in": False}
@@ -149,21 +142,23 @@ def test_the_summary_waits_for_the_last_verdicts_and_a_later_one_goes_on_its_own
     assert d.posts == []  # an agent is still judging the last stop
     al.verdict(run, "s1", "new_object", "a box", live_run=False)
     settled["in"] = True
-    assert waited_for(d.posts, 1) and "a box" in d.posts[0][1]["description"]
+    assert waited_for(d.posts, 1) and d.posts[0][1]["title"] == "Printer: a box"
     al.verdict(run, "s1", "smoke_fire", "smoke by the printer", live_run=False)  # after the summary
     assert waited_for(d.posts, 2)
     _, embed, _ = d.posts[1]
-    assert embed["title"] == "[High] Smoke or flames" and "Judged after the run ended." in embed["description"]
+    assert embed["title"] == "🚨 Printer: smoke by the printer"
     al.verdict(run, "s1", "smoke_fire", "again", live_run=False)
     assert len(d.posts) == 2
 
 
-def test_the_summary_does_not_wait_forever(tmp_path, monkeypatch):
+def test_it_does_not_wait_forever(tmp_path, monkeypatch):
     monkeypatch.setattr(alerts_mod, "SETTLE_POLL_S", 0.01)
     d = FakeChannels()
     al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None, settled=lambda run_id: False, wait_s=0.1)
-    al.ended(run_with_a_stop(outcome="completed", ended=60))
-    assert waited_for(d.posts, 1) and "Nothing found" in d.posts[0][1]["description"]
+    run = run_with_a_stop(outcome="completed", ended=60)
+    al.verdict(run, "s1", "new_object", "a box", live_run=False)
+    al.ended(run)
+    assert waited_for(d.posts, 1) and "a box" in d.posts[0][1]["title"]
 
 
 def test_a_run_waits_for_verdicts_only_while_an_agent_judges_it(tmp_path):
@@ -188,7 +183,7 @@ def test_a_closer_look_is_posted_with_its_photo(tmp_path):
     assert d.posts[0][1]["title"] == "補拍完成：有人倒地，Printer" and d.posts[0][2] == b"look-1-front-1.jpg"
 
 
-def test_something_new_in_the_way_since_earlier_runs_alerts_and_the_summary_counts_the_changes(tmp_path):
+def test_something_new_in_the_way_since_earlier_runs_alerts(tmp_path):
     d = FakeChannels()
     al = Alerts(PatrolSettingsStore(tmp_path), d, lambda run, name: None)
     near = PatrolChange(id="c1", kind="new", x=0.5, y=0.2, size=0.3, in_way=True, photo="trail-front-0003.jpg")
@@ -197,9 +192,7 @@ def test_something_new_in_the_way_since_earlier_runs_alerts_and_the_summary_coun
     al.change(run, near)
     al.change(run, away)
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    desc = d.posts[-1][1]["description"]
-    assert "Something new in the way: near Printer" in desc and "map (4.0, 4.0)" not in desc
-    assert "Against the last 3 runs at this time: 1 new, 1 gone" in desc
+    assert [p[1]["title"] for p in d.posts] == ["near Printer: something new in the way (0.3 m)"]
 
 
 
@@ -242,11 +235,10 @@ def test_somebody_met_on_the_way_is_news_only_after_hours(tmp_path):
     al.verdict(run_with_a_stop(started=local(1, "10:00")), "f1", "after_hours", "somebody", live_run=True)
     assert d.posts == []
     al.finding(run_with_a_stop(id="r2", started=local(1, "22:00")), met, live_run=True)
-    assert len(d.posts) == 1 and d.posts[0][1]["title"] == "[Medium] Somebody there after hours"
-    assert "closer look" in d.posts[0][1]["description"]
+    assert len(d.posts) == 1 and d.posts[0][1]["title"].startswith("between Printer and the dock: ")
 
 
-def test_what_the_lidar_found_and_an_agent_judged_normal_leaves_the_findings_for_a_line_of_its_own(tmp_path):
+def test_what_the_lidar_found_and_an_agent_judged_normal_is_not_told(tmp_path):
     st = PatrolSettingsStore(tmp_path)
     d = FakeChannels()
     said = {}
@@ -258,15 +250,11 @@ def test_what_the_lidar_found_and_an_agent_judged_normal_leaves_the_findings_for
     al.change(run, box)
     said.update(c7="normal", c8="unclear")
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    desc = d.posts[-1][1]["description"]
-    assert desc.count("[Medium] Something new in the way") == 1  # c8 stays, c7 does not
-    assert "the photos do not show it well enough" in desc
-    assert "The lidar also marked 1, judged normal by the agent from the photos: near Printer" in desc
+    assert [p[1]["title"] for p in d.posts] == ["near Printer: something new in the way (0.4 m)"]  # c8 stays, c7 does not
     al.cleared(run, "c7", "the same bin as before")
-    assert len(d.posts) == 1  # c7 was never told as a finding: nothing to take back
-    al.cleared(run, "c8", "a chair")  # c8 was, in the summary: a short follow-up
-    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "Judged normal by the agent from the photos: Something new in the way"
-    assert d.posts[1][1]["description"] == "a chair"
+    assert len(d.posts) == 1  # c7 was never told: nothing to take back
+    al.cleared(run, "c8", "a chair")
+    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "near Printer: the AI looked at the photo, nothing wrong"
 
 
 def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
@@ -276,11 +264,8 @@ def test_a_live_alert_an_agent_then_judges_normal_gets_a_follow_up(tmp_path):
     run = run_with_a_stop(started=local(1, "22:00"))
     al.finding(run, PatrolFinding(id="f1", kind="person", at=1, x=2, y=3, after="Printer", before=""), live_run=True)
     al.cleared(run, "f1", "a coat on a chair")
-    assert [p[1]["title"] for p in d.posts] == ["[Medium] Somebody there after hours",
-                                               "Judged normal by the agent from the photos: Somebody there after hours"]
     al.ended(run.model_copy(update={"outcome": "completed", "ended": 60}))
-    assert "judged normal by the agent from the photos" in d.posts[-1][1]["description"]
-    assert "Found:" not in d.posts[-1][1]["description"]
+    assert len(d.posts) == 2 and d.posts[1][1]["title"] == "between Printer and the dock: the AI looked at the photo, nothing wrong"
 
 
 def test_a_robot_at_a_new_address_is_told_with_both_addresses(tmp_path):
@@ -336,12 +321,8 @@ def test_a_first_seen_change_waits_a_run_and_one_in_a_record_only_area_is_only_r
     ck.alerts.change(third, third.changes[0])
     ck.alerts.verdict(third, "c2", "new_object", "a bag by a desk", True)
     ck.alerts.verdict(third, "c2", "person_down", "someone on the floor", True)  # urgent: told wherever it is
-    ck.alerts._summary(third)  # the summary itself (ended() waits for agents on a thread of its own)
-    titles = [p[1]["title"] for p in d.posts]
-    assert titles[0] == "[High] Someone lying on the floor"
-    summary = d.posts[-1][1]["description"]
-    assert "Seen for the first time, told if still there on the next run: 1" in summary
-    assert "Something new in the way" not in summary and "In record-only areas, not told: 1" in summary
+    ck.alerts._rest(third)  # what is left at its end (ended() waits for agents on a thread of its own)
+    assert [p[1]["title"] for p in d.posts] == ["🚨 about 7 m from A: someone on the floor"]
     ck.patrol_settings.update(P.PatrolSettingsUpdate(events=ck.patrol_settings.events(),
                                                      compare=P.CompareSettings(persist=False)))
     assert ck._held(third, third.changes[0]) is None  # switched off: told at once
@@ -366,18 +347,19 @@ def test_smoke_seen_again_is_told_briefly_without_the_mention(tmp_path):
     again = first.model_copy(update={"id": "e2", "again": True})
     assert al.sentry_event(s, first, None) and al.sentry_event(s, again, None)
     (c1, e1, _), (c2, e2, _) = d.posts
-    assert c1 is True and "冒煙或火光" in e1["title"] and "繼續哨兵" in e1["description"]
-    assert c2 is False and "再次偵測到煙霧或火光" in e2["title"] and "未停下" in e2["description"]
+    assert c1 is True and e1["title"].endswith("有煙或火光，機器人停在現場看守") and "description" not in e1
+    assert c2 is False and "再次看到煙或火光" in e2["title"]
 
 
-def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to_mark_a_thing(tmp_path):
-    """2026-12-03: a thing taken for somebody can be marked from the page the title opens; lying down
+def test_somebody_lying_down_perhaps_is_told_without_the_mention(tmp_path):
+    """Lying down
     where it is marked, or that the agent cannot tell, is told without the mention."""
     from amr_cockpit.protocol import SentryEvent, SentrySession
     st = PatrolSettingsStore(tmp_path)
     update(st, language="zh-TW")
     d = FakeChannels()
     al = Alerts(st, d, lambda run, name: None)
+    al.room = lambda x, y: "充電座旁"
     s = SentrySession(id="20261203-000000", trigger="schedule", started=1, until=2)
     down = SentryEvent(id="e1", kind="person_down", at=1, x=4.6, y=2.0, from_x=4, from_y=5, heading=0)
     for ev in (SentryEvent(id="e0", kind="person", at=1, x=1, y=1, from_x=0, from_y=0, heading=0), down,
@@ -385,11 +367,11 @@ def test_somebody_lying_down_perhaps_is_told_without_the_mention_and_says_how_to
                down.model_copy(update={"id": "e3", "unsure": True, "standing": True})):
         assert al.sentry_event(s, ev, None)
     (c0, e0, _), (c1, e1, _), (c2, e2, _), (c3, e3, _) = d.posts
-    assert c0 is True and "之後不再通報" in e0["description"]
-    assert c1 is True and "有人倒地" in e1["title"] and "不提及（@）" in e1["description"]
-    assert c2 is False and "疑似有人倒地" in e2["title"] and "無法確定" in e2["description"] and "不提及（@）" in e2["description"]
-    assert c3 is False and "疑似有人倒地" in e3["title"] and "已標示為固定物品" in e3["description"]
-    assert "按「標示為固定物品」" not in e3["description"]
+    assert c0 is True and e0["title"] == "充電座旁：有人"
+    assert c1 is True and e1["title"].startswith("🚨 充電座旁：有人倒地")
+    assert c2 is False and "疑似有人倒地，請看照片" in e2["title"]
+    assert c3 is False and "標示過的固定物品" in e3["title"]
+    assert not any("description" in e for e in (e0, e1, e2, e3))
 
 
 def test_a_stuck_sentry_is_told_with_the_mention_other_pauses_without(tmp_path):

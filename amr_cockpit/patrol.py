@@ -48,7 +48,7 @@ from .onway import OnTheWay
 from pydantic import TypeAdapter
 
 from .protocol import (CompareSettings, Note, PatrolAnnotation, PatrolChange, PatrolCoverageCells, PatrolEventStop,
-                       PatrolEventType, PatrolFinding, PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun,
+                       PatrolEventType, PatrolFinding, PatrolLive, PatrolLook, PatrolLookPlan, PatrolRoute, PatrolRun, PatrolSeen,
                        KeepOut, PatrolRunStop, PatrolStop, PatrolStopState, PatrolTrack, PatrolTrial)
 from .recording import Recorder, look_plan
 from .route_runner import RouteRunner, onward
@@ -62,6 +62,7 @@ RAW_KEEP_S = 600  # unmasked frames stay in memory this long after a run ends, f
 TRAIL_KEEP_DAYS = 30
 RUN_KEEP_DAYS = 365
 ANNOTATIONS = TypeAdapter(list[PatrolAnnotation])
+SEEN = TypeAdapter(list[PatrolSeen])
 SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 
 
@@ -187,14 +188,14 @@ class PatrolStore:
 
     def save_run(self, run: PatrolRun) -> None:
         with self.lock:
-            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1, exclude={"annotations"}))
+            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1, exclude={"annotations", "seen"}))
 
     def run(self, run_id: str) -> PatrolRun | None:
         p = self.runs_dir / run_id / "run.json"
         if not SAFE.match(run_id) or not p.exists():
             return None
         run = PatrolRun.model_validate_json(p.read_text(encoding="utf-8"))
-        return run.model_copy(update={"annotations": self.annotations(run_id)})
+        return run.model_copy(update=self._apart(run_id))
 
     def runs(self, limit: int = 200) -> list[PatrolRun]:
         out = []
@@ -203,7 +204,7 @@ class PatrolStore:
                 run = PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            out.append(run.model_copy(update={"annotations": self.annotations(d.name)}))
+            out.append(run.model_copy(update=self._apart(d.name)))
         return out
 
     def runs_since(self, since: float) -> list[PatrolRun]:
@@ -217,8 +218,24 @@ class PatrolStore:
                 run = PatrolRun.model_validate_json((d / "run.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            out.append(run.model_copy(update={"annotations": self.annotations(d.name)}))
+            out.append(run.model_copy(update=self._apart(d.name)))
         return out
+
+    def _apart(self, run_id: str) -> dict:
+        """What is kept in files of its own: written while the run's own file is."""
+        return {"annotations": self.annotations(run_id), "seen": self.seen(run_id)}
+
+    def seen(self, run_id: str) -> list[PatrolSeen]:
+        try:
+            return SEEN.validate_json((self.runs_dir / run_id / "seen.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def saw(self, run_id: str, s: PatrolSeen) -> None:
+        """Keep what a stop's photo shows against an earlier run's; one of the same photo replaces it."""
+        with self.lock:
+            kept = [x for x in self.seen(run_id) if x.id != s.id]
+            _write(self.runs_dir / run_id / "seen.json", SEEN.dump_json(kept + [s], indent=1).decode())
 
     def annotations(self, run_id: str) -> list[PatrolAnnotation]:
         try:

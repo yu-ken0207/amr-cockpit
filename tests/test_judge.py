@@ -149,6 +149,42 @@ def test_a_stops_photos_are_one_verdict_and_one_like_before_is_no_alarm(model):
     assert wrote[0].verdict == "normal" and wrote[0].note.startswith("和之前同一站")
 
 
+def test_a_stops_photo_beside_an_earlier_rounds_shows_what_is_new_and_only_goes_into_the_record(model):
+    p, stop, send, wrote = run_of(model)
+    saw = []
+    p.saw = lambda run, s: saw.append((run, s))
+    thing = {"name": "紙箱", "what": "new", "box_2d": [500, 400, 600, 600]}
+    answers = {}
+
+    def says(prompt, images):
+        if "floor_before" in prompt:
+            return {"items": [thing, {"name": "?", "what": "moved", "box_2d": [0, 0, 9, 9]}, {"name": "x", "what": "gone", "box_2d": None}]}
+        if "Where in this photo" in prompt:
+            return {"box_2d": [250, 250, 750, 750]}
+        if "earlier" in prompt and "red box" in prompt:
+            return answers["second"]
+        return FINE
+    model.says = says
+    answers["second"] = {"clear": True, "changed": True, "matters": True, "what": "地上多了紙箱", "event": "new_object", "severity": "medium"}
+
+    def photo():
+        send("photo", stop=stop, camera="front", photo="01-stop-front.jpg", purpose="stop", ref_run="r0", ref_photo="01-stop-front.jpg")
+        assert p.busy
+        what, args = p.todo.get_nowait()
+        what(*args)
+        p.left = 0
+    photo()
+    run, s = saw[0]
+    assert run == "r1" and (s.id, s.stop, s.ref_run, s.matters, s.note, s.said) == ("01-stop-front", "s1", "r0", True, "地上多了紙箱", None)
+    assert [(t.name, t.what) for t in s.things] == [("紙箱", "new")]
+    x0, y0, x1, y1 = s.things[0].box  # in the cut round it (0.25 to 0.75 across), its middle half
+    assert (x0, y0, x1, y1) == pytest.approx((0.375, 0.4625, 0.625, 0.6375), abs=0.01)
+    assert [(a.target, a.verdict) for a in wrote] == [("s1", "normal")]  # nobody is told
+    answers["second"] = {"clear": True, "changed": False, "what": "沒有變化"}  # looked at again: nothing there
+    photo()
+    assert len(saw) == 1
+
+
 def test_a_run_nobody_answers_for_says_so_and_never_that_all_is_well(model):
     _, stop, send, wrote = run_of(model)
     model.says = lambda p, i: None
@@ -177,3 +213,19 @@ def test_a_patrol_in_the_cockpit_is_judged_by_its_own_model(tmp_path, monkeypatc
         assert wrote == [("r1", "s1", "normal")]
     finally:
         ck.close()
+
+
+def test_somebody_says_what_the_photos_showed(tmp_path):
+    from fastapi.testclient import TestClient
+    from amr_cockpit.adapters.mock import MockAdapter
+    from amr_cockpit.config import Config
+    from amr_cockpit.server import Cockpit, create_app
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web", token="tok"), MockAdapter())
+    ck.patrol_store.save_run(P.PatrolRun(id="r1", route="a", name="Night", trial=False, trigger="schedule", started=1, outcome="completed"))
+    box = P.PatrolSeenThing(name="紙箱", what="new", box=(0.1, 0.1, 0.2, 0.2))
+    ck._saw("r1", P.PatrolSeen(id="s", stop="s1", camera="front", photo="a.jpg", ref_run="r0", ref_photo="a.jpg", at=1, things=[box], matters=True, note="x"))
+    with TestClient(create_app(ck), client=("127.0.0.1", 5000)) as c:
+        r = c.post("/api/patrol/runs/r1/seen/s", json={"said": "normal"})
+        assert r.status_code == 200 and r.json()["seen"][0]["said"] == "normal"
+        assert c.post("/api/patrol/runs/r1/seen/none", json={"said": "real"}).status_code == 404
+    assert ck.patrol_store.run("r1").seen[0].said == "normal"

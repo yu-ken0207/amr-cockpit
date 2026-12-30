@@ -2,12 +2,11 @@
 
 A verdict from an agent names the event it matched; the cockpit's own findings map to events here (a person met
 on the way: somebody there after hours; a confirmed new obstacle in the corridor: something new in the way).
-Live events are posted the moment they come in; the rest go into one summary when the run ends, which also lists
-the live ones. Each event is posted once per run and spot. When agents judge a run's photos, the summary waits for
-their verdicts on the last stops (up to SUMMARY_WAIT_S); a verdict that comes in even later is posted on its own.
-What the lidar alone found and an agent then judged normal from the photos leaves the summary's findings for a line
-of its own; one already posted gets a short follow-up saying so. Messages are written in the language the settings
-page last used.
+Every message is one sentence, with the photo and the link: what, and where in words. Live events are posted the
+moment they come in, the rest together when the run ends, each once per run and spot. When agents judge a run's photos,
+those wait for their last verdicts for a while after the run ends; one that comes in later still goes out on its own.
+What the lidar alone found and an agent then judged normal is not told; if it had been, a short follow-up says so. How
+a run or a night went is for the morning message (digest.py).
 """
 from __future__ import annotations
 
@@ -24,35 +23,40 @@ from .sentry import GUARD_S
 from .protocol import (GuardSession, GuardSighting, PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun,
                        SentryEvent, SentrySession)
 
-SUMMARY_WAIT_S = 150.0  # the longest a summary waits for agents' verdicts on the last stops and the changes
+REST_WAIT_S = 150.0  # the longest what a run found waits for agents' verdicts on the last stops and the changes
 SETTLE_POLL_S = 1.0
 KEEP_RUNS = 20  # runs whose sent alerts are remembered (to post nothing twice)
 
 COLOR = {"high": 0xFF453A, "medium": 0xFF9F0A, "low": 0xFFD60A, "ok": 0x30D158}
 TEXT = {
     "en": {
-        "sev": {"low": "Low", "medium": "Medium", "high": "High"},
+        # what was found, each a message of one sentence: the photo and the link say the rest
+        "say": {
+            "person": "{where}: somebody there", "person_down": "{where}: somebody lying on the floor, the robot stays and watches",
+            "smoke": "{where}: smoke or flames, the robot stays and watches",
+            "again": "{where}: smoke or flames again, perhaps the same", "same": "{where}: looks like flames, the same as an earlier false alarm",
+            "down_perhaps": "{where}: somebody lying on the floor perhaps, please look at the photo",
+            "down_marked": "{where}: somebody lying on the floor perhaps, or the thing marked as fixed there",
+            "smoke_perhaps": "{where}: smoke or flames perhaps, please look at the photo",
+            "waits": ", the task waits {minutes} minutes for an answer",
+            "guard": "{where}: somebody there while on guard", "guard_perhaps": "{where}: somebody there perhaps while on guard, please look at the photo",
+            "perhaps": "perhaps {what}",
+            "found": "{where}: {what}",
+            "many": "{name}: {n} things found ({where})", "cleared": "{where}: the AI looked at the photo, nothing wrong",
+            "task_person_down": "{where}: somebody lying on the floor, the robot stays and the task waits",
+            "task_smoke": "{where}: smoke or flames, the robot stays and the task waits",
+            "nobody": "{what}: nobody came for {minutes} minutes, the robot goes back to its dock"},
         "event": {"person_down": "Someone lying on the floor", "smoke_fire": "Smoke or flames",
                   "new_object": "Something new in the way", "gone": "Something gone", "door_open": "Door left open",
                   "after_hours": "Somebody there after hours", "check_failed": "Check failed"},
         "route": "Route", "where": "Where", "time": "Time", "between": "between {a} and {b}", "dock": "the dock",
-        "map": "map ({x:.1f}, {y:.1f})", "looking": "The robot stops to take a closer look.",
+        "map": "map ({x:.1f}, {y:.1f})",
         "looked": "Closer look taken: {event}, {where}", "open": "Open the cockpit",
-        "outcome": {"completed": "completed", "incomplete": "incomplete", "aborted": "ended early"},
-        "summary": "{name}: {outcome}", "stats": "{reached}/{stops} stops, {m:.0f} m, {start} to {end}",
-        "report": "Report (PDF): {url}", "nothing": "Nothing found.", "found": "Found:", "obstacle": "The lidar found something new in the corridor",
+        "obstacle": "The lidar found something new in the corridor",
         "person": "Somebody was met on the way", "test": "AMR Cockpit test message: patrol alerts will arrive here.",
-        "item": "[{sev}] {event}: {where}", "note": " ({note})", "notified": " (alerted at the time)",
-        "held_first": "Seen for the first time, told if still there on the next run: {n} ({where})",
-        "held_quiet": "In record-only areas, not told: {n} ({where})",
-        "cleared": "The lidar also marked {n}, judged normal by the agent from the photos: {where}", "sep": ", ",
-        "cleared_title": "Judged normal by the agent from the photos: {event}",
-        "unclear": " (agent: the photos do not show it well enough)",
-        "late": "Judged after the run ended.",
-        "coverage": "Photos show {pct:.0f}% of what the lidar saw within {m:g} m of the way",
-        "compared": "Against the last {n} runs at this time: {a} new, {b} gone", "near": "near {name}",
-        "new_here": "Something new in the way since the last runs at this time",
-        "looks": "Looks different in {n} places",
+        "sep": ", ",
+        "near": "near {name}",
+        "new_here": "something new in the way",
         "capture_skipped": "Capture plan {name} did not set off at {at}",
         "patrol_skipped": "Scheduled patrol {name} did not set off at {at}",
         "redrawn": {"title": "The robot's map was drawn again in a new frame",
@@ -118,38 +122,15 @@ TEXT = {
         },
         "guard": {
             "sure": "🚨 Guard: somebody there", "unsure": "⚠️ Guard: somebody there perhaps",
-            "by": {"agent": "The agent saw a person in the picture.", "detector": "The robot's person detector saw a person.",
-                   "dark": "Too dark to tell: the lidar saw something the size of a person moving. The light was not turned on to make sure.",
-                   "lidar": "The lidar saw something the size of a person moving."},
-            "at": "Guarding {where}.", "dock": "the dock",
+            "dock": "the dock",
             "lit": "Guard: with the light on", "lit_body": "The front light went on after the message above.",
-            "open": "Open the title's link for the robot's camera now.",
             "failed": "Guard stopped", "failed_body": {"guard_unreachable": "It could not get to its spot.",
                                                       "dock_failed": "It could not get onto its dock.",
                                                       "": "It failed and stopped: see the server log."},
         },
-        "lookout": {
-            "during": "Seen by the robot during the task “{goal}”.",
-            "waits": "The robot faces it and the task waits. After {minutes} minutes without an answer the robot goes back to its dock.",
-            "maybe": {"person_down": "⚠️ Somebody lying on the floor perhaps", "smoke": "⚠️ Smoke or a fire perhaps"},
-            "maybe_body": "Looking again did not settle it. The task goes on.",
-            "maybe_waits": "Looking again did not settle it. The robot faces it and the task waits. After {minutes} minutes without an answer the task goes on.", "fixed": "Somebody marked a fixed thing here. The task goes on.",
-            "again": "Smoke or a fire again", "again_body": "Perhaps what was told before. The task goes on.",
-            "nobody": "Nobody answered: {what}", "nobody_body": "After {minutes} minutes the robot goes back to its dock. The task “{goal}” was not finished."},
         "sentry": {
-            "unsure_down": "⚠️ Sentry: somebody lying on the floor perhaps",
-            "unsure_body": "The agent could not tell from nearer whether somebody lies there. The robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
-            "standing_hint": "A thing standing there, not a person? Open the title's link and press “Mark as fixed”: it is not told again.",
-            "standing_hint_down": "A thing standing there, not a person? Open the title's link and press “Mark as fixed”: from then on, somebody lying down seen here is told without the mention, and the robot does not stay.",
-            "marked_body": "Somebody marked a thing standing here, so nobody is mentioned and the robot did not stay: it walks on. Open the title's link for the photo and the camera now.",
             "kind": {"person": "Sentry: somebody there", "person_down": "Sentry: somebody lying on the floor",
                      "smoke": "Sentry: smoke or flames"},
-            "guarding": "The robot stays facing it until someone presses Continue or Home, {minutes} minutes at most.",
-            "unanswered": "Sentry: nobody answered, back to the charger",
-            "unanswered_body": "It stood facing what it reported ({what}) for {minutes} minutes and nobody pressed Continue or Home. It goes back to its charger and walks again after its rest; that spot is not told again for half an hour.",
-            "again_title": "Sentry: smoke or flames again",
-            "again": "Maybe what was seen to before (the distance to smoke cannot be measured). The robot did not stop: it walks on.",
-            "open": "Open the title's link for the robot's camera now.",
             "started": "Sentry on", "until": "Until {at}.",
             "paused": "Sentry paused", "resumed": "Sentry going on",
             "why": {"someone": "Somebody is using the robot.",
@@ -161,43 +142,35 @@ TEXT = {
             "no_agent_body": "No AI is set to look at the pictures (Settings › Models › Sentry and patrols). The sentry only watches for people.",
             "model_down_body": "The AI model that looks at the pictures does not answer. The sentry goes on and only watches for people. A message follows when it answers again.",
             "sees_again": "Sentry: looking for smoke and somebody lying down again",
-            "same_title": "Sentry: the same as a false alarm before",
-            "same_body": "It looks like smoke or flames, and the same as in the photo closed as a false alarm here. The robot walks on.",
-            "summary": "Sentry: {start} to {end}", "daily": "Sentry so far (since {start})",
-            "walked": "Walked {n} times, {minutes:.0f} min, {m:.0f} m", "points": "Points seen: {seen} of {points}",
-            "area": "{name}: every {every} min, late {late} times, at most {worst:.0f} min unseen",
-            "area_name": "Priority area {n}",
-            "events": "Told: {list}", "nothing": "Nothing seen.",
-            "count": {"person": "somebody there {n}", "person_down": "lying down {n}", "person_down_unsure": "lying down perhaps {n}", "smoke": "smoke {n}", "smoke_same": "a false alarm again {n}"},
-            "unreachable": "Could not get to {n} points: {list}", "pauses": "Paused {n} times",
-            "home_failed": "Did not get onto the dock {n} times (it tried again by itself)",
             "low": "Sentry: not on the dock, battery {b} %", "low_body": "It could not get back onto its dock and keeps trying. Please put it on the dock.",
-            "outcome": {"done": "", "stopped": "Stopped by hand.", "failed": "It failed and stopped: see the server log.",
-                        "running": ""},
         },
     },
     "zh-TW": {
-        "sev": {"low": "低", "medium": "中等", "high": "嚴重"},
+        "say": {
+            "person": "{where}：有人", "person_down": "{where}：有人倒地，機器人停在現場看守",
+            "smoke": "{where}：有煙或火光，機器人停在現場看守",
+            "again": "{where}：再次看到煙或火光，可能是同一處", "same": "{where}：看起來像火光，和之前的誤報相同",
+            "down_perhaps": "{where}：疑似有人倒地，請看照片確認",
+            "down_marked": "{where}：疑似有人倒地，也可能是標示過的固定物品",
+            "smoke_perhaps": "{where}：疑似有煙或火光，請看照片確認",
+            "waits": "，任務暫停 {minutes} 分鐘等候回應",
+            "guard": "{where}：警戒時發現有人", "guard_perhaps": "{where}：警戒時發現疑似有人，請看照片確認",
+            "perhaps": "疑似{what}",
+            "found": "{where}：{what}",
+            "many": "{name}：發現 {n} 處異常（{where}）", "cleared": "{where}：AI 看過照片，沒有異常",
+            "task_person_down": "{where}：有人倒地，機器人停在現場，任務暫停",
+            "task_smoke": "{where}：有煙或火光，機器人停在現場，任務暫停",
+            "nobody": "{what}：{minutes} 分鐘無人處理，機器人回充電座"},
         "event": {"person_down": "有人倒地", "smoke_fire": "冒煙或火光", "new_object": "走道出現新物品",
                   "gone": "物品不見", "door_open": "門未關", "after_hours": "下班後有人", "check_failed": "檢查未通過"},
         "route": "路線", "where": "地點", "time": "時間", "between": "{a} 至 {b}", "dock": "充電座",
-        "map": "地圖 ({x:.1f}, {y:.1f})", "looking": "機器人將停下並靠近補拍。",
+        "map": "地圖 ({x:.1f}, {y:.1f})",
         "looked": "補拍完成：{event}，{where}", "open": "開啟駕駛台",
-        "outcome": {"completed": "完成", "incomplete": "有站點未到達", "aborted": "提早結束"},
-        "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 站、{m:.0f} 公尺、{start} 至 {end}",
-        "report": "報告（PDF）：{url}", "nothing": "未發現異常。", "found": "發現：", "obstacle": "光達偵測到走道出現新物品",
+        "obstacle": "光達偵測到走道出現新物品",
         "person": "途中遇到人員", "test": "AMR Cockpit 測試通知：巡檢通知會傳送到此處。",
-        "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（已即時通知）",
-        "held_first": "首次出現，下一趟仍在才通知：{n} 處（{where}）",
-        "held_quiet": "位於只記錄區，不通知：{n} 處（{where}）",
-        "cleared": "光達另外標示 {n} 處，AI 判讀照片為正常：{where}", "sep": "、",
-        "cleared_title": "AI 判讀照片為正常：{event}",
-        "unclear": "（AI：無法從照片判斷）",
-        "late": "巡檢結束後才完成判讀。",
-        "coverage": "光達在路線 {m:g} 公尺內偵測到的範圍，照片涵蓋 {pct:.0f}%",
-        "compared": "與前 {n} 趟同時段巡檢相比：新增 {a} 處、減少 {b} 處", "near": "{name}附近",
-        "new_here": "與前幾趟同時段相比，走道出現新物品",
-        "looks": "外觀變化 {n} 處",
+        "sep": "、",
+        "near": "{name}附近",
+        "new_here": "走道上多了東西",
         "capture_skipped": "拍攝計畫「{name}」{at} 未出發",
         "patrol_skipped": "排程巡檢「{name}」{at} 未出發",
         "redrawn": {"title": "機器人的地圖已重新繪製，座標隨之變更",
@@ -251,36 +224,14 @@ TEXT = {
         },
         "guard": {
             "sure": "🚨 警戒：有人", "unsure": "⚠️ 警戒：疑似有人",
-            "by": {"agent": "AI 判讀照片確認有人。", "detector": "機器人的人物偵測發現人員。",
-                   "dark": "畫面過暗無法辨識：光達偵測到人形大小的物體移動，未開燈確認。",
-                   "lidar": "光達偵測到人形大小的物體移動。"},
-            "at": "警戒地點：{where}。", "dock": "充電座",
+            "dock": "充電座",
             "lit": "警戒：開燈後的照片", "lit_body": "上一則通知後，機器人已開啟前燈。",
-            "open": "點選標題可查看機器人目前畫面。",
             "failed": "警戒中斷", "failed_body": {"guard_unreachable": "機器人無法到達警戒點。",
                                                   "dock_failed": "機器人無法回充電座。",
                                                   "": "發生錯誤而停止，請查看伺服器紀錄。"},
         },
-        "lookout": {
-            "during": "機器人執行「{goal}」時看到。", "waits": "機器人正面向該處，任務暫停中。{minutes} 分鐘內無人處理，會自動回充電座。",
-            "maybe": {"person_down": "⚠️ 疑似有人倒地", "smoke": "⚠️ 疑似冒煙或火光"},
-            "maybe_body": "再次查看後仍無法確定，任務繼續。",
-            "maybe_waits": "再次查看後仍無法確定。機器人正面向該處，任務暫停中。{minutes} 分鐘內無人回應，會繼續任務。", "fixed": "此處已標示為固定物品，任務繼續。",
-            "again": "再次看到煙霧或火光", "again_body": "可能是同一處，任務繼續。",
-            "nobody": "無人處理：{what}", "nobody_body": "已等候 {minutes} 分鐘，機器人回充電座。「{goal}」未完成。"},
         "sentry": {
-            "unsure_down": "⚠️ 哨兵：疑似有人倒地",
-            "unsure_body": "AI 靠近查看後仍無法確定。機器人繼續巡邏，點選標題可查看照片。",
-            "standing_hint": "若是固定物品，點選標題後按「標示為固定物品」，之後不再通報。",
-            "standing_hint_down": "若是固定物品，點選標題後按「標示為固定物品」，之後此處不提及（@），也不停下看守。",
-            "marked_body": "此處已標示為固定物品，機器人繼續巡邏。點選標題可查看照片。",
             "kind": {"person": "哨兵：有人", "person_down": "哨兵：有人倒地", "smoke": "哨兵：冒煙或火光"},
-            "guarding": "機器人停在原地看守，等候按「繼續哨兵」或「回充電座」，最多 {minutes} 分鐘。",
-            "unanswered": "哨兵：無人處理，已回充電座",
-            "unanswered_body": "已看守「{what}」{minutes} 分鐘。充電後繼續巡邏，同一處 30 分鐘內不再通報。",
-            "again_title": "哨兵：再次偵測到煙霧或火光",
-            "again": "可能是同一處（距離過遠無法判斷煙霧）。機器人未停下，繼續巡邏。",
-            "open": "點選標題可查看機器人目前畫面。",
             "started": "哨兵開始", "until": "到 {at}。",
             "paused": "哨兵暫停", "resumed": "哨兵繼續",
             "why": {"someone": "有人正在使用機器人。", "someone_else": "有人透過駕駛台以外的方式控制機器人。",
@@ -290,42 +241,35 @@ TEXT = {
             "no_agent_body": "尚未設定看照片的 AI 模型（設定 › 模型 › 哨兵和巡檢），哨兵只偵測人員。",
             "model_down_body": "看照片的 AI 模型沒有回應。哨兵繼續巡邏，只偵測人員。恢復後會再通知。",
             "sees_again": "哨兵：已恢復判斷冒煙與倒地",
-            "same_title": "哨兵：和之前的誤報相同",
-            "same_body": "看起來像冒煙或火光，但和此處之前標為誤報的照片相同。機器人繼續巡邏。",
-            "summary": "哨兵結束：{start} 至 {end}", "daily": "哨兵目前進度（{start} 起）",
-            "walked": "巡邏 {n} 趟，共 {minutes:.0f} 分鐘、{m:.0f} 公尺", "points": "已查看的點：{seen}/{points}",
-            "area": "{name}：每 {every} 分鐘查看一次，逾時 {late} 次，最長 {worst:.0f} 分鐘未查看",
-            "area_name": "重點區 {n}",
-            "events": "已通知：{list}", "nothing": "未發現異常。",
-            "count": {"person": "偵測到人員 {n} 次", "person_down": "有人倒地 {n} 次", "person_down_unsure": "疑似有人倒地 {n} 次", "smoke": "冒煙 {n} 次", "smoke_same": "和之前誤報相同 {n} 次"},
-            "unreachable": "未到達的位置 {n} 個：{list}", "pauses": "暫停 {n} 次",
-            "home_failed": "回充電座失敗 {n} 次（已自動重試）",
             "low": "哨兵：無法回充電座，電量剩 {b}%", "low_body": "機器人無法回充電座，正在自動重試。請將機器人放回充電座。",
-            "outcome": {"done": "", "stopped": "已手動停止。", "failed": "發生錯誤而停止，請查看伺服器紀錄。", "running": ""},
         },
     },
     "ja": {
-        "sev": {"low": "低", "medium": "中", "high": "高"},
+        "say": {
+            "person": "{where}：人がいます", "person_down": "{where}：人が倒れています。ロボットがその場で見守っています",
+            "smoke": "{where}：煙か火が見えます。ロボットがその場で見守っています",
+            "again": "{where}：また煙か火が見えます。同じ所かもしれません", "same": "{where}：火のように見えますが、前の誤報と同じです",
+            "down_perhaps": "{where}：人が倒れているかもしれません。写真を確認してください",
+            "down_marked": "{where}：人が倒れているか、固定物と記録した物かもしれません",
+            "smoke_perhaps": "{where}：煙か火かもしれません。写真を確認してください",
+            "waits": "（タスクは {minutes} 分間、返事を待ちます）",
+            "guard": "{where}：警戒中に人を見つけました", "guard_perhaps": "{where}：警戒中、人がいるかもしれません。写真を確認してください",
+            "perhaps": "{what}かもしれない",
+            "found": "{where}：{what}",
+            "many": "{name}：{n} か所で異常（{where}）", "cleared": "{where}：AI が写真を確認し、異常はありません",
+            "task_person_down": "{where}：人が倒れています。ロボットがその場に止まり、タスクは待っています",
+            "task_smoke": "{where}：煙か火が見えます。ロボットがその場に止まり、タスクは待っています",
+            "nobody": "{what}：{minutes} 分間、誰も対応していません。ロボットは充電ドックに戻ります"},
         "event": {"person_down": "人が倒れている", "smoke_fire": "煙や火", "new_object": "通路に新しい物",
                   "gone": "物がなくなった", "door_open": "ドアが開いたまま", "after_hours": "時間外に人がいる", "check_failed": "点検で異常"},
         "route": "ルート", "where": "場所", "time": "時刻", "between": "{a}と{b}の間", "dock": "充電ドック",
-        "map": "地図 ({x:.1f}, {y:.1f})", "looking": "ロボットが止まって近くから撮り直します。",
+        "map": "地図 ({x:.1f}, {y:.1f})",
         "looked": "撮り直し完了：{event}、{where}", "open": "コックピットを開く",
-        "outcome": {"completed": "完了", "incomplete": "未到達の地点あり", "aborted": "途中で終了"},
-        "summary": "{name}：{outcome}", "stats": "{reached}/{stops} 地点、{m:.0f} m、{start}〜{end}",
-        "report": "レポート（PDF）：{url}", "nothing": "異常は見つかりませんでした。", "found": "見つかったもの：", "obstacle": "LiDAR が通路に新しい物を検知",
+        "obstacle": "LiDAR が通路に新しい物を検知",
         "person": "途中で人に会った", "test": "AMR Cockpit のテスト通知：巡回の通知はここに届きます。",
-        "item": "[{sev}] {event}：{where}", "note": "（{note}）", "notified": "（その場で通知済み）",
-        "held_first": "初めて見つかったもの、次の巡回でもあれば通知：{n} か所（{where}）",
-        "held_quiet": "記録のみのエリア内、通知なし：{n} か所（{where}）",
-        "cleared": "LiDAR がほかに {n} か所を検知、AI が写真を見て異常なしと判定：{where}", "sep": "、",
-        "cleared_title": "AI が写真を見て異常なしと判定：{event}",
-        "unclear": "（AI：写真では判断できません）",
-        "late": "巡回の終了後に判定されました。",
-        "coverage": "経路から {m:g} m 以内で LiDAR が捉えた所のうち、写真に写ったのは {pct:.0f}%",
-        "compared": "同じ時間帯の前 {n} 回と比べて：増えた所 {a}、減った所 {b}", "near": "{name}付近",
-        "new_here": "同じ時間帯の前回までと比べて、通路に物が増えています",
-        "looks": "見た目が変わった所 {n}",
+        "sep": "、",
+        "near": "{name}付近",
+        "new_here": "通路に物が増えています",
         "capture_skipped": "撮影計画「{name}」は {at} に出発しませんでした",
         "patrol_skipped": "予定の巡回「{name}」は {at} に出発しませんでした",
         "redrawn": {"title": "ロボットの地図が描き直され、座標が変わりました",
@@ -387,36 +331,14 @@ TEXT = {
         },
         "guard": {
             "sure": "🚨 警戒：人がいる", "unsure": "⚠️ 警戒：人がいるかもしれない",
-            "by": {"agent": "AI が写真で人を確認しました。", "detector": "ロボットの人物検出が人を見つけました。",
-                   "dark": "暗くて判別できません：人くらいの大きさの物が動くのを LiDAR が捉えました。気づかれないよう、確認のためのライトはつけていません。",
-                   "lidar": "人くらいの大きさの物が動くのを LiDAR が捉えました。"},
-            "at": "警戒場所：{where}。", "dock": "充電ドック",
+            "dock": "充電ドック",
             "lit": "警戒：ライト点灯後の写真", "lit_body": "上の通知のあと、前のライトをつけました。",
-            "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
             "failed": "警戒中断", "failed_body": {"guard_unreachable": "警戒する場所まで行けませんでした。",
                                                   "dock_failed": "充電ドックに戻れませんでした。",
                                                   "": "エラーで止まりました。サーバーのログを見てください。"},
         },
-        "lookout": {
-            "during": "作業「{goal}」の途中で見つけました。", "waits": "ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ充電ドックに戻ります。",
-            "maybe": {"person_down": "⚠️ 人が倒れているかもしれません", "smoke": "⚠️ 煙や火かもしれません"},
-            "maybe_body": "もう一度見ても判断できませんでした。作業を続けます。",
-            "maybe_waits": "もう一度見ても判断できませんでした。ロボットはそちらを向き、作業を中断しています。{minutes} 分間返事がなければ作業を続けます。", "fixed": "ここは固定物として登録されています。作業を続けます。",
-            "again": "また煙や火が見えます", "again_body": "同じものかもしれません。作業を続けます。",
-            "nobody": "返事がありません：{what}", "nobody_body": "{minutes} 分間待ちました。ロボットは充電ドックに戻ります。「{goal}」は終わっていません。"},
         "sentry": {
-            "unsure_down": "⚠️ 見回り：人が倒れているかもしれない",
-            "unsure_body": "近くから見ても AI は人が倒れているか判断できませんでした。ロボットはとどまらず見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
-            "standing_hint": "人ではなく置いてある物なら、タイトルのリンクを開いて「固定物として登録」を押すと、以後は通知しません。",
-            "standing_hint_down": "人ではなく置いてある物なら、タイトルのリンクを開いて「固定物として登録」を押すと、以後ここで倒れている人を見ても、メンションせず、ロボットもとどまりません。",
-            "marked_body": "ここは固定物として登録されているため、メンションせず、ロボットもとどまらずに見回りを続けます。タイトルのリンクから写真と今の映像を見られます。",
             "kind": {"person": "見回り：人がいる", "person_down": "見回り：人が倒れている", "smoke": "見回り：煙や火"},
-            "guarding": "ロボットはその場にとどまって向き続けます。「続ける」か「充電ドックへ」を押すまで、最長 {minutes} 分間動きません。",
-            "unanswered": "見回り：対応がないため充電ドックへ戻ります",
-            "unanswered_body": "通報した場所（{what}）を {minutes} 分間見張りましたが、「続ける」も「充電ドックへ」も押されませんでした。充電ドックに戻り、休憩後に見回りを続けます。同じ場所は 30 分間は通報しません。",
-            "again_title": "見回り：また煙や炎",
-            "again": "先ほどと同じ場所かもしれません（煙までの距離は測れません）。ロボットは止まらずに見回りを続けます。",
-            "open": "タイトルのリンクから、ロボットの今の映像を見られます。",
             "started": "見回り開始", "until": "{at} まで。",
             "paused": "見回り一時停止", "resumed": "見回り再開",
             "why": {"someone": "誰かがロボットを使っています。", "someone_else": "コックピット以外からロボットが操作されています。",
@@ -426,19 +348,7 @@ TEXT = {
             "no_agent_body": "写真を見る AI モデルが設定されていません（設定 › モデル › 見回りと巡回）。人がいるかだけを見ます。",
             "model_down_body": "写真を見る AI モデルが応答しません。見回りを続け、人がいるかだけを見ます。戻ったらお知らせします。",
             "sees_again": "見回り：煙と倒れている人の判定を再開しました",
-            "same_title": "見回り：以前の誤報と同じ",
-            "same_body": "煙や炎のように見えますが、ここで誤報とされた写真と同じです。ロボットは見回りを続けます。",
-            "summary": "見回り終了：{start}〜{end}", "daily": "見回りの途中経過（{start} から）",
-            "walked": "{n} 回、計 {minutes:.0f} 分、{m:.0f} m 歩きました", "points": "見た地点：{seen}/{points}",
-            "area": "{name}：{every} 分ごと、遅れ {late} 回、最長 {worst:.0f} 分見ていない",
-            "area_name": "重点エリア {n}",
-            "events": "通知：{list}", "nothing": "異常は見つかりませんでした。",
-            "count": {"person": "人 {n} 回", "person_down": "倒れている人 {n} 回", "person_down_unsure": "倒れているかもしれない人 {n} 回", "smoke": "煙 {n} 回", "smoke_same": "以前の誤報と同じ {n} 回"},
-            "unreachable": "行けなかった地点 {n} か所：{list}", "pauses": "一時停止 {n} 回",
-            "home_failed": "充電ドックに戻れなかった {n} 回（自動で再試行）",
             "low": "見回り：充電ドックに戻れません、バッテリー残り {b}%", "low_body": "ロボットが充電ドックに戻れず、再試行を続けています。ドックに戻してください。",
-            "outcome": {"done": "", "stopped": "手動で止めました。", "failed": "エラーで止まりました。サーバーのログを見てください。",
-                        "running": ""},
         },
     },
 }
@@ -454,10 +364,10 @@ def _when(t: float) -> str:
 
 class Alerts(PatrolHooks):
     """`photo(run_id, name)` reads a stored (masked) photo of a run, or None. `settled(run_id)` says whether the
-    verdicts still expected for an ended run are in; without it the summary goes out as soon as the run ends."""
+    verdicts still expected for an ended run are in; without it what is left goes out as soon as the run ends."""
 
     def __init__(self, settings: PatrolSettingsStore, channels: Channels, photo,
-                 settled: Callable[[str], bool] | None = None, wait_s: float = SUMMARY_WAIT_S,
+                 settled: Callable[[str], bool] | None = None, wait_s: float = REST_WAIT_S,
                  verdicts: Callable[[str], dict[str, str]] | None = None,
                  held: Callable[[PatrolRun, PatrolChange], str | None] | None = None,
                  near: Callable[[float, float], str | None] | None = None,
@@ -467,21 +377,31 @@ class Alerts(PatrolHooks):
         route's last compared run did not have it), or None. `near(x, y)`: the saved place near a spot, if any.
         `jumped()`: the robot came back from being out of reach somewhere else than it stood (health.py), or None."""
         self.where: Callable[[float, float], str] | None = None  # a spot in words (reports.Where), set by the server
+        self.room: Callable[[float, float], str] | None = None  # the same without a way on the map (reports.Where.near)
+        # for the morning message (digest.py): what was told, and when no model looks at the sentry's pictures
+        self.log: Callable[..., None] = lambda source, ref, target, where, what, at=None: None
+        self.blind: Callable[[bool], None] = lambda on: None
         self.desk = None  # incidents.Desk, set by the server: alerts of the kinds that are incidents open one
         self.settings, self.channels, self.photo, self.near = settings, channels, photo, near
         self.settled, self.wait_s, self.verdicts, self.held = settled, wait_s, verdicts, held
         self.jumped, self.lost_told = jumped, None  # the jump that was told as the robot being lost
         self.own_since: float | None = None  # the robot is on its own since then (on_own)
-        self.kept: dict[str, list] = {}  # run id -> (why, where) of the changes only recorded
         self.lock = threading.Lock()
         self.sent: collections.OrderedDict[str, set] = collections.OrderedDict()  # run id -> (event, target) handled
-        self.later: dict[str, list] = {}  # run id -> items for the summary: event, where, note, photo, posted live
-        self.summed: collections.OrderedDict[str, None] = collections.OrderedDict()  # runs whose summary went out
-        # run id -> target -> (event, where) for what was told as a finding: live, late or in the summary
+        self.later: dict[str, list] = {}  # run id -> items to tell when it ends: event, where, note, photo, posted live
+        self.ended_runs: collections.OrderedDict[str, None] = collections.OrderedDict()  # runs whose items went out
+        # run id -> target -> (event, where) for what was told as a finding: live, late or when it ended
         self.told: collections.OrderedDict[str, dict] = collections.OrderedDict()
 
     def _t(self) -> dict:
         return TEXT.get(self.settings.get().messages.language, TEXT["en"])
+
+    def _say(self, key: str, **words) -> str:
+        return self._t()["say"][key].format(**words)
+
+    def _room(self, x: float, y: float) -> str:
+        """A spot as somebody in the building knows it (never as coordinates), when the server can say."""
+        return self.room(x, y) if self.room is not None else self._spot(x, y)
 
     def name(self, ev: PatrolEventType) -> str:
         return ev.name if not ev.builtin else self._t()["event"].get(ev.id, ev.id)
@@ -499,16 +419,9 @@ class Alerts(PatrolHooks):
     URGENT = frozenset({"person_down", "smoke_fire", "after_hours"})  # told at once, wherever and however often
 
     def _keep(self, run: PatrolRun, ev: PatrolEventType, target: str) -> bool:
-        """A change that is only recorded (`held`): noted for the summary, not alerted."""
+        """Whether a change is only recorded (`held`), not told."""
         c = next((c for c in run.changes if c.id == target), None)
-        why = self.held(run, c) if c is not None and self.held is not None and ev.id not in self.URGENT else None
-        if why is None:
-            return False
-        with self.lock:
-            kept = self.kept.setdefault(run.id, [])
-            if all(k[2] != target for k in kept):
-                kept.append((why, self._where(run, target), target))
-        return True
+        return c is not None and self.held is not None and ev.id not in self.URGENT and self.held(run, c) is not None
 
     def finding(self, run: PatrolRun, f: PatrolFinding, live_run: bool) -> None:
         t = self._t()
@@ -553,88 +466,67 @@ class Alerts(PatrolHooks):
 
     def ended(self, run: PatrolRun) -> None:
         if self.settled is None:
-            self._summary(run)
+            self._rest(run)
         else:  # the run's own thread must not wait for agents
-            threading.Thread(target=self._summary_when_settled, args=(run,), daemon=True, name="summary").start()
+            threading.Thread(target=self._rest_when_settled, args=(run,), daemon=True, name="run-ended").start()
 
-    def _summary_when_settled(self, run: PatrolRun) -> None:
+    def _rest_when_settled(self, run: PatrolRun) -> None:
         deadline = time.monotonic() + self.wait_s
         while time.monotonic() < deadline:
             try:
                 if self.settled(run.id):
                     break
-            except Exception:  # noqa: BLE001  a check that fails must not keep the summary back
+            except Exception:  # noqa: BLE001  a check that fails must not keep it back
                 break
             time.sleep(SETTLE_POLL_S)
-        self._summary(run)
+        self._rest(run)
 
-    def _summary(self, run: PatrolRun) -> None:
+    def _rest(self, run: PatrolRun) -> None:
         with self.lock:
             items = self.later.pop(run.id, [])
-            kept = self.kept.pop(run.id, [])
-            self.summed[run.id] = None
-            while len(self.summed) > KEEP_RUNS:
-                self.summed.popitem(last=False)
+            self.ended_runs[run.id] = None
+            while len(self.ended_runs) > KEEP_RUNS:
+                self.ended_runs.popitem(last=False)
         said = self.verdicts(run.id) if self.verdicts is not None else {}
-        cleared = [i for i in items if said.get(i[5]) == "normal"]
         items = [i for i in items if said.get(i[5]) != "normal"]
-        s = self.settings.get().messages
-        if not items and not s.summary:
-            return
-        t = self._t()
-        reached = sum(st.state == "reached" for st in run.stops)
-        lines = [t["stats"].format(reached=reached, stops=len(run.stops), m=run.distance, start=_hhmm(run.started),
-                                   end=_hhmm(run.ended))]
-        if run.coverage is not None and run.coverage.target:
-            lines.append(t["coverage"].format(pct=100 * run.coverage.covered / run.coverage.target, m=run.coverage.reach))
-        if run.compared:
-            lines.append(t["compared"].format(n=run.compared, a=sum(c.kind == "new" for c in run.changes),
-                                              b=sum(c.kind == "gone" for c in run.changes)))
-            looks = sum(c.kind == "look" and not c.trial for c in run.changes)
-            if looks:
-                lines.append(t["looks"].format(n=looks))
-        if items:
-            lines.append(t["found"])
-            lines += [t["item"].format(sev=t["sev"][ev.severity], event=self.name(ev), where=where or "-")
-                      + (t["note"].format(note=note) if note else "") + (t["notified"] if live else "")
-                      + (t["unclear"] if said.get(target) == "unclear" else "")
-                      for ev, where, note, _, live, target in items]
-        else:
-            lines.append(t["nothing"])
-        if cleared:
-            lines.append(t["cleared"].format(n=len(cleared), where=t["sep"].join(where or "-" for _, where, *_ in cleared)))
-        for why in ("first", "quiet"):
-            mine = [where or "-" for w, where, target in kept if w == why and said.get(target) != "normal"]
-            if mine:
-                lines.append(t[f"held_{why}"].format(n=len(mine), where=t["sep"].join(mine)))
-        worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity), default=None)
-        # a photo the channel has not seen yet: live alerts already came with theirs
-        image = next((self.photo(run.id, p) for _, _, _, p, live, _ in items if p and not live), None)
-        link = self.settings.get().messages.link
-        if link:
-            lines.append(t["report"].format(url=f"{link}/?report=run/{run.id}"))
-        title = t["summary"].format(name=run.name, outcome=t["outcome"].get(run.outcome, run.outcome))
-        color = COLOR[worst.severity] if worst else COLOR["ok"]
-        self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000], "color": color, **self._link()},
-                          image)
         with self.lock:
             told = self._told(run.id)
             for ev, where, *_, target in items:
                 told[target] = (ev, where)
+        self._found(run, [i for i in items if not i[4]])
+
+    def _found(self, run: PatrolRun, items: list) -> None:
+        """What was found and not told while it drove, in one sentence; how the run went is for the morning (digest.py)."""
+        if not items:
+            return
+        worst = max((ev for ev, *_ in items), key=lambda e: ("low", "medium", "high").index(e.severity))
+        places = list(dict.fromkeys(where or run.name for _, where, *_ in items))
+        if len(items) == 1:
+            ev, where, note, *_ = items[0]
+            said = self._sentence(ev, places[0], note)
+        else:
+            said = self._say("many", name=run.name, n=len(items), where=self._t()["sep"].join(places[:4]))
+        photo = next((p for _, _, _, p, *_ in items if p), None)
+        for ev, where, note, _, _, target in items:
+            self.log("patrol", run.id, target, where or run.name, note.strip().rstrip("。.") or self.name(ev))
+        self.channels.post(False, {"title": said, "color": COLOR[worst.severity], "data": self._data(places[0], run=run), **self._run_link(run)},
+                          self.photo(run.id, photo) if photo else None)
+
+    def _sentence(self, ev: PatrolEventType, where: str, note: str) -> str:
+        """An event in one sentence: what the one who judged it said, else the event's name."""
+        return self._say("found", where=where, what=note.strip().rstrip("。.") or self.name(ev))
+
+    def _data(self, where: str, at: float | None = None, run: PatrolRun | None = None) -> dict:
+        """For a program of one's own (notify.py, webhook): what the sentence says, apart."""
+        t = self._t()
+        return {**({t["route"]: run.name} if run is not None else {}), t["where"]: where or "-", t["time"]: _hhmm(at or time.time())}
 
     def cleared(self, run: PatrolRun, target: str, note: str) -> None:
         """An agent judged a target normal: if it was already told as a finding, say it was not."""
         with self.lock:
             was = self.told.get(run.id, {}).pop(target, None)
-        if was is None:
-            return
-        ev, where = was
-        t = self._t()
-        fields = [{"name": t["route"], "value": run.name},
-                  {"name": t["where"], "value": where or "-"},
-                  {"name": t["time"], "value": _hhmm(time.time())}]
-        self.channels.post(False, {"title": t["cleared_title"].format(event=self.name(ev)), "description": note,
-                               "color": COLOR["ok"], "fields": fields, **self._link()})
+        if was is not None:
+            self.channels.post(False, {"title": self._say("cleared", where=was[1] or run.name), "color": COLOR["ok"], **self._run_link(run)})
 
     def _told(self, run_id: str) -> dict:
         """What was told about a run (call with the lock held)."""
@@ -659,30 +551,36 @@ class Alerts(PatrolHooks):
         """Somebody lying down, or smoke: at once, an incident, whatever the task's own messages are set to. `sure` False:
         perhaps, and `again`: seen to before; both without the mention. `waits`: minutes the task
         waits for somebody. Whether it went out."""
-        t = self._t()
-        lt, title = t["lookout"], t["event"][SENTRY_KIND[kind]]
         hold = sure and not again
-        fields = [{"name": t["where"], "value": where}, {"name": t["time"], "value": _hhmm(time.time())}]
-        after = (lt["waits"].format(minutes=round(GUARD_S / 60)) if hold else
-                 lt["again_body"] if again else lt["fixed"] if fixed else lt["maybe_waits"].format(minutes=waits) if waits else lt["maybe_body"])
-        message = {"title": f"[{t['sev']['high']}] {title}" if hold else lt["again"] if again else lt["maybe"][kind],
-                   "description": "\n".join(line for line in (note, lt["during"].format(goal=goal[:200]) if goal else "", after) if line),
-                   "color": COLOR["high" if hold else "medium"], "fields": fields, **self._chat_link(chat)}
         if hold:
-            message = self._incident(message, SENTRY_KIND[kind], "assistant", task, target, title, where,
+            said = "🚨 " + self._say(f"task_{kind}", where=where)
+        elif again:
+            said = self._say("again", where=where)
+        else:
+            said = "⚠️ " + self._say("smoke_perhaps" if kind == "smoke" else "down_marked" if fixed else "down_perhaps", where=where)
+            if waits:
+                said += self._say("waits", minutes=waits)
+        message = {"title": said, "color": COLOR["high" if hold else "medium"], "data": self._data(where), **self._chat_link(chat)}
+        if hold:
+            message = self._incident(message, SENTRY_KIND[kind], "assistant", task, target, self._t()["event"][SENTRY_KIND[kind]], where,
                                      f"/api/assistant/photos/{photo}" if photo else None)
         if not self.channels.ready():
             return False
+        if not again:
+            what = self._t()["event"][SENTRY_KIND[kind]]
+            self.log("assistant", task, target, where, what if hold else self._say("perhaps", what=what))
         self.channels.post(hold, message, image)
         return True
 
     def lookout_unanswered(self, kind: str, where: str, goal: str, chat: str, minutes: int) -> None:
         """Nobody said how the task goes on: with the mention, as somebody may still lie there."""
-        t = self._t()
-        lt = t["lookout"]
-        self.channels.post(True, {"title": lt["nobody"].format(what=t["event"][SENTRY_KIND[kind]]),
-                                  "description": lt["nobody_body"].format(minutes=minutes, goal=goal[:200]), "color": COLOR["medium"],
-                                  "fields": [{"name": t["where"], "value": where}], **self._chat_link(chat)})
+        what = self._say("found", where=where, what=self._t()["event"][SENTRY_KIND[kind]])
+        self.channels.post(True, {"title": self._say("nobody", what=what, minutes=minutes), "color": COLOR["medium"],
+                                  "data": self._data(where), **self._chat_link(chat)})
+
+    def why(self, code: str) -> str:
+        """A reason in words, "" for one that has none here."""
+        return self._t()["why"].get(code, "")
 
     def patrol_skipped(self, name: str, at: float, code: str) -> None:
         """A scheduled patrol's time that came and went without it (scheduler.patrol_jobs)."""
@@ -842,40 +740,29 @@ class Alerts(PatrolHooks):
                                "color": COLOR["ok"], **self._sentry_link(s.id)})
 
     def sentry_event(self, s: SentrySession, ev: SentryEvent, photo: bytes | None) -> bool:
-        """Somebody there, somebody lying down, smoke: at once, with its photo and the link. Whether it went out."""
+        """Somebody there, somebody lying down, smoke: at once, one sentence with its photo and the link, where the buttons
+        are. Whether it went out."""
         if not self.channels.ready():
             return False
-        t = self._t()
-        st = t["sentry"]
-        sev = "medium" if ev.kind == "person" or ev.again else "high"
         x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
-        guard = (st["again"] if ev.again else
-                 st["guarding"].format(minutes=round(GUARD_S / 60)) if ev.kind != "person" else "")
-        desc = "\n".join(line for line in (ev.note, guard, st["open"]) if line)
-        fields = [{"name": t["where"], "value": self._spot(x, y)},
-                  {"name": t["time"], "value": _hhmm(ev.at)}]
-        # a thing taken for somebody: one press on the page the link opens, and it is not told again (somebody there)
-        # or told without the mention and not guarded (lying down)
-        hint = {"person": st["standing_hint"], "person_down": st["standing_hint_down"]}.get(ev.kind, "")
-        if ev.kind == "smoke" and ev.standing:  # as in the photo of a false alarm from there: without the mention, no incident
-            self.channels.post(False, {"title": st["same_title"], "description": "\n".join(l for l in (ev.note, st["same_body"]) if l),
-                                       "color": COLOR["low"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
+        where = self._room(x, y)
+        link = {"data": self._data(where, ev.at), **self._sentry_link(s.id, ev.id)}
+        # without the mention: as in the photo of a false alarm from there; lying down perhaps, and it walked on; seen
+        # again after somebody saw to it
+        quiet = ("same" if ev.kind == "smoke" and ev.standing else
+                 ("down_marked" if ev.standing else "down_perhaps") if ev.unsure else "again" if ev.again else None)
+        if quiet is not None:
+            mark = "⚠️ " if ev.unsure else ""
+            if ev.unsure:
+                self.log("sentry", s.id, ev.id, where, self._say("perhaps", what=self._t()["event"][SENTRY_KIND[ev.kind]]), ev.at)
+            self.channels.post(False, {"title": mark + self._say(quiet, where=where), "color": COLOR["low" if quiet == "same" else "medium"], **link}, photo)
             return True
-        if ev.unsure:  # somebody lying down perhaps: without the mention, and it walked on
-            body = (st["marked_body"], "") if ev.standing else (st["unsure_body"], hint)
-            self.channels.post(False, {"title": st["unsure_down"], "description": "\n".join(l for l in (ev.note, *body) if l),
-                                   "color": COLOR["medium"], "fields": fields, **self._sentry_link(s.id, ev.id)}, photo)
-            return True
-        if not ev.again:
-            desc = "\n".join(line for line in (desc, hint) if line)
-        title = st["again_title"] if ev.again else st["kind"][ev.kind]
-        message = {"title": f"[{t['sev'][sev]}] {title}", "description": desc,
-                   "color": COLOR[sev], "fields": fields, **self._sentry_link(s.id, ev.id)}
-        if not ev.again:
-            message = self._incident(message, SENTRY_KIND[ev.kind], "sentry", s.id, ev.id, title, self._spot(x, y),
-                                     f"/api/sentry/sessions/{s.id}/photos/{ev.photo}" if ev.photo else None)
-        # seen again: briefly, without the mention (somebody already saw to it)
-        self.channels.post(not ev.again, message, photo)
+        high = ev.kind != "person"
+        self.log("sentry", s.id, ev.id, where, self._t()["event"][SENTRY_KIND[ev.kind]], ev.at)
+        message = {"title": ("🚨 " if high else "") + self._say(ev.kind, where=where), "color": COLOR["high" if high else "medium"], **link}
+        message = self._incident(message, SENTRY_KIND[ev.kind], "sentry", s.id, ev.id, self._t()["sentry"]["kind"][ev.kind], where,
+                                 f"/api/sentry/sessions/{s.id}/photos/{ev.photo}" if ev.photo else None)
+        self.channels.post(True, message, photo)
         return True
 
     # ---------- the guard (guard.py) ----------
@@ -884,17 +771,13 @@ class Alerts(PatrolHooks):
         lights off and the link to the live camera. Whether it went out."""
         if not self.channels.ready():
             return False
-        t = self._t()
-        gt = t["guard"]
-        sure = g.verdict == "person"
-        where = gt["dock"] if s.where == "dock" or s.spot is None else self._spot(s.spot[0], s.spot[1])
-        desc = "\n".join((gt["by"][g.by], gt["at"].format(where=where), gt["open"]))
-        fields = [{"name": t["where"], "value": self._spot(g.x, g.y)},
-                  {"name": t["time"], "value": _hhmm(g.at)}]
-        message = {"title": gt["sure" if sure else "unsure"], "description": desc,
-                   "color": COLOR["high" if sure else "medium"], "fields": fields, **self._link()}
+        sure, where = g.verdict == "person", self._room(g.x, g.y)
+        said = "🚨 " + self._say("guard", where=where) if sure else "⚠️ " + self._say("guard_perhaps", where=where)
+        what = self._t()["event"]["after_hours"]
+        self.log("guard", s.id, g.id, where, what if sure else self._say("perhaps", what=what), g.at)
+        message = {"title": said, "color": COLOR["high" if sure else "medium"], "data": self._data(where, g.at), **self._link()}
         if sure:
-            message = self._incident(message, "after_hours", "guard", s.id, g.id, gt["sure"], self._spot(g.x, g.y),
+            message = self._incident(message, "after_hours", "guard", s.id, g.id, self._t()["guard"]["sure"], where,
                                      f"/api/guard/sessions/{s.id}/photos/{g.photo}" if g.photo else None)
         self.channels.post(mention, message, photo)
         return True
@@ -932,13 +815,12 @@ class Alerts(PatrolHooks):
     def sentry_unanswered(self, s: SentrySession, ev: SentryEvent, minutes: int) -> None:
         """It guarded what it told for `minutes` and nobody pressed Continue or Home: it goes home. With the mention:
         if somebody does lie there, nobody has come."""
-        st = self._t()["sentry"]
-        what = st["kind"][ev.kind].split(":")[-1].split("：")[-1].strip()
-        body, inc = st["unanswered_body"].format(what=what, minutes=minutes), None
-        if self.desk is not None:  # with the incident's reminder due about now, in one message
-            inc, reminder = self.desk.count_reminder("sentry", s.id, ev.id)
-            body = "\n".join(x for x in (reminder, body) if x)
-        message = {"title": st["unanswered"], "description": body, "color": COLOR["medium"], **self._sentry_link(s.id, ev.id)}
+        x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
+        where = self._room(x, y)
+        what = self._say("found", where=where, what=self._t()["event"][SENTRY_KIND[ev.kind]])
+        inc = self.desk.count_reminder("sentry", s.id, ev.id) if self.desk is not None else None  # it is the incident's reminder due about now
+        message = {"title": self._say("nobody", what=what, minutes=minutes), "color": COLOR["medium"], "data": self._data(where),
+                   **self._sentry_link(s.id, ev.id)}
         self.channels.post(True, self.desk.message(inc, message) if inc is not None else message)
 
     def sentry_low(self, s: SentrySession, battery: float) -> None:
@@ -954,51 +836,15 @@ class Alerts(PatrolHooks):
 
     def sentry_no_agent(self, s: SentrySession, down: bool = False) -> None:
         """Nobody looks at its pictures: none set, or (`down`) the model set does not answer."""
+        self.blind(True)
         st = self._t()["sentry"]
         self.channels.post(False, {"title": st["no_agent"], "description": st["model_down_body" if down else "no_agent_body"],
                                    "color": COLOR["medium"], **self._sentry_link(s.id)})
 
     def sentry_sees_again(self, s: SentrySession) -> None:
+        self.blind(False)
         st = self._t()["sentry"]
         self.channels.post(False, {"title": st["sees_again"], "color": COLOR["ok"], **self._sentry_link(s.id)})
-
-    def sentry_summary(self, s: SentrySession, since: float, final: bool) -> None:
-        """What a stretch did since `since`: at its end, or once a day in a stretch over days off."""
-        t = self._t()
-        st = t["sentry"]
-        end = s.ended or time.time()
-        walks = [w for w in s.walks if w.started >= since]
-        minutes = sum(((w.ended or end) - w.started) for w in walks) / 60.0
-        lines = [st["walked"].format(n=len(walks), minutes=minutes, m=sum(w.distance for w in walks)),
-                 st["points"].format(seen=s.seen, points=s.points)]
-        for k, a in enumerate(s.areas, 1):
-            lines.append(st["area"].format(name=a.name or st["area_name"].format(n=k), every=a.every_min, late=a.late,
-                                           worst=a.worst_min))
-        events = [e for e in s.events if e.at >= since]
-        if events:
-            counts = collections.Counter("person_down_unsure" if e.unsure else "smoke_same" if e.kind == "smoke" and e.standing else e.kind for e in events)
-            lines.append(st["events"].format(list=t["sep"].join(st["count"][k].format(n=n) for k, n in counts.items())))
-        else:
-            lines.append(st["nothing"])
-        if s.unreachable:
-            spots = t["sep"].join(self.where(x, y) if self.where else t["map"].format(x=x, y=y) for x, y in s.unreachable[:5])
-            lines.append(st["unreachable"].format(n=len(s.unreachable), list=spots))
-        home_failed = [at for at in s.home_failed if at >= since]
-        if home_failed:
-            lines.append(st["home_failed"].format(n=len(home_failed)))
-        pauses = [p for p in s.pauses if p.at >= since and p.why != "patrol"]
-        if pauses:
-            lines.append(st["pauses"].format(n=len(pauses)))
-        if final and st["outcome"].get(s.outcome):
-            lines.append(st["outcome"][s.outcome])
-        link = self.settings.get().messages.link
-        if final and link:
-            night = time.strftime("%Y-%m-%d", time.localtime(s.started - 12 * 3600))  # noon to noon, as reports.night_of
-            lines.append(t["report"].format(url=f"{link}/?report=night/{night}"))
-        title = (st["summary"].format(start=_when(s.started), end=_hhmm(end)) if final
-                 else st["daily"].format(start=_when(since)))
-        self.channels.post(False, {"title": title, "description": "\n".join(lines)[:4000],
-                               "color": COLOR["medium"] if events else COLOR["ok"], **self._sentry_link(s.id)})
 
     def test(self, kind: str) -> tuple[bool, str]:
         return self.channels.test(kind, self._t()["test"])
@@ -1014,20 +860,16 @@ class Alerts(PatrolHooks):
                 return False
             done.add((ev.id, target))
             now = ev.tell and ev.live and live_run
-            late = ev.tell and run.id in self.summed  # the summary has gone out: this one goes on its own
+            late = ev.tell and run.id in self.ended_runs  # what it found has gone out: this one goes on its own
             if ev.tell and not late:
                 self.later.setdefault(run.id, []).append((ev, where, note, photo, now, target))
             if now or late:
                 self._told(run.id)[target] = (ev, where)
         if now or late:
-            t = self._t()
-            fields = [{"name": t["route"], "value": run.name},
-                      {"name": t["where"], "value": where or "-"},
-                      {"name": t["time"], "value": _hhmm(time.time())}]
-            extra = t["late"] if late else t["looking"] if ev.reaction == "look_closer" and live_run else ""
-            desc = "\n".join(x for x in (note, extra) if x)
-            message = {"title": f"[{t['sev'][ev.severity]}] {self.name(ev)}", "description": desc,
-                       "color": COLOR[ev.severity], "fields": fields, **self._link()}
+            high = ev.severity == "high"
+            self.log("patrol", run.id, target, where or run.name, note.strip().rstrip("。.") or self.name(ev))
+            message = {"title": ("🚨 " if high else "") + self._sentence(ev, where or run.name, note), "color": COLOR[ev.severity],
+                       "data": self._data(where, run=run), **self._run_link(run)}
             message = self._incident(message, ev.id, "patrol", run.id, target, self.name(ev), where,
                                      f"/api/patrol/runs/{run.id}/photos/{photo}" if photo else None)
             self.channels.post(True, message, self.photo(run.id, photo) if photo else None)
@@ -1036,6 +878,11 @@ class Alerts(PatrolHooks):
     def _link(self) -> dict:
         link = self.settings.get().messages.link
         return {"url": link} if link else {}
+
+    def _run_link(self, run: PatrolRun) -> dict:
+        """The cockpit opened on this run's record."""
+        link = self.settings.get().messages.link
+        return {"url": f"{link}/?run={run.id}"} if link else {}
 
     def _where(self, run: PatrolRun, target: str) -> str:
         stop = next((s for s in run.stops if s.id == target), None)
@@ -1051,7 +898,7 @@ class Alerts(PatrolHooks):
         near = min(run.stops, key=lambda s: (s.x - c.x) ** 2 + (s.y - c.y) ** 2, default=None)
         if near is not None and (near.x - c.x) ** 2 + (near.y - c.y) ** 2 <= 9:
             return t["near"].format(name=near.name)
-        return t["map"].format(x=c.x, y=c.y)
+        return self._room(c.x, c.y)
 
     def _between(self, a: str, b: str) -> str:
         t = self._t()

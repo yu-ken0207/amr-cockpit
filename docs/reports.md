@@ -5,7 +5,7 @@ Reports to hand on, worked out from the records the cockpit already keeps: a sen
 ## Getting one
 
 - **Patrol › Records**: a patrol run and a sentry stretch each have **PDF** and **CSV** buttons (a stretch gives the report of its night). **Report for a span** at the top of the list takes a first and a last day, both included, up to 90 days.
-- **From the summary message**: with Settings › Messages › link set, the summary at the end of a sentry night and of a patrol run ends with a link to its report. It opens the cockpit, which asks for signing in if needed, and saves the PDF. The photos stay on the cockpit: nothing more goes to the channel than before.
+- **From a link**: `<link>/?report=night/<date>` or `<link>/?report=run/<run>` opens the cockpit, which asks for signing in if needed, and saves the PDF.
 - **Over HTTP**, as a page signed in with a role that can watch:
 
   ```

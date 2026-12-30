@@ -39,7 +39,7 @@ The assistant's task waits when it sees somebody lying on the floor or smoke ([d
 
 ## When nobody takes it
 
-Every **remind** minutes (5) while nobody has taken it, the message goes out again with the mention, up to **at most** times (3). After the last one it goes once to the **then tell** channel, also when that channel is off for other messages: set up a manager's LINE, switch it off, and choose it here, and it gets only these. An on-call service that takes a webhook can be the webhook channel.
+Every **remind** minutes (5) while nobody has taken it, the message goes out again with the mention, up to **at most** times (3). When the sentry gives up waiting at about the time of a reminder, its message is that reminder, not one more. After the last one it goes once to the **then tell** channel, also when that channel is off for other messages: set up a manager's LINE, switch it off, and choose it here, and it gets only these. An on-call service that takes a webhook can be the webhook channel.
 
 ## Over HTTP
 

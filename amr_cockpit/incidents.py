@@ -237,16 +237,26 @@ class Desk:
 
     def _remind(self, inc: Incident, now: float, of: int) -> None:
         t = self._t()
+        inc, body = self._reminded(inc, now, of)
+        self.channels.post(True, self.message(inc, {"title": f"[{t['reminded']}] {inc.title}",
+                                                    "description": "\n".join(x for x in (body, inc.where) if x),
+                                                    "color": COLOR["waiting"]}), self._photo(inc))
+
+    def count_reminder(self, source: str, ref: str, target: str) -> tuple[Incident | None, str]:
+        """Another message goes out about this thing now (the sentry gave up waiting): while nobody has taken its incident that message is
+        the next reminder. The incident, and what the reminder would say ("" when none is left)."""
+        inc, cfg, now = self.find(source, ref, target), self.settings.incidents(), time.time()
+        if inc is None or inc.state != "open" or inc.reminders >= cfg.reminders:
+            return inc, ""
+        return self._reminded(inc, now, cfg.reminders)
+
+    def _reminded(self, inc: Incident, now: float, of: int) -> tuple[Incident, str]:
         with self.lock:
             inc = inc.model_copy(update={"reminders": inc.reminders + 1,
                                          "steps": [*inc.steps, IncidentStep(at=now, what="reminded")]})
             self.store.save(inc)
             self.rev += 1
-        minutes = round((now - inc.at) / 60)
-        body = t["reminded_body"].format(minutes=minutes, n=inc.reminders, of=of)
-        self.channels.post(True, self.message(inc, {"title": f"[{t['reminded']}] {inc.title}",
-                                                    "description": "\n".join(x for x in (body, inc.where) if x),
-                                                    "color": COLOR["waiting"]}), self._photo(inc))
+        return inc, self._t()["reminded_body"].format(minutes=round((now - inc.at) / 60), n=inc.reminders, of=of)
 
     def _escalate(self, inc: Incident, now: float, kind: str, told: int) -> None:
         t = self._t()

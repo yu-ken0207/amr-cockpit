@@ -219,3 +219,25 @@ def test_a_span_report_with_incidents_says_how_they_were_handled(tmp_path):
         assert r.status_code == 200 and r.content.startswith(b"%PDF")
     finally:
         ck.close()
+
+
+def test_giving_up_waiting_is_the_next_reminder_in_one_message(tmp_path):
+    ch = Channels()
+    st = settings(tmp_path, remind_min=5, reminders=3)
+    desk = I.Desk(I.IncidentStore(tmp_path), st, ch)
+    al = Alerts.__new__(Alerts)
+    al.settings, al.channels, al.desk = st, ch, desk
+    now = time.time()
+    a = desk.open("smoke_fire", "sentry", "s1", "e1", "哨兵：冒煙或火光", at=now - 15 * 60)
+    desk.tick(now - 10 * 60)
+    desk.tick(now - 5 * 60)
+    s = P.SentrySession(id="s1", trigger="schedule", started=now - 3600, until=now + 3600)
+    ev = P.SentryEvent(id="e1", kind="smoke", at=now - 15 * 60, from_x=0, from_y=0, heading=0)
+    al.sentry_unanswered(s, ev, 15)
+    desk.tick(now + 4)
+    assert len(ch.sent) == 3  # two reminders and this one, not four
+    mention, m = ch.sent[-1]
+    assert mention and "第 3 次提醒，共 3 次" in m["description"] and m["url"].endswith(f"incident={a.id}")
+    desk.take(a.id, "ann")
+    al.sentry_unanswered(s, ev, 15)  # somebody is on it: only that it went home
+    assert "提醒" not in ch.sent[-1][1]["description"] and desk.store.get(a.id).reminders == 3

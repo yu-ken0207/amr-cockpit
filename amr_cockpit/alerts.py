@@ -919,9 +919,12 @@ class Alerts(PatrolHooks):
         if somebody does lie there, nobody has come."""
         st = self._t()["sentry"]
         what = st["kind"][ev.kind].split(":")[-1].split("：")[-1].strip()
-        self.channels.post(True,
-                          {"title": st["unanswered"], "description": st["unanswered_body"].format(what=what, minutes=minutes),
-                           "color": COLOR["medium"], **self._sentry_link(s.id, ev.id)})
+        body, inc = st["unanswered_body"].format(what=what, minutes=minutes), None
+        if self.desk is not None:  # with the incident's reminder due about now, in one message
+            inc, reminder = self.desk.count_reminder("sentry", s.id, ev.id)
+            body = "\n".join(x for x in (reminder, body) if x)
+        message = {"title": st["unanswered"], "description": body, "color": COLOR["medium"], **self._sentry_link(s.id, ev.id)}
+        self.channels.post(True, self.desk.message(inc, message) if inc is not None else message)
 
     def sentry_low(self, s: SentrySession, battery: float) -> None:
         """Off its dock, which it could not get back onto, and the battery nearly flat: with the mention."""

@@ -2,6 +2,7 @@ import { mdiHandBackRightOutline } from "@mdi/js";
 import { useI18n } from "../../i18n";
 import { useLink, useRobot } from "../../state/robot";
 import { Icon } from "../../ui/Icon";
+import { useToast } from "../../ui/Toast";
 import { usePatrol } from "../patrol/patrolState";
 import styles from "./status.module.css";
 
@@ -9,11 +10,12 @@ import styles from "./status.module.css";
 export function StopButton({ large = false }: { large?: boolean }) {
   const { t } = useI18n();
   const link = useLink();
+  const toast = useToast();
   const { state, connected } = useRobot();
   if (!connected || state?.estop) return null;
   return (
     <button className={`chip ${styles.estopButton} ${styles.keep} ${large ? styles.large : ""}`} title={t("estop.buttonHint")} data-tip="estop"
-      onClick={() => link.send({ t: "estop" })}>
+      onClick={() => { if (!link.send({ t: "estop" })) toast(t("estop.notSent"), true); }}>
       {large && <Icon path={mdiHandBackRightOutline} />}{t("estop.button")}
     </button>
   );

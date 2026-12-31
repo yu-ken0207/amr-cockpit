@@ -444,6 +444,7 @@ export const ja: Messages = {
   "login.submit": "ログイン",
   "login.wrong": "トークンが違います",
   "login.forbidden": "このアドレスは許可されておらず、このサーバーではログインも無効です。すでに使えるパソコンで「設定 › スマホで開く」を開いて QR コードを読み取るか、管理者にネットワークの追加かトークンの設定を依頼してください。",
+  "login.otherName": "{name} はこのサーバーに登録された名前ではないため、ログインが必要です。IP アドレスで開くか、設定ファイルの [server] の names に {name} を追加してもらってください。",
   "chip.patrol": "巡回",
   "chip.patrol.live": "巡回中",
   "chip.patrol.hint": "巡回ルート・スケジュール・記録",

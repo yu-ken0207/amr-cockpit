@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useState } from "react";
 import type { CapturePlan, FindRequest, FindRun, PatrolRoute } from "../../api/protocol";
 import { api } from "../../api/rest";
@@ -76,8 +77,7 @@ export function FindPanel() {
           {sw(stay, setStay, t("find.stay"), t("find.stay.hint"))}
           <div className={styles.row}>
             <div className={styles.main}><div className={styles.name}>{t("find.headings")}</div><div className={styles.sub}>{t("find.headings.hint")}</div></div>
-            <input className="field" type="number" style={{ width: 64 }} min={4} max={12} value={headings}
-              onChange={(e) => setHeadings(Math.min(12, Math.max(4, Number(e.target.value) || 8)))} />
+            <NumberInput style={{ width: 64 }} label={t("find.headings")} lo={4} hi={12} step={1} value={headings} onSave={setHeadings} />
           </div>
         </div>
         <div className={styles.status} role="status">

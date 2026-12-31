@@ -444,6 +444,7 @@ export const en = {
   "login.submit": "Sign in",
   "login.wrong": "That token is not right",
   "login.forbidden": "This address is not allowed and sign-in is off on this server. On a computer that is already in, open Settings › Open on a phone and scan its QR code; or ask whoever runs it to add your network or set a token.",
+  "login.otherName": "{name} is not a name this server knows, so everyone signs in here. Open it by its IP address instead, or have {name} added to names under [server] in the configuration file.",
   "chip.patrol": "Patrol",
   "chip.patrol.live": "Patrolling",
   "chip.patrol.hint": "Patrol routes, schedules and records",

@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
@@ -57,8 +58,7 @@ const NUMBERS = {
   spacing: { min: 0.3, max: 5, step: 0.1 },
   tof_hz: { min: 1, max: 10, step: 1 },
 } as const;
-const clamp = (k: keyof typeof NUMBERS, v: number) =>
-  Math.min(NUMBERS[k].max, Math.max(NUMBERS[k].min, Number.isFinite(v) ? v : NUMBERS[k].min));
+const range = (k: keyof typeof NUMBERS) => ({ lo: NUMBERS[k].min, hi: NUMBERS[k].max, step: NUMBERS[k].step });
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p[0] === b[i]![0] && p[1] === b[i]![1]);
 
 const AUTO_KEY = "cockpit.captureAuto"; // how this viewer last set an auto re-shoot
@@ -433,12 +433,8 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         <div className={styles.name}>{t(`cplan.auto.${k}`)}</div>
         <div className={styles.sub}>{t(`cplan.auto.${k}.hint`)}</div>
       </div>
-      <input className="field" type="number" style={{ width: 70 }} aria-label={t(`cplan.auto.${k}`)} min={min} max={max}
-        step={step} value={Math.round(auto[k] * scale)}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v)) changeAuto({ ...auto, [k]: Math.min(max, Math.max(min, Math.round(v))) / scale });
-        }} />
+      <NumberInput style={{ width: 70 }} label={t(`cplan.auto.${k}`)} lo={min} hi={max} step={step}
+        value={Math.round(auto[k] * scale)} onSave={(v) => changeAuto({ ...auto, [k]: v / scale })} />
       <span className={styles.sub} style={{ width: 22 }}>{unit}</span>
     </div>
   );
@@ -449,8 +445,7 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
         <div className={styles.name}>{t(label)}</div>
         {sub && <div className={styles.sub}>{sub}</div>}
       </div>
-      <input className="field" type="number" style={{ width: 84 }} aria-label={t(label)} min={NUMBERS[k].min}
-        max={NUMBERS[k].max} step={NUMBERS[k].step} value={value} onChange={(e) => onChange(clamp(k, Number(e.target.value)))} />
+      <NumberInput style={{ width: 84 }} label={t(label)} {...range(k)} value={value} onSave={onChange} />
     </div>
   );
   const sw = (on: boolean, label: UiKey, onChange: (v: boolean) => void) => (
@@ -515,8 +510,8 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
             ) : tool === "zigzag" ? (
               <div className="row" style={{ gap: 8 }}>
                 <div className={`${styles.main} ${styles.sub}`}>{busy ? "…" : t("cplan.zigHint")}</div>
-                {small("cplan.zigSpacing", <input className="field" type="number" style={{ width: 64 }} min={NUMBERS.spacing.min}
-                  max={NUMBERS.spacing.max} step={NUMBERS.spacing.step} value={spacing} onChange={(e) => setSpacing(clamp("spacing", Number(e.target.value)))} />)}
+                {small("cplan.zigSpacing", <NumberInput style={{ width: 64 }} label={t("cplan.zigSpacing")} {...range("spacing")}
+                  value={spacing} onSave={setSpacing} />)}
               </div>
             ) : leg && selLeg != null ? (<>
               <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -541,12 +536,12 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
               <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
                 <button className={`${styles.mini} ${leg.photograph ? styles.on : ""}`} aria-pressed={leg.photograph}
                   onClick={() => setLeg({ photograph: !leg.photograph })}>{t("cplan.turn.photograph")}</button>
-                {small("cplan.turn.speedShort", <input className="field" type="number" style={{ width: 64 }} min={0.05} max={1} step={0.05}
-                  placeholder={String(draft.settings.drive_speed)} aria-label={t("cplan.leg.speed")}
-                  value={leg.speed ?? ""} onChange={(e) => setLeg({ speed: e.target.value ? clamp("drive_speed", Number(e.target.value)) : null })} />, "cplan.leg.speed")}
-                {small("cplan.leg.hzShort", <input className="field" type="number" style={{ width: 64 }} min={0.5} max={15} step={0.5}
-                  placeholder={String(draft.settings.frame_hz)} aria-label={t("cplan.leg.hz")}
-                  value={leg.frame_hz ?? ""} onChange={(e) => setLeg({ frame_hz: e.target.value ? clamp("frame_hz", Number(e.target.value)) : null })} />, "cplan.leg.hz")}
+                {small("cplan.turn.speedShort", <NumberInput style={{ width: 64 }} {...range("drive_speed")}
+                  placeholder={String(draft.settings.drive_speed)} label={t("cplan.leg.speed")}
+                  value={leg.speed ?? null} onSave={(v) => setLeg({ speed: v })} onEmpty={() => setLeg({ speed: null })} />, "cplan.leg.speed")}
+                {small("cplan.leg.hzShort", <NumberInput style={{ width: 64 }} {...range("frame_hz")}
+                  placeholder={String(draft.settings.frame_hz)} label={t("cplan.leg.hz")}
+                  value={leg.frame_hz ?? null} onSave={(v) => setLeg({ frame_hz: v })} onEmpty={() => setLeg({ frame_hz: null })} />, "cplan.leg.hz")}
               </div>
             </>) : !cur ? (
               <div className={styles.sub}>{t(anything ? "cplan.pickTurn" : "cplan.drawFirst")}</div>
@@ -579,20 +574,20 @@ export function PlanEditor({ initial, extraTurns, onSaved, onDeleted, onCopy }: 
                 {cur.sweep && (["0", "1"] as const).map((k) => (
                   <label key={k} className={styles.sub} style={{ display: "flex", alignItems: "center", gap: 4 }}>
                     {t(k === "0" ? "cplan.turn.from" : "cplan.turn.to")}
-                    <input className="field" type="number" style={{ width: 64 }} step={5}
+                    <NumberInput style={{ width: 64 }} label={t(k === "0" ? "cplan.turn.from" : "cplan.turn.to")} lo={-720} hi={720} step={1}
                       value={Math.round(cur.sweep![Number(k)]! * DEG)}
-                      onChange={(e) => {
+                      onSave={(v) => {
                         const s = [...cur.sweep!] as [number, number];
-                        s[Number(k)] = r3(Number(e.target.value) / DEG);
+                        s[Number(k)] = r3(v / DEG);
                         setTurn({ sweep: s });
                       }} />
                   </label>
                 ))}
-                {small("cplan.turn.speedShort", <input className="field" type="number" style={{ width: 64 }} min={0.1} max={0.8} step={0.05}
-                  placeholder={String(draft.settings.spin_speed)} aria-label={t("cplan.turn.speed")}
-                  value={cur.speed ?? ""} onChange={(e) => setTurn({ speed: e.target.value ? Math.min(0.8, Math.max(0.1, Number(e.target.value))) : null })} />, "cplan.turn.speed")}
-                {small("cplan.turn.rounds", <input className="field" type="number" style={{ width: 52 }} min={1} max={5} step={1} value={cur.rounds}
-                  onChange={(e) => setTurn({ rounds: Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />)}
+                {small("cplan.turn.speedShort", <NumberInput style={{ width: 64 }} {...range("spin_speed")}
+                  placeholder={String(draft.settings.spin_speed)} label={t("cplan.turn.speed")}
+                  value={cur.speed ?? null} onSave={(v) => setTurn({ speed: v })} onEmpty={() => setTurn({ speed: null })} />, "cplan.turn.speed")}
+                {small("cplan.turn.rounds", <NumberInput style={{ width: 52 }} label={t("cplan.turn.rounds")} lo={1} hi={5} step={1} value={cur.rounds}
+                  onSave={(v) => setTurn({ rounds: v })} />)}
               </div>
             </>)}
           </div>

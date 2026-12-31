@@ -25,8 +25,8 @@ function loadPrefs(): { zoom: number; headingUp: boolean } {
   }
 }
 
-/** Bottom-left map that follows the robot like car navigation, plus destinations and dock buttons. */
-/** The mini map, and going to a saved place; `compact` (a phone): the map alone, plus leaving the dock. */
+/** Bottom-left map that follows the robot like car navigation, and going to a saved place; `compact` (a phone): the
+ *  map alone, plus leaving the dock. */
 export function MiniMapCard({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const { t } = useI18n();
   const { state } = useRobot();

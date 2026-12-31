@@ -46,4 +46,23 @@ describe("a silent connection", () => {
     expect(again).toBe(1);
     expect(link.send({ t: "estop" })).toBe(false);
   });
+
+  it("is asked for again when the answer never comes", () => {
+    (globalThis as { WebSocket?: unknown }).WebSocket ??= { CONNECTING: 0, OPEN: 1 };
+    const link = new RobotLink();
+    let again = 0;
+    link.reconnect = () => { again++; };
+    Object.assign(link, { ws: { readyState: 0 }, asked: 1000 });
+    link.watch(6900);
+    expect(again).toBe(0);
+    link.watch(7001);
+    expect(again).toBe(1);
+  });
+
+  it("says that a command did not go", () => {
+    const link = new RobotLink();
+    link.send = () => false;
+    Object.assign(link, { snap: snap("me") });
+    expect(link.act({ t: "home" })).toBe(false);
+  });
 });

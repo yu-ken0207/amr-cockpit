@@ -91,6 +91,7 @@ export function Conversation({ openModels, wide = false }: { openModels?: () => 
         )}
         {blocks(shown).map((b) => ("turn" in b ? line(b.turn) : <Replaced key={`r${b.replaced[0]!.id}`} n={b.replaced.length}>{b.replaced.map(line)}</Replaced>))}
         {planning && <p className={styles.thinking}>{t("assistant.planning")}</p>}
+        {live?.state === "planning" && mayRun && <div className={styles.again}><button onClick={stop}>{t("assistant.stop")}</button></div>}
         {live?.state === "running" && live.phase === "thinking" && <p className={styles.thinking}>{t("assistant.thinking")}</p>}
       </div>
       {busy && (

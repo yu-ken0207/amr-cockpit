@@ -42,6 +42,7 @@ export class RobotLink {
   private retry: number | undefined;
 
   private heard = 0; // when the cockpit last said anything (performance.now)
+  private asked = 0; // when the connection was last asked for
 
   start(): void {
     this.connect();
@@ -54,7 +55,11 @@ export class RobotLink {
   /** The state comes ten times a second. A phone that walked out of the Wi-Fi has a connection that is neither closed nor
    *  alive, for minutes: the page would go on showing the last state, and a stop pressed there would go nowhere. */
   watch(now: number): void {
-    if (!this.snap.connected || now - this.heard < SILENT_MS) return;
+    if (!this.snap.connected) { // asked for and never answered: the browser would wait for minutes
+      if (this.ws?.readyState === WebSocket.CONNECTING && now - this.asked >= SILENT_MS) this.reconnect();
+      return;
+    }
+    if (now - this.heard < SILENT_MS) return;
     this.update({ connected: false, state: null });
     this.reconnect();
   }
@@ -62,7 +67,9 @@ export class RobotLink {
   /** Connect again right away, for example after signing in. */
   reconnect(): void {
     window.clearTimeout(this.retry);
-    this.ws?.close();
+    const old = this.ws;
+    this.ws = null; // its closing is not news: the next one is on its way
+    old?.close();
     this.connect();
   }
 
@@ -88,13 +95,12 @@ export class RobotLink {
 
   /**
    * Send a command that needs control. Opening the page only watches; the first command taken while nobody
-   * has control takes it (the server handles one page's messages in order). False when someone else has it.
+   * has control takes it (the server handles one page's messages in order). False when someone else has it, or it could not be sent.
    */
   act(msg: ClientMsg): boolean {
     if (!this.canAct) return false;
     if (!this.isOwner) this.send({ t: "take" });
-    this.send(msg);
-    return true;
+    return this.send(msg);
   }
 
   subscribe = (cb: () => void): (() => void) => {
@@ -128,6 +134,7 @@ export class RobotLink {
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
+    this.asked = performance.now();
     let states = 0; // state messages on this connection
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
@@ -139,6 +146,7 @@ export class RobotLink {
       this.retry = window.setTimeout(() => this.connect(), 1000);
     };
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
       this.heard = performance.now();
       if (typeof ev.data !== "string") {
         this.tofListeners.forEach((cb) => cb(ev.data as ArrayBuffer));

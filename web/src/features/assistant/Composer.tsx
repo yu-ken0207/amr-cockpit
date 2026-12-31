@@ -39,7 +39,11 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
     setCursor(at);
     requestAnimationFrame(() => { field.current?.focus(); field.current?.setSelectionRange(at, at); });
   };
-  useEffect(() => () => recorder.current?.stop(), []);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; recorder.current?.stop(); }; // left while speaking: the microphone goes off, nothing is sent
+  }, []);
   useEffect(() => { if (editing) { write(editing.text); setPhoto(editing.uploaded ? editing.photo ?? "" : ""); } }, [editing]);
   useEffect(() => { if (fill) write(fill.text); }, [fill]);
 
@@ -97,15 +101,21 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
     if (saved) { setPhoto(saved.photo); field.current?.focus(); } else toast(t(detail === "offline" ? "assistant.offline" : "chat.photo.bad"), true);
   };
 
+  const asking = useRef(false);
   const listen = async () => {
     if (recorder.current) { recorder.current.stop(); return; }
+    if (asking.current) return; // the browser still asks whether it may
+    asking.current = true;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       toast(t("assistant.noMic"), true);
       return;
+    } finally {
+      asking.current = false;
     }
+    if (gone.current) { stream.getTracks().forEach((k) => k.stop()); return; }
     const rec = new MediaRecorder(stream);
     const parts: Blob[] = [];
     const cut = setTimeout(() => rec.stop(), LISTEN_S * 1000);
@@ -114,6 +124,7 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
       clearTimeout(cut);
       stream.getTracks().forEach((k) => k.stop());
       recorder.current = null;
+      if (gone.current) return;
       setBusy("hearing");
       const { saved, detail } = await api.assistantHear(new Blob(parts, { type: rec.mimeType }), lang);
       setBusy("");
@@ -189,7 +200,7 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
             if (e.nativeEvent.isComposing) return;
             const place = at && spots[picked];
             if (e.key === "Enter" && place) { e.preventDefault(); take(place.name); }
-            else if (e.key === "Enter") { if (!planning) say(text); }
+            else if (e.key === "Enter") { if (!planning || slash) say(text); }
             else if (e.key === "Escape" && (slash || editing)) { e.stopPropagation(); clear(); }
             else if (count && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
               e.preventDefault();
@@ -207,7 +218,7 @@ export function Composer({ editing, stopEditing, fill, wide }: { editing: Assist
             <Icon path={busy === "listening" ? mdiStop : mdiMicrophoneOutline} />
           </button>
         )}
-        <button className={styles.go} disabled={!!busy || (!text.trim() && !photo) || planning} aria-label={t("assistant.send")} title={t("assistant.send")} onClick={() => say(text)}>
+        <button className={styles.go} disabled={!!busy || (!text.trim() && !photo) || (planning && !slash)} aria-label={t("assistant.send")} title={t("assistant.send")} onClick={() => say(text)}>
           <Icon path={mdiArrowUp} />
         </button>
       </div>

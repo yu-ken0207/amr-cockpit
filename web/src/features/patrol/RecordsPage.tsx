@@ -155,7 +155,10 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
   useEffect(() => {
     setTrack(null);
     setAt(null);
-    if (run && drove) void api.patrolTrack(run.id).then(setTrack);
+    if (!run || !drove) return;
+    let gone = false; // another run was chosen before the answer came
+    void api.patrolTrack(run.id).then((got) => { if (!gone) setTrack(got); });
+    return () => { gone = true; };
   }, [run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const live = run?.outcome === "running";
@@ -325,7 +328,7 @@ export function RecordsPage({ start: first = null }: { start?: string | null }) 
         {!pd.runs.length && !sentries.length && !guards.length && <p className={styles.empty}>{t("patrol.records.none")}</p>}
       </div>
 
-      {guardSel ? <GuardRecord session={guardSel} /> : sentrySel ? <SentryRecord session={sentrySel} /> : <>
+      {guardSel ? <GuardRecord key={guardSel.id} session={guardSel} /> : sentrySel ? <SentryRecord key={sentrySel.id} session={sentrySel} /> : <>
       <div className={styles.center}>
         <div className={styles.mapBox}>
           <canvas ref={mc.canvas} {...mc.handlers} />

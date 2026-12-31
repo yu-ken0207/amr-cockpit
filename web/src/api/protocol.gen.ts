@@ -2082,6 +2082,7 @@ export interface SessionInfo {
   accounts: boolean;
   token: boolean;
   fleet_page: boolean;
+  name: string | null;
 }
 /**
  * This interface was referenced by `Protocol`'s JSON-Schema

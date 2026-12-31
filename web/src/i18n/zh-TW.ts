@@ -444,6 +444,7 @@ export const zhTW: Messages = {
   "login.submit": "登入",
   "login.wrong": "權杖錯誤",
   "login.forbidden": "此裝置無法連線。請在已能使用的電腦開啟「設定 > 用手機開啟」掃描 QR Code，或洽管理員。",
+  "login.otherName": "伺服器不認得 {name} 這個網址，從這裡開啟要先登入。請改用 IP 位址開啟，或請管理員在設定檔 [server] 的 names 加入 {name}。",
   "chip.patrol": "巡檢",
   "chip.patrol.live": "巡檢中",
   "chip.patrol.hint": "巡檢路線、排程與紀錄",

@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { useFeature, useLink, useRobot, useStatic } from "../../state/robot";
@@ -81,14 +82,12 @@ export function ShelfPanel() {
         <>
           <label className={styles.inline}>
             <span>{t("delivery.waitMin")}</span>
-            <input className="field" type="number" min={1} max={60} value={waitMin} style={{ width: 64 }}
-              onChange={(e) => setWaitMin(Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 5))))} />
+            <NumberInput style={{ width: 64 }} label={t("delivery.waitMin")} lo={1} hi={60} step={1} value={waitMin} onSave={setWaitMin} />
             <span className={styles.unit}>{t("delivery.minutes")}</span>
           </label>
           <label className={styles.inline}>
             <span>{t("delivery.remind")}</span>
-            <input className="field" type="number" min={0} max={600} step={10} value={remindS} style={{ width: 64 }}
-              onChange={(e) => setRemindS(Math.min(600, Math.max(0, Math.round(Number(e.target.value) || 0))))} />
+            <NumberInput style={{ width: 64 }} label={t("delivery.remind")} lo={0} hi={600} step={1} value={remindS} onSave={setRemindS} />
             <span className={styles.unit}>s</span>
           </label>
           <div className={styles.option}>

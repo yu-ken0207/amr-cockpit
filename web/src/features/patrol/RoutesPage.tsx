@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type { MapAlignment, MapMoving, NoteCode, PatrolCheck, PatrolRoute, PatrolStop, RoutePlan, Vec2 } from "../../api/protocol";
@@ -41,6 +42,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
   const saveTimer = useRef<number>();
   const edits = useRef(0);
   const saved = useRef(0);
+  const unsent = useRef<PatrolRoute | null>(null); // the edit that waits for the next one
   const grab = useRef<{ kind: "move" | "turn"; i: number } | null>(null);
 
   const routes = pd.routes.filter((r) => !map || r.map_id === map.map_id);
@@ -79,15 +81,30 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
     if (edits.current === saved.current) setDraft(server); // the server's copy, unless an edit is on its way
   }, [server]);
 
-  const save = (next: PatrolRoute, now = false) => {
+  const save = (next: PatrolRoute) => {
     window.clearTimeout(saveTimer.current);
     const n = edits.current;
-    const send = () => void pd.save(next).then((r) => {
-      if (!r) toast(t("toast.zoneSaveFailed"), true);
-      if (edits.current === n) saved.current = n;
-    });
-    if (now) send();
-    else saveTimer.current = window.setTimeout(send, SAVE_MS);
+    unsent.current = next;
+    saveTimer.current = window.setTimeout(() => void send(next, n), SAVE_MS);
+  };
+  /** One edit sent. Refused, it stays on the screen and counts as not saved: the next edit, or a start, sends it again. */
+  const send = async (next: PatrolRoute, n: number) => {
+    window.clearTimeout(saveTimer.current);
+    if (unsent.current === next) unsent.current = null;
+    const r = await pd.save(next);
+    if (!r) toast(t("toast.zoneSaveFailed"), true);
+    else if (edits.current === n) saved.current = n;
+    return !!r;
+  };
+  /** What is on the screen is on the server too. */
+  const settled = async () => !draft || edits.current === saved.current || send(draft, edits.current);
+  const flush = useRef(() => {});
+  flush.current = () => { if (unsent.current) void send(unsent.current, edits.current); };
+  useEffect(() => () => flush.current(), []); // leaving the page sends what still waited
+  const choose = (id: string) => { // the edits of the one left behind are sent, and no longer hold back what is shown
+    if (id !== selId) { flush.current(); edits.current += 1; saved.current = edits.current; }
+    setSelId(id);
+    setSelStop(null);
   };
   const edit = (fn: (r: PatrolRoute) => PatrolRoute) => {
     if (!draft) return;
@@ -204,9 +221,9 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       const patch = g.kind === "turn" ? { yaw: Math.atan2(p[1] - s.y, p[0] - s.x) } : { x: p[0], y: p[1] };
       setDraft({ ...draft, stops: stops.map((x, k) => (k === g.i ? { ...x, ...patch } : x)) }); // saved on release
     },
-    onGrabEnd: () => {
+    onGrabEnd: (_p, moved) => {
       grab.current = null;
-      if (draft) { edits.current += 1; save(draft); }
+      if (draft && moved) { edits.current += 1; save(draft); }
     },
     onClick: (p) => {
       if (!draft) return;
@@ -234,35 +251,30 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
       options: { trail: true, people: true, obstacles: true, light: true },
       schedule: { enabled: false, times: [], days: [0, 1, 2, 3, 4], skip: [] }, trial: null, validated: false, look: null,
     };
-    void pd.save(r).then((s) => { if (s) { setSelId(s.id); setSelStop(null); } });
+    void pd.save(r).then((s) => { if (s) choose(s.id); else toast(t("toast.zoneSaveFailed"), true); });
   };
   const removeRoute = () => {
     if (!draft || !confirm(t("patrol.deleteConfirm", { name: draft.name }))) return;
-    void pd.remove(draft.id).then(() => { setSelId(null); setDraft(null); });
+    window.clearTimeout(saveTimer.current);
+    unsent.current = null; // or it would come back with the edit still waiting
+    void pd.remove(draft.id).then((ok) => {
+      if (!ok) { toast(t("toast.zoneSaveFailed"), true); return; }
+      saved.current = edits.current;
+      setSelId(null);
+      setDraft(null);
+    });
   };
 
   const live = state?.patrol ?? null;
   const start = async () => {
-    if (!draft) return;
-    if (edits.current !== saved.current) { // send what is on screen first
-      window.clearTimeout(saveTimer.current);
-      const r = await pd.save(draft);
-      saved.current = edits.current;
-      if (!r) return;
-    }
+    if (!draft || !await settled()) return; // what is on screen first
     if (link.act({ t: "patrol_start", route: draft.id })) onStarted();
     else toast(t("toast.someoneElse"), true);
   };
   const [canDry, setCanDry] = useState(false);
   useEffect(() => { void api.twinSync().then((s) => setCanDry(!!s?.configured)); }, []);
   const tryFirst = async () => { // the route on the twin first (dry_run.py): saved as on screen, then sent
-    if (!draft) return;
-    if (edits.current !== saved.current) {
-      window.clearTimeout(saveTimer.current);
-      const r = await pd.save(draft);
-      saved.current = edits.current;
-      if (!r) return;
-    }
+    if (!draft || !await settled()) return;
     const r = await api.dryRun({ kind: "patrol", route: draft.id, x: null, y: null, yaw: null, place: null, name: draft.name });
     if (typeof r === "string") toast(t("dry.cannot", { why: note({ code: r as NoteCode, params: {} }) || r }), true);
     else { toast(t("dry.started", { name: draft.name })); onStarted(); }
@@ -280,7 +292,7 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
           const st = routeStatus(r);
           const next = nextRun(r);
           return (
-            <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => { setSelId(r.id); setSelStop(null); }}>
+            <button key={r.id} className={`${styles.item} ${r.id === selId ? styles.on : ""}`} onClick={() => choose(r.id)}>
               <div className={styles.itemTitle}>{r.name}</div>
               <div className={styles.itemSub}>
                 {t("patrol.stopsCount", { n: r.stops.length })}{r.schedule.enabled && r.schedule.times.length ? `${t("sep")}${r.schedule.times.join("、")}` : ""}
@@ -416,9 +428,8 @@ export function RoutesPage({ onStarted }: { onStarted: () => void }) {
                       })}
                       <label onClick={(e) => e.stopPropagation()}>
                         {t("patrol.dwell.before")}{" "}
-                        <input className={styles.seconds} type="number" min={0} max={120} value={s.dwell}
-                          aria-label={t("patrol.dwell", { s: s.dwell })}
-                          onChange={(e) => patchStop(i, { dwell: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
+                        <NumberInput className={styles.seconds} lo={0} hi={120} step={0.5} value={s.dwell} label={t("patrol.dwell", { s: s.dwell })}
+                          onSave={(v) => patchStop(i, { dwell: v })} />
                         {" "}{t("patrol.dwell.after")}
                       </label>
                     </div>
@@ -561,9 +572,9 @@ function StopChecks({ checks, onChange, aiming, onAim }: {
           </select>
           <label className={styles.sub} title={t("check.yaw.hint")}>
             {t("check.yaw")}{" "}
-            <input className={styles.seconds} type="number" min={-180} max={180} step={5}
-              value={c.yaw == null ? "" : Math.round((c.yaw * 180) / Math.PI)} placeholder="—"
-              onChange={(e) => patch(k, { yaw: e.target.value === "" ? null : (Number(e.target.value) * Math.PI) / 180 })} />°
+            <NumberInput className={styles.seconds} lo={-180} hi={180} step={1} label={t("check.yaw")} placeholder="—"
+              value={c.yaw == null ? null : Math.round((c.yaw * 180) / Math.PI)} onEmpty={() => patch(k, { yaw: null })}
+              onSave={(v) => patch(k, { yaw: (v * Math.PI) / 180 })} />°
           </label>
           <button className={`btn ${aiming === c.id ? "primary" : ""}`} style={{ height: 28, fontSize: 14.5 }}
             title={t("check.aim.hint")} onClick={() => onAim(c.id)}>{t(aiming === c.id ? "check.aim.now" : "check.aim")}</button>

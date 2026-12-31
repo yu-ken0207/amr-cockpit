@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type {
@@ -32,11 +33,6 @@ const NUMBERS = {
   tof_hz: { min: 1, max: 10, step: 1 },
 } as const;
 type NumberKey = keyof typeof NUMBERS;
-
-function clamp(k: NumberKey, v: number): number {
-  const n = NUMBERS[k];
-  return Math.min(n.max, Math.max(n.min, Number.isFinite(v) ? v : n.min));
-}
 
 function outcomeKey(run: CaptureRun): { key: UiKey; tone: string } {
   switch (run.outcome) {
@@ -100,10 +96,11 @@ export function CapturePage({ start: first }: { start?: string | null }) {
   // the estimate, once the settings settle
   useEffect(() => {
     if (!settings || !settings.route) return;
+    let gone = false;
     const timer = window.setTimeout(() => {
-      void api.captureEstimate(settings).then((e) => setEst(e ?? "none"));
+      void api.captureEstimate(settings).then((e) => { if (!gone) setEst(e ?? "none"); });
     }, ESTIMATE_MS);
-    return () => window.clearTimeout(timer);
+    return () => { gone = true; window.clearTimeout(timer); };
   }, [settings]);
 
   useEffect(() => { // re-shoot points are added once, as the plan opens
@@ -117,8 +114,10 @@ export function CapturePage({ start: first }: { start?: string | null }) {
     setCells(null);
     setTrack(null);
     if (!run || run.outcome === "running") return;
-    void api.captureCells(run.id).then(setCells);
-    void api.captureTrack(run.id).then(setTrack);
+    let gone = false; // another run was chosen before the answers came
+    void api.captureCells(run.id).then((got) => { if (!gone) setCells(got); });
+    void api.captureTrack(run.id).then((got) => { if (!gone) setTrack(got); });
+    return () => { gone = true; };
   }, [run?.id, run?.outcome, run?.quality?.clear]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cover = useMemo<PaintCover | null>(() => (cells && cells.target.length
@@ -151,9 +150,8 @@ export function CapturePage({ start: first }: { start?: string | null }) {
         <div className={styles.name}>{t(label)}</div>
         {sub && <div className={styles.sub}>{sub}</div>}
       </div>
-      <input className="field" type="number" style={{ width: 84 }} aria-label={t(label)}
-        min={NUMBERS[k].min} max={NUMBERS[k].max} step={NUMBERS[k].step} value={settings[k]}
-        onChange={(e) => set(k, clamp(k, Number(e.target.value)))} />
+      <NumberInput style={{ width: 84 }} label={t(label)} lo={NUMBERS[k].min} hi={NUMBERS[k].max} step={NUMBERS[k].step}
+        value={settings[k]} onSave={(v) => set(k, v)} />
     </div>
   );
   const toggle = (k: "spin_at_stops" | "skip_still" | "lights" | "tof", label: UiKey) => (
@@ -387,7 +385,7 @@ export function CapturePage({ start: first }: { start?: string | null }) {
                 <>
                   <div className={styles.name}>
                     {t("capture.est.photos", { n: est.photos.toLocaleString() })}
-                    {est.patrol_photos ? `（${t("capture.est.times", { x: Math.round(est.photos / est.patrol_photos) })}）` : ""}
+                    {est.patrol_photos ? t("paren", { x: t("capture.est.times", { x: Math.round(est.photos / est.patrol_photos) }) }) : ""}
                   </div>
                   <div className={styles.sub}>
                     {t("capture.est.size", { gb: gb(est.bytes) })}{t("sep")}{t("capture.est.time", { m: Math.round(est.seconds / 60) })}

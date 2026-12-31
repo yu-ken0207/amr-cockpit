@@ -37,7 +37,7 @@ export function AssistantBar({ open, onToggle }: { open: boolean; onToggle?: () 
         <span className={`${styles.barNow} ${attention ? styles.ask : ""}`}>{doing}</span>
       </button>
       {onToggle && <button className="btn" onClick={onToggle}>{t(open ? "assistant.hide" : "assistant.open")}</button>}
-      {live.state !== "planning" && <button className={`btn ${live.offer ? "" : "danger"}`} onClick={() => link.send({ t: "assistant_stop" })}>{t(live.offer ? "assistant.offer.no" : live.state === "proposed" ? "assistant.cancel" : "assistant.stop")}</button>}
+      <button className={`btn ${live.offer ? "" : "danger"}`} onClick={() => link.send({ t: "assistant_stop" })}>{t(live.offer ? "assistant.offer.no" : live.state === "proposed" ? "assistant.cancel" : "assistant.stop")}</button>
     </div>
   );
 }

@@ -100,7 +100,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
     onClick: (p) => {
       if (canNavigate && ms.tapPlace(mc.view.current, p)) { setSelected(null); setRecordSel(null); setPrioSel(null); return; }
       const hit = zoneAt(ms.zones, p);
-      if (hit) { setSelected(hit.id); setRecordSel(null); return; } // a pin inside a zone could not be driven to anyway
+      if (hit) { setSelected(hit.id); setRecordSel(null); setPrioSel(null); return; } // a pin inside a zone could not be driven to anyway
       if (selected) { setSelected(null); return; }
       const quiet = zoneAt(record.zones, p);
       if (quiet) { setRecordSel(quiet.id); setPrioSel(null); return; }
@@ -185,6 +185,7 @@ export function MapModal({ onClose }: { onClose: () => void }) {
 
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
+    if ((e.target as HTMLElement).closest?.("input, select, textarea")) return; // what is typed there is not about the map
     if (e.key === "Escape") {
       if (selected) setSelected(null);
       else onClose();

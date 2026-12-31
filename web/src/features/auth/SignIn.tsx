@@ -21,7 +21,7 @@ export function SignIn({ onSignedIn, onCancel }: { onSignedIn: () => void; onCan
   useEffect(() => sessionStorage.removeItem(PHONE_FAILED), []);
   useEffect(() => {
     void api.session().then((s) => {
-      setSession(s ?? { user: null, accounts: false, token: false, fleet_page: false });
+      setSession(s ?? { user: null, accounts: false, token: false, fleet_page: false, name: null });
       setWithToken(!!s && !s.accounts);
     });
   }, []);
@@ -40,8 +40,9 @@ export function SignIn({ onSignedIn, onCancel }: { onSignedIn: () => void; onCan
       <form className={`glass ${styles.card}`} onSubmit={(e) => void submit(e)}>
         <h1>{t("app.title")}</h1>
         {phoneFailed && <p className={styles.error} role="alert">{t("phone.linkFailed")}</p>}
+        {session?.name && <p className={styles.note}>{t("login.otherName", { name: session.name })}</p>}
         {session && !session.accounts && !session.token ? (
-          <p className={styles.note}>{t("login.forbidden")}</p>
+          !session.name && <p className={styles.note}>{t("login.forbidden")}</p>
         ) : session && (
           <>
             {!withToken && (

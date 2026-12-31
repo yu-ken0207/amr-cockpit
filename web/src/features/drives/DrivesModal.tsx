@@ -36,7 +36,9 @@ export function DrivesModal({ focus, onClose }: { focus: string | null; onClose:
   useEffect(() => {
     setRec(null); setPlaying(false);
     if (!selId) return;
-    void api.drive(selId).then((r) => { if (r) { setRec(r); setAt(r.started); } });
+    let gone = false; // another drive was chosen before the answer came
+    void api.drive(selId).then((r) => { if (r && !gone) { setRec(r); setAt(r.started); } });
+    return () => { gone = true; };
   }, [selId]);
 
   const start = rec?.started ?? 0;

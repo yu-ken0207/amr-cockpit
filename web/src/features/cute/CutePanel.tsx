@@ -1,3 +1,4 @@
+import { NumberInput } from "../../ui/NumberInput";
 import { useEffect, useRef, useState } from "react";
 import type { CuteLive, CuteSettings } from "../../api/protocol";
 import { api } from "../../api/rest";
@@ -80,12 +81,8 @@ export function CutePanel() {
           <div className={styles.name}>{t(`cute.set.${k}` as UiKey)}</div>
           <div className={styles.sub}>{t(`cute.set.${k}.hint` as UiKey)}</div>
         </div>
-        <input className="field" type="number" style={{ width: 70 }} aria-label={t(`cute.set.${k}` as UiKey)}
-          min={n.min} max={max} step={n.step} value={s ? s[k] : ""}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            if (s && Number.isFinite(v)) change({ ...s, [k]: Math.min(max, Math.max(n.min, v)) });
-          }} />
+        <NumberInput style={{ width: 70 }} label={t(`cute.set.${k}` as UiKey)} lo={n.min} hi={max} step={n.step}
+          value={s ? s[k] : null} onSave={(v) => { if (s) change({ ...s, [k]: v }); }} />
         <span className={styles.unit}>{n.unit}</span>
       </div>
     );

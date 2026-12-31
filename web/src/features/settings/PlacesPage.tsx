@@ -22,7 +22,9 @@ export function PlacesPage() {
     const next = { ...doc, places: doc.places.map((p) => (p.id === id ? { ...p, note } : p)) };
     setDoc(next);
     const { saved, detail } = await api.savePlaceNotes(next);
-    if (saved) { setDoc(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
+    if (saved) { setDoc(saved); toast(t("patrol.set.saved")); return; }
+    setDoc(doc); // what is kept, not what was refused
+    toast(t("patrol.set.saveFail", { detail }), true);
   };
 
   const taken = ({ saved, detail }: { saved: PlaceNotes | null; detail: string }, said: string) => {

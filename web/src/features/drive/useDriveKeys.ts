@@ -119,11 +119,11 @@ export function useDriveKeys(enabled: boolean): DriveControls {
     const s = link.snapshot.state;
     if (!link.isOwner || !s) return;
     if (s.teleop.retrace.active) link.send({ t: "cancel_retrace" });
-    if (s.status?.command) link.send({ t: "cancel" });
+    link.send({ t: "cancel" }); // also with no command on its way: a way may be being worked out, or it stands between two
   }, [link, pushKeys]);
 
   const brake = useCallback(() => {
-    if (link.isOwner) stop();
+    if (link.isOwner && link.snapshot.connected) stop();
     else if (!link.snapshot.state?.estop) toast(t(link.snapshot.connected && link.send({ t: "estop" }) ? "estop.pressed" : "estop.notSent"), true);
   }, [link, stop, toast, t]);
 

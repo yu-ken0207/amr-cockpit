@@ -21,7 +21,9 @@ export function ModelsPage() {
   const save = async (next: AssistantModels) => {
     setDoc(next);
     const { saved, detail } = await api.saveAssistantModels(next);
-    if (saved) { setDoc(saved); toast(t("patrol.set.saved")); } else toast(t("patrol.set.saveFail", { detail }), true);
+    if (saved) { setDoc(saved); toast(t("patrol.set.saved")); return; }
+    setDoc(doc); // what is in force, not what was refused
+    toast(t("patrol.set.saveFail", { detail }), true);
   };
   const job = (k: Job, change: Partial<AssistantModel>) => void save({ ...doc, [k]: { ...doc[k], ...change } });
   const limit = (change: Partial<AssistantLimits>) => void save({ ...doc, limits: { ...doc.limits, ...change } });

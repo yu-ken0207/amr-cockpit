@@ -1008,3 +1008,29 @@ def test_a_light_that_went_out_while_turning_is_put_on_again(tmp_path, monkeypat
     ck.lights.front = 0
     d._relight(lambda: False)
     assert lit == [("front", 255)]
+
+
+def test_stopped_while_planning_the_answer_still_to_come_is_dropped(tmp_path):
+    go_on = threading.Event()
+
+    def slow():
+        go_on.wait(10)
+        return plan([{"do": "goto", "place": "desk"}])
+    a = make(Scripted([slow, plan([], "Hello")]), Robot(), tmp_path)
+    a.say("p1", "ann", "go to the desk", "en")
+    assert until(lambda: a.live is not None and a.live.state == "planning")
+    a.stop("taken_over")  # taking the controls is no reason to drop it
+    assert a.live.state == "planning"
+    a.stop()
+    assert a.live.state == "failed" and a.live.why == "cancelled"
+    go_on.set()
+    time.sleep(0.3)
+    assert a.live.state == "failed" and a.live.steps == []
+    assert a.say("p1", "ann", "hello", "en") is None and until(lambda: a.live.state == "idle")
+
+
+def test_a_bug_while_planning_does_not_leave_it_planning(tmp_path):
+    a = make(Scripted([]), Robot(), tmp_path)
+    a.context = lambda: 1 / 0
+    a.say("p1", "ann", "go to the desk", "en")
+    assert until(lambda: a.live is not None and a.live.state == "failed") and a.live.why == "bad_answer"

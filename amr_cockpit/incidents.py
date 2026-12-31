@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .files import write_text
 from .notify import Channels
 from .patrol_settings import PatrolSettingsStore
 from .protocol import Incident, IncidentOutcome, IncidentsLive, IncidentStep
@@ -67,9 +68,7 @@ class IncidentStore:
         with self.lock:
             self.items[inc.id] = inc
             self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.dir / f"{inc.id}.tmp"
-            tmp.write_text(inc.model_dump_json(), encoding="utf-8")
-            tmp.replace(self.dir / f"{inc.id}.json")
+            write_text(self.dir / f"{inc.id}.json", inc.model_dump_json())
 
     def get(self, iid: str) -> Incident | None:
         with self.lock:
@@ -231,7 +230,8 @@ class Desk:
                 self._escalate(inc, now, cfg.escalate_to, cfg.reminders)
 
     def _remind(self, inc: Incident, now: float, of: int) -> None:
-        inc = self._reminded(inc, now)
+        if (inc := self._reminded(inc.id, now)) is None:
+            return
         said = self._t()["reminded"].format(what=self._what(inc), minutes=round((now - inc.at) / 60), n=inc.reminders, of=of)
         self.channels.post(True, self.message(inc, {"title": said, "color": COLOR["waiting"]}), self._photo(inc))
 
@@ -241,10 +241,19 @@ class Desk:
         inc = self.find(source, ref, target)
         if inc is None or inc.state != "open" or inc.reminders >= self.settings.incidents().reminders:
             return inc
-        return self._reminded(inc, time.time())
+        return self._reminded(inc.id, time.time()) or self.store.get(inc.id)
 
-    def _reminded(self, inc: Incident, now: float) -> Incident:
+    def _still_open(self, iid: str) -> Incident | None:
+        """(the lock held) As it is now, or None once somebody has taken or closed it: they may have while it was
+        looked at, and what they did is not to be written over."""
+        inc = self.store.get(iid)
+        return inc if inc is not None and inc.state == "open" else None
+
+    def _reminded(self, iid: str, now: float) -> Incident | None:
+        """One more reminder counted; None when nobody has to be reminded any more."""
         with self.lock:
+            if (inc := self._still_open(iid)) is None:
+                return None
             inc = inc.model_copy(update={"reminders": inc.reminders + 1,
                                          "steps": [*inc.steps, IncidentStep(at=now, what="reminded")]})
             self.store.save(inc)
@@ -254,6 +263,8 @@ class Desk:
     def _escalate(self, inc: Incident, now: float, kind: str, told: int) -> None:
         t = self._t()
         with self.lock:
+            if (inc := self._still_open(inc.id)) is None:
+                return
             inc = inc.model_copy(update={"escalated": True,
                                          "steps": [*inc.steps, IncidentStep(at=now, what="escalated", note=kind)]})
             self.store.save(inc)

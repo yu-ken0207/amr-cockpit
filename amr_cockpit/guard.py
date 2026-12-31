@@ -21,9 +21,11 @@ from typing import Callable
 
 import numpy as np
 
-from . import modes, privacy, sighting
+from . import lights, modes, privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 from .sentry import PERSON_Q, SAY, too_dark
 
 TICK_S = 0.2  # the lidar is looked at this often
@@ -58,9 +60,7 @@ class GuardStore:
     def save(self, s: P.GuardSession) -> None:
         folder = self.dir / s.id
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = folder / "session.json.tmp"
-        tmp.write_text(s.model_dump_json(indent=1), encoding="utf-8")
-        tmp.replace(folder / "session.json")
+        write_text(folder / "session.json", s.model_dump_json(indent=1))
 
     def session(self, sid: str) -> P.GuardSession | None:
         if not SAFE.fullmatch(sid):
@@ -287,7 +287,8 @@ class Guard:
         outcome, note = "ended", None
         self.robot.store.watch("page", +1)  # the lidar and the front camera stay awake, on the dock too
         try:
-            outcome, note = self._guard()
+            with only_while(lambda: not self.stopping.is_set()):
+                outcome, note = self._guard()
         except Exception:  # noqa: BLE001  a guard that fails still ends tidily
             _log("failed:\n" + traceback.format_exc())
             outcome = "failed"
@@ -545,12 +546,9 @@ class Guard:
     def _lights(self, on: bool) -> None:
         if self.light is None or on == self.lit:
             return
-        try:
-            self.light("front", LIGHT_ON if on else 0)
+        if lights.set_lamp(self.light, "front", LIGHT_ON if on else 0, _log) is not None:
             self.lit = on
             self._update(lit=on)
-        except Exception as e:  # noqa: BLE001  the robot's link drops an answer now and then
-            _log(f"front light {'on' if on else 'off'}: {type(e).__name__}")
 
     def _to_spot(self, spot, phase: str) -> bool:
         """To its spot, facing the way set: two tries."""

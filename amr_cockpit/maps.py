@@ -10,6 +10,7 @@ made on the old map can still be compared with runs on the new one.
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -21,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .adapters.base import MapData, Place
+from .files import write_bytes, write_text
 
 GRID_M = 0.1  # alignment works on this coarser grid
 TOL_M = 0.1
@@ -211,11 +213,13 @@ class MapArchive:
         if (p / "meta.json").exists() and not again:
             return
         p.mkdir(parents=True, exist_ok=True)
-        (p / "map.png").write_bytes(m.png)
-        np.save(p / "occupancy.npy", m.occupancy)
-        (p / "meta.json").write_text(json.dumps({"map_id": as_id or m.map_id, "resolution": m.resolution,
+        write_bytes(p / "map.png", m.png)
+        grid = io.BytesIO()
+        np.save(grid, m.occupancy)
+        write_bytes(p / "occupancy.npy", grid.getvalue())
+        write_text(p / "meta.json", json.dumps({"map_id": as_id or m.map_id, "resolution": m.resolution,
                                                  "origin_x": m.origin_x, "origin_y": m.origin_y, "version": m.version,
-                                                 "kept": time.time()}), encoding="utf-8")
+                                                 "kept": time.time()}))
 
     def ids(self) -> list[str]:
         """The maps kept (their ids as kept, old drawings with their version)."""
@@ -243,10 +247,8 @@ class MapArchive:
         p = self._path(map_id)
         if not (p / "meta.json").exists():
             return
-        tmp = p / f"places.{threading.get_ident()}.tmp"  # two at once: when the map and the places arrive together
-        tmp.write_text(json.dumps([{"id": q.id, "name": q.name, "x": q.x, "y": q.y, "theta": q.theta} for q in places],
-                                  ensure_ascii=False), encoding="utf-8")
-        tmp.replace(p / "places.json")
+        write_text(p / "places.json", json.dumps(
+            [{"id": q.id, "name": q.name, "x": q.x, "y": q.y, "theta": q.theta} for q in places], ensure_ascii=False))
 
     def places(self, map_id: str) -> list[Place] | None:
         try:
@@ -279,9 +281,7 @@ class MapArchive:
         if map_id == self.current():
             return
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / "current.json.tmp"
-        tmp.write_text(json.dumps({"map_id": map_id, "at": time.time()}), encoding="utf-8")
-        tmp.replace(self.dir / "current.json")
+        write_text(self.dir / "current.json", json.dumps({"map_id": map_id, "at": time.time()}))
 
     def current(self) -> str | None:
         """The map the robot was on when it last answered."""
@@ -302,9 +302,7 @@ class MapArchive:
             moves.append({"from": old, "to": new, "x": move.x, "y": move.y, "theta": move.theta, "share": round(share, 3),
                           "at": time.time()})
             self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.dir / "moves.tmp"
-            tmp.write_text(json.dumps(moves, indent=1), encoding="utf-8")
-            tmp.replace(self.dir / "moves.json")
+            write_text(self.dir / "moves.json", json.dumps(moves, indent=1))
 
     def move_between(self, old: str, new: str) -> Move | None:
         """The confirmed move from map `old` to map `new`, following moves made in between; None if there is none."""

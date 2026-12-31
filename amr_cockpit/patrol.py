@@ -39,10 +39,12 @@ from typing import Callable
 
 import numpy as np
 
-from . import compare, privacy
+from . import compare, lights, privacy
 from . import coverage as cv
 from .adapters.base import CommandResult, Place, RobotAdapter
+from .asked import only_while
 from .corridor import BAND, BaselineStore, Corridor
+from .files import write_text
 from .geometry import wrap
 from .onway import OnTheWay
 from pydantic import TypeAdapter
@@ -130,13 +132,6 @@ def geometry(route: PatrolRoute, zones: list[KeepOut], places: list[Place]) -> s
     return hashlib.sha256(json.dumps([route.map_id, stops, fences]).encode()).hexdigest()[:16]
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
 def _event_stop(s: PatrolStop, there: bool = True) -> PatrolEventStop:
     """`there` False: the photo is not of the stop, so what is to be looked at there is no question for it."""
     return PatrolEventStop(id=s.id, name=s.name, note=s.note if there else "", x=s.x, y=s.y, cameras=list(s.cameras))
@@ -167,7 +162,7 @@ class PatrolStore:
 
     def save_route(self, route: PatrolRoute) -> None:
         with self.lock:
-            _write(self.routes_dir / f"{route.id}.json", route.model_dump_json(indent=1))
+            write_text(self.routes_dir / f"{route.id}.json", route.model_dump_json(indent=1))
 
     def delete_route(self, route_id: str) -> bool:
         p = self.routes_dir / f"{route_id}.json"
@@ -188,7 +183,7 @@ class PatrolStore:
 
     def save_run(self, run: PatrolRun) -> None:
         with self.lock:
-            _write(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1, exclude={"annotations", "seen"}))
+            write_text(self.runs_dir / run.id / "run.json", run.model_dump_json(indent=1, exclude={"annotations", "seen"}))
 
     def run(self, run_id: str) -> PatrolRun | None:
         p = self.runs_dir / run_id / "run.json"
@@ -235,7 +230,7 @@ class PatrolStore:
         """Keep what a stop's photo shows against an earlier run's; one of the same photo replaces it."""
         with self.lock:
             kept = [x for x in self.seen(run_id) if x.id != s.id]
-            _write(self.runs_dir / run_id / "seen.json", SEEN.dump_json(kept + [s], indent=1).decode())
+            write_text(self.runs_dir / run_id / "seen.json", SEEN.dump_json(kept + [s], indent=1).decode())
 
     def annotations(self, run_id: str) -> list[PatrolAnnotation]:
         try:
@@ -247,13 +242,13 @@ class PatrolStore:
         """Keep a verdict; one from the same source about the same target replaces the earlier one."""
         with self.lock:
             kept = [x for x in self.annotations(run_id) if (x.target, x.by) != (a.target, a.by)]
-            _write(self.runs_dir / run_id / "annotations.json", ANNOTATIONS.dump_json(kept + [a], indent=1).decode())
+            write_text(self.runs_dir / run_id / "annotations.json", ANNOTATIONS.dump_json(kept + [a], indent=1).decode())
 
     def save_photo(self, run_id: str, name: str, jpg: bytes) -> None:
         (self.runs_dir / run_id / "photos" / name).write_bytes(jpg)
 
     def save_track(self, run_id: str, track: PatrolTrack) -> None:
-        _write(self.runs_dir / run_id / "track.json", track.model_dump_json())
+        write_text(self.runs_dir / run_id / "track.json", track.model_dump_json())
 
     def track(self, run_id: str) -> PatrolTrack | None:
         p = self.runs_dir / run_id / "track.json"
@@ -269,10 +264,10 @@ class PatrolStore:
         return None
 
     def save_coverage(self, run_id: str, cells: PatrolCoverageCells, data: dict) -> None:
-        _write(self.runs_dir / run_id / "coverage.json", json.dumps({"cells": cells.model_dump(mode="json"), "data": data}))
+        write_text(self.runs_dir / run_id / "coverage.json", json.dumps({"cells": cells.model_dump(mode="json"), "data": data}))
 
     def save_change_cells(self, run_id: str, cells: dict[str, list]) -> None:
-        _write(self.runs_dir / run_id / "changes.json", json.dumps(cells))
+        write_text(self.runs_dir / run_id / "changes.json", json.dumps(cells))
 
     def change_cells(self, run_id: str) -> dict[str, list]:
         try:
@@ -298,7 +293,7 @@ class PatrolStore:
             return []
 
     def save_accepted(self, route_id: str, entries: list[dict]) -> None:
-        _write(self.root / "accepted" / f"{route_id}.json", json.dumps(entries))
+        write_text(self.root / "accepted" / f"{route_id}.json", json.dumps(entries))
 
     def accept(self, route_id: str, kind: str, cells: list, run_id: str) -> None:
         path = self.root / "accepted" / f"{route_id}.json"
@@ -308,7 +303,7 @@ class PatrolStore:
             except (OSError, ValueError):
                 raw = []
             raw.append({"kind": kind, "cells": cells, "run": run_id, "at": time.time()})
-            _write(path, json.dumps(raw))
+            write_text(path, json.dumps(raw))
 
     def save_looks(self, run_id: str, arrays: dict[str, np.ndarray]) -> None:
         """Look features of the run's frames (look.py): names and features, float16. Kept as long as the trail."""
@@ -582,10 +577,17 @@ class PatrolRunner:
         for name in watching:  # keep the lidar and the cameras the stops need running with no page open: held from
             self.robot.store.watch(name, +1)  # here to the finally below, with nothing between that could fail
         try:
-            if route.options.light and self.set_light is not None:  # the back light only when the back camera works
+            if route.options.light:  # the back light only when the back camera works
                 for which in [w for w in self.lights if w == "front" or (w == "back" and uses_back)]:
-                    restore[which] = self.set_light(which, LIGHT_ON)
-            self._stops(route)
+                    if (before := self._lamp(which, LIGHT_ON)) is not None:
+                        restore[which] = before
+            try:
+                self._stops(route)
+            except Exception:  # noqa: BLE001  a bug ends the run, not the way home
+                _log("patrol failed:\n" + traceback.format_exc())
+                with self.lock:
+                    self.flags.add("end")
+                    self.abort_note = self.abort_note or Note(code="route_failed")
             if not self._has("abort"):
                 self._home(len(route.stops), route)
         except Exception:  # noqa: BLE001  a bug must not leave the run marked running
@@ -597,11 +599,11 @@ class PatrolRunner:
             for name in watching:
                 self.robot.store.watch(name, -1)
             for which, before in restore.items():
-                try:
-                    self.set_light(which, before)
-                except Exception as e:  # noqa: BLE001
-                    _log(f"restoring the {which} light failed: {type(e).__name__}")
+                self._lamp(which, before)
             self._finish(route, geometry_at_start)
+
+    def _lamp(self, which: str, level: int) -> int | None:
+        return lights.set_lamp(self.set_light, which, level, _log) if self.set_light is not None else None
 
     def _stops(self, route: PatrolRoute) -> None:
         i = 0
@@ -628,7 +630,10 @@ class PatrolRunner:
             stop = route.stops[i]
             self._stop_state(i, "driving")
             self._phase("driving", i)
-            result = self.go_stop(stop)
+            with only_while(lambda: not self.flags & {"pause", "skip", "end", "abort", "look"}):
+                result = self.go_stop(stop)
+            if not result.ok and self._interrupted():
+                continue  # paused, ended... while the way was planned: handled at the top
             if result.ok:
                 self.way.leg(route.stops[i - 1].name if i else "", stop.name, self.route.planned)
             if not result.ok:
@@ -669,8 +674,11 @@ class PatrolRunner:
             if not self._has("end") and self._cover(route, len(route.stops)):
                 continue
             self._phase("going_home", index)
-            result = self.go_home()
+            with only_while(lambda: not self.flags & {"pause", "look", "abort"}):
+                result = self.go_home()
             if not result.ok:
+                if self.flags & {"pause", "look", "abort"}:
+                    continue  # while the way was planned: handled at the top
                 self._note_home(False)
                 return
             self.way.leg(self.run.stops[-1].name if self.run.stops else "", "", self.route.planned)
@@ -722,13 +730,19 @@ class PatrolRunner:
         with self.lock:
             wanted, self.wanted = self.wanted, []
         for event, target, x, y, yaw, wait_s, note in wanted:
-            if self._has("end") or self._has("abort"):
-                return
-            self._phase("looking", index)
-            outcome = self._look_at(target, x, y)
-            if yaw is not None and self.go_look is not None and (pose := self.robot.get("pose")[1]) is not None:
-                if self._go_look(pose[0], pose[1], yaw) and outcome == "here":
-                    outcome = "turned"
+            while True:
+                if self._has("pause"):
+                    self._phase("paused", index)
+                    self._wait_paused()
+                if self._has("end") or self._has("abort"):
+                    return
+                self._phase("looking", index)
+                outcome = self._look_at(target, x, y)
+                if yaw is not None and self.go_look is not None and (pose := self.robot.get("pose")[1]) is not None:
+                    if self._go_look(pose[0], pose[1], yaw, closer=True) and outcome == "here":
+                        outcome = "turned"
+                if not self._has("pause"):
+                    break  # else somebody drove it meanwhile: there again
             end = time.monotonic() + wait_s
             while time.monotonic() < end and not (self._has("end") or self._has("abort")):
                 time.sleep(min(0.2, end - time.monotonic()))
@@ -739,14 +753,14 @@ class PatrolRunner:
             if back:
                 self.robot.store.watch("back", +1)
             try:
-                if back and route.options.light and self.set_light is not None and "back" in self.lights:
-                    restore = self.set_light("back", LIGHT_ON)  # (in the try: the light may fail, the watch is let go)
+                if back and route.options.light and "back" in self.lights:
+                    restore = self._lamp("back", LIGHT_ON)
                 photos = self._look_photos(len(self.run.looks) + 1, [c.id for c in self.robot.cameras])
             finally:
                 if back:
                     self.robot.store.watch("back", -1)
                 if restore is not None:
-                    self.set_light("back", restore)
+                    self._lamp("back", restore)
             look = PatrolLook(at=time.time(), event=event, target=target, x=x, y=y, outcome=outcome, photos=photos,
                               yaw=yaw, wait_s=wait_s, note=note)
             with self.lock:
@@ -769,17 +783,20 @@ class PatrolRunner:
             where = self.shot_from.get(target)
             if where is None:
                 return "here"
-            return "approached" if self._go_look(*where) else "here"
+            return "approached" if self._go_look(*where, closer=True) else "here"
         d, yaw = math.hypot(x - pose[0], y - pose[1]), math.atan2(y - pose[1], x - pose[0])
         if LOOK_APPROACH_M < d <= LOOK_MAX_M and self._go_look(x - LOOK_APPROACH_M * math.cos(yaw),
-                                                               y - LOOK_APPROACH_M * math.sin(yaw), yaw):
+                                                               y - LOOK_APPROACH_M * math.sin(yaw), yaw, closer=True):
             return "approached"
         _, pose = self.robot.get("pose")
         yaw = math.atan2(y - pose[1], x - pose[0])
-        return "turned" if self._go_look(pose[0], pose[1], yaw) else "here"
+        return "turned" if self._go_look(pose[0], pose[1], yaw, closer=True) else "here"
 
-    def _go_look(self, x: float, y: float, yaw: float) -> bool:
-        result = self.go_look(x, y, yaw)
+    def _go_look(self, x: float, y: float, yaw: float, closer: bool = False) -> bool:
+        """`closer`: for a closer look asked for, which another one asked for meanwhile does not end."""
+        ends = {"pause", "end", "abort"} | (set() if closer else {"skip", "look"})
+        with only_while(lambda: not (self.flags & ends)):
+            result = self.go_look(x, y, yaw)
         if not result.ok:
             return False
         if self.way is not None:  # off the leg's route on purpose: not a detour
@@ -993,12 +1010,12 @@ class PatrolRunner:
             if c.yaw is not None and pose is not None and self.go_look is not None:
                 self._go_look(pose[0], pose[1], c.yaw)
             restore = None
-            if c.light and not route.options.light and self.set_light is not None and "front" in self.lights:
-                restore = self.set_light("front", LIGHT_ON)
+            if c.light and not route.options.light and "front" in self.lights:
+                restore = self._lamp("front", LIGHT_ON)
                 time.sleep(CHECK_LIGHT_S)  # the camera's exposure settles
             jpg = self._frame("front")
             if restore is not None:
-                self.set_light("front", restore)
+                self._lamp("front", restore)
             name = None
             if jpg is not None:
                 _, det = self.robot.get("detection")

@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from amr_cockpit import lights
 from amr_cockpit import protocol as P
 from amr_cockpit import sentry as sn
 from amr_cockpit import server as srv
@@ -206,8 +207,8 @@ def test_it_says_nothing_with_speaking_off(tmp_path, quick):
     ck.sentry.say = lambda text: said.append(text)
     try:
         assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
-        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events, 150, "somebody seen")
-        assert ck.sentry.session.events[0].kind == "person" and ck.sentry.session.events[0].told
+        wait_for(lambda: ck.sentry.session is not None and ck.sentry.session.events and ck.sentry.session.events[0].told, 150, "somebody told about")
+        assert ck.sentry.session.events[0].kind == "person"
         time.sleep(2)
         assert said == []  # photographed and told, not spoken to
     finally:
@@ -699,7 +700,7 @@ def test_somebody_behind_is_seen_by_the_back_camera_and_faced(tmp_path, quick):
 def test_a_light_the_robot_did_not_take_does_not_end_the_watch(tmp_path, quick, monkeypatch):
     """On 2026-11-28 at 21:14 one call putting a light back as a walk ended was not answered: the sentry closed as
     failed and the robot stood where it was until it was sent home for standing there."""
-    monkeypatch.setattr(sn, "LAMP_WAIT_S", 0.01)
+    monkeypatch.setattr(lights, "WAIT_S", 0.01)
     robot, ck, _ = started(tmp_path)
     asked = []
 
@@ -1002,5 +1003,43 @@ def test_what_was_closed_as_no_smoke_is_kept_with_its_photo_until_smoke_there_is
         assert len(st._lamps()) == 1 and len(list((st.dir / "lamps").glob("*.jpg"))) == 1
         closed("real")
         assert st.lamp("mock-office", (4.0, 11.0, 1.0), now) is None and not list((st.dir / "lamps").glob("*.jpg"))
+    finally:
+        ck.close()
+
+
+def test_an_answer_after_the_walk_is_told_and_stops_nobody_elses_drive(tmp_path, quick):
+    """A question about a picture may take the model many seconds. Its answer came in while a patrol had the robot: the
+    patrol was stopped as if somebody had taken over, and nobody was told of the smoke."""
+    robot, ck, told = started(tmp_path)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "a walk")
+        ck.sentry.pause("patrol")
+        wait_for(lambda: not ck.sentry.walking, 10, "the walk over")
+        halts = []
+        ck.sentry.halt = lambda: halts.append(1)
+        _, jpg = robot.get("front")
+        w, h = frame_size(robot)
+        box = (w // 4, h // 4, w // 4, h // 4)
+        for kind in ("smoke", "person_down", "person"):
+            ck.sentry._spotted(sn.Sighting(kind, jpg, (4.0, 5.0, 0.0), None if kind == "smoke" else box, "", "front"))
+        events = ck.sentry.session.events
+        assert [(e.kind, e.unsure) for e in events] == [("smoke", False), ("person_down", True), ("person", False)]
+        assert told.kinds().count("sentry_event") == 3 and halts == [] and ck.sentry.pending is None
+    finally:
+        ck.close()
+
+
+def test_nothing_sets_off_once_the_sentry_was_stopped(tmp_path, quick):
+    robot, ck, _ = started(tmp_path)
+    try:
+        assert ck.handle("me", P.SentryMsg(t="sentry_start")).ok
+        wait_for(lambda: phase(ck) == "walking", 30, "a walk")
+        went = []
+        ck.sentry.go = lambda *a: went.append(a) or CommandResult(ok=True)
+        with ck.sentry.lock:
+            ck.sentry.flags.add("stop")
+        ck.sentry._approach((8.0, 8.0), 1.0)
+        assert went == [] and not ck.sentry._turn(0.5, 1.0)
     finally:
         ck.close()

@@ -19,7 +19,6 @@ from .incidents import SENTRY_KIND
 from .notify import Channels
 from .patrol import PatrolHooks
 from .patrol_settings import PatrolSettingsStore
-from .sentry import GUARD_S
 from .protocol import (GuardSession, GuardSighting, PatrolChange, PatrolEventType, PatrolFinding, PatrolLook, PatrolRun,
                        SentryEvent, SentrySession)
 
@@ -743,8 +742,7 @@ class Alerts(PatrolHooks):
     def sentry_event(self, s: SentrySession, ev: SentryEvent, photo: bytes | None) -> bool:
         """Somebody there, somebody lying down, smoke: at once, one sentence with its photo and the link, where the buttons
         are. Whether it went out."""
-        if not self.channels.ready():
-            return False
+        out = self.channels.ready()  # without a channel it is an incident on the page all the same
         x, y = (ev.x, ev.y) if ev.x is not None and ev.y is not None else (ev.from_x, ev.from_y)
         where = self._room(x, y)
         link = {"data": self._data(where, ev.at), **self._sentry_link(s.id, ev.id)}
@@ -757,21 +755,20 @@ class Alerts(PatrolHooks):
             if ev.unsure:
                 self.log("sentry", s.id, ev.id, where, self._say("perhaps", what=self._t()["event"][SENTRY_KIND[ev.kind]]), ev.at)
             self.channels.post(False, {"title": mark + self._say(quiet, where=where), "color": COLOR["low" if quiet == "same" else "medium"], **link}, photo)
-            return True
+            return out
         high = ev.kind != "person"
         self.log("sentry", s.id, ev.id, where, self._t()["event"][SENTRY_KIND[ev.kind]], ev.at)
         message = {"title": ("🚨 " if high else "") + self._say(ev.kind, where=where), "color": COLOR["high" if high else "medium"], **link}
         message = self._incident(message, SENTRY_KIND[ev.kind], "sentry", s.id, ev.id, self._t()["sentry"]["kind"][ev.kind], where,
                                  f"/api/sentry/sessions/{s.id}/photos/{ev.photo}" if ev.photo else None)
         self.channels.post(True, message, photo)
-        return True
+        return out
 
     # ---------- the guard (guard.py) ----------
     def guard_event(self, s: GuardSession, g: GuardSighting, photo: bytes | None, mention: bool) -> bool:
         """Somebody there (the agent or a detector saw them), or perhaps (too dark): with the picture taken with the
         lights off and the link to the live camera. Whether it went out."""
-        if not self.channels.ready():
-            return False
+        out = self.channels.ready()
         sure, where = g.verdict == "person", self._room(g.x, g.y)
         said = "🚨 " + self._say("guard", where=where) if sure else "⚠️ " + self._say("guard_perhaps", where=where)
         what = self._t()["event"]["after_hours"]
@@ -781,7 +778,7 @@ class Alerts(PatrolHooks):
             message = self._incident(message, "after_hours", "guard", s.id, g.id, self._t()["guard"]["sure"], where,
                                      f"/api/guard/sessions/{s.id}/photos/{g.photo}" if g.photo else None)
         self.channels.post(mention, message, photo)
-        return True
+        return out
 
     def guard_lit(self, s: GuardSession, g: GuardSighting, photo: bytes) -> None:
         """The second picture, the light on, after the message it follows (no mention)."""

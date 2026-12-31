@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import protocol as P
+from .files import write_text
 
 NEW_AFTER_S = 4 * 3600.0
 KEEP_DAYS = 90
@@ -30,13 +31,6 @@ MODEL_CHARS = 6000  # what goes to a model of a conversation, at most
 SUM_UP_AT = 5000  # characters not summed up yet at which the older part is
 SUM_LEAVES = 12  # the latest lines stay as they are
 OLD_S = 900.0  # a line older than this goes to the model with its time
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
 
 
 class Chats:
@@ -132,7 +126,7 @@ class Chats:
     def _keep(self, c: P.AssistantChat) -> None:
         self.rev += 1
         if c.turns:
-            _write(self.dir / f"{c.id}.json", c.model_dump_json(exclude_defaults=True))
+            write_text(self.dir / f"{c.id}.json", c.model_dump_json(exclude_defaults=True))
 
     def ids(self) -> list[str]:
         with self.lock:
@@ -273,7 +267,7 @@ class _List:
             return []
 
     def _save(self, items: list) -> None:
-        _write(self.path, json.dumps([x.model_dump() for x in items], ensure_ascii=False, indent=1))
+        write_text(self.path, json.dumps([x.model_dump() for x in items], ensure_ascii=False, indent=1))
 
     def remove(self, iid: str) -> bool:
         with self.lock:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .files import write_text
 from .geometry import rect_perimeter, to_robot, to_world
 from .protocol import Zone
 from .safety import NEAR, Body
@@ -92,8 +93,7 @@ class ZoneStore:
     def save(self, map_id: str, zones: list[Zone]) -> int:
         zones = [normalized(self.model.model_validate(z.model_dump())) for z in zones]  # kept as this store's kind
         with self.lock:
-            self.dir.mkdir(parents=True, exist_ok=True)
-            self._path(map_id).write_text(json.dumps([z.model_dump() for z in zones], indent=1), encoding="utf-8")
+            write_text(self._path(map_id), json.dumps([z.model_dump() for z in zones], indent=1))
             self.cache[map_id] = zones
             self.rev += 1
             return self.rev

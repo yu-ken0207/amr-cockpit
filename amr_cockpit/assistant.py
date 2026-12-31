@@ -18,6 +18,7 @@ import re
 import shutil
 import threading
 import time
+import traceback
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta
@@ -29,6 +30,7 @@ from pydantic import ValidationError
 from . import chats as C
 from . import holding, modes, orders, todo
 from . import protocol as P
+from .files import write_text
 from .models import ModelFailed, Models
 
 if TYPE_CHECKING:
@@ -355,6 +357,7 @@ class Assistant:
         self._auto: set[tuple[str, str]] = set()  # (page, conversation): its plans start by themselves
         self._card: int | None = None  # the line of the conversation that shows the plan
         self._goal_line = 0  # the line the task is from
+        self._planning: object | None = None  # the sentence being planned (_plan): another object, another sentence
         self._by_auto = False  # the task running is of a page set to automatic: to its end, also when that page has gone
         self._summing: set[str] = set()
         self.cannot, self.shelf_left = cannot, shelf_left
@@ -847,6 +850,31 @@ class Assistant:
 
     # ---------- planning ----------
     def _plan(self, page: str, text: str, by: str, line: int = 0, about: bool = False) -> None:
+        """A sentence made into a plan, or answered. Whatever goes wrong in here, it does not stay planning, where it
+        would take no other sentence."""
+        self._planning = mine = object()
+        try:
+            self._plan_it(mine, page, text, by, line, about)
+        except Exception as e:  # noqa: BLE001  a bug, or a disk that is full
+            print(f"{time.strftime('%H:%M:%S')} assistant: planning failed:\n{traceback.format_exc()}", flush=True)
+            with self._lock:
+                if self._planning is mine:
+                    self._not_planned("model_failed" if isinstance(e, OSError) else "bad_answer")
+        finally:
+            with self._lock:
+                if self._planning is mine:
+                    self._planning = None
+
+    def _not_planned(self, why: str) -> None:
+        """With the lock held: nothing comes of the sentence being planned; an answer to it that is still to come is
+        dropped."""
+        self._planning = None
+        live = self.live
+        if live is not None and live.state == "planning":
+            self.live = live.model_copy(update={"state": "failed", "why": why, "steps": [], "offer": False})
+            self._fault(live.chat, self._goal_line, why)
+
+    def _plan_it(self, mine: object, page: str, text: str, by: str, line: int, about: bool) -> None:
         task = time.strftime("%Y%m%d-%H%M%S")
         was = self.live
         offered = was if was is not None and was.state == "proposed" and was.offer else None
@@ -857,6 +885,8 @@ class Assistant:
         asked = self._sent(text, chat, line)
         plan = self.plan(OFFERED.format(goal=offered.goal, steps=[_step_json(s) for s in offered.steps], text=asked)
                          if offered else asked + (ONLY_ASKS if about else ""), self.lang, chat, line)
+        if self._planning is not mine:  # stopped meanwhile
+            return
         if about and (plan.go or not all(s.do in _reads() for s in plan.steps)):
             plan = P.AssistantPlan(reply=CHAT_SAID.get(self.lang, CHAT_SAID["en"])["only_asked"], steps=[])
         if offered:
@@ -900,16 +930,25 @@ class Assistant:
         steps, self._one_look = self._in_place(plan.steps), [s.do for s in plan.steps if s.do != "home"] == ["look"]
         if all(_free(s) for s in steps):
             plan = plan.model_copy(update={"steps": steps})
+        if self._planning is not mine:  # its answer took a while to write down
+            return
         self._set(items=plan.items)
         self._add_card("\n".join(x for x in (plan.reply, self.ways(plan.steps, self.lang)) if x), plan.steps, **kept)
         if all(_free(s) for s in plan.steps):  # a question for the records, a look from where it stands: nothing to start
             self._set(find_out=plan.find_out)
             with self._lock:
+                if self._planning is not mine:
+                    return
                 self._begin(text, plan.steps, by, task)
                 self._unstarted, self._page, self._by_auto = True, page, (page, chat) in self._auto
             self._run(True)
             return
-        self._set(state="proposed", steps=plan.steps, hands_off=_hands_off(plan.steps), find_out=plan.find_out)
+        with self._lock:
+            if self._planning is not mine:
+                self._drop_card()
+                return
+            self.live = self.live.model_copy(update={"state": "proposed", "steps": plan.steps, "hands_off": _hands_off(plan.steps),
+                                                     "find_out": plan.find_out})
         if self._by_itself(page, plan.steps) and self.go is not None:
             self._go_ahead(page)
 
@@ -1114,6 +1153,10 @@ class Assistant:
                 self._command = False
                 self._drop_card()
                 self.live = self.live.model_copy(update={"state": "idle", "steps": [], "offer": False})
+                return
+            if live.state == "planning":
+                if why in ("cancelled", "estop"):  # taking the controls is no reason: the plan waits for Start
+                    self._not_planned(why)
                 return
         self._halt(why)
 
@@ -2058,8 +2101,5 @@ class PlaceNotes:
 
     def save(self, notes: dict[str, str]) -> None:
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({k: v.strip()[:200] for k, v in notes.items() if v.strip()}, ensure_ascii=False,
+            write_text(self.path, json.dumps({k: v.strip()[:200] for k, v in notes.items() if v.strip()}, ensure_ascii=False,
                                       indent=1))
-            tmp.replace(self.path)

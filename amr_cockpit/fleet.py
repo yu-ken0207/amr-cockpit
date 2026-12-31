@@ -23,9 +23,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount
 
 from . import protocol as P
-from .auth import COOKIE
 from .config import Config, RobotEntry
-from .server import Cockpit, FromProxy, Shared, address, create_app, page_and_sign_in
+from .files import write_text
+from .server import Cockpit, FromProxy, Shared, asking, create_app, page_and_sign_in
 
 TICK_S = 1.0
 CLOSE_M = 1.2  # two robots nearer than this, centre to centre...
@@ -76,11 +76,7 @@ class AlignStore:
 
     def set(self, rid: str, a: P.FleetAlign) -> None:
         self.align[rid] = a
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"align": {k: v.model_dump() for k, v in self.align.items()}}, indent=1),
-                       encoding="utf-8")
-        tmp.replace(self.path)
+        write_text(self.path, json.dumps({"align": {k: v.model_dump() for k, v in self.align.items()}}, indent=1))
 
 
 class Fleet:
@@ -189,9 +185,14 @@ class Fleet:
         task = self.find(tid)
         if task is None or task.state not in ("queued", "running"):
             return False
-        if task.state == "queued":
-            self._set(tid, state="cancelled", why="cancelled")
-        elif task.robot is not None:
+        with self.lock:
+            if task.state == "queued" and (now := next(k for k in self.tasks if k.id == tid)).state == "queued":
+                self.tasks = [now.model_copy(update={"state": "cancelled", "why": "cancelled"}) if k.id == tid else k for k in self.tasks]
+                return True
+            task = next(k for k in self.tasks if k.id == tid)  # it set off meanwhile
+        if task.state != "running":  # over meanwhile: what its robot does now is somebody else's
+            return False
+        if task.robot is not None:
             ck = self.cockpits[task.robot]
             ck.assistant.stop("cancelled")
             ck.route.cancel()
@@ -288,7 +289,11 @@ class Fleet:
                                  yaw=round(yaw, 3) if task.goal.yaw is not None else None, name=task.goal.name)]
         if task.then != "stay":
             steps.append(P.AssistantStep(do=task.then))
-        self._set(task.id, state="running", robot=rid)
+        with self.lock:  # taken off the queue while the way was planned: it stays off
+            if not any(k.id == task.id and k.state == "queued" for k in self.tasks):
+                ck.teleop.drop(page)
+                return
+            self.tasks = [k.model_copy(update={"state": "running", "robot": rid}) if k.id == task.id else k for k in self.tasks]
         if not ck.assistant.run(page, steps, task.by):
             ck.teleop.drop(page)
             self._set(task.id, state="queued", robot=None)
@@ -348,12 +353,12 @@ def create_fleet_app(fleet: Fleet) -> FastAPI:
     page_and_sign_in(app, auth, fleet.cfg.web_dir, fleet_page=True)
 
     def by(request: Request) -> str:
-        w = auth.who(address(request), request.cookies.get(COOKIE))
+        w = asking(auth, request)
         return w.name if w else ""
 
     @app.get("/api/fleet")
     async def fleet_state() -> P.FleetState:
-        return fleet.state()
+        return await asyncio.to_thread(fleet.state)
 
     @app.post("/api/fleet/estop")
     async def stop_all(request: Request):
@@ -363,13 +368,13 @@ def create_fleet_app(fleet: Fleet) -> FastAPI:
     @app.post("/api/fleet/tasks")
     async def add_task(body: P.FleetTaskNew, request: Request) -> P.FleetTask:
         try:
-            return fleet.add(body, by(request))
+            return await asyncio.to_thread(fleet.add, body, by(request))  # it plans ways: the others' messages do not wait for that
         except KeyError:
             return JSONResponse({"detail": "no such robot"}, status_code=404)
 
     @app.delete("/api/fleet/tasks/{tid}")
     async def cancel_task(tid: str):
-        if not fleet.cancel(tid):
+        if not await asyncio.to_thread(fleet.cancel, tid):
             return JSONResponse({"detail": "not queued or running"}, status_code=404)
         return {"ok": True}
 

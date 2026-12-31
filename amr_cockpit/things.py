@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import protocol as P
+from .files import write_text
 from .geometry import wrap
 
 if TYPE_CHECKING:
@@ -55,20 +56,14 @@ class Things:
             doc, name = self._read(), name.strip()[:100]
             kept = [t for t in doc.get(map_id, []) if t["name"].casefold() != name.casefold()]
             doc[map_id] = [{"name": name, "x": round(x, 2), "y": round(y, 2), "at": time.time()}, *kept][:KEEP]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, json.dumps(doc, ensure_ascii=False))
 
     def forget(self, map_id: str | None, name: str, since: float) -> None:
         """It was not that after all: drop what was kept of it since then."""
         with self.lock:
             doc = self._read()
             doc[map_id or ""] = [t for t in doc.get(map_id or "", []) if t["name"].casefold() != name.strip().casefold() or t["at"] < since]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, json.dumps(doc, ensure_ascii=False))
 
     def find(self, map_id: str | None, what: str) -> dict | None:
         """The one of that name; else the only one whose name holds it, or is held by it."""

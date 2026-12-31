@@ -25,6 +25,7 @@ from . import doable, earlier, modes, privacy, records
 from . import protocol as P
 from .adapters.base import WAKE_S
 from .alerts import TEXT as ALERT_TEXT
+from .asked import only_while
 from .chores import Chores
 from .fine import Fine
 from .geometry import to_world
@@ -491,7 +492,8 @@ class Doer(Fine, Chores, Finding):
         if not docked and ck.robot.lidar is not None and ck.robot.waking():  # it stood with its sensors resting
             wait_while(lambda: time.time() - ck.robot.get("scan")[0] > 1.0 and ck.robot.waking(), stopped, WAKE_S)
         try:
-            rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
+            with only_while(lambda: not stopped()):  # stopped while it plans the way: it does not set off after that
+                rep = getattr(self, f"_{step.do}")(page, step, stopped, task)
             if step.do not in ("go_back", "look_around", "see_photo"):
                 self._was(before, docked)
             if step.do in ("goto", "point", "home"):
@@ -750,6 +752,9 @@ class Doer(Fine, Chores, Finding):
             return None
         if ck._on_dock():
             return report("failed", "on_dock", "it cannot turn on its dock. \"home\" is that dock; only going to a place leaves it")
+        _, status = ck.robot.get("status")
+        if status and status["shelf"]:
+            return report("failed", "not_allowed", "it carries a shelf, and with one on board it only drives to places: no turning, no small steps. Set it down first")
         if not ck.teleop.start_spin(math.copysign(TURN_W, angle), abs(angle)):
             return report("failed", "robot_error", "the turn was refused")
         while ck.teleop.spin_status()[0]:

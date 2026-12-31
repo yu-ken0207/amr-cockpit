@@ -40,6 +40,7 @@ import numpy as np
 
 from . import safety
 from .adapters.base import Camera, CommandResult, DepthCamera, Intrinsics, RobotAdapter
+from .files import write_text
 from .geometry import to_robot, to_world, wrap
 from .protocol import FollowEnd, FollowLive, FollowSettings, FollowTarget, GuideSettings
 
@@ -116,10 +117,7 @@ class FollowSettingsStore:
 
     def put(self, s: FollowSettings) -> FollowSettings:
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(s.model_dump_json(indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, s.model_dump_json(indent=1))
         return s
 
 

@@ -23,6 +23,8 @@ from typing import Callable
 from . import privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 
 TURN_W = 0.6  # rad/s, turning from heading to heading
 SETTLE_S = 0.8  # standing still before a picture (the camera's frames lag)
@@ -51,9 +53,7 @@ class FindStore:
     def save(self, run: P.FindRun) -> None:
         d = self.dir(run.id)
         d.mkdir(parents=True, exist_ok=True)
-        tmp = d / "run.json.tmp"
-        tmp.write_text(run.model_dump_json(indent=1), encoding="utf-8")
-        tmp.replace(d / "run.json")
+        write_text(d / "run.json", run.model_dump_json(indent=1))
 
     def runs(self, limit: int = 30) -> list[P.FindRun]:
         if not self.root.exists():
@@ -133,7 +133,8 @@ class Finder:
                     outcome = "stopped"
                     break
                 self._phase("going", i)
-                r = self.go(x, y)
+                with only_while(lambda: not self.stop_flag):
+                    r = self.go(x, y)
                 how = self.wait() if r.ok else "failed"
                 if self.stop_flag:
                     outcome = "stopped"
@@ -160,7 +161,9 @@ class Finder:
             self._say("found" if self.run.found else "none", req.lang)
         if outcome != "stopped" and not stay:
             self._phase("returning", run.places)
-            if self.go_home().ok:
+            with only_while(lambda: not self.stop_flag):
+                home = self.go_home()
+            if home.ok:
                 self.wait()
         with self.lock:
             self.run = self.run.model_copy(update={"ended": time.time(), "outcome": outcome})
@@ -177,7 +180,9 @@ class Finder:
             if self.stop_flag:
                 return "stopped"
             if k:
-                if not self.teleop.start_spin(TURN_W, step):
+                with only_while(lambda: not self.stop_flag):
+                    turning = self.teleop.start_spin(TURN_W, step)
+                if not turning:
                     return "stopped"
                 while self.teleop.spin_status()[0]:
                     time.sleep(0.05)

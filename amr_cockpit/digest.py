@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import protocol as P
+from .files import write_text
 from .sentry import in_hours
 
 TICK_S = 20.0
@@ -111,15 +112,14 @@ class Digest:
         return {"until": doc.get("until"), "told": doc.get("told", []), "blind": doc.get("blind", [])}
 
     def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.kept, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)
+        write_text(self.path, json.dumps(self.kept, ensure_ascii=False))
 
     def told(self, source: str, ref: str, target: str, where: str, what: str, at: float | None = None) -> None:
         """Something somebody was told about."""
         with self.lock:
-            self.kept["told"].append({"at": at or time.time(), "source": source, "ref": ref, "target": target, "where": where, "what": what})
+            oldest = (at := at or time.time()) - SPAN_S  # with the morning message off, nothing else takes the old ones out
+            self.kept["told"] = [e for e in self.kept["told"] if e["at"] >= oldest]
+            self.kept["told"].append({"at": at, "source": source, "ref": ref, "target": target, "where": where, "what": what})
             self._save()
 
     def blind(self, on: bool) -> None:
@@ -162,10 +162,12 @@ class Digest:
             return
         if last >= at or (now - at < WAIT_S and self.busy()):
             return
+        with self.lock:
+            said = {id(e) for e in self.kept["told"]}  # what is told while this message is made goes into the next one
         message = self.message(max(last, now - SPAN_S), now) if now - at <= LATE_S else None
         with self.lock:
             if now - at <= LATE_S:  # else it goes into the next one
-                self.kept = {"until": now, "told": [e for e in self.kept["told"] if e["at"] > now],
+                self.kept = {"until": now, "told": [e for e in self.kept["told"] if id(e) not in said],
                              "blind": [[now, None]] if self.kept["blind"] and self.kept["blind"][-1][1] is None else []}
                 self._save()
         if message is not None:
@@ -179,7 +181,7 @@ class Digest:
         sessions = [s for s in self.sessions(since - SPAN_S) if (s.ended or now) > since]
         runs = [r for r in self.runs(since) if not r.trial and r.outcome != "running"]
         with self.lock:
-            told = [e for e in self.kept["told"] if e["at"] >= since]
+            told = [e for e in self.kept["told"] if e["at"] >= now - SPAN_S]  # none of them said yet, also one from just before the last
             blind = [(max(a, since), b or now) for a, b in self.kept["blind"] if (b or now) > since]
         out = not sessions and self._was_due(since, now)
         if not (sessions or runs or told or blind or out):

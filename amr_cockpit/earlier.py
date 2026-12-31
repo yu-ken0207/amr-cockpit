@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .files import write_text
 from .patrol import PatrolStore
 
 # Further off, or turned further, a photo shows the door beside the one asked about, and is answered from all the same
@@ -36,7 +37,7 @@ class Shot:
 
 def keep(jpg: Path, at: float, x: float, y: float, yaw: float, map_id: str | None, masked: int) -> None:
     """Beside a photo the assistant took: where its camera stood and looked."""
-    jpg.with_suffix(".json").write_text(json.dumps({"t": at, "x": x, "y": y, "yaw": yaw, "map_id": map_id, "masked": masked}))
+    write_text(jpg.with_suffix(".json"), json.dumps({"t": at, "x": x, "y": y, "yaw": yaw, "map_id": map_id, "masked": masked}))
 
 
 def _patrols(store: PatrolStore, map_id: str, since: float) -> list[Shot]:

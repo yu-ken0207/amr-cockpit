@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from . import actions
 from . import protocol as P
 from .adapters.base import CommandResult
+from .files import write_text
 
 if TYPE_CHECKING:
     from .server import Cockpit
@@ -129,10 +130,7 @@ class OrderStore:
         return gone
 
     def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(P.StandingOrders(orders=self.orders).model_dump_json(indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+        write_text(self.path, P.StandingOrders(orders=self.orders).model_dump_json(indent=1))
 
 
 def fits(when: P.OrderWhen, steps: list[P.AssistantStep], today: date | None = None) -> str:
@@ -304,13 +302,14 @@ class Orders:
         self.seen_t = t
         there = now - t <= FRESH_S and any(d.get("label") == "person" and d.get("score", 0) >= SEEN_SCORE for d in found or [])
         self.seen = self.seen + 1 if there else 0
-        if self.seen < SEEN_TICKS or ck.sentry.live is not None or ck.guard.live is not None:
+        _, pose = ck.robot.get("pose")
+        if self.seen < SEEN_TICKS or pose is None or ck.sentry.live is not None or ck.guard.live is not None:
             return
         for o in orders:
             if now - self.told.get(o.id, 0.0) < QUIET_S or (o.when.hours == "after_hours" and not ck.patrol_settings.after_hours(now)):
                 continue
             self.told[o.id] = now
-            self._at_once(o, "person", {"where": ck._place_near(*ck.robot.get("pose")[1][:2]) or "-"})
+            self._at_once(o, "person", {"where": ck._place_near(*pose[:2]) or "-"})
 
     def _battery(self, orders: list[P.StandingOrder], now: float) -> None:
         ck = self.ck

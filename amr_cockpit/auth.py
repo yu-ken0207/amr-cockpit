@@ -20,14 +20,16 @@ import hashlib
 import hmac
 import ipaddress
 import json
-import os
 import re
 import secrets
+import socket
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from .files import write_text
 from .protocol import Account, AccountsDoc, Role
 
 COOKIE = "amr_cockpit_session"
@@ -65,6 +67,32 @@ class Networks:
         except ValueError:
             return False
         return any(ip in n for n in self.networks)
+
+
+# Names nobody can have a public name server point somewhere: single words, what is kept for private networks, and
+# Tailscale's own (it alone answers for them).
+PRIVATE_NAMES = ("localhost", "local", "internal", "home.arpa", "ts.net")
+
+
+def host_name(host: str | None) -> str:
+    """The name or address in a Host header, without the port."""
+    try:
+        return (urlsplit(f"//{host or ''}").hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def private_name(host: str | None, names: frozenset[str] = frozenset()) -> bool:
+    """The page was opened at an address or a name of ours. A website can have its own name answer with an address of
+    this network (DNS rebinding) and its page then talks to the cockpit from a browser here; the name in the Host
+    header is still the website's, so a network lets nobody in under it (`names`: [server] names)."""
+    name = host_name(host)
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return bool(name) and ("." not in name or name in names or name.endswith(tuple("." + n for n in PRIVATE_NAMES)))
 
 
 def _hash(password: str, salt: str) -> str:
@@ -144,27 +172,26 @@ class Accounts:
         """Write, then use (call with the lock held)."""
         if network_role != "admin" and not self.token and all(a["role"] != "admin" for a in accounts.values()):
             raise AccountError("no_admin_left")  # nobody could change anything here again
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.unlink(missing_ok=True)
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"network_role": network_role, "accounts": accounts, "phone_key": self.phone_key}, f,
-                      ensure_ascii=False, indent=1)
-        tmp.replace(self.path)
+        write_text(self.path, json.dumps({"network_role": network_role, "accounts": accounts, "phone_key": self.phone_key},
+                                         ensure_ascii=False, indent=1), private=True)
         self.all, self.network_role, self.phone_key_kept = accounts, network_role, True
 
 
 class Auth:
-    def __init__(self, token: str | None, allow_networks: list[str], accounts: Accounts):
+    def __init__(self, token: str | None, allow_networks: list[str], accounts: Accounts, names: list[str] = ()):
         self.token, self.networks, self.accounts = token or None, Networks(allow_networks), accounts
+        self.names = frozenset(n.lower().rstrip(".") for n in (*names, socket.gethostname()) if n)
         self.wrong: dict[str, list[float]] = {}  # address -> when it got a password wrong
         self.codes: dict[str, tuple[Who, float]] = {}  # a phone's sign-in code -> whose, until when (monotonic)
 
-    def who(self, host: str | None, cookie: str | None) -> Who | None:
-        """Whoever asks, or None when they have to sign in first."""
+    def who(self, host: str | None, cookie: str | None, asked: tuple[str | None, ...] = ("localhost",)) -> Who | None:
+        """Whoever asks from the address `host`, or None when they have to sign in first. `asked`: the names they
+        opened the cockpit at; under one that is not ours a network lets nobody in (private_name)."""
         if cookie and (signed := self._signed_in(cookie)) is not None:
             return signed
-        return Who("", self.accounts.network_role, False) if host in self.networks else None
+        if host not in self.networks or not all(private_name(n, self.names) for n in asked):
+            return None
+        return Who("", self.accounts.network_role, False)
 
     def login(self, name: str, password: str) -> str | None:
         """The session cookie for a name and its password, or for no name and the token; None when wrong."""

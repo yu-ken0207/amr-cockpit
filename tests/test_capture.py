@@ -268,6 +268,39 @@ def test_a_capture_run_with_the_simulated_robot(tmp_path):
 
 
 
+def test_a_capture_that_cannot_write_its_record_is_over_and_lets_the_robot_go(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    ck.start()
+    try:
+        deadline = time.time() + 5
+        while (ck.map is None or ck.robot.get("pose")[1] is None) and time.time() < deadline:
+            time.sleep(0.1)
+        ck.save_patrol_route(P.PatrolRoute(id="r", name="Round", map_id="mock-office", stops=[
+            P.PatrolStop(id="a", name="Middle", x=3.0, y=2.5, yaw=0.0, dwell=0.5)]))
+        keep, full = ck.capture_store.save_run, []
+
+        def save(run):
+            if full:
+                raise OSError(28, "No space left on device")
+            keep(run)
+        ck.capture_store.save_run = save
+        assert ck.start_capture(P.CaptureSettings(route="r", spin_every_m=10.0, spin_speed=0.8, tof=False)).ok
+        full.append(1)
+        ck.capture.stop("capture_stopped", home=False)
+        deadline = time.time() + 30
+        while ck.capture.live is not None and time.time() < deadline:
+            time.sleep(0.1)
+        assert ck.capture.live is None
+        deadline = time.time() + 30
+        while ck.departure_blocker() is not None and time.time() < deadline:  # a while after it last drove
+            time.sleep(0.2)
+        with pytest.raises(OSError):
+            ck.start_capture(P.CaptureSettings(route="r", spin_every_m=10.0, spin_speed=0.8, tof=False))
+        assert ck.capture.live is None
+    finally:
+        ck.close()
+
+
 def test_the_frame_ceiling_keeps_every_frame_of_a_camera_that_jitters():
     s = P.CaptureSettings(route="r", frame_hz=9.0, skip_still=False)
     times = np.cumsum([0.0] + [0.1136 + (0.012 if k % 2 else -0.012) for k in range(60)])  # 8.8 a second, jittery

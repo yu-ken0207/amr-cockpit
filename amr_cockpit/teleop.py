@@ -13,16 +13,20 @@ Rules:
 """
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
 from . import retrace, safety
 from . import zones as zone_ops
-from .adapters.base import RobotAdapter
+from .adapters.base import CommandResult, RobotAdapter
+from .asked import wanted
+from .files import write_text
 from .geometry import to_robot, to_world, wrap
 from .protocol import Note, Retrace, TeleopState, Zone
 
@@ -87,7 +91,8 @@ class Teleop:
     def __init__(self, robot: RobotAdapter, zones: Callable[[], list[Zone]] = lambda: [],
                  walls: Callable[[], np.ndarray] = lambda: np.empty((0, 2)),
                  nav_goal: Callable[[], tuple[float, float] | None] = lambda: None,
-                 shelf_body: Callable[[str], safety.Body | None] = lambda shelf: None):
+                 shelf_body: Callable[[str], safety.Body | None] = lambda shelf: None, kept: Path | None = None):
+        """`kept`: the file an emergency stop is kept in, so it holds over a restart of the cockpit."""
         self.closed = threading.Event()  # set by close(): the loops start() began end
         self.robot = robot
         self.shelf_body = shelf_body  # the footprint with that shelf on board, when known
@@ -123,7 +128,8 @@ class Teleop:
         self.nav_exempt: set[str] = set()  # zones the robot was inside when its command started
         self.nav_next_to: dict[str, float] = {}  # zones the body was touching when it started, and how deep
         self.zone_alert, self.zone_alert_at = None, 0.0
-        self.estop: dict | None = None  # {"by": client id, "since": unix time}
+        self.kept, self.keeping = kept, threading.Lock()  # held while that file is written
+        self.estop: dict | None = self._kept_estop()  # {"by": client id, "since": unix time}
         self.spinning: dict | None = None  # a turn on the spot the server asked for (start_spin)
         self.spin_result: str | None = None  # how the last one ended
         self.spin_turned = 0.0  # and how far it had turned (rad)
@@ -137,6 +143,31 @@ class Teleop:
         self.let_go = self.round = 0
         self.steering: dict | None = None  # speeds the server asks for each tick (start_steer)
         self.steer_result: str | None = None  # how the last steering ended
+
+    # ---------- the emergency stop, over a restart ----------
+    def _kept_estop(self) -> dict | None:
+        if self.kept is None or not self.kept.exists():
+            return None
+        _log("the emergency stop from before the restart still holds, until it is released")
+        try:
+            d = json.loads(self.kept.read_text(encoding="utf-8"))
+            return {"by": str(d["by"]), "since": float(d["since"])}
+        except (OSError, ValueError, KeyError, TypeError):  # there was one, whatever became of the file
+            return {"by": "", "since": time.time()}
+
+    def _keep_estop(self) -> None:
+        """Writes the emergency stop as it is now, or takes the file away. It holds here whether this works or not."""
+        if self.kept is None:
+            return
+        try:
+            with self.keeping:
+                estop = self.estop
+                if estop is None:
+                    self.kept.unlink(missing_ok=True)
+                else:
+                    write_text(self.kept, json.dumps(estop))
+        except OSError as e:
+            _log(f"the emergency stop could not be kept for a restart: {type(e).__name__}: {e}")
 
     # ---------- called by the server ----------
     def take(self, client: str) -> bool:
@@ -191,7 +222,12 @@ class Teleop:
                 self.dock_left, self.dock_charging_since = False, None
             _log(f"dock recorded at odom x={odom['pose'][0]:.3f} y={odom['pose'][1]:.3f}")
         self.manual_active = True
-        return self.robot.depart_dock()
+        if not wanted():
+            return CommandResult(ok=False, detail="cancelled")
+        result = self.robot.depart_dock()
+        if not wanted():  # stopped while it was asked: it may have come after the stop
+            self.robot.cancel()
+        return result
 
     def latch(self, client: str) -> None:
         """No motion from here on until release_estop(). Waits for nothing, not even the robot."""
@@ -219,12 +255,14 @@ class Teleop:
                 self.robot.release()
         except Exception as e:  # noqa: BLE001  the latch already holds; the server also cancels
             _log(f"release during emergency stop failed: {type(e).__name__}")
+        self._keep_estop()
 
     def release_estop(self) -> None:
         with self.lock:
             self.estop = None
             self.estop_cancelled = None
             self.note = None
+        self._keep_estop()
 
     def hand_over(self, client: str | None = None) -> bool:
         """Before a robot command (navigation, return home): stop manual control.
@@ -256,17 +294,27 @@ class Teleop:
                 self.note = Note(code="retrace_cancelled")
                 _log("retrace cancelled")
 
+    def _can_begin(self) -> bool:
+        """Off the dock, with no command of the robot's own and no shelf on board: the safety box covers the robot
+        alone, and what it carries would brush past what the robot clears."""
+        _, status = self.robot.get("status")
+        return not (status and (status["power"] in ("charging", "full") or status["command"] or status["shelf"]))
+
+    def _moving(self) -> bool:
+        """(the lock held) A turn, a line, a retrace or steering is on, or an emergency stop."""
+        return (self.spinning is not None or self.following is not None or self.retracing is not None
+                or self.steering is not None or self.estop is not None)
+
     def start_spin(self, w: float, angle: float = math.tau) -> bool:
         """Turn on the spot by `angle` (rad) at `w` (rad/s; its sign is the way round), checked like driving by keys:
         it slows or waits for anything in the way. A drive key from whoever drives, an emergency stop, the robot
         busy with a command of its own, or something in the way for SPIN_BLOCKED_S ends it; `spin_status()` then
-        says how. Refused while another turn, a retrace or an emergency stop is on, or on the dock."""
-        _, status = self.robot.get("status")
-        if status and (status["power"] in ("charging", "full") or status["command"]):
+        says how. Refused while another turn, a retrace or an emergency stop is on, on the dock, or with a
+        shelf on board."""
+        if not self._can_begin():
             return False
         with self.lock:
-            if (self.spinning is not None or self.following is not None or self.retracing is not None
-                    or self.steering is not None or self.estop is not None):
+            if self._moving() or not wanted():
                 return False
             w = math.copysign(min(abs(w), self.robot.max_angular), w)
             self.spinning = {"w": w, "angle": abs(angle), "turned": 0.0, "yaw": None, "blocked_since": None,
@@ -298,16 +346,15 @@ class Teleop:
         """Drive along `points` (map frame) at up to `speed` m/s, checked like driving by keys. Ends at the last
         point, or given up (FOLLOW_OFF_M off the line, held up FOLLOW_BLOCKED_S, no pose); a drive key, an emergency
         stop or a command of the robot's own ends it too; `follow_status()` then says how. Refused when a turn, a
-        retrace, another line or an emergency stop is on, on the dock, or for less than two points."""
+        retrace, another line or an emergency stop is on, on the dock, with a shelf on board, or for less than two
+        points."""
         pts = np.asarray(points, dtype=float).reshape(-1, 2)
         if len(pts) < 2:
             return False
-        _, status = self.robot.get("status")
-        if status and (status["power"] in ("charging", "full") or status["command"]):
+        if not self._can_begin():
             return False
         with self.lock:
-            if (self.spinning is not None or self.following is not None or self.retracing is not None
-                    or self.steering is not None or self.estop is not None):
+            if self._moving() or not wanted():
                 return False
             arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
             self.following = {"pts": pts, "arc": arc, "speed": min(abs(speed), self.robot.max_linear), "at": 0.0,
@@ -337,13 +384,11 @@ class Teleop:
         """Drive at the speeds `steer(now, odom)` gives each tick (m/s, rad/s; None stands still), checked like
         driving by keys and held up by anything in the way. A drive key from whoever drives, an emergency stop, a
         command of the robot's own or a robot error ends it, and `steer_status()` says how; so does stop_steer().
-        Refused while a turn, a line, a retrace or an emergency stop is on, or on the dock."""
-        _, status = self.robot.get("status")
-        if status and (status["power"] in ("charging", "full") or status["command"]):
+        Refused while a turn, a line, a retrace or an emergency stop is on, on the dock, or with a shelf on board."""
+        if not self._can_begin():
             return False
         with self.lock:
-            if (self.spinning is not None or self.following is not None or self.retracing is not None
-                    or self.steering is not None or self.estop is not None):
+            if self._moving() or not wanted():
                 return False
             self.steering = {"fn": steer, "stop": False}
             self.steer_result = None

@@ -258,8 +258,15 @@ class KachakaAdapter(RobotAdapter):
                     self.store.set_error(name, e.code().name)
                     self.closed.wait(1)
                 continue
+            except Exception as e:  # noqa: BLE001  one bad answer must not end the stream for good
+                self._odd(name, e)
+                continue
             cursor = resp.metadata.cursor
-            value = pick(resp)
+            try:
+                value = pick(resp)
+            except Exception as e:  # noqa: BLE001
+                self._odd(name, e)
+                continue
             if value is not None:
                 self.store.put(name, value, taken=stamp(resp) if stamp else None)
 
@@ -342,7 +349,15 @@ class KachakaAdapter(RobotAdapter):
             except grpc.RpcError as e:
                 self.store.set_error("status", e.code().name)
                 self._look_elsewhere()
+            except Exception as e:  # noqa: BLE001  without this thread the page would show the last status for good
+                self._odd("status", e)
             self.closed.wait(1)
+
+    def _odd(self, name: str, e: Exception) -> None:
+        """An answer of the robot's that could not be read."""
+        self.store.set_error(name, type(e).__name__)
+        print(f"{time.strftime('%H:%M:%S')} {name}: {type(e).__name__}: {e}", flush=True)
+        self.closed.wait(1)
 
     def _keep_laser_on(self) -> None:
         # The robot stops the lidar about 5 s after it last moved. Off the dock, while a page is open and it is in use,

@@ -132,7 +132,7 @@ def test_each_role_does_what_is_its_own_and_no_more(tmp_path):
         for c in (viewer, operator, admin):
             assert (ask(c).status_code == 403) == (c not in allowed)
     assert viewer.get("/api/session").json() == {"user": {"name": "viewer", "role": "viewer", "signed_in": True},
-                                                 "accounts": True, "token": False, "fleet_page": False}
+                                                 "accounts": True, "token": False, "fleet_page": False, "name": None}
 
 
 def receive(ws, kind):
@@ -232,3 +232,57 @@ def test_a_phone_link_signs_in_from_elsewhere(tmp_path):
     assert phone.get("/api/session").json()["user"] == {"name": "viewer", "role": "viewer", "signed_in": True}
     assert TestClient(app).post("/api/login/phone", json={"code": code}).status_code == 401  # used
     assert TestClient(app).post("/api/phone").status_code == 401  # only whoever is in makes one
+
+
+def test_a_network_lets_nobody_in_at_a_name_that_is_not_ours(tmp_path):
+    a = Auth(None, ["127.0.0.0/8"], Accounts(tmp_path), names=["Cockpit.example.com"])
+    ours = ("127.0.0.1:8960", "[::1]:8960", "192.0.2.4", "localhost:8960", "robot-pc:8960", "robot-pc.local",
+            "robot-pc.tail1234.ts.net", "cockpit.example.com:8960", "COCKPIT.example.com.")
+    for name in ours:
+        assert a.who("127.0.0.1", None, (name,)) is not None, name
+    for name in ("evil.example:8960", "evil.example", "localhost.evil.example", "127.0.0.1.evil.example", "", None, "a]b"):
+        assert a.who("127.0.0.1", None, (name,)) is None, name
+    assert a.who("127.0.0.1", None, ("evil.example", "localhost")) is None  # its page can write X-Forwarded-Host
+
+
+def test_a_website_open_in_a_browser_here_changes_nothing_and_sees_nothing(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    try:
+        c = TestClient(create_app(ck), client=("127.0.0.1", 5000), base_url="http://127.0.0.1:8960")
+        new = {"name": "evil", "role": "admin", "password": PW}
+        for origin in ("https://evil.example", "http://localhost:3000", "null"):
+            r = c.post("/api/accounts/phones/sign-out", headers={"origin": origin})
+            assert (r.status_code, r.json()["detail"]) == (403, "other_site"), origin
+        # its own name answering with this machine's address (DNS rebinding): it is the same site then
+        there = {"host": "evil.example:8960", "origin": "http://evil.example:8960"}
+        for more in ({}, {"x-forwarded-host": "localhost"}):
+            assert c.post("/api/accounts", json=new, headers=there | more).status_code == 401
+            assert c.get("/api/accounts", headers=there | more).status_code == 401
+            with pytest.raises(WebSocketDisconnect) as e, c.websocket_connect("/ws", headers=there | more) as ws:
+                ws.receive_text()
+            assert e.value.code == 4401
+        assert c.get("/api/session", headers=there).json()["name"] == "evil.example"  # the page says why
+        assert not ck.accounts.all
+        # the cockpit's own page, one behind a proxy that says the name it was asked by, and a program
+        for head in ({"origin": "http://127.0.0.1:8960"}, {},
+                     {"origin": "https://pc.tail1.ts.net", "x-forwarded-host": "pc.tail1.ts.net"}):
+            assert c.post("/api/accounts/phones/sign-out", headers=head).status_code == 200, head
+    finally:
+        ck.close()
+
+
+def test_an_account_signs_in_at_any_name(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    try:
+        ck.accounts.add("ann", "admin", PW)
+        c = TestClient(create_app(ck), client=(FAR, 5000), base_url="https://cockpit.example.org")
+        assert c.post("/api/login", json={"name": "ann", "password": PW}).status_code == 200
+        assert c.get("/api/accounts").status_code == 200
+    finally:
+        ck.close()
+
+
+def test_the_config_names_the_cockpit(tmp_path):
+    f = tmp_path / "c.toml"
+    f.write_text('[server]\nnames = ["cockpit.example.com"]\n')
+    assert load(f).names == ["cockpit.example.com"]

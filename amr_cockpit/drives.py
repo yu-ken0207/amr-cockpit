@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import protocol as P
+from .files import write_text
 
 SAMPLE_S = 0.2
 FRAME_S = 0.5
@@ -66,9 +67,7 @@ class DriveStore:
         for name, text in (("drive.json", rec.model_dump_json()),
                            ("summary.json", P.DriveSummary(**rec.model_dump(include=set(P.DriveSummary.model_fields)))
                             .model_dump_json())):
-            tmp = folder / f"{name}.tmp"
-            tmp.write_text(text, encoding="utf-8")
-            tmp.replace(folder / name)
+            write_text(folder / name, text)
 
     def record(self, rid: str) -> P.DriveRecord | None:
         if not SAFE.fullmatch(rid):

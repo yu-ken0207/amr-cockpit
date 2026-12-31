@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
+from ..files import write_text
 from . import mirror, secret
 
 LEASE_S = 120.0  # no lease asked for this long: the robot is on its own
@@ -98,8 +99,7 @@ class OnboardLink:
             self.taken_back = False
             self.agent = ask.get("agent") or {}
         if not self.seen():
-            self.dir.mkdir(parents=True, exist_ok=True)
-            (self.dir / "seen").write_text(str(now))
+            write_text(self.dir / "seen", str(now))
             _log(f"an agent asked from {client} for the first time")
         self.check()
         send, gone = mirror.changes(self.data_dir, ask.get("have") or {})

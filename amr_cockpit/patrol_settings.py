@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+from .files import write_text
 from .protocol import (CompareSettings, GuardSettings, IncidentSettings, MessageSettings, PatrolEventType,
                        PatrolSettings, PatrolSettingsUpdate, SentrySettings, WorkHours)
 
@@ -160,9 +161,7 @@ class PatrolSettingsStore:
                    "sentry": sentry,
                    "guard": guard,
                    "incidents": incidents}
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, json.dumps(doc, ensure_ascii=False, indent=1))
         return self.get()
 
 

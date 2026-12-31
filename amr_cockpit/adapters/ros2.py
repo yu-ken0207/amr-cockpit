@@ -193,6 +193,7 @@ class Ros2Adapter(RobotAdapter):
         self.command: str | None = None
         self.manual = False
         self.goal = None  # the navigate_to_pose goal handle being driven
+        self.stops = 0  # how often it was told to stop: a goal sent before one is not driven to after it
         self.remaining: float | None = None  # Nav2's distance still to go along its path
         self.grid: MapData | None = None
         self.lidar_at: dict[str, tuple[float, float, float]] = {}
@@ -344,6 +345,7 @@ class Ros2Adapter(RobotAdapter):
     def set_velocity(self, v: float, w: float) -> None:
         with self.lock:
             goal, self.goal = self.goal, None
+            self.stops += bool(v or w)
             self.manual = True
             if goal is not None:
                 self.command = None
@@ -368,23 +370,38 @@ class Ros2Adapter(RobotAdapter):
         goal.pose.pose.orientation.z, goal.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         accepted = threading.Event()
         handle: list = []
+        with self.lock:
+            stops, given_up, self.remaining = self.stops, False, None
 
         def on_response(future):
             h = future.result()
             if h is not None and h.accepted:
-                handle.append(h)
-                h.get_result_async().add_done_callback(lambda _f, h=h: self._finished(h))
+                with self.lock:
+                    wanted = not given_up and self.stops == stops
+                    if wanted:
+                        handle.append(h)
+                if wanted:
+                    h.get_result_async().add_done_callback(lambda _f, h=h: self._finished(h))
+                else:  # Nav2 took it only now: nobody follows it any more, and it would drive all the same
+                    h.cancel_goal_async()
             accepted.set()
 
-        with self.lock:
-            self.remaining = None
         self.nav.send_goal_async(goal, feedback_callback=self._on_feedback).add_done_callback(on_response)
-        if not accepted.wait(5.0) or not handle:
-            return CommandResult(ok=False, detail="Nav2 did not accept the goal")
+        accepted.wait(5.0)
         with self.lock:
-            old, self.goal = self.goal, handle[0]
-            self.command = what
-            self.manual = False
+            stopped = self.stops != stops
+            if not handle:
+                given_up = True
+            elif not stopped:
+                old, self.goal = self.goal, handle[0]
+                self.command = what
+                self.manual = False
+        if handle and stopped:
+            handle[0].cancel_goal_async()
+        if stopped:
+            return CommandResult(ok=False, detail="cancelled")
+        if not handle:
+            return CommandResult(ok=False, detail="Nav2 did not accept the goal")
         if old is not None:
             old.cancel_goal_async()
         return CommandResult(ok=True)
@@ -413,6 +430,7 @@ class Ros2Adapter(RobotAdapter):
     def cancel(self) -> CommandResult:
         with self.lock:
             goal, self.goal, self.command = self.goal, None, None
+            self.stops += 1
         if goal is not None:
             done = threading.Event()
             goal.cancel_goal_async().add_done_callback(lambda _f: done.set())

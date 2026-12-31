@@ -123,3 +123,17 @@ def test_hours_without_a_model_are_kept_over_a_restart(tmp_path):
     assert len(n.d.kept["blind"]) == 1 and n.d.kept["blind"][0][1] is None
     n.d.blind(False)
     assert n.d.kept["blind"][0][1] is not None
+
+
+def test_what_is_told_while_a_message_is_made_goes_into_the_next_one_and_old_ones_go(tmp_path):
+    n = Night(tmp_path)
+    n.sessions = [session()]
+    n.d.tick(at(2, "12:00"))
+    n.d.told("sentry", "s1", "e1", "印表機旁", "冒煙", at(3, "02:14"))
+    n.d.post = lambda m: n.sent.append(m)
+    message = n.d.message
+    n.d.message = lambda *a: (message(*a), n.d.told("sentry", "s1", "e2", "門口", "有人", at(3, "07:00")))[0]
+    n.d.tick(at(3, "07:00"))
+    assert len(n.sent) == 1 and [e["target"] for e in n.d.kept["told"]] == ["e2"]
+    n.d.told("sentry", "s1", "e3", "門口", "有人", at(20, "07:00"))  # with the message off nothing else takes them out
+    assert [e["target"] for e in n.d.kept["told"]] == ["e3"]

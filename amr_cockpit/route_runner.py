@@ -16,6 +16,7 @@ from typing import Literal
 
 from . import zones as zone_ops
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import wanted
 from .protocol import Note, RouteProgress, Zone
 
 ONWARD_M = 1.0  # this far along the way is looked at when it is shut
@@ -198,6 +199,8 @@ class RouteRunner:
         if any(zone_ops.containing(zones, x, y) for x, y, _ in steps):
             return CommandResult(ok=False, detail="goal_in_zone")
         with self.lock:
+            if not wanted():  # stopped while the way was planned (asked.py)
+                return CommandResult(ok=False, detail="cancelled")
             self._end(self.run_id, "cancelled")
             self.run_id += 1
             run = self.run_id
@@ -221,6 +224,17 @@ class RouteRunner:
             self._end(self.run_id, "cancelled")
             self.progress = None
             self.leg_target = None
+
+    def direct(self, call) -> CommandResult:
+        """A command of the robot's own that is no route, for as long as it is wanted (asked.py)."""
+        with self.sending:
+            if not wanted():
+                return CommandResult(ok=False, detail="cancelled")
+            result = call()
+            if not wanted():  # stopped while it was sent: it may have come after the stop
+                self._cancel()
+                return CommandResult(ok=False, detail="cancelled")
+        return result
 
     def _end(self, run: int, outcome: str, why: Note | None = None) -> None:
         """Record how a run ended (the first word counts) and wake whoever waits for it. Holds self.lock."""

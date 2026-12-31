@@ -50,9 +50,11 @@ from typing import Callable
 import numpy as np
 from PIL import Image, ImageStat
 
-from . import modes, privacy, sighting
+from . import lights, modes, privacy, sighting
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 from .patrol_settings import work_day
 
 TICK_S = 2.0
@@ -118,7 +120,6 @@ PATH_M = 0.3
 KEEP_DAYS = 30
 SPOT_M = 2.0  # round a place to be seen more often for one stretch
 LIGHT_ON = 255
-LAMP_TRIES, LAMP_WAIT_S = 3, 2.0  # a light the robot did not take is set again, this often, this far apart
 SAFE = re.compile(r"^\d{8}-\d{6}$")
 SMOKE_Q = {"en": "Is there smoke or are there flames in this picture? Lamps and screens, haze, glare, reflections and "
                  "shadows are not.",
@@ -199,9 +200,7 @@ class SentryStore:
         d = self.dir / s.id
         with self.lock:
             d.mkdir(parents=True, exist_ok=True)
-            tmp = d / "session.json.tmp"
-            tmp.write_text(s.model_dump_json(), encoding="utf-8")
-            tmp.replace(d / "session.json")
+            write_text(d / "session.json", s.model_dump_json())
 
     def session(self, sid: str) -> P.SentrySession | None:
         p = self.dir / sid / "session.json"
@@ -224,9 +223,7 @@ class SentryStore:
                 (self.dir / "once.json").unlink(missing_ok=True)
                 return
             self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.dir / "once.tmp"
-            tmp.write_text(once.model_dump_json(), encoding="utf-8")
-            tmp.replace(self.dir / "once.json")
+            write_text(self.dir / "once.json", once.model_dump_json())
 
     def sessions(self, limit: int = 30) -> list[P.SentrySession]:
         if not self.dir.exists():
@@ -289,9 +286,7 @@ class SentryStore:
             at["last"] = now
             at["times"] += 1 if told else 0
             self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.dir / "standing.json.tmp"
-            tmp.write_text(json.dumps(kept), encoding="utf-8")
-            tmp.replace(self.dir / "standing.json")
+            write_text(self.dir / "standing.json", json.dumps(kept))
 
     def mark_standing(self, map_id: str, xy, now: float, on: bool = True) -> None:
         """Somebody said what was told about at `xy` is a thing standing there (on), or took that back: marked, a
@@ -308,9 +303,7 @@ class SentryStore:
             at["marked"] = on
             at["last"] = max(at["last"], now)
             self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.dir / "standing.json.tmp"
-            tmp.write_text(json.dumps(kept), encoding="utf-8")
-            tmp.replace(self.dir / "standing.json")
+            write_text(self.dir / "standing.json", json.dumps(kept))
 
     # what looked like smoke or flames from a place, looking one way, and was none, somebody said (closing its incident)
     def _lamps(self) -> list[dict]:
@@ -321,9 +314,7 @@ class SentryStore:
 
     def _keep_lamps(self, lamps: list[dict]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / "lamps.json.tmp"
-        tmp.write_text(json.dumps(lamps), encoding="utf-8")
-        tmp.replace(self.dir / "lamps.json")
+        write_text(self.dir / "lamps.json", json.dumps(lamps))
         names = {it["photo"] for it in lamps}
         for p in (self.dir / "lamps").glob("*.jpg"):
             if p.name not in names:
@@ -1064,7 +1055,7 @@ class Sentry:
                 self._update(target=(round(x, 2), round(y, 2)))
                 wanted = self.patrol_wanted()  # not under drive_lock: it waits on the scheduler
                 with self.drive_lock:
-                    if self.paused is not None or self.pending is not None:
+                    if self.paused is not None or self.pending is not None or self._ending():
                         continue
                     if wanted:
                         with self.lock:
@@ -1116,6 +1107,7 @@ class Sentry:
                 finally:
                     with self.lock:
                         self.walking = False
+                        left, self.pending = self.pending, None
                         if self.walk is not None:
                             self.walk.ended = time.time()
                         self.walk = None
@@ -1124,22 +1116,12 @@ class Sentry:
                             session.seen = self._seen_count()
                     if session is not None:
                         self.store.save(session)
+                    if left is not None:  # it came as the walk was ending anyway
+                        self._aside(self._late, left)
         return how
 
     def _lamp(self, which: str, level: int) -> int | None:
-        """Sets a light and returns what it was; None when the robot did not take it in LAMP_TRIES tries. A light
-        is not what a night's watch ends over: on 2026-11-28 one unanswered call putting a light back as a walk
-        ended closed the sentry as failed, and the robot stood where it was."""
-        for k in range(LAMP_TRIES):
-            try:
-                return self.light(which, level)
-            except Exception as e:  # noqa: BLE001  the robot's link drops an answer now and then
-                _log(f"{which} light to {level}: {type(e).__name__}, {k + 1}/{LAMP_TRIES}")
-                if self.closed:
-                    break
-                if k + 1 < LAMP_TRIES:
-                    time.sleep(LAMP_WAIT_S)
-        return None
+        return lights.set_lamp(self.light, which, level, _log, closed=lambda: bool(self.closed))
 
     def _next(self, pose, now: float, only_due: bool) -> int | None:
         """The point to go to next: a due priority point (the longest overdue first, less FAR_S a metre), or else
@@ -1176,7 +1158,7 @@ class Sentry:
                 if self.pending is not None or self.paused is not None or self._ending():
                     return False
                 if h > at:
-                    if not self.teleop.start_spin(TURN_W, h - at):
+                    if not self._turn(TURN_W, h - at):
                         return False
                     while self.teleop.spin_status()[0]:
                         time.sleep(0.05)
@@ -1461,11 +1443,40 @@ class Sentry:
         return (ans is not None and ans.answer == "yes"), (ans.note if ans is not None else "")
 
     def _spotted(self, s: Sighting) -> None:
-        with self.lock:
-            if self.pending is not None or self.session is None:
-                return
-            self.pending = s
-        self._interrupt()
+        """The walk sees to it (_sighted), its drive stopped. An answer may come after the walk: somebody else, or a
+        patrol, has the robot then, or it is on its way home, and nothing of theirs is stopped (_late)."""
+        with self.drive_lock:  # as a pause: it comes before this one's halt, or finds it done
+            with self.lock:
+                if self.pending is not None or self.session is None:
+                    return
+                walking = self.walking and self.paused is None and "stop" not in self.flags and not self.closed
+                if walking:
+                    self.pending = s
+            if walking:
+                self._interrupt()
+        if not walking:
+            self._late(s)
+
+    def _late(self, s: Sighting) -> None:
+        """Seen, but nobody can go nearer or look again: recorded and told as far as the pictures said so. Smoke was in
+        two of them; somebody lying down in one, told as perhaps."""
+        _log(f"{s.kind} seen by the {s.camera} camera, the walk being over")
+        if s.kind == "smoke":
+            if not self._same_lamp(s.jpg, s.pose, s.note):
+                self._record("smoke", None, s.jpg, s.pose, [], s.note, s.camera)
+            return
+        down = s.kind != "person"
+        xy = self._ahead(s.pose, s.jpg, s.box, GUARD_M if down else LOOK_M, s.camera)  # the lidar is elsewhere by now
+        if down:
+            if not self._is_known("person_down", *xy):
+                self._record("person_down", xy, s.jpg, s.pose, [s.box], s.note, s.camera, unsure=True,
+                             standing=self.store.marked(self.map_id(), xy, time.time()))
+            return
+        if self.paused not in (None, "patrol"):  # whoever took the robot sees them, and the pause was told
+            return
+        self.told_people.append((xy[0], xy[1], time.time()))
+        self.store.seen_standing(self.map_id(), xy, time.time(), told=True)
+        self._record("person", xy, s.jpg, s.pose, [s.box], "", s.camera)
 
     def _interrupt(self, halt: bool = True) -> None:
         """Stops its turn, and its drive with `halt`, for the walk to see to what came up."""
@@ -1667,7 +1678,7 @@ class Sentry:
         if d > dist + 0.3:
             gx, gy = xy[0] + dx / d * dist, xy[1] + dy / d * dist
             with self.drive_lock:
-                if self.paused is not None:
+                if self.paused is not None or self._ending(guarding=True):
                     return
                 r = self.go(gx, gy, facing)
             if r.ok:
@@ -1675,12 +1686,17 @@ class Sentry:
         else:
             self._face(facing)
 
+    def _turn(self, w: float, angle: float) -> bool:
+        """A turn of the walk's; none once the walk was stopped or gave way (asked.py)."""
+        with only_while(lambda: self.paused is None and "stop" not in self.flags and not self.closed):
+            return self.teleop.start_spin(w, angle)
+
     def _face(self, yaw: float) -> None:
         _, pose = self.robot.get("pose")
         if pose is None:
             return
         turn = math.remainder(yaw - pose[2], math.tau)
-        if abs(turn) < math.radians(10) or not self.teleop.start_spin(math.copysign(TURN_W, turn), abs(turn)):
+        if abs(turn) < math.radians(10) or not self._turn(math.copysign(TURN_W, turn), abs(turn)):
             return
         while self.teleop.spin_status()[0]:
             time.sleep(0.05)

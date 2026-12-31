@@ -3,6 +3,7 @@ warning when two stand stuck together."""
 import json
 import math
 import re
+import threading
 import time
 
 import pytest
@@ -27,7 +28,7 @@ def two(tmp_path):
            for c in [fleet.robot_config(cfg, r)]}
     f = fleet.Fleet(cfg, cks, shared)
     f.start()
-    until(lambda: all(r.state == "idle" for r in f.state().robots), 10)
+    until(lambda: all(r.state == "idle" for r in f.state().robots) and all(ck.places for ck in cks.values()), 10)
     yield f
     f.close()
 
@@ -75,6 +76,28 @@ def test_a_task_with_nobody_idle_waits_and_starts_once_somebody_is(two):
     f._dispatch()
     assert f.find(task.id).robot == "a"
     f.cancel(task.id)
+
+
+def test_a_task_taken_off_the_queue_while_its_way_is_planned_does_not_set_off(two):
+    f = two
+    ck = f.cockpits["b"]
+    plan, planning, go_on = ck.plan, threading.Event(), threading.Event()
+
+    def slow(*a, **k):
+        planning.set()
+        go_on.wait(5)
+        return plan(*a, **k)
+    ck.plan = slow
+    adding = threading.Thread(target=f.add, args=(P.FleetTaskNew(goal=DESK, robot="b"), "kai"))
+    adding.start()
+    assert planning.wait(10)
+    task = f.tasks[-1]
+    assert f.cancel(task.id)
+    go_on.set()
+    adding.join(10)
+    time.sleep(1.0)
+    assert f.find(task.id).state == "cancelled" and ck.teleop.owner is None
+    assert ck.assistant.live is None or ck.assistant.live.state != "running"
 
 
 def test_two_robots_stuck_together_are_told_once_until_they_part(two, monkeypatch):

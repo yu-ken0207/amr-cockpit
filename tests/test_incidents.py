@@ -114,6 +114,18 @@ def test_a_sentry_alert_of_an_incident_kind_links_the_incident(tmp_path):
     assert len(alerts.desk.store.all()) == 1 and ch.sent[-1][1]["url"].endswith("?sentry=s1&event=e2")
 
 
+def test_without_a_channel_an_incident_is_kept_all_the_same(tmp_path):
+    ch = Channels()
+    ch.ready = lambda: False
+    st = settings(tmp_path)
+    alerts = Alerts(st, ch, lambda *a: None)
+    alerts.desk = I.Desk(I.IncidentStore(tmp_path), st, ch)
+    s = P.SentrySession(id="s1", trigger="schedule", started=time.time(), until=time.time() + 3600)
+    down = P.SentryEvent(id="e1", kind="person_down", at=time.time(), from_x=0.0, from_y=0.0, heading=0.0)
+    assert not alerts.sentry_event(s, down, None)  # nobody was told
+    assert [i.kind for i in alerts.desk.store.all()] == ["person_down"]
+
+
 def app_of(tmp_path):
     ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
     for role in ("viewer", "operator", "admin"):
@@ -240,3 +252,14 @@ def test_giving_up_waiting_is_the_next_reminder_in_one_message(tmp_path):
     desk.take(a.id, "ann")
     al.sentry_unanswered(s, ev, 15)  # somebody is on it: only that it went home
     assert "無人處理" in ch.sent[-1][1]["title"] and desk.store.get(a.id).reminders == 3
+
+
+def test_a_reminder_does_not_undo_what_somebody_did_meanwhile(tmp_path):
+    ch = Channels()
+    desk = I.Desk(I.IncidentStore(tmp_path), settings(tmp_path, reminders=1, escalate_to="slack"), ch)
+    for remind in (lambda i: desk._remind(i, time.time(), 1), lambda i: desk._escalate(i, time.time(), "slack", 1)):
+        read = desk.open("smoke_fire", "patrol", "r1", f"stop{len(ch.sent)}", "smoke")  # what the reminders have read
+        desk.take(read.id, "ann")
+        sent = len(ch.sent), len(ch.to)
+        remind(read)
+        assert desk.store.get(read.id).state == "taken" and (len(ch.sent), len(ch.to)) == sent

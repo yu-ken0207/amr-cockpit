@@ -16,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
+from ..files import write_text
+
 PORT_TIMEOUT_S = 0.5  # a robot on the local network answers a connect in milliseconds
 WORKERS = 64  # a /24 takes about 2 s
 
@@ -74,7 +76,4 @@ class Memory:
             return
         self.serial, self.host = serial, host
         if self.path is not None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"serial": serial, "host": host}), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, json.dumps({"serial": serial, "host": host}))

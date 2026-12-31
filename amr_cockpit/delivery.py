@@ -17,6 +17,8 @@ from typing import Callable
 from . import modes, shake
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 
 TICK_S = 0.2
 SETTLE_S = 2.0  # just arrived: the shelf still sways by itself
@@ -52,9 +54,7 @@ class DeliveryStore:
         if not RUN_ID.match(run.id):
             raise ValueError("bad run id")
         self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.root / f"{run.id}.json.tmp"
-        tmp.write_text(run.model_dump_json(indent=1), encoding="utf-8")
-        tmp.replace(self.root / f"{run.id}.json")
+        write_text(self.root / f"{run.id}.json", run.model_dump_json(indent=1))
         for old in sorted(self.root.glob("*.json"))[:-KEEP]:
             old.unlink(missing_ok=True)
 
@@ -154,7 +154,11 @@ class Delivery:
             if self.taken == "shake" and not self._hands_off():
                 outcome = "stopped"
                 return
-            back = self.move_shelf(req.shelf, None, False)
+            with only_while(lambda: not self.stop_flag):
+                back = self.move_shelf(req.shelf, None, False)
+            if self.stop_flag:
+                outcome = "stopped"
+                return
             if not back.ok:
                 outcome, why = "failed", P.Note(code=back.detail if back.detail in ("no_route", "goal_in_zone",
                                                                                      "place_missing") else "route_failed")
@@ -166,7 +170,10 @@ class Delivery:
             if not done[0]:
                 outcome, why = "failed", done[1]
                 return
-            home = self.go_home()
+            with only_while(lambda: not self.stop_flag):
+                home = self.go_home()
+            if self.stop_flag:
+                return  # the shelf is back already: how it came out stands
             if home.ok:
                 ended = self.route_done(HOME_S)
                 if ended == "failed":

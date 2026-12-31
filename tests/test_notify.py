@@ -209,3 +209,31 @@ def test_the_page_sets_channels_up_and_never_gets_a_secret_back(tmp_path, net):
     assert c.post("/api/channels/slack/test").json() == {"ok": False, "detail": "HTTP 404 (no_service)"}
     assert c.post("/api/channels/slack/test").json()["ok"]
     assert not any(x["ready"] for x in c.delete("/api/channels/slack").json())
+
+
+def test_a_channels_server_in_trouble_is_tried_again_and_the_others_go_by(tmp_path, net):
+    ch = Channels(store(tmp_path, discord={"secret": DISCORD}))
+    net.replies[:] = [refused(503), refused(502)]
+    ch.post(False, {"title": "first"})
+    assert all(net.got.acquire(timeout=5) for _ in range(3))
+    assert all(b'"first"' in r.data for r in net.sent)
+    real = net.urlopen
+
+    def urlopen(req, timeout):  # it cannot take one of them, ever
+        real(req, timeout)
+        if b'"bad"' in req.data:
+            raise refused(500)
+        return Reply(b"{}")
+    notify.urllib.request.urlopen = urlopen
+    ch.post(False, {"title": "bad"})
+    ch.post(False, {"title": "second"})
+    ch.post(False, {"title": "third"})
+    deadline = time.time() + 5
+    while time.time() < deadline and not any(b'"third"' in r.data for r in net.sent):
+        time.sleep(0.01)
+    assert any(b'"second"' in r.data for r in net.sent) and any(b'"third"' in r.data for r in net.sent)
+
+
+def test_too_many_messages_is_tried_again_and_a_months_used_up_is_not():
+    assert notify._passing("rate limited") and notify._passing("HTTP 503 (down)") and notify._passing("HTTP 408")
+    assert not notify._passing("HTTP 429 (You have reached your monthly limit.)") and not notify._passing("HTTP 400")

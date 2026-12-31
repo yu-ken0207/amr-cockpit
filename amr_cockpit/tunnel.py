@@ -74,6 +74,8 @@ class Tunnel:
                 self.problem = "start_failed"
                 self.log(f"tunnel: cloudflared would not start: {e}")
                 return
+            if self._stop.is_set():  # closed while it was being started: close() did not see it
+                self._proc.terminate()
             assert self._proc.stderr is not None
             for line in self._proc.stderr:  # cloudflared says everything on stderr
                 if self.url is None:

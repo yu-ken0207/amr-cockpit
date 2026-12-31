@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Callable
 
 from .adapters.base import CommandResult
+from .files import write_text
 from .patrol import PatrolStore
 from .protocol import Note, PatrolRoute, PatrolRun, PatrolRunStop
 
@@ -113,10 +114,7 @@ class Scheduler:
             return {}
 
     def _save(self, now: datetime) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"alive": now.timestamp(), "done": self.done}), encoding="utf-8")
-        tmp.replace(self.path)
+        write_text(self.path, json.dumps({"alive": now.timestamp(), "done": self.done}))
 
     def _handled(self, key: str, slot: datetime) -> bool:
         return slot.isoformat(timespec="minutes") in self.done.get(key, [])

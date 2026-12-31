@@ -31,10 +31,13 @@ import numpy as np
 
 from . import capture_plans as cp
 from . import coverage as cv
+from . import lights as lamps
 from . import privacy
 from . import protocol as P
 from . import turns as tn
 from .adapters.base import CommandResult, DepthCamera, RobotAdapter
+from .asked import only_while
+from .files import write_text
 from .geometry import to_world
 from .patrol import LIGHT_ON
 
@@ -492,15 +495,9 @@ class CaptureStore:
                 return run_id
             time.sleep(1.0)
 
-    def _write(self, path: Path, text: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        tmp.replace(path)
-
     def save_run(self, run: P.CaptureRun) -> None:
         with self.lock:
-            self._write(self.dir(run.id) / "run.json", run.model_dump_json(indent=1))
+            write_text(self.dir(run.id) / "run.json", run.model_dump_json(indent=1))
 
     def run(self, run_id: str) -> P.CaptureRun | None:
         try:
@@ -535,7 +532,7 @@ class CaptureStore:
 
     def save_json(self, run_id: str, name: str, doc) -> None:
         with self.lock:
-            self._write(self.dir(run_id) / name, json.dumps(doc, separators=(",", ":")))
+            write_text(self.dir(run_id) / name, json.dumps(doc, separators=(",", ":")))
 
     def load_json(self, run_id: str, name: str):
         try:
@@ -634,6 +631,8 @@ class Frames:
     def stop(self, timeout: float = 30.0) -> None:
         """Stop taking frames; those already queued are still saved."""
         self.stopping.set()
+        if not self.threads:
+            return
         self.threads[0].join(timeout)
         for _ in self.threads[1:]:
             self.queue.put(None)
@@ -729,7 +728,12 @@ class Frames:
         if not ok:
             return
         name = f"tof-{len(self.depth_frames) + 1:05d}.png"
-        self.save_depth(name, png.tobytes())
+        try:
+            self.save_depth(name, png.tobytes())
+        except OSError:  # one frame missing; the photos go on
+            with self.lock:
+                self.dropped += 1
+            return
         self.tof_last = (taken, v.x, v.y, v.yaw)
         with self.lock:
             self.depth_frames.append({"t": round(taken, 3), "x": round(at[0], 3), "y": round(at[1], 3),
@@ -918,13 +922,20 @@ class CaptureRunner:
                            trigger=trigger, settings=settings, points=list(points), parent=parent, started=now, outcome="running",
                            spins_planned=spins_in(actions), path_m=round(path_m, 1), checks=checks)
         with self.lock:
+            if self._live is not None:  # another one began while this was laid out
+                return CommandResult(ok=False, detail="capture_running")
             self.flags, self.note = set(), None
             self._live = P.CaptureLive(run=run_id, name=name, phase="starting", started=now, photos=0, bytes=0,
                                        dropped=0, spins_done=0, spins_planned=run.spins_planned,
                                        eta=now + eta_s if eta_s else None)
-        self.store.save_run(run)
+        try:
+            self.store.save_run(run)
+        except OSError:  # the disk is full: nothing it takes could be kept
+            with self.lock:
+                self._live = None
+            raise
         _log(f"{name} ({run_id}) started: {run.spins_planned} turns, {path_m:.1f} m")
-        threading.Thread(target=self._drive, args=(run, actions, stops, plan is not None, stay), daemon=True,
+        threading.Thread(target=self._whole, args=(run, actions, stops, plan is not None, stay), daemon=True,
                          name="capture").start()
         return CommandResult(ok=True)
 
@@ -995,8 +1006,10 @@ class CaptureRunner:
         return "spin_done"
 
     def _spin(self, w: float, angle: float) -> str:
-        if not self.teleop.start_spin(w, angle):
-            return "spin_refused"
+        with only_while(lambda: not self.flags & {"stop", "halt"}):
+            begun = self.teleop.start_spin(w, angle)
+        if not begun:
+            return "spin_cancelled" if self._has("stop", "halt") else "spin_refused"
         limit = time.time() + angle / abs(w) * 3 + 15
         while time.time() < limit:
             active, _, result = self.teleop.spin_status()
@@ -1018,8 +1031,10 @@ class CaptureRunner:
                 break
             time.sleep(0.2)
         speed = min(a.drive or settings.drive_speed, self.robot.max_linear)
-        if not self.teleop.start_follow(a.points, speed):
-            return "follow_refused"
+        with only_while(lambda: not self.flags & {"stop", "halt"}):
+            begun = self.teleop.start_follow(a.points, speed)
+        if not begun:
+            return "follow_cancelled" if self._has("stop", "halt") else "follow_refused"
         limit = time.time() + cp.length(a.points) / max(speed, 0.05) * 3 + 30
         while time.time() < limit:
             active, result = self.teleop.follow_status()
@@ -1049,6 +1064,21 @@ class CaptureRunner:
             return False
         return True
 
+    def _whole(self, run: P.CaptureRun, *args) -> None:
+        """The run, and whatever goes wrong in it (a full disk at its end, say), over when it is: one left marked as
+        running keeps every other mode from the robot until a restart."""
+        try:
+            self._drive(run, *args)
+        except Exception:  # noqa: BLE001
+            _log("failed:\n" + traceback.format_exc())
+            try:
+                self.store.save_run(run.model_copy(update={"ended": time.time(), "outcome": "aborted", "note": P.Note(code="capture_failed")}))
+            except OSError:
+                pass  # said as unfinished at the next start
+        finally:
+            with self.lock:
+                self._live, self.frames = None, None
+
     def _drive(self, run: P.CaptureRun, actions: list[Action], stops: list[P.PatrolStop], plan_run: bool = False,
                stay: bool = False) -> None:
         """`plan_run`: frames are kept only along legs and at turns that photograph, none on the way between."""
@@ -1076,7 +1106,8 @@ class CaptureRunner:
         try:
             if self.set_light is not None:
                 for which, level in light_levels(settings, self.lights, cams).items():
-                    restore[which] = self.set_light(which, level)
+                    if (before := lamps.set_lamp(self.set_light, which, level, _log)) is not None:
+                        restore[which] = before
             with self.lock:
                 self.frames = frames
             frames.paused = plan_run
@@ -1101,7 +1132,8 @@ class CaptureRunner:
                 if a.kind == "spin" and a.sweep is None and self._at(a.x, a.y):
                     result, outcome = CommandResult(ok=True), "arrived"  # on its leg already: no driving there
                 else:
-                    result = self.go_stop(stops[a.stop]) if a.kind == "stop" else self.go_point(a.x, a.y, a.yaw)
+                    with only_while(lambda: not self.flags & {"stop", "halt"}):
+                        result = self.go_stop(stops[a.stop]) if a.kind == "stop" else self.go_point(a.x, a.y, a.yaw)
                     outcome = self._follow() if result.ok else "failed"
                 if outcome == "cancelled" and not self._has("stop", "halt"):
                     self._end_early("capture_taken_over", home=False)  # someone else moved the robot
@@ -1136,7 +1168,9 @@ class CaptureRunner:
             if not self._has("halt") and (not stay or self._has("stop")):
                 self._phase("returning", done)
                 for attempt in range(HOME_TRIES):  # as a patrol does: home again after a hold-up
-                    if self._has("halt") or (self.go_home().ok and self._follow(HOME_TIMEOUT_S) == "arrived"):
+                    with only_while(lambda: "halt" not in self.flags):
+                        home = self.go_home()
+                    if (home.ok and self._follow(HOME_TIMEOUT_S) == "arrived") or self._has("halt"):
                         break
                     _log(f"going home did not work (try {attempt + 1} of {HOME_TRIES})")
                     time.sleep(HOME_RETRY_S)
@@ -1148,10 +1182,7 @@ class CaptureRunner:
                 self.robot.store.watch(w, -1)
             frames.stop()
             for which, before in restore.items():
-                try:
-                    self.set_light(which, before)
-                except Exception:  # noqa: BLE001
-                    pass
+                lamps.set_lamp(self.set_light, which, before, _log)
         self._phase("working_out", done)
         track = frames.track()
         self.store.save_json(run.id, "track.json", track)
@@ -1175,8 +1206,6 @@ class CaptureRunner:
         except Exception:  # noqa: BLE001  the photos are kept whatever this says
             _log("working out what is clear failed:\n" + traceback.format_exc())
         self.store.save_run(run)
-        with self.lock:
-            self._live, self.frames = None, None
         _log(f"{run.name} ({run.id}) {outcome}: {run.photos} photos, {run.bytes / 1e9:.2f} GB, {done} turns"
              + (f", {missed} missed" if missed else "") + (f", {run.dropped} frames dropped" if run.dropped else ""))
 

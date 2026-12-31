@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from . import protocol as P
 from .adapters.base import RobotAdapter
+from .files import write_text
 
 ID = re.compile(r"\d{8}-\d{6}")
 CAMERA = re.compile(r"[a-z0-9_]+")
@@ -44,7 +45,7 @@ def take(robot: RobotAdapter, data_dir: Path, map_id: str | None) -> tuple[str, 
     _, det = robot.get("detection")
     info = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "robot": robot.name, "map_id": map_id, "map_pose": pose,
             "status": status, "detection": det}
-    (folder / "info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text(folder / "info.json", json.dumps(info, ensure_ascii=False, indent=2))
     return f"photos/{stamp}", saved
 
 

@@ -4,7 +4,8 @@ A message is one dict, whatever it goes to: `title`, and optionally `description
 
 Every channel has a queue and a thread of its own, so a slow or failing one never holds up a patrol or another
 channel. When the network is down messages wait, in order, and go out once it is back (for up to MAX_AGE_S), each
-saying when it was made if it is late: on 2026-11-14 the office Wi-Fi was down for two days.
+saying when it was made if it is late: on 2026-11-14 the office Wi-Fi was down for two days. A channel whose server is
+in trouble (HTTP 5xx) or has had too many is tried again likewise, the messages behind that one meanwhile.
 
 What is needed to post (a webhook URL, a bot's token) is a secret: whoever has it can post there. It is kept in a file
 only this user can read, never written to the log, and the page only gets its last characters back.
@@ -15,7 +16,6 @@ import datetime
 import html
 import http.client
 import json
-import os
 import queue
 import re
 import threading
@@ -27,11 +27,13 @@ from pathlib import Path
 from typing import Callable, get_args
 
 from . import __version__
+from .files import write_text
 from .protocol import ChannelInfo, ChannelKind, ChannelUpdate, TelegramChat
 
 TIMEOUT_S = 10.0
 TRIES = 3
 RETRY_S = (10.0, 300.0)  # waiting for the network: first wait, and the longest (doubling in between)
+PASSING_S = 60.0  # and the longest wait for a channel that is in trouble itself: the others in its queue go by
 MAX_AGE_S = 3 * 86400.0  # a message still not sent after this long is dropped
 LATE_S = 120.0  # sent this long after it was made, a message in plain text says when that was
 KINDS: tuple[str, ...] = get_args(ChannelKind)
@@ -80,12 +82,7 @@ class ChannelStore:
         old.unlink()
 
     def _write(self, doc: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.unlink(missing_ok=True)
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
-        tmp.replace(self.path)
+        write_text(self.path, json.dumps(doc, ensure_ascii=False, indent=1), private=True)
 
     def all(self) -> dict[str, dict]:
         try:
@@ -180,24 +177,33 @@ class Outbox:
             _log(f"{self.kind}: too many messages waiting, one dropped")
 
     def _loop(self) -> None:
+        wait = RETRY_S[0]
         while True:
             mention, message, image, made = self.queue.get()
-            wait = RETRY_S[0]
             while (c := self.config()) is not None:
                 try:
                     ok, detail = SEND[self.kind](c, mention, message, image, made)
                 except Exception as e:  # noqa: BLE001  one message that cannot be put together must not end the thread
                     ok, detail = False, type(e).__name__
-                if ok or not detail.startswith("network"):
+                away, busy = detail.startswith("network"), _passing(detail)
+                if ok or not (away or busy):
                     if not ok:
                         _log(f"{self.kind}: message not sent ({detail})")
+                    wait = RETRY_S[0]
                     break
                 if time.time() - made > MAX_AGE_S:
-                    _log(f"{self.kind}: message dropped, the network was down for too long ({detail})")
+                    _log(f"{self.kind}: message dropped, not sent for too long ({detail})")
                     break
+                wait = wait if away else min(wait, PASSING_S)
                 _log(f"{self.kind}: {detail}; trying again in {wait:.0f} s")
                 time.sleep(wait)
                 wait = min(wait * 2, RETRY_S[1])
+                if busy and not self.queue.empty():  # the trouble may be with this message: it goes behind the others
+                    try:
+                        self.queue.put_nowait((mention, message, image, made))
+                    except queue.Full:
+                        _log(f"{self.kind}: too many messages waiting, one dropped")
+                    break
 
 
 # ---------- one function a channel: (its settings, mention, message, photo, when it was made) -> (sent, why not) ----------
@@ -320,13 +326,20 @@ def _send(url: str, body: bytes, ctype: str, headers: dict) -> tuple[bool, str]:
                 return True, ""
         except urllib.error.HTTPError as e:
             said = e.read()
-            if e.code == 429 and attempt < TRIES - 1 and (wait := _retry_after(e, said)) is not None:
-                time.sleep(min(wait, 60.0))
-                continue
+            if e.code == 429 and (wait := _retry_after(e, said)) is not None:
+                if attempt < TRIES - 1:
+                    time.sleep(min(wait, 60.0))
+                    continue
+                return False, "rate limited"
             return False, f"HTTP {e.code}{_why(said)}"
         except (OSError, http.client.HTTPException) as e:  # no route, name not resolved, refused, timed out, cut off
             return False, f"network: {type(e).__name__}"
     return False, "rate limited"
+
+
+def _passing(detail: str) -> bool:
+    """Why a message was not sent is the channel's trouble, which passes: its server, or too many messages."""
+    return detail.startswith(("HTTP 5", "HTTP 408", "rate limited"))
 
 
 def _retry_after(e: urllib.error.HTTPError, said: bytes) -> float | None:

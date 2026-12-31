@@ -24,6 +24,7 @@ import traceback
 from typing import Callable
 
 from .adapters.base import CommandResult, Place, RobotAdapter, ShelfInfo
+from .asked import wanted
 from .protocol import Note
 from .route_runner import ARRIVE_M, Finish, RouteRunner
 
@@ -82,6 +83,8 @@ class ShelfMover:
         if aboard and aboard != shelf.id:
             return CommandResult(ok=False, detail="shelf_other")
         with self.lock:
+            if not wanted():  # stopped while the way was planned (asked.py)
+                return CommandResult(ok=False, detail="cancelled")
             self.job += 1
             job = self.job
             self.shelf = shelf

@@ -18,6 +18,8 @@ from typing import Callable, get_args
 
 from . import protocol as P
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 
 POLL_S = 0.5
 HOME_S = 300.0  # the way home: given up after this long
@@ -53,9 +55,7 @@ class SeriesStore:
             raise ValueError("bad series id")
         with self.lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            tmp = self.root / f"{s.id}.json.tmp"
-            tmp.write_text(s.model_dump_json(indent=1), encoding="utf-8")
-            tmp.replace(self.root / f"{s.id}.json")
+            write_text(self.root / f"{s.id}.json", s.model_dump_json(indent=1))
 
     def all(self, limit: int = 30) -> list[P.CaptureSeries]:
         if not self.root.exists():
@@ -170,6 +170,8 @@ class AutoReshoot:
                     outcome, note = "failed", P.Note(code=r.detail) if r.detail in get_args(P.NoteCode) else None
                     _log(f"the re-shoot did not start: {r.detail}")
                     break
+                if self.stopping:  # whoever stops this stops the run after it: they may have found none yet
+                    self.capture.stop(home=self.stopping == "home")
                 live = self.capture.live
                 run_id = live.run if live is not None else None
                 with self.lock:
@@ -178,7 +180,9 @@ class AutoReshoot:
             series = self._final_set(series)
             if home and not self._docked():
                 self._phase("returning")
-                if self.go_home().ok:
+                with only_while(lambda: self.stopping != "halt"):
+                    went = self.go_home()
+                if went.ok:
                     self.route_done(HOME_S)
         except Exception:  # noqa: BLE001  a bug must not leave the series marked running
             _log("failed:\n" + traceback.format_exc())
@@ -222,7 +226,9 @@ class AutoReshoot:
             self.live = self.live.model_copy(update={"phase": "charging", "since": time.time(), "battery": battery,
                                                      "charge_to": auto.charge_to})
         if not self._docked():
-            if not self.go_home().ok or self.route_done(HOME_S) != "arrived":
+            with only_while(lambda: self.stopping != "halt"):
+                went = self.go_home()
+            if not went.ok or self.route_done(HOME_S) != "arrived":
                 return "failed", P.Note(code="home_failed"), False
         t0, off_since = time.time(), None
         while not self.stopping:

@@ -264,6 +264,7 @@ def test_the_agent_carries_on_with_what_the_cockpit_was_doing(tmp_path):
             ({"map": "other", "patrol": {"route": "night", "index": 2}}, False, [("home",)]),
             ({"map": "m", "sentry": {"trigger": "manual", "until": 0}}, False, [("sentry",)]),
             ({"map": "m", "sentry": {"trigger": "schedule", "until": 0}}, False, []),  # it starts by itself
+            ({"map": "m", "patrol": {"route": "night", "index": 2}, "estop": True}, False, []),  # stopped by somebody
             ({}, True, []), ({}, False, [("home",)])):
         ck = agent.ck = FakeCockpit(on_dock=dock)
         agent._carry_on(ck, doing)
@@ -384,3 +385,29 @@ def test_handing_back_stops_the_robot_at_once_and_its_cockpit_commands_it_no_mor
         winding.join(25)
     assert agent.winding is None and (tmp_path / "onboard" / "done.json").exists()
     assert isinstance(raw, Mock)
+
+
+def test_an_emergency_stop_at_the_cockpit_holds_when_the_robot_is_on_its_own(tmp_path):
+    ck, c = make(tmp_path / "cockpit")
+    line, made = Line(c), []
+
+    def make_cockpit(channels):
+        made.append(Cockpit(Config(data_dir=tmp_path / "robot", web_dir=tmp_path / "web"), MockAdapter()))
+        made[-1].start = lambda: None
+        return made[-1]
+    agent = Agent(AgentConfig(cockpit="", token=TOKEN, data_dir=tmp_path / "robot"), make_cockpit=make_cockpit, post=line)
+    for stopped in (True, False):  # the second time on its own it was released: the first is not carried along
+        ck.teleop.latch("ann") if stopped else ck.teleop.release_estop()
+        line.up = True
+        while agent.winding is not None:
+            time.sleep(0.05)
+        agent.round()
+        while agent.winding is not None:
+            time.sleep(0.05)
+        agent.round()  # the one after handing back brings what the cockpit does now
+        line.up = False
+        agent.last_ok -= 1000
+        agent.round()
+        assert (made[-1].teleop.estop is not None) == stopped
+    agent.close()
+    ck.close()

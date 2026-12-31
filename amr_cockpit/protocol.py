@@ -1591,6 +1591,7 @@ class SessionInfo(Model):
     accounts: bool  # there are accounts to sign in with
     token: bool  # the access token of the config file works too
     fleet_page: bool = False  # this address is the page of several robots (fleet.py), not one robot's
+    name: str | None = None  # it would need no sign-in, but was opened at this name, which is not one of its own
 
 
 class LoginRequest(Model):

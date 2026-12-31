@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Callable
 
 from .adapters.base import CommandResult, RobotAdapter
+from .files import write_text
 from .protocol import AutoHome
 from .teleop import Teleop
 
@@ -87,7 +88,10 @@ class AutoHomeWatch:
         self.kept_in = kept_in  # where "stay" is kept over a restart
         self.stay_until: float | None = None
         if kept_in is not None and kept_in.exists():
-            self.stay_until = json.loads(kept_in.read_text(encoding="utf-8")).get("stay_until")
+            try:
+                self.stay_until = json.loads(kept_in.read_text(encoding="utf-8")).get("stay_until")
+            except (OSError, ValueError, AttributeError):  # damaged: it goes home as if nobody had asked it to stay
+                print(f"{time.strftime('%H:%M:%S')} autohome: {kept_in.name} cannot be read and is left out", flush=True)
 
     def stay(self, on: bool, now: float | None = None) -> None:
         """Asked to stay where it stands (or no longer)."""
@@ -98,7 +102,7 @@ class AutoHomeWatch:
             until = time.mktime((at.tm_year, at.tm_mon, at.tm_mday + (at.tm_hour >= STAY_HOUR), STAY_HOUR, 0, 0, 0, 0, -1))
         self.stay_until = until
         if self.kept_in is not None:
-            self.kept_in.write_text(json.dumps({"stay_until": until}), encoding="utf-8")
+            write_text(self.kept_in, json.dumps({"stay_until": until}))
         print(f"{time.strftime('%H:%M:%S')} autohome: " + (f"asked to stay until {time.strftime('%m-%d %H:%M', time.localtime(until))}"
                                                             if on else "no longer asked to stay"), flush=True)
 

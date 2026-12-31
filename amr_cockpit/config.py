@@ -45,6 +45,7 @@ ROBOT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 class Config:
     host: str = "0.0.0.0"
     port: int = 8960
+    names: list[str] = field(default_factory=list)  # [server] names: names of its own it is opened at (auth.py)
     data_dir: Path = field(default_factory=_data_dir)
     web_dir: Path = field(default_factory=_web_dir)
     token: str | None = None
@@ -136,6 +137,7 @@ def load(path: Path | None) -> Config:
         server, auth, agent, robot, autohome, s2r, capture, tun, webrtc, helper, onboard = (raw.get(k, {}) for k in sections)
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
+        cfg.names = [str(n) for n in server.get("names", [])]
         cfg.people_log = bool(server.get("people_log", False))
         if "data_dir" in server:
             cfg.data_dir = (Path(path).parent / server["data_dir"]).resolve()

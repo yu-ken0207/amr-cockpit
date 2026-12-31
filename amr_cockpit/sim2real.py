@@ -32,6 +32,7 @@ import numpy as np
 from . import compare
 from . import coverage as cv
 from . import protocol as P
+from .files import write_text
 from .maps import MapArchive, Move
 from .patrol import PatrolStore
 
@@ -409,9 +410,7 @@ class Sim2Real:
 
     def _save(self, r: P.Sim2RealReport) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.root / f"{r.id}.json.tmp"
-        tmp.write_text(r.model_dump_json(indent=1), encoding="utf-8")
-        tmp.replace(self.root / f"{r.id}.json")
+        write_text(self.root / f"{r.id}.json", r.model_dump_json(indent=1))
 
     def start(self, req: P.Sim2RealRequest) -> P.Sim2RealReport | str:
         """A report being made (it is done in a while), or the note code saying why not."""

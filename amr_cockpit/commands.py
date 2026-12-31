@@ -166,7 +166,7 @@ def stop(ck: Cockpit, me: str, pause: bool = False) -> bool:
     `pause`: a patrol and the sentry wait instead, as they do for the stop button. False when there was nothing."""
     a, stopped = ck.assistant, False
     patrol, sentry = (lambda: ck.patrol.pause("patrol_driver"), lambda: ck.sentry.pause("someone")) if pause else (ck.patrol.end, ck.sentry.stop)
-    if a.live is not None and a.live.state in ("running", "proposed"):
+    if a.live is not None and a.live.state in ("running", "proposed", "planning"):
         ck.handle(me, P.AssistantStopMsg(t="assistant_stop"))
         stopped = True
     for live, end in ((ck.guard.live, ck.guard.stop), (ck.finder.live, ck.finder.stop), (ck.delivery.live, ck.delivery.stop),
@@ -177,7 +177,11 @@ def stop(ck: Cockpit, me: str, pause: bool = False) -> bool:
         if live is not None:
             end()
             stopped = True
-    if ck.route.progress is not None or ck.shelf_mover.shelf is not None:
+    if ck.cute.playing:
+        ck.cute.stop()
+        stopped = True
+    _, now = ck.robot.get("status")
+    if ck.route.progress is not None or ck.shelf_mover.shelf is not None or (now and now["command"]):  # one of the robot's own too
         ck._halt()
         stopped = True
     return stopped
@@ -190,7 +194,6 @@ def stop_said(ck: Cockpit, me: str, lang: str, typed: str = "") -> bool:
     waits = ck.assistant.live is None or ck.assistant.live.state not in ("running", "proposed")
     waits = waits and (ck.patrol.live is not None or ck.sentry.live is not None)
     stopped = stop(ck, me, pause=True)
-    ck.cute.stop()
     ck._halt()
     if stopped:
         ck.assistant.note(ck.names.get(me, ""), typed or "/stop", TEXT.get(lang, TEXT["en"])["paused" if waits else "stopped"])
@@ -205,7 +208,8 @@ def wait_said(ck: Cockpit, me: str, lang: str, text: str) -> bool:
     if live is not None and live.state == "running":
         return ck.assistant.say(me, ck.names.get(me, ""), text, lang, chat=live.chat) is None
     modes = (ck.guard, ck.finder, ck.delivery, ck.guide, ck.follow, ck.reshoot, ck.capture, ck.patrol, ck.sentry)
-    if all(m.live is None for m in modes) and ck.route.progress is None and ck.shelf_mover.shelf is None:
+    planning = live is not None and live.state == "planning"
+    if not planning and all(m.live is None for m in modes) and ck.route.progress is None and ck.shelf_mover.shelf is None:
         return False
     stop_said(ck, me, lang)
     return True

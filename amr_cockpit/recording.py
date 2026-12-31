@@ -47,8 +47,7 @@ class Recorder:
         self.look, self.stored = look, stored
         self.looks: dict[str, np.ndarray] = {}
         self.look_queue: queue.Queue = queue.Queue()
-        if look is not None and stored is not None:
-            threading.Thread(target=self._look_loop, daemon=True, name="looks").start()
+        self.looking = False  # the thread runs: from a frame on until none is left, so it ends with the run
         self.mounts: dict[str, cv.Mount] = {}
         self.cams: dict[str, tuple] = {}  # camera id -> (Camera, Intrinsics or None): to find a spot in its photos
         for c in robot.cameras:
@@ -143,13 +142,20 @@ class Recorder:
             self.frames.append(PatrolFrame(t=round(t, 2), camera=cam, x=round(v.x, 3), y=round(v.y, 3),
                                            yaw=round(math.remainder(v.yaw, math.tau), 3), photo=name, look=look,
                                            masked=[list(r) for r in masked]))
-        if self.look is not None and self.stored is not None:
-            self.look_queue.put(name)
             self.seen.update(map(tuple, hits))
+            if self.look is not None and self.stored is not None:
+                self.look_queue.put(name)
+                if not self.looking:
+                    self.looking = True
+                    threading.Thread(target=self._look_loop, daemon=True, name="looks").start()
 
     def _look_loop(self) -> None:
         while True:
-            name = self.look_queue.get()
+            with self.lock:  # frames are put in under it too: none is left lying as the thread ends
+                if self.look_queue.empty():
+                    self.looking = False
+                    return
+                name = self.look_queue.get()
             try:
                 jpg = self.stored(name)
                 if jpg is not None:

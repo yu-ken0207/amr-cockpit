@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .files import write_text
+
 CELL = 0.1  # m
 BAND = 0.6  # m either side of the planned route
 WALL_ROOM = 0.2  # m: this close to a wall on the map counts as the wall
@@ -120,9 +122,7 @@ class BaselineStore:
 
     def save(self, route_id: str, map_id: str, cells: set[Cell], run: str) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self._path(route_id).with_suffix(".tmp")
-        tmp.write_text(json.dumps({"map_id": map_id, "run": run, "cells": sorted(cells)}), encoding="utf-8")
-        tmp.replace(self._path(route_id))
+        write_text(self._path(route_id), json.dumps({"map_id": map_id, "run": run, "cells": sorted(cells)}))
 
     def reset(self, route_id: str) -> None:
         self._path(route_id).unlink(missing_ok=True)

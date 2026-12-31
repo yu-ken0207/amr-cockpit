@@ -355,6 +355,7 @@ def test_stop_the_emergency_stop_and_driving_by_hand_end_it_as_ever(cockpit):
         assert (live.state, live.why, live.hold) == ("stopped", why, None) and not moving(ck)
         assert live.steps[-1].status == "stopped"  # and it goes nowhere by itself
         assert len(ck.sent) == 1
+        ck.teleop.release_estop()  # else it holds in the next one, which starts on the same data
 
 
 def test_what_is_said_while_it_waits(cockpit):

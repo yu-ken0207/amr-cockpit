@@ -27,6 +27,7 @@ from . import planner as pl
 from . import protocol as P
 from . import turns as tn
 from .adapters.base import MapData
+from .files import write_text
 from .safety import Body
 
 CHECK_STEP_M = 0.05  # legs are checked for zones and walls at points this far apart
@@ -71,9 +72,7 @@ class PlanStore:
             plan = plan.model_copy(update={"version": (have[-1] if have else 0) + 1, "saved": time.time()})
             d = self._dir(plan.id)
             d.mkdir(parents=True, exist_ok=True)
-            tmp = d / f"{plan.version}.json.tmp"
-            tmp.write_text(plan.model_dump_json(indent=1), encoding="utf-8")
-            tmp.replace(d / f"{plan.version}.json")
+            write_text(d / f"{plan.version}.json", plan.model_dump_json(indent=1))
         return plan
 
     def delete(self, plan_id: str) -> bool:

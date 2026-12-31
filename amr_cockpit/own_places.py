@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .adapters.base import Place
+from .files import write_text
 
 ID = "own-"
 
@@ -113,6 +114,4 @@ class OwnPlaces:
 
     def _write(self, path: Path, doc) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(path)
+        write_text(path, json.dumps(doc, ensure_ascii=False, indent=1))

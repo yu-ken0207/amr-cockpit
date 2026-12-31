@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import protocol as P
-from .chats import _write
+from .files import write_text
 
 MISSES, WITHIN_S = 3, 7 * 86400  # so many drives that did not get there, within this long, are "often"
 CLEARED_BY = 2  # drives in a row that did
@@ -50,7 +50,7 @@ class Ways:
             return P.WayLog()
 
     def _save(self, log: P.WayLog) -> None:
-        _write(self.path, json.dumps(log.model_dump(exclude_defaults=True), ensure_ascii=False))
+        write_text(self.path, json.dumps(log.model_dump(exclude_defaults=True), ensure_ascii=False))
 
     def went(self, map_id: str, place: str, reason: str = "", now: float | None = None) -> None:
         """A drive to `place` is over; `reason`: why it did not get there."""

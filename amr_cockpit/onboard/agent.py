@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..files import write_text
 from ..notify import KINDS, ChannelStore
 from . import mirror, secret
 from .gate import Gated
@@ -150,12 +151,7 @@ class Agent:
             except ValueError:
                 _log("the channels' key does not open with this token")
         if answer.get("channels"):
-            p = self.dir / "channels.sealed"
-            tmp = p.with_suffix(".tmp")
-            tmp.unlink(missing_ok=True)
-            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-                json.dump(answer["channels"], f)
-            tmp.replace(p)
+            write_text(self.dir / "channels.sealed", json.dumps(answer["channels"]), private=True)
         tz = answer.get("tz")
         if isinstance(tz, str) and tz and os.environ.get("TZ") != tz:  # scheduled times as the cockpit keeps them
             os.environ["TZ"] = tz
@@ -188,12 +184,20 @@ class Agent:
         doing = dict(self.doing)
         with self.lock:
             self.ck = self.make_cockpit(channels)
+        if doing.get("estop"):  # before anything here can drive: somebody stopped the robot, and it stays stopped
+            self.ck.teleop.latch("cockpit")
+        elif "estop" in doing:
+            self.ck.teleop.release_estop()  # one kept here from an earlier time on its own, released since
         self.ck.start()
         threading.Thread(target=self._carry_on, args=(self.ck, doing), daemon=True, name="onboard-carry-on").start()
 
     def _carry_on(self, ck, doing: dict) -> None:
         """What the cockpit was doing, carried on: a patrol from the stop it was at, the sentry it had begun;
-        else home. Scheduled patrols and the sentry's hours start by themselves."""
+        else home. Scheduled patrols and the sentry's hours start by themselves. Stopped with the emergency stop, it
+        stays where it is until somebody releases that at the cockpit."""
+        if doing.get("estop"):
+            _log("the emergency stop is on: staying where it is")
+            return
         deadline = time.time() + MAP_WAIT_S
         while ck.map is None and time.time() < deadline and self.ck is ck:
             time.sleep(0.5)
@@ -243,7 +247,7 @@ class Agent:
             time.sleep(0.2)
         done = dict(ck.scheduler.done)
         ck.close()
-        (self.dir / "done.json").write_text(json.dumps(done), encoding="utf-8")
+        write_text(self.dir / "done.json", json.dumps(done))
         self.winding = None
         self.sending.set()
 

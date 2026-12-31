@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 from pathlib import Path
+
+from ..files import write_bytes
 
 # Paths under the data folder, as globs.
 FILES = (
@@ -49,10 +50,7 @@ def apply(data_dir: Path, send: dict[str, str], gone: list[str]) -> None:
         if not allowed(path):
             continue
         dest = data_dir / path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_suffix(dest.suffix + ".tmp")
-        tmp.write_bytes(base64.b64decode(b64))
-        os.replace(tmp, dest)
+        write_bytes(dest, base64.b64decode(b64))
     for path in gone:
         if allowed(path):
             (data_dir / path).unlink(missing_ok=True)

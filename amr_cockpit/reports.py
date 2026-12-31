@@ -17,13 +17,12 @@ The numbers, which people may take as formal figures, are defined once here and 
 from __future__ import annotations
 
 import collections
-import csv
-import io
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta
 
 from . import protocol as P
+from .files import csv_bytes
 
 LANGS = ("en", "zh-TW", "ja")
 
@@ -604,14 +603,6 @@ def hhmm(at: float) -> str:
 
 
 # ---------- CSV ----------
-def _csv(head: list[str], rows: list[list]) -> bytes:
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(head)
-    w.writerows(rows)
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")  # the mark lets a spreadsheet read it as UTF-8
-
-
 def night_csv(n: Night, where: Where, t: dict) -> bytes:
     c = t["csv"]
     rows = []
@@ -633,7 +624,7 @@ def night_csv(n: Night, where: Where, t: dict) -> bytes:
     for r in n.runs:
         rows.append([_iso(r.started), c["k_patrol"], f"{r.name}：{t['patrol_out'].get(r.outcome, r.outcome)}", "", "", ""])
     rows.sort(key=lambda r: (r[0] == "", r[0]))
-    return _csv([c["time"], c["kind"], c["what"], c["where"], c["x"], c["y"]], rows)
+    return csv_bytes([c["time"], c["kind"], c["what"], c["where"], c["x"], c["y"]], rows)
 
 
 def period_csv(p: Period, restarts, t: dict) -> bytes:
@@ -643,7 +634,7 @@ def period_csv(p: Period, restarts, t: dict) -> bytes:
         rows.append([d["date"].isoformat(), d["scheduled"], d["completed"], d["incomplete"], d["not_completed"],
                      "" if d["availability"] is None else f"{d['availability']:.4f}", f"{d['walking_h']:.2f}",
                      sum(d["events"].values()), d["unreached"]])
-    return _csv([c["date"], c["scheduled"], c["completed"], c["incomplete"], c["not_completed"], c["availability"],
+    return csv_bytes([c["date"], c["scheduled"], c["completed"], c["incomplete"], c["not_completed"], c["availability"],
                  c["walking_h"], c["events"], c["unreached"]], rows)
 
 
@@ -654,7 +645,7 @@ def run_csv(r: P.PatrolRun, where: Where, t: dict) -> bytes:
         note = st.reason.code if st.reason else ""
         rows.append([st.name, t["stop_state"].get(st.state, st.state), _iso(st.at) if st.at else "", note,
                      " ".join(st.photos), st.x, st.y])
-    return _csv([c["stop"], c["state"], c["time"], c["note"], c["photo"], c["x"], c["y"]], rows)
+    return csv_bytes([c["stop"], c["state"], c["time"], c["note"], c["photo"], c["x"], c["y"]], rows)
 
 
 def _iso(at: float) -> str:

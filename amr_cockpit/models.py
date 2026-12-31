@@ -15,10 +15,12 @@ import subprocess
 import threading
 import time
 import urllib.request
+from http.client import HTTPException
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import protocol as P
+from .files import write_text
 
 ASK_S = 90.0  # a model that takes longer than this has failed
 CLAUDE_S = 180.0  # the CLI starts slower
@@ -51,7 +53,7 @@ def chat(m: Model, system: str, user: str, images: list[bytes] | None = None, ti
     for name in filter(None, (m.model, m.fallback)):
         try:
             return _chat(m, name, system, user, images or [], timeout)
-        except (OSError, ValueError, KeyError, IndexError) as e:
+        except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError) as e:
             errors.append(f"{name}: {type(e).__name__}: {e}")
     raise ModelFailed("; ".join(errors) or "no model")
 
@@ -68,7 +70,10 @@ def _chat(m: Model, name: str, system: str, user: str, images: list[bytes], time
                                  headers={"Content-Type": "application/json",
                                           **({"Authorization": f"Bearer {m.api_key}"} if m.api_key else {})})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  the address is the operator's own
-        return json.loads(resp.read())["choices"][0]["message"]["content"]
+        text = json.loads(resp.read())["choices"][0]["message"]["content"]
+    if not isinstance(text, str):
+        raise ValueError("no text in the answer")
+    return text
 
 
 def claude(system: str, user: str, model: str = "", timeout: float = CLAUDE_S) -> str:
@@ -144,10 +149,7 @@ class Models:
             doc[k] = j
         with self.lock:
             self.saved = doc
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
-            tmp.replace(self.path)
+            write_text(self.path, json.dumps(doc, ensure_ascii=False, indent=1), private=True)  # the servers' keys are in it
         return self.settings()
 
     def job(self, name: str) -> Model | None:
@@ -230,12 +232,12 @@ class Models:
 def _keep_loaded(m: Model) -> None:
     """Ollama's own API: load the model and keep it for 10 minutes, generating nothing."""
     base = m.url.rstrip("/").removesuffix("/v1")
-    req = urllib.request.Request(base + "/api/generate", data=json.dumps({"model": m.model, "keep_alive": "10m"}).encode(),
-                                 headers={"Content-Type": "application/json"})
     try:
+        req = urllib.request.Request(base + "/api/generate", data=json.dumps({"model": m.model, "keep_alive": "10m"}).encode(),
+                                     headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
             resp.read()
-    except OSError:
+    except (OSError, HTTPException, ValueError):  # not there, or an address that is none: asked again in a while
         pass
 
 

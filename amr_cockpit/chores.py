@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from . import protocol as P
 
 if TYPE_CHECKING:
     from .server import Cockpit

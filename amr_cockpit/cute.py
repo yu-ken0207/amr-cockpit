@@ -43,7 +43,10 @@ import numpy as np
 
 from . import follow_me as fm
 from .adapters.base import Camera, Intrinsics, RobotAdapter
+from .asked import only_while
+from .files import write_text
 from .geometry import to_robot, to_world, wrap
+from .lights import set_lamp
 from .protocol import CuteLive, CutePerson, CuteSettings
 
 TICK_S = 0.1
@@ -79,10 +82,7 @@ class CuteSettingsStore:
 
     def put(self, s: CuteSettings) -> CuteSettings:
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(s.model_dump_json(indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, s.model_dump_json(indent=1))
         return s
 
 
@@ -456,7 +456,8 @@ class CuteMode:
             _, status = self.robot.get("status")
             on_dock = bool(status) and status["power"] in ("charging", "full")
             if on_dock and s.from_dock:
-                self.depart()
+                with only_while(lambda: not self.stop_flag):
+                    self.depart()
                 deadline = time.time() + 10
                 while time.time() < deadline and not self.stop_flag:
                     _, status = self.robot.get("status")
@@ -483,10 +484,7 @@ class CuteMode:
             self.cmd = (0.0, 0.0)
             self.teleop.stop_steer()
             for which, before in restore.items():
-                try:
-                    self.light(which, before)
-                except Exception:  # noqa: BLE001
-                    pass
+                set_lamp(self.light, which, before, _log)
             self.last = time.time()
             self.meter.reset()
             with self.lock:
@@ -641,7 +639,11 @@ class CuteMode:
         last = self.lit.get(which)
         if last is not None and abs(level - last) < 8 and level not in (0, 255):
             return  # not worth a message to the robot
-        before = self.light(which, level)
+        try:
+            before = self.light(which, level)
+        except Exception as e:  # noqa: BLE001  without the light it greets all the same
+            _log(f"the {which} light did not change: {type(e).__name__}")
+            return
         self.lit[which] = level
         restore.setdefault(which, before)
 

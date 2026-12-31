@@ -6,8 +6,6 @@ the controls to letting go, with how far the robot went, not every key.
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 import math
 import re
@@ -17,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from .files import csv_bytes
 from .protocol import AuditEntry
 
 KEEP_MONTHS = 12  # this month and the twelve before it
@@ -165,11 +164,7 @@ class AuditLog:
         return out[:limit]
 
 def to_csv(entries: list[AuditEntry]) -> bytes:
-    """A spreadsheet's worth, oldest first, with a BOM so it opens right."""
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["time", "who", "role", "ip", "device", "action", "what", "detail", "ok"])
-    for e in reversed(entries):
-        w.writerow([datetime.fromtimestamp(e.at).isoformat(timespec="seconds"), e.who, e.role, e.ip, e.device, e.action,
-                    e.what, e.detail, "yes" if e.ok else "no"])
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+    """A spreadsheet's worth, oldest first."""
+    return csv_bytes(["time", "who", "role", "ip", "device", "action", "what", "detail", "ok"],
+                     [[datetime.fromtimestamp(e.at).isoformat(timespec="seconds"), e.who, e.role, e.ip, e.device, e.action,
+                       e.what, e.detail, "yes" if e.ok else "no"] for e in reversed(entries)])

@@ -18,6 +18,7 @@ import tomllib
 from pathlib import Path
 
 from .adapters import kachaka_find
+from .files import write_text
 
 KACHAKA_PORT = 26400
 SKIP_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "tailscale", "zt", "wg", "tun")  # not where robots are
@@ -239,8 +240,8 @@ def _set(body: list[str], key: str, value) -> None:
     if at is None:
         body.insert(1, line)
         return
-    comment = body[at].split("#", 1)[1] if "#" in body[at] else None
-    body[at] = line + (f"  #{comment}" if comment else "")
+    kept = re.search(r'''^[^=]*=\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^"'#])*(#.*)$''', body[at])  # not a "#" inside the value
+    body[at] = line + (f"  {kept[1]}" if kept else "")
 
 
 def robot_toml(text: str, adapter: str, options: dict, name: str | None = None) -> str:
@@ -275,12 +276,9 @@ def save_robot(path: Path, adapter: str, options: dict, name: str | None = None)
     """Write the robot to the config file, keeping the one it replaces next to it as cockpit.toml.bak."""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     new = robot_toml(text, adapter, options, name)
-    path.parent.mkdir(parents=True, exist_ok=True)
     if text:
-        path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(new, encoding="utf-8")
-    tmp.replace(path)
+        write_text(path.with_name(path.name + ".bak"), text, like=path)
+    write_text(path, new)
 
 
 def restart_argv(argv: list[str], path: Path) -> list[str]:

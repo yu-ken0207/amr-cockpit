@@ -15329,13 +15329,26 @@
           "default": false,
           "title": "Fleet Page",
           "type": "boolean"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         }
       },
       "required": [
         "user",
         "accounts",
         "token",
-        "fleet_page"
+        "fleet_page",
+        "name"
       ],
       "title": "SessionInfo",
       "type": "object"

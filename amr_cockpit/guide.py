@@ -24,6 +24,8 @@ import numpy as np
 from . import follow_me as fm
 from . import modes
 from .adapters.base import CommandResult, RobotAdapter
+from .asked import only_while
+from .files import write_text
 from .geometry import to_robot, to_world, wrap
 from .protocol import FollowTarget, GuideChange, GuideEnd, GuideLive, GuideSettings
 from .route_runner import Finish, RouteRunner
@@ -69,10 +71,7 @@ class GuideSettingsStore:
 
     def put(self, s: GuideSettings) -> GuideSettings:
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(s.model_dump_json(indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            write_text(self.path, s.model_dump_json(indent=1))
         return s
 
 
@@ -289,7 +288,9 @@ class Guide:
                 elif t0 - waited_since > s.give_up_s:
                     return "lost"
                 elif gap is None and s.search and not searched and t0 - waited_since > s.lost_after_s:
-                    if self.teleop.start_spin(SEARCH_W, math.tau):
+                    with only_while(lambda: self.stop_reason is None):
+                        turning = self.teleop.start_spin(SEARCH_W, math.tau)
+                    if turning:
                         heading, turned, searched = odom[2], 0.0, True
                         self._phase("searching")
                 elif t0 - said > SAY_AGAIN_S:
@@ -305,7 +306,8 @@ class Guide:
         return self.stop_reason or "stopped"
 
     def _drive(self, goal, finish: Finish, name: str) -> int | None:
-        r = self.go(goal[0], goal[1], finish, name)
+        with only_while(lambda: self.stop_reason is None):
+            r = self.go(goal[0], goal[1], finish, name)
         if not r.ok:
             _log(f"no way there: {r.detail}")
             return None

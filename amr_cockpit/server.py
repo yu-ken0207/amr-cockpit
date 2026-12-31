@@ -49,7 +49,8 @@ from .actions import DOCK, Doer, reason_of
 from .assistant import Assistant, PlaceNotes, checked, vetted
 from .models import Model as ModelSpec
 from .models import Models
-from .auth import COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who
+from .auth import (COOKIE, COOKIE_MAX_AGE, QR_S, AccountError, Accounts, Auth, Networks, Who, host_name,
+                   private_name)
 from .autohome import AutoHomeWatch
 from . import capture_plans as cplans
 from .capture import FAR_DARK, PHOTO_BYTES, CaptureRunner, CaptureStore, far_brightness
@@ -60,6 +61,7 @@ from .lights import ReversingLight
 from .geometry import to_world
 from .cute import CuteMode, CuteSettingsStore
 from .delivery import Delivery, DeliveryStore
+from .files import write_text
 from .finder import Finder, FindStore
 from .follow_me import FollowMe, FollowSettingsStore
 from .forecast import forecast as capture_forecast
@@ -94,6 +96,7 @@ from .zones import ZoneStore
 TASK_ID = re.compile(r"\d{8}-\d{6}")  # an assistant task (its photos)
 PHOTO = re.compile(r"\d{8}-\d{6}/\d{2,3}\.jpg")
 UPLOAD_MAX = 12_000_000  # bytes of a photo sent to the assistant
+LEASE_MAX = 5_000_000  # bytes of what an onboard agent asks: a line for each file it keeps a copy of
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_start",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
 # what else waits while the guard stands (docs/guard.md): it has the robot and its light
@@ -166,7 +169,7 @@ class Shared:
 
     def __init__(self, cfg: Config):
         self.accounts = Accounts(cfg.data_dir, token=bool(cfg.token))
-        self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts)
+        self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts, cfg.names)
         self.people, self.masking = people.load(cfg.data_dir)
         self.look_model, self.looks_line = look.load(cfg.data_dir)
         self.channels = ChannelStore(cfg.data_dir)
@@ -208,7 +211,8 @@ class Cockpit:
         self.shelves: dict[str, ShelfInfo] = {}  # as last read from the robot
         self.teleop = Teleop(robot, zones=self.current_zones, walls=lambda: self.walls,
                              nav_goal=lambda: self.route.leg_target,
-                             shelf_body=lambda sid: self._carrying(self.shelves[sid]) if sid in self.shelves else None)
+                             shelf_body=lambda sid: self._carrying(self.shelves[sid]) if sid in self.shelves else None,
+                             kept=cfg.data_dir / "estop.json")
         self.planner = Planner(safety.half_width(robot.body))
         self.people_log = PeopleLog(cfg.data_dir, robot, lambda: self.map_id) if cfg.people_log else None
         self.audit = audit.AuditLog(cfg.data_dir, pose=lambda: robot.get("pose")[1], owner=lambda: self.teleop.owner)
@@ -714,7 +718,7 @@ class Cockpit:
         if saved is not None and saved.version == plan.version and saved.model_dump(exclude={"saved"}) == \
                 plan.model_dump(exclude={"saved"}):
             path = self.cfg.data_dir / "capture" / "plans" / plan.id / f"forecast-{plan.version}.json"
-            path.write_text(f.model_dump_json(), encoding="utf-8")
+            write_text(path, f.model_dump_json())
         return f
 
     def capture_checks(self, plan: P.CapturePlan) -> P.CaptureChecks:
@@ -976,8 +980,8 @@ class Cockpit:
              f"{', the sentry out' if self.sentry.out() else ''}")
         if self.patrol.live is not None:
             self.patrol.abort(note)
+        self.reshoot.stop(False)  # first: it starts capture runs
         self.capture.stop(home=False)
-        self.reshoot.stop(False)
         for mode in (self.follow, self.finder, self.delivery, self.guide):
             mode.stop()
         self.guard.stop()
@@ -1068,6 +1072,7 @@ class Cockpit:
                 "patrol": {"route": p.route, "index": min(p.index, len(p.stops)), "trigger": p.trigger,
                            "run": p.run} if p is not None and not p.trial else None,
                 "sentry": {"trigger": s.trigger, "until": s.until} if s is not None else None,
+                "estop": self.teleop.estop is not None,
                 "busy": self.busy_with()}
 
     def onboard_view(self) -> P.OnboardLive | None:
@@ -1088,8 +1093,8 @@ class Cockpit:
         """Every mode lets go of the robot: it went on its own; or, the robot's agent, the cockpit is back."""
         if self.patrol.live is not None:
             self.patrol.abort(why)
+        self.reshoot.stop(False)  # first: it starts capture runs
         self.capture.stop(home=False)
-        self.reshoot.stop(False)
         for mode in (self.follow, self.finder, self.delivery, self.guide):
             mode.stop()
         self.guard.stop()
@@ -1169,13 +1174,13 @@ class Cockpit:
             finish = Finish(kind="point", yaw=next((p.theta for p in self.places if p.id == finish.place), None))
         if self.map is None:
             if finish.kind == "home":
-                return self.robot.return_home()
+                return self.route.direct(self.robot.return_home)
             if finish.kind == "place":
-                return self.robot.move_to_location(finish.place)
+                return self.route.direct(lambda: self.robot.move_to_location(finish.place))
             _, pose = self.robot.get("pose")
             yaw = finish.yaw if finish.yaw is not None else (
                 math.atan2(y - pose[1], x - pose[0]) if pose is not None else 0.0)
-            return self.robot.move_to_pose(x, y, yaw)
+            return self.route.direct(lambda: self.robot.move_to_pose(x, y, yaw))
         inside = zone_ops.containing(self.current_zones(), x, y)
         if inside:
             night = {z.id for z in self.current_zones() if z.after_hours}
@@ -1204,7 +1209,8 @@ class Cockpit:
         if self.map is None:
             if keep:
                 return CommandResult(ok=False, detail="no_map")
-            return self.robot.move_shelf(shelf_id, place_id) if place_id else self.robot.return_shelf(shelf_id)
+            return self.route.direct(lambda: self.robot.move_shelf(shelf_id, place_id) if place_id
+                                     else self.robot.return_shelf(shelf_id))
         to = self._place(place_id or shelf.home)
         if to is None:
             return CommandResult(ok=False, detail="place_missing")
@@ -2097,12 +2103,12 @@ class Cockpit:
         2026-12-02, three hours with nothing asked of it."""
         dock = self._place(DOCK) if self.map is not None else None
         if dock is None:
-            return self.robot.return_home()
+            return self.route.direct(self.robot.return_home)
         r = self.go(dock.x, dock.y, Finish(kind="home"), "")
         if r.detail != "no_route":
             return r
         _log("no way home on the map from here: the robot's own return home")
-        r = self.robot.return_home()
+        r = self.route.direct(self.robot.return_home)
         self.own_home = self.route.run_id if r.ok else None
         return r
 
@@ -2503,7 +2509,10 @@ class Cockpit:
         if kind == "depart":
             result = t.depart(me)
         elif kind == "cancel":
+            _, status = r.get("status")
             result = r.cancel()
+            if not result.ok and not (status and status["command"]):  # there was nothing to stop
+                return P.ResultMsg(what=kind, ok=True)
         elif kind == "speak":
             result = r.speak(msg.text)
         else:
@@ -2538,6 +2547,36 @@ def address(conn: HTTPConnection) -> str | None:
     return client
 
 
+async def body_of(request: Request, most: int) -> bytes | None:
+    """What was sent, or None when it is more than `most` bytes: no more than that is taken into memory."""
+    got = bytearray()
+    async for part in request.stream():
+        got += part
+        if len(got) > most:
+            return None
+    return bytes(got)
+
+
+def asked_names(conn: HTTPConnection) -> tuple[str | None, ...]:
+    """The names the cockpit was asked by: the Host header, and what a proxy says it was asked by. The page of a
+    website that got here by DNS rebinding can write the second but not the first, so both count."""
+    far = conn.headers.get("x-forwarded-host")
+    return (conn.headers.get("host"), *([n.strip() for n in far.split(",")] if far else []))
+
+
+def asking(auth: Auth, conn: HTTPConnection) -> Who | None:
+    """Who sent this request, or None when they have to sign in first."""
+    return auth.who(address(conn), conn.cookies.get(COOKIE), asked_names(conn))
+
+
+def from_other_site(conn: HTTPConnection) -> bool:
+    """A page of another site had the browser send this. Browsers say so (Origin) with everything that may change
+    something and with a WebSocket; programs send none. Through a proxy (tailscale serve, say) the page's own host may
+    come as X-Forwarded-Host, which a page of another site cannot have sent."""
+    origin = conn.headers.get("origin")
+    return origin is not None and urlparse(origin).netloc not in asked_names(conn)
+
+
 def user(w: Who) -> P.User:
     return P.User(name=w.name, role=w.role, signed_in=w.signed_in)
 
@@ -2554,7 +2593,7 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
     and with several the fleet's, which share one sign-in). With `log`, sign-ins and changes are kept (audit.py)."""
 
     def who(conn: HTTPConnection) -> Who | None:
-        return auth.who(address(conn), conn.cookies.get(COOKIE))
+        return asking(auth, conn)
 
     def kept(conn: HTTPConnection, w: Who | None, action: str, what: str = "", ok: bool = True, name: str | None = None):
         if log is not None:
@@ -2566,6 +2605,8 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
         path = route_path(request)
         if "\0" in path:  # no file or record has such a name, and looking for one fails
             return JSONResponse({"detail": "not found"}, status_code=404)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and from_other_site(request):
+            return JSONResponse({"detail": "other_site"}, status_code=403)
         role = access.needed(request.method, path)
         asks = who(request) if role is not None or path == "/api/logout" else None
         if role is not None:
@@ -2600,8 +2641,10 @@ def page_and_sign_in(app: FastAPI, auth: Auth, web: Path, fleet_page: bool = Fal
     @app.get("/api/session")
     async def session(request: Request) -> P.SessionInfo:
         w = who(request)
+        strange = [host_name(n) for n in asked_names(request) if not private_name(n, auth.names)]
         return P.SessionInfo(user=user(w) if w else None, accounts=bool(auth.accounts.all), token=auth.token is not None,
-                             fleet_page=fleet_page)
+                             fleet_page=fleet_page,
+                             name=strange[0] if w is None and strange and address(request) in auth.networks else None)
 
     def signed_in(cookie: str, request: Request) -> JSONResponse:
         resp = JSONResponse({"ok": True})
@@ -2656,7 +2699,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     web: Path = ck.cfg.web_dir
 
     def who(conn: HTTPConnection) -> Who | None:
-        return auth.who(address(conn), conn.cookies.get(COOKIE))
+        return asking(auth, conn)
 
     def name_of(conn: HTTPConnection) -> str:
         w = who(conn)
@@ -2843,8 +2886,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     @app.post("/api/assistant/chats/photo")
     async def assistant_photo_sent(request: Request):
         """A photo to send with a sentence, kept as those the robot takes are; it goes to the look model only."""
-        raw = await request.body()
-        if not raw or len(raw) > UPLOAD_MAX:
+        raw = await body_of(request, UPLOAD_MAX)
+        if not raw:
             return JSONResponse({"detail": "no photo, or too large"}, status_code=413)
         try:
             jpg = await asyncio.to_thread(photos.made_small, raw)
@@ -2970,8 +3013,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         """A spoken command as text, turned on this machine (hearing.py)."""
         if ck.ears is None:
             return JSONResponse({"detail": "voice needs faster-whisper: pip install 'amr-cockpit[voice]'"}, status_code=501)
-        audio = await request.body()
-        if not audio or len(audio) > hearing.MAX_BYTES:
+        audio = await body_of(request, hearing.MAX_BYTES)
+        if not audio:
             return JSONResponse({"detail": "no audio, or too long"}, status_code=413)
         try:
             text = await asyncio.to_thread(ck.ears.hear, audio, lang, " ".join(p.name for p in ck.places[:40]))
@@ -2984,8 +3027,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def assistant_overhear(request: Request, page: str, lang: str = "en"):
         """What a page that listens all the time heard (addressed.py); no audio: it has begun to."""
         came = time.monotonic()
-        audio = await request.body()
-        if ck.ears is None or len(audio) > hearing.MAX_BYTES or page not in ck.open_pages or ck.names.get(page, "") != name_of(request):
+        audio = await body_of(request, hearing.MAX_BYTES)
+        if ck.ears is None or audio is None or page not in ck.open_pages or ck.names.get(page, "") != name_of(request):
             return JSONResponse({"detail": "cannot_listen"}, status_code=409)
         try:
             got = await asyncio.to_thread(ck.overhearing.hear, ck.ears, page, audio, lang, came)
@@ -3580,8 +3623,10 @@ def create_app(cockpit: Cockpit) -> FastAPI:
     async def onboard_lease(request: Request):
         if denied := not_the_agent(request):
             return denied
+        if (body := await body_of(request, LEASE_MAX)) is None:
+            return JSONResponse({"detail": "too large"}, status_code=413)
         try:
-            ask = json.loads(await request.body() or b"{}")
+            ask = json.loads(body or b"{}")
         except ValueError:
             return JSONResponse({"detail": "not json"}, status_code=422)
         if not isinstance(ask, dict):
@@ -3593,11 +3638,8 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         """One zip of the agent's records at a time (link.RECORD_UPLOAD_MAX at most)."""
         if denied := not_the_agent(request):
             return denied
-        size = int(request.headers.get("content-length") or 0)
-        if size > RECORD_UPLOAD_MAX:
-            return JSONResponse({"detail": "too large"}, status_code=413)
-        data = await request.body()
-        if len(data) > RECORD_UPLOAD_MAX:
+        data = await body_of(request, RECORD_UPLOAD_MAX)
+        if data is None:
             return JSONResponse({"detail": "too large"}, status_code=413)
         try:
             return {"taken": await asyncio.to_thread(ck.take_records, data)}
@@ -3990,10 +4032,7 @@ def create_app(cockpit: Cockpit) -> FastAPI:
         # Accept before refusing: a close before accept reaches the browser only as a generic failure (1006),
         # and the page needs the code to know it should show the sign-in screen.
         await sock.accept()
-        origin = sock.headers.get("origin")
-        # Through a proxy (tailscale serve, say) the page's own host may come as X-Forwarded-Host: a browser cannot
-        # set that header, so a page on another site still cannot pass.
-        if origin and urlparse(origin).netloc not in {sock.headers.get("host"), sock.headers.get("x-forwarded-host")}:
+        if from_other_site(sock):
             await sock.close(code=4403)
             return
         asks = who(sock)

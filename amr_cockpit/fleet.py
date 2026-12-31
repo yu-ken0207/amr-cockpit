@@ -25,7 +25,7 @@ from starlette.routing import Mount
 from . import protocol as P
 from .auth import COOKIE
 from .config import Config, RobotEntry
-from .server import Cockpit, Shared, address, create_app, page_and_sign_in
+from .server import Cockpit, FromProxy, Shared, address, create_app, page_and_sign_in
 
 TICK_S = 1.0
 CLOSE_M = 1.2  # two robots nearer than this, centre to centre...
@@ -384,4 +384,5 @@ def create_fleet_app(fleet: Fleet) -> FastAPI:
         app.get(f"/r/{rid}", include_in_schema=False)(  # its page's addresses are relative: it needs the slash
             lambda rid=rid: RedirectResponse(f"/r/{rid}/", status_code=307))
         app.router.routes.append(Mount(f"/r/{rid}", app=create_app(ck)))
+    app.add_middleware(FromProxy)  # this app's own pages and data go by who asks too
     return app

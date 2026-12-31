@@ -2126,7 +2126,6 @@ class Cockpit:
         r, t = self.robot, self.teleop
         kind = msg.t
         if kind == "estop":
-            self.assistant.stop("estop")
             self.emergency_stop(me)
         elif kind == "estop_release":
             if t.estop is not None:
@@ -2246,26 +2245,32 @@ class Cockpit:
         return None
 
     def emergency_stop(self, me: str) -> None:
-        """Anyone's stop button: latch first, then stop the route, manual driving and the robot's own command."""
+        """Anyone's stop button: latch first, so nothing below can keep the robot from being stopped; then stop the
+        route, manual driving and the robot's own command; then have every mode let go. One that fails or waits for
+        the robot holds up none of the others."""
+        self.teleop.latch(me)
         _log(f"EMERGENCY STOP by {me}")
-        self.patrol.abort("estop_active")
-        self.reshoot.stop(home=False)
-        self.capture.stop("estop_active", home=False)
-        self.follow.stop("estop")
-        self.cute.stop()
-        self.finder.stop()
-        self.delivery.stop()
-        self.guide.stop("estop")
-        self.shelf_mover.cancel()
-        self.route.cancel()
-        self.teleop.emergency_stop(me)
-        try:
-            self.robot.cancel()
-        except NotSupported:
-            pass
-        except Exception as e:  # noqa: BLE001  the latch holds; the control loop keeps cancelling
-            _log(f"cancel during emergency stop failed: {type(e).__name__}")
-        self.sentry.pause("estop", halt=False)  # last: it may wait for a drive of the sentry's being sent
+
+        def cancel() -> None:
+            try:
+                self.robot.cancel()
+            except NotSupported:
+                pass  # and while latched the control loop keeps cancelling
+        for what, stop in (("shelf move", self.shelf_mover.cancel), ("route", self.route.cancel),
+                           ("driving", lambda: self.teleop.emergency_stop(me)), ("robot's command", cancel),
+                           ("assistant", lambda: self.assistant.stop("estop")),
+                           ("patrol", lambda: self.patrol.abort("estop_active")),
+                           ("re-shoot", lambda: self.reshoot.stop(home=False)),
+                           ("capture", lambda: self.capture.stop("estop_active", home=False)),
+                           ("following", lambda: self.follow.stop("estop")), ("greeting", self.cute.stop),
+                           ("search", self.finder.stop), ("delivery", self.delivery.stop),
+                           ("guide", lambda: self.guide.stop("estop")),
+                           # last: it may wait for a drive of the sentry's being sent
+                           ("sentry", lambda: self.sentry.pause("estop", halt=False))):
+            try:
+                stop()
+            except Exception as e:  # noqa: BLE001  the latch holds, and the rest is stopped too
+                _log(f"emergency stop: the {what} did not stop cleanly: {type(e).__name__}: {e}")
 
     def _start_delivery(self, me: str, req: P.DeliveryRequest) -> P.ResultMsg:
         kind = "delivery_start"
@@ -2510,9 +2515,27 @@ def _what(kind: str) -> str:
     return "retrace" if kind == "cancel_retrace" else kind
 
 
+class FromProxy(ProxyHeadersMiddleware):
+    """Takes the address a proxy on this machine says it asks for, and keeps who really connected (`address`).
+    Every app that is served needs it, added last so that it runs first: behind such a proxy everybody comes from
+    this machine, which needs no sign-in."""
+
+    def __init__(self, app):
+        super().__init__(app, trusted_hosts=list(TRUSTED_PROXIES))
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "lifespan":  # under several robots this runs twice: the first one sees the connection
+            scope.setdefault("cockpit_peer", scope["client"][0] if scope.get("client") else None)
+        return await super().__call__(scope, receive, send)
+
+
 def address(conn: HTTPConnection) -> str | None:
-    """Where a request came from; by a Cloudflare tunnel, from outside, even though cloudflared asks from here."""
-    return tunnel.through_tunnel(conn.headers) or (conn.client.host if conn.client else None)
+    """Where a request came from; by a Cloudflare tunnel, from outside, even though cloudflared asks from here. The
+    tunnel's headers count only from this machine, and not when another proxy here says it was somebody else."""
+    client = conn.client.host if conn.client else None
+    if conn.scope.get("cockpit_peer") in TRUSTED_PROXIES and (far := tunnel.through_tunnel(conn.headers)) is not None:
+        return far if client in (far, *TRUSTED_PROXIES) else "outside"
+    return client
 
 
 def user(w: Who) -> P.User:
@@ -4125,5 +4148,5 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     # Behind a proxy on this machine (tailscale serve, for HTTPS), who is asking is the address it forwards for, not
     # the proxy's own: trusted networks, signing in and the agent calls all go by that. Added last, so it runs first.
-    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(TRUSTED_PROXIES))
+    app.add_middleware(FromProxy)
     return app

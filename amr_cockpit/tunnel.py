@@ -11,6 +11,7 @@ and is taken as coming from the address they name, never from here (Cockpit.who 
 from __future__ import annotations
 
 import os
+import ipaddress
 import re
 import shutil
 import subprocess
@@ -24,10 +25,16 @@ FROM_CLOUDFLARE = ("cf-ray", "cf-connecting-ip")  # headers every request throug
 
 
 def through_tunnel(headers) -> str | None:
-    """The address a request came from by the tunnel ("outside" when Cloudflare did not say), None if not by it."""
+    """The address a request came from by the tunnel ("outside" when Cloudflare did not say), None if not by it.
+    Anybody can write these headers: only for a request a program on this machine passed on (server.address). An
+    address that is not a public one is never believed, so nobody passes for this machine or a network of ours."""
     if not any(h in headers for h in FROM_CLOUDFLARE):
         return None
-    return headers.get("cf-connecting-ip") or "outside"
+    said = headers.get("cf-connecting-ip") or ""
+    try:
+        return said if ipaddress.ip_address(said).is_global else "outside"
+    except ValueError:
+        return "outside"
 
 
 class Tunnel:

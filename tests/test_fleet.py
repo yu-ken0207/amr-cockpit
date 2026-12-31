@@ -157,3 +157,11 @@ def test_the_emergency_stop_of_all_stops_each_even_when_one_fails(two, capsys):
     assert web.post("/api/fleet/estop").json() == {"failed": ["Alpha"]} and f.robot("b").state == "estop"
     assert access.needed("POST", "/api/fleet/estop") == "viewer"
     assert f.robot("a").camera == "front"
+
+
+def test_who_comes_to_the_fleet_page_by_a_proxy_here_is_not_this_machine(two):
+    app = fleet.create_fleet_app(two)
+    for path in ("/api/fleet", "/r/a/api/robot"):
+        assert TestClient(app, client=("127.0.0.1", 5000)).get(path).status_code == 200
+        assert TestClient(app, client=("127.0.0.1", 5000), headers={"x-forwarded-for": "192.0.2.9"}).get(path).status_code == 401
+        assert TestClient(app, client=("192.0.2.9", 5000), headers={"cf-ray": "x", "cf-connecting-ip": "127.0.0.1"}).get(path).status_code == 401

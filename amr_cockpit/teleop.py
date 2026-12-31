@@ -35,6 +35,7 @@ DEFAULT_V, DEFAULT_W = 0.2, 0.4
 # the walls on the map and what it saw in the last seconds, and the driver watches the rear camera.
 BLIND_REVERSE_MAX = 0.1
 REDOCK_SEC = 3.0  # charging this long after leaving counts as back on the dock
+ESTOP_AGAIN_S = 2.0  # a command still running this long after it was cancelled in an emergency stop is cancelled again
 SPIN_BLOCKED_S = 2.0  # a turn on the spot held up this long by something in the way ends
 # ...and one without the robot's pose this long (it stands meanwhile): the link to a Kachaka drops for about 6 s at
 # the same few places (16 times in 100 minutes on 2026-11-21, as where its Wi-Fi changes access points), which ended
@@ -128,7 +129,12 @@ class Teleop:
         self.spin_turned = 0.0  # and how far it had turned (rad)
         self.following: dict | None = None  # a line the server asked it to drive along (start_follow)
         self.follow_result: str | None = None  # how the last one ended
-        self.estop_cancelled: str | None = None  # robot command already cancelled during this stop
+        # robot command already cancelled during this stop, and when
+        self.estop_cancelled: tuple[str, float] | None = None
+        # Held while a speed, or the end of manual control, is on its way to the robot. `let_go` counts the ends: a
+        # speed worked out before one is not sent after it (_send).
+        self.sending = threading.Lock()
+        self.let_go = self.round = 0
         self.steering: dict | None = None  # speeds the server asks for each tick (start_steer)
         self.steer_result: str | None = None  # how the last steering ended
 
@@ -187,8 +193,8 @@ class Teleop:
         self.manual_active = True
         return self.robot.depart_dock()
 
-    def emergency_stop(self, client: str) -> None:
-        """Stop everything and latch: no motion until release_estop(). Anyone may call it."""
+    def latch(self, client: str) -> None:
+        """No motion from here on until release_estop(). Waits for nothing, not even the robot."""
         with self.lock:
             if self.estop is None:
                 self.estop = {"by": client, "since": time.time()}
@@ -199,10 +205,18 @@ class Teleop:
                 self.spinning, self.spin_result = None, "spin_estop"
             if self.following is not None:
                 self.following, self.follow_result = None, "follow_estop"
+            if self.steering is not None:
+                self.steering, self.steer_result = None, "steer_estop"
             self.cmd = self.sent = (0.0, 0.0)
-        self.manual_active = False
+
+    def emergency_stop(self, client: str) -> None:
+        """Latch, and end manual control. Anyone may call it."""
+        self.latch(client)
         try:
-            self.robot.release()
+            with self.sending:  # after a speed that is on its way: the robot stands when this has gone out
+                self.let_go += 1
+                self.manual_active = False
+                self.robot.release()
         except Exception as e:  # noqa: BLE001  the latch already holds; the server also cancels
             _log(f"release during emergency stop failed: {type(e).__name__}")
 
@@ -407,7 +421,18 @@ class Teleop:
                 self.note = Note(code="send_failed", params={"error": type(e).__name__})
             self.closed.wait(max(0.0, TICK - (time.time() - t0)))
 
+    def _send(self, v: float, w: float) -> tuple[float, float]:
+        """A speed to the robot; what was sent: nothing when this round's speed was overtaken by an emergency stop or
+        by manual control ending (on 2026-12-31 a simulated robot got one more speed after an emergency stop)."""
+        with self.sending:
+            if self.estop is not None or self.let_go != self.round:
+                return 0.0, 0.0
+            self.manual_active = True
+            self.robot.set_velocity(v, w)
+            return v, w
+
     def _tick(self) -> None:
+        self.round = self.let_go
         now = time.time()
         odom_t, odom = self.robot.get("odom")
         _, status = self.robot.get("status")
@@ -501,16 +526,17 @@ class Teleop:
                     note = Note(code="obstacle_slow" if scale > 0 else "obstacle_stop")
 
         if v or w or self.sent != (0.0, 0.0):
-            self.robot.set_velocity(v, w)
-            self.manual_active = True
+            v, w = self._send(v, w)
         with self.lock:
             self.cmd, self.sent, self.scale, self.note = (cv, cw), (v, w), scale, note
 
     def _hold_still(self, status) -> None:
         """During an emergency stop: send nothing, and cancel any command the robot starts on its own."""
-        cmd = status["command"] if status else None
-        if cmd and self.estop_cancelled != cmd:
-            self.estop_cancelled = cmd
+        cmd, now = status["command"] if status else None, time.time()
+        if not cmd:
+            self.estop_cancelled = None
+        elif self.estop_cancelled is None or self.estop_cancelled[0] != cmd or now - self.estop_cancelled[1] > ESTOP_AGAIN_S:
+            self.estop_cancelled = (cmd, now)
             try:
                 self.robot.cancel()
             except Exception as e:  # noqa: BLE001
@@ -624,8 +650,7 @@ class Teleop:
                     v = w = 0.0
                     done, note = True, Note(code="retrace_obstacle")
         if v or w or self.sent != (0.0, 0.0):
-            self.robot.set_velocity(v, w)
-            self.manual_active = True
+            v, w = self._send(v, w)
         with self.lock:
             self.cmd, self.sent, self.scale, self.note = (0.0, 0.0), (v, w), 1.0, note
             if done:
@@ -684,8 +709,7 @@ class Teleop:
         if done is not None:
             w = cw = 0.0
         if w or self.sent != (0.0, 0.0):
-            self.robot.set_velocity(0.0, w)
-            self.manual_active = True
+            _, w = self._send(0.0, w)
         with self.lock:
             self.cmd, self.sent, self.scale = (0.0, cw), (0.0, w), 1.0
             self.note = Note(code="spin_running" if done is None else done)
@@ -770,8 +794,7 @@ class Teleop:
         if done is not None:
             v = w = cv = cw = 0.0
         if v or w or self.sent != (0.0, 0.0):
-            self.robot.set_velocity(v, w)
-            self.manual_active = True
+            v, w = self._send(v, w)
         with self.lock:
             self.cmd, self.sent, self.scale = (cv, cw), (v, w), 1.0
             self.note = Note(code="follow_running" if done is None else done)
@@ -840,8 +863,7 @@ class Teleop:
                     note = Note(code=("zone_slow" if scale > 0 else "zone_stop") if zone_scale < 1.0
                                 else ("obstacle_slow" if scale > 0 else "obstacle_stop"))
         if v or w or self.sent != (0.0, 0.0):
-            self.robot.set_velocity(v, w)
-            self.manual_active = True
+            v, w = self._send(v, w)
         with self.lock:
             self.cmd, self.sent, self.scale = (cv, cw), (v, w), scale
             self.note = note
@@ -885,6 +907,8 @@ class Teleop:
     def _release_robot(self) -> None:
         with self.lock:
             self.cmd = self.sent = (0.0, 0.0)
-        if self.manual_active:
-            self.robot.release()
-            self.manual_active = False
+        with self.sending:
+            self.let_go += 1
+            if self.manual_active:
+                self.robot.release()
+                self.manual_active = False

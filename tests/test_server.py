@@ -711,3 +711,16 @@ def test_the_emergency_stop_does_not_wait_behind_a_slow_command(tmp_path):
         while len(done) < 6 and time.time() < end + 8:
             time.sleep(0.01)
         assert done[4:] == ["take", "photo"]
+
+
+def test_the_emergency_stop_latches_first_and_stops_the_rest_whatever_fails(tmp_path):
+    ck = Cockpit(Config(data_dir=tmp_path, web_dir=tmp_path / "web"), MockAdapter())
+    stopped = []
+
+    def fails(*a, **k):
+        assert ck.teleop.estop is not None  # latched before anything that can fail or wait
+        raise RuntimeError("no answer")
+    ck.robot.cancel = ck.assistant.stop = ck.follow.stop = fails
+    ck.guide.stop = lambda why: stopped.append(why)
+    ck.emergency_stop("me")
+    assert ck.teleop.estop is not None and stopped == ["estop"]

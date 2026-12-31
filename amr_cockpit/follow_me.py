@@ -88,7 +88,7 @@ SAY = {
     "nobody": {"en": "There is nobody in front of me.", "zh-TW": "前方沒有人。", "ja": "前に誰もいません。"},
     "end": {"en": "I'll stop following.", "zh-TW": "跟隨結束。", "ja": "追従を終わります。"},
 }
-ENDED = {"steer_taken_over": "taken_over", "steer_robot_error": "robot_error", "steer_busy": "busy"}
+ENDED = {"steer_taken_over": "taken_over", "steer_robot_error": "robot_error", "steer_busy": "busy", "steer_estop": "estop"}
 
 
 def _log(msg: str) -> None:

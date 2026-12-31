@@ -1,5 +1,7 @@
 """Manual driving rules, with a fake robot."""
 import math
+import threading
+import time
 
 import numpy as np
 
@@ -445,6 +447,63 @@ def test_emergency_stop_latches_until_released(fake):
         t.set_keys("me", {"up": True})
         t._tick()
     assert r.sent[-1][0] > 0
+
+
+def test_no_speed_goes_out_after_an_emergency_stop_or_after_letting_go(fake):
+    """A speed on its way as somebody stops: the end of manual control goes out after it, and nothing after that."""
+    for stop in (lambda t: t.emergency_stop("viewer"), lambda t: t.drop("me")):
+        r = fake()
+        t = teleop.Teleop(r)
+        t.take("me")
+        order, going, let = [], threading.Event(), threading.Event()
+
+        def send(v, w):
+            going.set()
+            let.wait(5)
+            order.append("speed")
+        r.set_velocity, r.release = send, lambda: order.append("release")
+        t.set_keys("me", {"up": True})
+        tick = threading.Thread(target=t._tick)
+        tick.start()
+        assert going.wait(5)
+        stopping = threading.Thread(target=stop, args=(t,))
+        stopping.start()
+        time.sleep(0.1)
+        let.set()
+        tick.join(5)
+        stopping.join(5)
+        assert order == ["speed", "release"]
+        # one worked out before the stop, and not yet sent
+        assert t._send(0.2, 0.0) == (0.0, 0.0) and order == ["speed", "release"]
+
+
+def test_an_emergency_stop_ends_steering_for_good(fake):
+    r = fake()
+    t = teleop.Teleop(r)
+    assert t.start_steer(lambda now, odom: (0.2, 0.0))
+    t._tick()
+    t.emergency_stop("viewer")
+    t.release_estop()
+    n = len(r.sent)
+    t._tick()
+    assert len(r.sent) == n and t.steer_status() == (False, "steer_estop")
+
+
+def test_a_command_that_runs_on_in_an_emergency_stop_is_cancelled_again(fake, monkeypatch):
+    monkeypatch.setattr(teleop, "ESTOP_AGAIN_S", 0.05)
+    r = fake()
+    t = teleop.Teleop(r)
+    t.emergency_stop("viewer")
+    r.data["status"]["command"] = "move_to_pose_command"
+    t._tick()
+    time.sleep(0.1)
+    t._tick()  # the first cancel was lost
+    assert r.cancelled == 2
+    r.data["status"]["command"] = None
+    t._tick()
+    r.data["status"]["command"] = "move_to_pose_command"  # another one, of the same kind
+    t._tick()
+    assert r.cancelled == 3
 
 
 def test_emergency_stop_cancels_commands_the_robot_starts(fake):

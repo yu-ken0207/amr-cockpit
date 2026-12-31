@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [0.5.0] - 2026-12-31
 
+### Security
+
+- **Update if your cockpit can be reached by a network you do not fully trust.** In 0.2.0 to 0.4.0, somebody who could reach the page could get past signing in, as an admin, wherever `allow_networks` lets this machine or any network in without it (the example configuration does). Afterwards, look through **Settings › Accounts** for accounts you did not make.
+- With several robots in one cockpit, whoever came to the fleet page by a proxy on the same machine was taken for that machine. They are judged by their own address now.
+
 ### Updating from 0.4.0
 
 The configuration file only gained fields. Look at these:
@@ -81,6 +86,8 @@ The configuration file only gained fields. Look at these:
 
 ### Fixed
 
+- The emergency stop latches before anything else, and every mode is stopped even when one of them fails to. Before, one that failed kept the robot from being latched, and a slow link delayed it.
+- No speed is sent to the robot after an emergency stop, or after somebody lets go of the controls. One already worked out could still go out.
 - A stop pressed just as a route or a shelf move sent the robot its next command could be overtaken by that command, and the robot drove on. No command is sent for a drive that was stopped, and one already on its way is stopped as well.
 - A robot that puts itself back on its dock after its charging contact dropped is not taken for somebody else at the controls: the sentry no longer stands aside for it, and nobody is told.
 - A patrol that needs more than one try at its dock no longer tells of being stuck there with a photo of what stands nearby.

@@ -69,6 +69,23 @@ def test_whoever_comes_through_a_tunnel_signs_in_though_cloudflared_asks_from_he
             ws.receive_text()
 
 
+def test_nobody_passes_for_this_machine_by_what_a_request_says_of_itself(tmp_path):
+    cfg = Config(data_dir=tmp_path, web_dir=tmp_path / "web", allow_networks=["127.0.0.0/8", "198.51.100.0/24", "8.8.8.0/24"])
+    app = create_app(Cockpit(cfg, MockAdapter()))
+
+    def status(client: str, **headers) -> int:
+        return TestClient(app, client=(client, 5000), headers={k.replace("_", "-"): v for k, v in headers.items()}).get("/api/robot").status_code
+    for said in ("127.0.0.1", "::1", "198.51.100.7", "8.8.8.8"):
+        assert status("192.0.2.9", cf_ray="x", cf_connecting_ip=said) == 401  # straight from the network
+        assert status("192.0.2.9", x_forwarded_for=said) == 401
+        # by another proxy on this machine, which passes on whatever headers it is sent
+        assert status("127.0.0.1", cf_ray="x", cf_connecting_ip=said, x_forwarded_for="192.0.2.9") == 401
+    for said in ("127.0.0.1", "198.51.100.7"):  # not a public address: Cloudflare says none such
+        assert status("127.0.0.1", cf_ray="x", cf_connecting_ip=said) == 401
+    assert status("8.8.8.8", cf_ray="x") == 200  # one that needs no sign-in is still itself
+    assert status("127.0.0.1", cf_ray="x", cf_connecting_ip="8.8.8.8", x_forwarded_for="8.8.8.8") == 200  # by the tunnel
+
+
 def test_phone_links_add_the_tunnel_and_the_page_gets_the_ice_servers(tmp_path):
     (tmp_path / "c.toml").write_text('[tunnel]\nenabled = true\n[webrtc]\nice_servers = [{ urls = "stun:stun.example.org:3478" },'
                                      ' { urls = ["turn:turn.example.org:3478"], username = "u", credential = "p" }]\n')

@@ -56,6 +56,6 @@ The simulated robot can have someone walk round its office: set `walker = true` 
 
 ## Not done
 
-- Following someone carrying a shelf: refused, as manual driving is.
+- Following someone with a shelf on board: refused, as every turn or line the cockpit steers itself is.
 - Walking faster than the robot may drive: it falls behind, and once they are out of sight for long it loses them.
 - A person close beside the robot (within 25 cm of the lidar) is not told from the robot itself.

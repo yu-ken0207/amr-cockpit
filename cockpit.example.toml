@@ -4,6 +4,7 @@
 [server]
 host = "0.0.0.0"
 port = 8960
+# names = ["cockpit.example.com"]   # a DNS name of its own you open it at (docs/setup.md, Configuration)
 # data_dir = "data"        # keep-out zones and photos, relative to this file; without it they go to
                            # ~/.local/share/amr-cockpit, or where AMR_COCKPIT_DATA says (/data in Docker)
 # people_log = true        # keep when and where people are about, no pictures (docs/people-log.md)

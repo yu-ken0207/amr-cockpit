@@ -4,6 +4,47 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### Security
+
+- **Update if somebody opens the cockpit from a network it trusts.** Up to 0.5.0, a website open in the same browser could reach the cockpit as that person: by having its own name answer with an address of your network, or by sending it a request that changes something. A network lets nobody in under a name that is not the cockpit's now, and requests from another site's page are refused.
+- The file with the model servers' keys can be read only by the user the cockpit runs as.
+- Text in CSV exports is never taken for a formula: the name in a failed sign-in is one anybody can write.
+- An upload is not read past its size limit.
+
+### Updating from 0.5.0
+
+- If the page asks you to sign in where it did not before, you open it at a name of your own (`cockpit.example.com`). Add it to `[server] names`, or open it by IP address. IP addresses, single words, `.local`, `.internal`, `.home.arpa` and `.ts.net` need nothing. See docs/setup.md, Configuration.
+
+### Fixed
+
+- A model server's API key is no longer handed to a different server: changing a model's address in **Settings › Models** clears the saved key, so it cannot be redirected to a server somebody else chose.
+- A request body past a size limit is refused before it is read, so a huge or endless one (even the sign-in, which needs no account) cannot use up the machine's memory.
+- A ceiling on how many connections are served at once, and on open files for the service, so a flood of slow connections cannot shut the cockpit out.
+- The data folder is kept to the user the cockpit runs as, so another account on the same machine cannot read its records, photos and logs.
+- The interactive API documentation (`/docs`, `/openapi.json`) is no longer served.
+- **The emergency stop** holds over a restart of the cockpit, and the onboard agent keeps to it: the robot stays where it is.
+- **Stop, a pause or taking the controls while a way is being planned** counts: the robot no longer sets off afterwards. This goes for patrols, the sentry, the guard, captures, deliveries, finding people, guiding, shelves, the assistant and a fleet's tasks. Space, **Stop** and `/stop` also end a command of the robot's own and what happens between two legs.
+- With a shelf on board, the robot no longer turns on the spot, follows, or steers itself: what it carries reaches further than what it checks for.
+- ROS 2: a goal Nav2 accepts late is cancelled instead of being driven to with nobody watching.
+- What the sentry's model says after a walk is over no longer stops a patrol or the way home. It is recorded and told.
+- A light that does not answer no longer ends a patrol, a capture, a guard or a greeting. A patrol that fails in the middle goes home.
+- A capture whose disk is full ends, instead of keeping every other mode from the robot until a restart.
+- The assistant no longer stays at "planning" when planning fails, and can be stopped there.
+- Notifications are tried again when a channel's server is in trouble or has had too many.
+- Incidents: a reminder no longer undoes that somebody has just taken or closed it. They are kept without a notification channel too.
+- The morning message no longer leaves out what was told while it was being made.
+- A model server that breaks off or answers something else than text leaves it to the fallback model.
+- Files are written whole: a power cut or a full disk leaves the old one.
+- Kachaka: one answer that cannot be read no longer ends the status or a camera for good.
+- The page:
+  - It connects again when the server never answers, and says when the emergency stop or a command was not sent.
+  - Number boxes take what is typed when it is finished, so `0.3` can be typed.
+  - Edits of a patrol route are sent when you go to another route or page, and one that was refused is not shown as saved.
+  - An answer about a record chosen before no longer shows on the one chosen now, nor does "a thing standing there" of another night.
+  - Leaving the page while speaking sends nothing.
+
 ## [0.5.0] - 2026-12-31
 
 ### Security
@@ -297,7 +338,8 @@ The first release: a browser console for driving and running mobile robots.
 - English, Japanese and Traditional Chinese.
 - Sign-in with a token, with trusted networks that need none.
 
-[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yu-ken0207/amr-cockpit/compare/v0.2.0...v0.3.0

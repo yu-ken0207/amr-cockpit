@@ -1,6 +1,6 @@
 # Incidents
 
-An alert somebody has to see to becomes an incident: its message links to it, somebody takes it, and closes it with what it was. Until somebody takes it, it is told again every few minutes, and then once to another channel. The reports count how soon incidents were taken and closed, and how many were false alarms.
+An alert somebody has to see to becomes an incident: its message links to it, somebody takes it, and closes it with what it was. Until somebody takes it, it is told again every few minutes, and then once to another channel. With no channel set up it is kept on the page all the same. The reports count how soon incidents were taken and closed, and how many were false alarms.
 
 ## Which alerts
 

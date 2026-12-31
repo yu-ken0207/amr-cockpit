@@ -17,6 +17,7 @@ When no answer has come for **2 minutes** (`lease_s`), the robot is on its own. 
 
 | The cockpit was | The agent |
 |---|---|
+| stopped by the emergency stop | stays where it is, and so does the robot, until somebody releases it at the cockpit |
 | driving a patrol | carries on from the stop it was at, along the planned route, and takes the photos |
 | running the sentry (started by hand) | carries on with it until its hours end |
 | running the sentry in its hours | lets it start by itself, as it does in its hours |

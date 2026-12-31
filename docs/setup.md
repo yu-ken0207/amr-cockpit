@@ -59,6 +59,15 @@ allow_networks = ["127.0.0.0/8", "::1/128"]   # no sign-in needed from here
 token = ""                                     # everyone else signs in with this; empty: no token
 ```
 
+A network lets people in without signing in only when they open the cockpit at an IP address or at a name no website can have: a single word (`robot-pc`), `localhost`, or one ending in `.local`, `.internal`, `.home.arpa` or `.ts.net`. Otherwise a website could point its own name at this machine and use the cockpit from a browser on your network. If you open it at another name, say so, or everyone there has to sign in:
+
+```toml
+[server]
+names = ["cockpit.example.com"]
+```
+
+A page of another website cannot change anything here either, whoever has it open: such a request is refused (403, `other_site`). Programs that call the API are not affected. A proxy in front of the cockpit has to pass on the `Host` header or send `X-Forwarded-Host`.
+
 To give each person an account and choose who can only watch, who can drive and who can change settings, see [Accounts and roles](accounts.md). To reach the cockpit from outside without a VPN (a Cloudflare Tunnel, and STUN/TURN for the video), see [From outside](remote.md). To give the robot a task in one sentence, typed or spoken, carried out by an assistant that asks a language model on your own network only when something comes up, see [The assistant](assistant.md). To run several robots from one cockpit, with tasks for the nearest free one, see [Several robots](fleet.md). For a Kachaka that carries on by itself when it cannot reach the cockpit, see [On its own when the link drops](onboard.md).
 
 The token can also be set with the `AMR_COCKPIT_TOKEN` environment variable. Keep-out zones, photos and patrol records are stored under `data_dir` (without one, in `~/.local/share/amr-cockpit`, or where `AMR_COCKPIT_DATA` says).

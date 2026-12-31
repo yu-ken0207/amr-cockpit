@@ -15,6 +15,8 @@
 | Enter / Esc | Go to the spot picked / clear it |
 | P / T / M / L | Photo / depth camera / full map / lights |
 
+The emergency stop holds until somebody releases it, also when the cockpit is restarted meanwhile.
+
 One person drives at a time. Opening the page only watches; when nobody has control, a drive key or any command takes it. Any drive key takes over from navigation.
 
 On a phone or tablet there is a stick instead of keys: push it the way to go, further for faster, and let go to stop. Pulling it back reverses and steers like the keys do. On a phone the other buttons, and the top speed and turning speed, are in the Menu.

@@ -137,7 +137,7 @@ When it cannot tell (*"Is the meeting room door shut? It is too dark to see"*), 
 
 A plan ends when the model says it is done, with a line saying what it found, or when:
 
-- a person stops it (Stop in the drawer or the status bar, the emergency stop, Cancel, driving by hand, taking the controls);
+- a person stops it, also while it is still being planned (Stop in the drawer or the status bar, the emergency stop, Cancel, driving by hand, taking the controls);
 - it reaches a limit (below);
 - the models fail or do not answer: it stops where it is and says so, and never waits on them while moving;
 - the battery reaches the threshold: the plan ends and the robot goes home.

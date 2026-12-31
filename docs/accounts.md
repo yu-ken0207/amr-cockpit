@@ -4,7 +4,7 @@ Three ways in, and they work together:
 
 - **An account**: a name and a password, made in **Settings › Accounts**.
 - **The access token** (`[auth] token` in the config file): whoever has it is an admin.
-- **A trusted network** (`[auth] allow_networks`): no sign-in needed.
+- **A trusted network** (`[auth] allow_networks`): no sign-in needed, when the cockpit is opened at an address or a name of its own ([Configuration](setup.md#configuration)).
 
 Without any account everything works as before: trusted networks and the token can do everything.
 

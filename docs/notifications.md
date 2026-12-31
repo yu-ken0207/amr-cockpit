@@ -63,5 +63,6 @@ LINE accounts have a monthly number of messages, counted per person who gets one
 
 - **No network**: messages wait in order and go out once it is back, for up to three days. Each says when it was made.
 - **One channel fails**: the others are not held up.
+- **A channel's server is in trouble** (HTTP 5xx), or it has had too many messages: tried again likewise, at most a minute apart. The messages behind that one go out meanwhile.
 - **A message is refused** (a wrong token, a deleted channel): it is not tried again. **Send a test message** shows the reason.
 - URLs and tokens are stored in `patrol/channels.json` in the data folder, readable only by the user the server runs as. The page only gets their last four characters back.

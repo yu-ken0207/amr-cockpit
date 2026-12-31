@@ -814,7 +814,9 @@ class Sentry:
             now = time.time()
             b = self._battery()
             if self._missed_dock():  # again and again, and no walk from where it stands
-                if now - self.home_tried >= HOME_RETRY_S:
+                _, status = self.robot.get("status")
+                putting_back = bool(status and status["command"])  # itself, its charging contact having dropped (foreign.py)
+                if now - self.home_tried >= HOME_RETRY_S and not putting_back:
                     self._home()
                     if not self._missed_dock():  # the rest starts on the dock, not where the first try ended
                         self.rest_until = time.time() + self._minutes(self.settings()[0].rest_min)

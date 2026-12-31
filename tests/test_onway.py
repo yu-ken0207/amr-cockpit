@@ -130,6 +130,22 @@ def test_stuck_and_detour_once_per_leg(monkeypatch):
     assert sorted(f.kind for f in way.findings) == ["detour", "stuck"]
 
 
+def test_trying_the_dock_again_is_not_being_stuck(monkeypatch):
+    # 2026-12-31: the third try got it onto the dock, and a trolley beside the way was told as standing in it
+    monkeypatch.setattr(onway, "STUCK_S", 0.0)
+    robot = Robot()
+    robot.data["odom"] = {"v": 0.0, "w": 0.0}
+    way = OnTheWay(robot, lambda *a: None, PatrolOptions(trail=False), corridor=None)
+    way.leg("B", "", [(0, 0), (10, 0)])  # home
+    drive(way, robot, [9.6, 9.6])
+    assert way.findings == []
+    drive(way, robot, [5.0, 5.0])  # on the way there it still is
+    assert [f.kind for f in way.findings] == ["stuck"]
+    way.leg("A", "B", [(0, 0), (10, 0)])  # and near a stop
+    drive(way, robot, [9.6, 9.6])
+    assert [f.kind for f in way.findings] == ["stuck", "stuck"]
+
+
 def test_an_obstacle_is_a_candidate_until_the_next_run_sees_it_too():
     def run(previous):
         robot = Robot()

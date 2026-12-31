@@ -151,3 +151,38 @@ def test_a_start_the_robot_did_not_answer_but_runs_is_ours_and_a_stranger_after_
     clock.t += 5.0
     w.look("a-stranger", "return_home_command", False)  # one start unanswered excuses one command, not the next
     assert told == [("command", "return_home_command")]
+
+
+def test_the_robot_putting_itself_back_on_its_dock_is_nobody_else():
+    # 2026-12-31 01:15: the charging contact dropped, and the robot went home by itself again and again.
+    w, told, clock = watch()
+    w.look("", None, False)
+    w.starting()  # our way home
+    clock.t += 30
+    w.look("", None, False, True)
+    for k in range(4):  # 100 s apart, not charging in between
+        clock.t += 100
+        w.look(f"own-{k}", "return_home_command", False, False)
+    assert told == []
+    clock.t += 5
+    w.look("x1", "move_to_pose_command", False, False)  # anything else is somebody
+    assert told == [("command", "move_to_pose_command")]
+
+
+def test_a_return_home_after_we_drove_it_off_is_somebody_else():
+    for off in ("starting", "driving"):
+        w, told, clock = watch()
+        w.look("", None, False, True)
+        clock.t += 10
+        getattr(w, off)()
+        clock.t += 20
+        w.look("x1", "return_home_command", False, False)
+        assert told == [("command", "return_home_command")]
+
+
+def test_a_return_home_long_after_it_charged_is_somebody_else():
+    w, told, clock = watch()
+    w.look("", None, False, True)
+    clock.t += 200
+    w.look("x1", "return_home_command", False, False)
+    assert told == [("command", "return_home_command")]

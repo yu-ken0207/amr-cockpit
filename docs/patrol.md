@@ -57,7 +57,7 @@ Each is a per-route option:
 - **Trail**: the driven path at 1 Hz plus a front-camera photo every metre, so the record can be replayed along the map.
 - **People**: the robot's own person detection marks where people were met (time, place, photo).
 - **New obstacle in the corridor**: lidar returns compared with the route's trial-run baseline, only within the corridor band around the route; returns below a minimum size are ignored. Something the trial run did not see is recorded as a **candidate** with a photo and a map position; it becomes a **finding** when the next run sees it again, so a chair pushed out for an hour does not raise an alert. A finding can be marked **this is normal**, which adds it to the baseline, and a **reset baseline** action re-records the baseline on the next run. Band width and minimum size are tuned during trial runs.
-- **Stuck or detoured**: places where the robot stopped for long or left the planned route by much.
+- **Stuck or detoured**: places where the robot stopped for long or left the planned route by much. Trying its dock again is not being stuck.
 
 Findings appear on the banner as they happen and in the record afterwards.
 

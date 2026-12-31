@@ -324,7 +324,7 @@ class KachakaAdapter(RobotAdapter):
                     print(f"{time.strftime('%H:%M:%S')} go to a place running: to "
                           f"{cmd.command.move_to_location_command.target_location_id or '?'}, power {power}", flush=True)
                 if self.foreign:
-                    self.foreign.look(cmd.command_id, running, manual.enabled)
+                    self.foreign.look(cmd.command_id, running, manual.enabled, power in ON_DOCK)
                 self.store.put("status", {
                     "battery": round(b.remaining_percentage),
                     "power": power,

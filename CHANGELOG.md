@@ -82,6 +82,8 @@ The configuration file only gained fields. Look at these:
 ### Fixed
 
 - A stop pressed just as a route or a shelf move sent the robot its next command could be overtaken by that command, and the robot drove on. No command is sent for a drive that was stopped, and one already on its way is stopped as well.
+- A robot that puts itself back on its dock after its charging contact dropped is not taken for somebody else at the controls: the sentry no longer stands aside for it, and nobody is told.
+- A patrol that needs more than one try at its dock no longer tells of being stuck there with a photo of what stands nearby.
 - The simulated robot no longer cuts the end of a wall and stands there: it turns for the next corner once it is at this one, and keeps room to turn.
 - The assistant's list says that a photo was taken in the page's language, and an incident somebody has taken is readable on a light page.
 - An English notification starts with a capital letter.

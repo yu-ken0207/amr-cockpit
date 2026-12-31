@@ -19,6 +19,9 @@ GRACE_S = 3.0  # a command of ours can show as running before its id comes back 
 # ran, and was told as somebody else's: the sentry made way for itself and its owner was called for nothing.
 UNANSWERED_S = 15.0
 COOLDOWN_S = 60.0
+# A Kachaka whose charging contact drops drives itself back onto its dock, again and again until it charges. On
+# 2026-12-31 it did so five times in seven minutes, 100 s apart, told as somebody else: the sentry stood aside for 12.
+REDOCK_S = 150.0
 KEEP = 200  # command ids remembered (ours, and others already told)
 
 
@@ -33,6 +36,7 @@ class ForeignWatch:
         self.ours: collections.deque[str] = collections.deque(maxlen=KEEP)
         self.told: collections.deque[str] = collections.deque(maxlen=KEEP)
         self.started = self.drove = self.unanswered_at = float("-inf")
+        self.docked_at = float("-inf")  # when it last charged, or last began to put itself back
         self.last: dict[str, float] = {}  # kind -> when it was last told
         self.manual: bool | None = None  # as last seen; None before the first look
 
@@ -57,12 +61,19 @@ class ForeignWatch:
         with self.lock:
             self.drove = self.now()
 
-    def look(self, command_id: str, command: str | None, manual: bool) -> None:
+    def _redocking(self, command: str, t: float) -> bool:
+        """A return to the dock it was on just now, with nothing sent to drive it off since. Holds the lock."""
+        return (command == "return_home_command" and t - self.docked_at <= REDOCK_S
+                and max(self.started, self.drove) < self.docked_at)
+
+    def look(self, command_id: str, command: str | None, manual: bool, charging: bool = False) -> None:
         """One look at the robot (about once a second): the command it runs (None when none, or when it only speaks),
-        that command's id, and whether manual control is on."""
+        that command's id, whether manual control is on, and whether it charges."""
         out = []
         with self.lock:
             t = self.now()
+            if charging:
+                self.docked_at = t
             if self.manual is None:  # what runs as the cockpit starts was not seen starting: taken as ours
                 if command and command_id:
                     self.ours.append(command_id)
@@ -73,6 +84,11 @@ class ForeignWatch:
                     and t - self.unanswered_at <= UNANSWERED_S:
                 self.ours.append(command_id)  # the start that was not answered
                 self.unanswered_at = float("-inf")
+            if command and command_id and command_id not in self.ours and command_id not in self.told \
+                    and self._redocking(command, t):
+                self.ours.append(command_id)
+                self.docked_at = t
+                print(f"{time.strftime('%H:%M:%S')} the robot puts itself back on its dock", flush=True)
             if command and command_id and command_id not in self.ours and command_id not in self.told \
                     and t - self.started > self.grace_s:
                 self.told.append(command_id)

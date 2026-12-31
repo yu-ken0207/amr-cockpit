@@ -3,7 +3,8 @@
 - The track: the pose about once a second. With the trail option, a Recorder (recording.py) keeps every camera's
   frames, the lidar's returns and what they cover.
 - People the robot recognises, once per person and place, with where they were.
-- Stuck: the robot stood still for STUCK_S while it should have been driving.
+- Stuck: the robot stood still for STUCK_S while it should have been driving (not while it tries to dock: that it did
+  not get onto its dock is told by the route).
 - Detour: it went more than DETOUR_M from the route the cockpit planned.
 - New things in the corridor (with the obstacles option): see corridor.py. Each gets the best recent photo that
   shows it.
@@ -35,6 +36,7 @@ PERSON_AGAIN_M, PERSON_AGAIN_S = 2.0, 60.0  # a person this close, this soon aft
 STUCK_S = 15.0
 STILL_V, STILL_W = 0.03, 0.05
 DETOUR_M = 1.0
+DOCKING_M = 0.8  # going home and this near the dock it is docking, and stands between tries: not stuck
 VIEW_HALF = math.radians(40)  # a thing counts as in the photo within this of straight ahead...
 VIEW_M = 4.0  # ...and this close
 
@@ -122,13 +124,17 @@ class OnTheWay:
         _, odom = self.robot.get("odom")
         still = odom is not None and abs(odom["v"]) < STILL_V and abs(odom["w"]) < STILL_W
         self.still_since = (self.still_since or now) if still else None
-        if self.still_since and now - self.still_since >= STUCK_S and "stuck" not in self.leg_flags:
+        if self.still_since and now - self.still_since >= STUCK_S and "stuck" not in self.leg_flags and not self._docking(pose):
             self.leg_flags.add("stuck")
             self._find("stuck", now, pose[0], pose[1], jpg, boxes)
         if self.path is not None and "detour" not in self.leg_flags:
             if distance_to_path(np.array([[pose[0], pose[1]]]), self.path)[0] > DETOUR_M:
                 self.leg_flags.add("detour")
                 self._find("detour", now, pose[0], pose[1], jpg, boxes)
+
+    def _docking(self, pose) -> bool:
+        going_home = bool(self.legs) and not self.legs[-1][2]
+        return going_home and self.path is not None and math.dist(pose[:2], self.path[-1]) < DOCKING_M
 
     def _corridor(self, now, pose, people) -> None:
         if self.corridor is None or self.path is None:

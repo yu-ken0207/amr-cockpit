@@ -70,6 +70,7 @@ from . import maps as map_ops
 from .maps import MapArchive, Move
 from .onboard.gate import Gated
 from .onboard.link import RECORD_UPLOAD_MAX, OnboardLink
+from .files import own_dir
 from .notify import Channels, ChannelError, ChannelStore, telegram_chats
 from .people_log import PeopleLog
 from .patrol import LOOK_MAX_PER_RUN, PatrolRunner, PatrolStore, geometry
@@ -96,6 +97,10 @@ from .zones import ZoneStore
 TASK_ID = re.compile(r"\d{8}-\d{6}")  # an assistant task (its photos)
 PHOTO = re.compile(r"\d{8}-\d{6}/\d{2,3}\.jpg")
 UPLOAD_MAX = 12_000_000  # bytes of a photo sent to the assistant
+BODY_MAX = 2_000_000  # the most an ordinary request body may be before it is refused, read or not (LimitBody)
+# The few endpoints that take a big upload read it in bounded pieces themselves (body_of); they get a higher cap.
+BIG_BODY = re.compile(r"/api/(assistant/(chats/photo|hear|overhear)|onboard/(lease|records))$")
+BIG_BODY_MAX = RECORD_UPLOAD_MAX + 1_000_000
 LEASE_MAX = 5_000_000  # bytes of what an onboard agent asks: a line for each file it keeps a copy of
 MOTION = {"depart", "home", "goto", "goto_pose", "move_shelf", "return_shelf", "patrol_start", "patrol_resume", "assistant_start",
           "capture_start", "capture_auto_start", "follow_start", "find_start", "delivery_start", "guide_start"}
@@ -168,6 +173,7 @@ class Shared:
     people and compare looks, where notifications go, the tunnel and the ears. One robot makes its own."""
 
     def __init__(self, cfg: Config):
+        own_dir(cfg.data_dir)
         self.accounts = Accounts(cfg.data_dir, token=bool(cfg.token))
         self.auth = Auth(cfg.token, cfg.allow_networks, self.accounts, cfg.names)
         self.people, self.masking = people.load(cfg.data_dir)
@@ -2524,6 +2530,56 @@ def _what(kind: str) -> str:
     return "retrace" if kind == "cancel_retrace" else kind
 
 
+class _BodyTooBig(Exception):
+    pass
+
+
+async def _refuse_big(send) -> None:
+    body = b'{"detail":"too large"}'
+    await send({"type": "http.response.start", "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+    await send({"type": "http.response.body", "body": body})
+
+
+class LimitBody:
+    """Refuse a request body past a cap before the app reads it into memory, so a huge or endless body (even without
+    signing in: /api/login) cannot exhaust the machine that drives the robot. Checks the stated length first, then
+    counts what arrives, for a body sent in pieces with none stated."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        cap = BIG_BODY_MAX if BIG_BODY.search(scope.get("path", "")) else BODY_MAX
+        stated = dict(scope["headers"]).get(b"content-length")
+        if stated is not None and stated.isdigit() and int(stated) > cap:
+            return await _refuse_big(send)
+        total = 0
+        started = False
+
+        async def counted():
+            nonlocal total
+            msg = await receive()
+            if msg["type"] == "http.request":
+                total += len(msg.get("body", b""))
+                if total > cap:
+                    raise _BodyTooBig
+            return msg
+
+        async def watched(msg):
+            nonlocal started
+            started = True
+            await send(msg)
+
+        try:
+            await self.app(scope, counted, watched)
+        except _BodyTooBig:
+            if not started:
+                await _refuse_big(send)
+
+
 class FromProxy(ProxyHeadersMiddleware):
     """Takes the address a proxy on this machine says it asks for, and keeps who really connected (`address`).
     Every app that is served needs it, added last so that it runs first: behind such a proxy everybody comes from
@@ -2694,7 +2750,7 @@ def audit_span(first: str | None, last: str | None) -> tuple[float, float] | Non
 
 
 def create_app(cockpit: Cockpit) -> FastAPI:
-    app = FastAPI(title="AMR Cockpit")
+    app = FastAPI(title="AMR Cockpit", docs_url=None, redoc_url=None, openapi_url=None)
     ck, robot, auth = cockpit, cockpit.robot, cockpit.auth
     web: Path = ck.cfg.web_dir
 
@@ -4187,5 +4243,6 @@ def create_app(cockpit: Cockpit) -> FastAPI:
 
     # Behind a proxy on this machine (tailscale serve, for HTTPS), who is asking is the address it forwards for, not
     # the proxy's own: trusted networks, signing in and the agent calls all go by that. Added last, so it runs first.
+    app.add_middleware(LimitBody)
     app.add_middleware(FromProxy)
     return app

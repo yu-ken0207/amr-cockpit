@@ -348,7 +348,7 @@ class Fleet:
 
 def create_fleet_app(fleet: Fleet) -> FastAPI:
     """The fleet page and its data at /, and each robot's own app at /r/<id>/."""
-    app = FastAPI(title="AMR Cockpit")
+    app = FastAPI(title="AMR Cockpit", docs_url=None, redoc_url=None, openapi_url=None)
     auth = fleet.shared.auth
     page_and_sign_in(app, auth, fleet.cfg.web_dir, fleet_page=True)
 
@@ -389,5 +389,7 @@ def create_fleet_app(fleet: Fleet) -> FastAPI:
         app.get(f"/r/{rid}", include_in_schema=False)(  # its page's addresses are relative: it needs the slash
             lambda rid=rid: RedirectResponse(f"/r/{rid}/", status_code=307))
         app.router.routes.append(Mount(f"/r/{rid}", app=create_app(ck)))
+    from .server import LimitBody
+    app.add_middleware(LimitBody)
     app.add_middleware(FromProxy)  # this app's own pages and data go by who asks too
     return app

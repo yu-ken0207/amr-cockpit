@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import stat
 import threading
 from pathlib import Path
 
@@ -39,3 +40,13 @@ def csv_bytes(head: list[str], rows: list[list]) -> bytes:
     w.writerow(head)
     w.writerows([f"'{v}" if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v for v in row] for row in rows)
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def own_dir(path: Path) -> None:
+    """Make a folder and keep it to this user (others cannot even list it), so records, logs and photos under it are
+    not read by another account on the same machine. Best effort: a file system without Unix modes is left alone."""
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, stat.S_IRWXU)  # 0700
+    except OSError:
+        pass

@@ -67,6 +67,8 @@ RestartSec=5
 # stops saying so and is restarted. Hung but still connected, it would keep the robot's own return home from acting.
 WatchdogSec=120
 NotifyAccess=main
+# A ceiling on open files, so a flood of connections cannot use them all up and shut the cockpit out.
+LimitNOFILE=4096
 
 [Install]
 WantedBy=default.target

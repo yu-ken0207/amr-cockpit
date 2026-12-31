@@ -144,7 +144,9 @@ class Models:
         doc: dict = {"planner": new.planner, "limits": new.limits.model_dump()}
         for k in JOBS:
             j = getattr(new, k).model_dump(exclude={"key_set"})
-            if not j["api_key"] and getattr(new, k).key_set and j["url"]:
+            # Carry a kept key over only while its server stays the same: a key the page cannot read back must not
+            # follow the URL to a server somebody else chose, which would hand them the key (docs/accounts.md).
+            if not j["api_key"] and getattr(new, k).key_set and j["url"] and j["url"] == old[k].get("url"):
                 j["api_key"] = old[k].get("api_key", "")
             doc[k] = j
         with self.lock:

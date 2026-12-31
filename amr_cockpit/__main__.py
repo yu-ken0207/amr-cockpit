@@ -92,8 +92,11 @@ def main() -> None:
           f"people in patrol photos masked from {masking}; {looks}", flush=True)
     # Camera streams never end on their own; give connections 2 s to close on shutdown.
     # proxy_headers off: the app reads forwarded addresses itself (server.TRUSTED_PROXIES).
+    # limit_concurrency caps how many connections are served at once, so a flood of slow or idle ones cannot use up
+    # the machine's file handles and shut the cockpit out; a handful of people with a few camera streams each stay
+    # well under it.
     uvicorn.run(_closing(app, part.close), host=cfg.host, port=cfg.port, log_level="warning",
-                timeout_graceful_shutdown=2, proxy_headers=False)
+                timeout_graceful_shutdown=2, proxy_headers=False, limit_concurrency=512)
 
 
 def _closing(app, close):
